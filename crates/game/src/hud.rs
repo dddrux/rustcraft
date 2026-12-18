@@ -28,8 +28,8 @@ pub fn icon(b: &mut Batch, x: f32, y: f32, s: f32, id: u16, bl: &Blocks) {
     let name = bl.get(id).tex;
     let (top, side) = match name { "grass_top" => ("grass_top", "grass_side"), "log_oak" => ("log_oak_top", "log_oak"), n => (n, n) };
     let fb = PAL[(id as usize).min(PAL.len() - 1)];
-    let (l, m) = ((1.0, 5.0), (8.0, 8.5));
-    for (nm, o, eu, ev, k) in [(top, l, (7.0, -3.5), (7.0, 3.5), 1.0), (side, l, (7.0, 3.5), (0.0, 7.0), 0.8), (side, m, (7.0, -3.5), (0.0, 7.0), 0.65)] {
+    let (l, m) = ((1.0, 4.0), (8.0, 8.0));
+    for (nm, o, eu, ev, k) in [(top, l, (7.0, -4.0), (7.0, 4.0), 1.0), (side, l, (7.0, 4.0), (0.0, 8.0), 0.8), (side, m, (7.0, -4.0), (0.0, 8.0), 0.65)] {
         let tex = atlas::base(nm);
         let p = |u: f32, v: f32| (x + (o.0 + eu.0 * u + ev.0 * v) * s, y + (o.1 + eu.1 * u + ev.1 * v) * s);
         const N: usize = 8;
