@@ -1,4 +1,4 @@
-gfx:soft
+gfx:vulkan
 vsync:false
 scale:1
 threads:4
