@@ -167,7 +167,8 @@ impl Game {
     }
 
     /// Refaz a malha dos chunks alterados e desenha mundo + HUD.
-    fn put_mesh(&mut self, cp: ChunkPos, b: Batch) {
+    fn put_mesh(&mut self, cp: ChunkPos, mut b: Batch) {
+        b.id = Batch::fresh_id();
         match self.mk.iter().position(|&k| k == cp) { Some(i) => self.meshes[i] = b, None => { self.mk.push(cp); self.meshes.push(b) } }
     }
     pub fn frame(&mut self, gfx: &mut dyn rc_gfx::Backend) {
@@ -209,7 +210,7 @@ impl Game {
         }
         ord.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
         let (mut vis, mut bs) = (vec![], vec![]);
-        for (_, i) in ord { vis.push(i); bs.push(std::mem::replace(&mut self.meshes[i], Batch { pipeline: rc_gfx::Pipeline::Opaque, vertices: vec![], indices: vec![] })) }
+        for (_, i) in ord { vis.push(i); bs.push(std::mem::replace(&mut self.meshes[i], Batch { pipeline: rc_gfx::Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0 })) }
         let nworld = bs.len();
         if self.view == 0 { bs.push(hand::hand(&self.player, &an, self.anim.shown, &self.blocks)) }
         else { bs.push(model::player_with(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks)) }

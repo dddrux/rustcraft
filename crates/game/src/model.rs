@@ -73,7 +73,7 @@ pub fn player(p: &Player, s: &Snap, sneak: bool) -> Batch { body(p, s, sneak, No
 pub fn player_with(p: &Player, s: &Snap, sneak: bool, item: u16, bl: &Blocks) -> Batch { body(p, s, sneak, Some((item, bl))) }
 
 fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batch {
-    let mut b = Batch { pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![] };
+    let mut b = Batch { pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0 };
     let c = Ctx { feet: p.cam, sy: s.body.sin(), cy: s.body.cos(), drop: if sneak { 0.125 } else { 0.0 } };
     let flat = |col: u32| move |_: usize, n: V3| Some((shade(col, level(n)), 0u16));
     let (ph, amt, sp) = (s.limb * 0.6662, s.amt, s.swing);

@@ -80,7 +80,7 @@ fn button(b: &mut Batch, k: &Btn, hov: bool, s: f32) {
     put_text(b, (k.x + (k.w - crate::font::width(&k.label) * s) / 2.0).round(), (k.y + 6.0 * s).round(), s, &k.label, col);
 }
 pub fn draw(menu: u8, st: &Settings, w: u32, h: u32, cur: (f32, f32)) -> Batch {
-    let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![] };
+    let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let s = scale(h);
     if menu == PAUSE { for i in 0..8 { let (y0, y1) = (h as f32 * i as f32 / 8.0, h as f32 * (i + 1) as f32 / 8.0); quad(&mut b, 0.0, y0, w as f32, y1, 0x101010A0 + (i as u32 * 2)) } }   // pausa: mundo escurecido
     else { dirt(&mut b, w, h, s) }

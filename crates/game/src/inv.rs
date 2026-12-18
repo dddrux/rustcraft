@@ -143,7 +143,7 @@ fn item(b: &mut Batch, x: f32, y: f32, s: f32, st: Stack, bl: &rc_world::Blocks)
 }
 /// Tela do inventário: escurece o mundo, painel, slots, itens, destaque e item do cursor.
 pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Blocks) -> Batch {
-    let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![] };
+    let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let (s, (ox, oy)) = (scale(h), origin(w, h));
     quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x00000090);
     let r = |b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32, c: u32| quad(b, ox + x0 * s, oy + y0 * s, ox + x1 * s, oy + y1 * s, c);

@@ -20,7 +20,9 @@ pub struct Vertex { pub pos: [f32; 3], pub uv: [u16; 2], pub rgba: u32, pub tile
 pub enum Pipeline { Opaque, Cutout, Translucent, Ui, Hand }
 
 /// Um lote de triângulos já em espaço de mundo. Um lote por seção de chunk (16³).
-pub struct Batch { pub pipeline: Pipeline, pub vertices: Vec<Vertex>, pub indices: Vec<u32> }
+/// `id` != 0 = malha estática (chunk): o GL guarda na GPU e não reenvia; mudou a malha = id novo (`Batch::fresh_id`). 0 = reenviada todo quadro (HUD, mão).
+pub struct Batch { pub pipeline: Pipeline, pub vertices: Vec<Vertex>, pub indices: Vec<u32>, pub id: u64 }
+impl Batch { pub fn fresh_id() -> u64 { static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1); N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) } }
 
 #[derive(Default)]
 pub struct DrawList { pub view_proj: [[f32; 4]; 4], pub hand_proj: [[f32; 4]; 4], pub batches: Vec<Batch> }

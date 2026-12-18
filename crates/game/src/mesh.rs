@@ -8,7 +8,7 @@ use rc_world::{Blocks, World};
 pub(crate) fn shade(c: u32, k: f32) -> u32 { let f = |s: u32| (((c >> s) & 255) as f32 * k) as u32; f(24) << 24 | f(16) << 16 | f(8) << 8 | (c & 255) }
 
 pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
-    let mut b = Batch { pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![] };
+    let mut b = Batch { pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0 };
     let top = w.chunk_top(cp) as usize;
     if top == 0 { return b }
     // cópia local com borda de 1 bloco: (x+1, y+1, z+1); y=-1 conta como opaco (sem face de baixo em y=0).

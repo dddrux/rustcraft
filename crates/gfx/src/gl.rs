@@ -23,7 +23,7 @@ gl_fns! {
     link_program = "glLinkProgram"(u32); get_programiv = "glGetProgramiv"(u32, u32, *mut i32); program_log = "glGetProgramInfoLog"(u32, i32, *mut i32, *mut c_char);
     use_program = "glUseProgram"(u32); uniform_loc = "glGetUniformLocation"(u32, *const c_char) -> i32;
     uniform_m4 = "glUniformMatrix4fv"(i32, i32, u8, *const f32); uniform_2f = "glUniform2f"(i32, f32, f32); uniform_1f = "glUniform1f"(i32, f32); uniform_1i = "glUniform1i"(i32, i32);
-    gen_buffers = "glGenBuffers"(i32, *mut u32); bind_buffer = "glBindBuffer"(u32, u32); buffer_data = "glBufferData"(u32, isize, *const c_void, u32);
+    gen_buffers = "glGenBuffers"(i32, *mut u32); del_buffers = "glDeleteBuffers"(i32, *const u32); bind_buffer = "glBindBuffer"(u32, u32); buffer_data = "glBufferData"(u32, isize, *const c_void, u32);
     enable_attrib = "glEnableVertexAttribArray"(u32); attrib_ptr = "glVertexAttribPointer"(u32, i32, u32, u8, i32, *const c_void);
     draw_elements = "glDrawElements"(u32, i32, u32, *const c_void); gen_textures = "glGenTextures"(i32, *mut u32); bind_texture = "glBindTexture"(u32, u32);
     tex_image = "glTexImage2D"(u32, i32, i32, i32, i32, i32, u32, u32, *const c_void); tex_param = "glTexParameteri"(u32, u32, i32);
@@ -52,7 +52,7 @@ pub fn sources(es: bool, ui: bool, atlas: (usize, usize)) -> (String, String) {
 
 struct Prog { id: u32, m: i32, vp: i32, tx: i32, cut: i32 }
 
-pub struct Gl { f: F, w: u32, h: u32, world: Prog, ui: Prog, vbo: u32, ibo: u32, tex: u32, u32_idx: bool, idx: Vec<u16>, pub info: String }
+pub struct Gl { f: F, w: u32, h: u32, world: Prog, ui: Prog, vbo: u32, ibo: u32, tex: u32, u32_idx: bool, idx: Vec<u16>, cache: std::collections::HashMap<u64, (u32, u32, u64)>, frame: u64, pub info: String }
 
 impl Gl {
     /// Cria o backend no contexto GL já corrente. Erro = o chamador cai no `Soft`.
@@ -65,7 +65,7 @@ impl Gl {
         if major < 2 { return Err(format!("OpenGL {ver}: precisa de 2.0+ / ES 2.0+")) }
         let (aw, ah, img) = crate::atlas::grid();
         let mut gl = Gl { w, h, world: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1 }, ui: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1 },
-            vbo: 0, ibo: 0, tex: 0, u32_idx: !es || ext.contains("GL_OES_element_index_uint"), idx: vec![], info: format!("{} | {}", s(0x1F01), ver), f };
+            vbo: 0, ibo: 0, tex: 0, u32_idx: !es || ext.contains("GL_OES_element_index_uint"), idx: vec![], cache: Default::default(), frame: 0, info: format!("{} | {}", s(0x1F01), ver), f };
         unsafe {
             gl.world = gl.program(sources(es, false, (aw, ah)))?; gl.ui = gl.program(sources(es, true, (aw, ah)))?;
             let g = &gl.f;
@@ -115,6 +115,11 @@ impl Backend for Gl {
     fn native_present(&self) -> bool { true }
     fn resize(&mut self, w: u32, h: u32) { self.w = w.max(1); self.h = h.max(1) }
     fn render(&mut self, l: &DrawList) -> usize {
+        self.frame += 1;
+        if self.frame % 300 == 0 {   // libera buffers de chunks que não aparecem há ~10 s
+            let old: Vec<u64> = self.cache.iter().filter(|(_, e)| e.2 + 600 < self.frame).map(|(k, _)| *k).collect();
+            for k in old { if let Some((v, i, _)) = self.cache.remove(&k) { unsafe { (self.f.del_buffers)(1, &v); (self.f.del_buffers)(1, &i) } } }
+        }
         let (g, mut tris) = (&self.f, 0);
         unsafe {
             (g.viewport)(0, 0, self.w as i32, self.h as i32);
@@ -141,21 +146,32 @@ impl Backend for Gl {
                     (g.uniform_1f)(p.tx, (b.pipeline != Pipeline::Translucent) as u8 as f32);   // soft: translucente nunca usa textura
                     (g.uniform_1f)(p.cut, (b.pipeline == Pipeline::Cutout) as u8 as f32);
                 } else { (g.uniform_1f)(p.tx, 0.0); (g.uniform_1f)(p.cut, 0.0) }
-                (g.buffer_data)(0x8892, (b.vertices.len() * 24) as isize, b.vertices.as_ptr() as *const c_void, 0x88E0);
+                let (n, short) = (b.indices.len() / 3 * 3, b.vertices.len() <= 65535);
+                if !short && !self.u32_idx { continue }
+                let (vlen, ty) = ((b.vertices.len() * 24) as isize, if short { 0x1403 } else { 0x1405 });
+                let up_idx = |s: &mut Vec<u16>, mode: u32| if short {   // índices u16 (GLES2 puro não garante u32)
+                    s.clear(); s.extend(b.indices[..n].iter().map(|&i| i as u16));
+                    (g.buffer_data)(0x8893, (n * 2) as isize, s.as_ptr() as *const c_void, mode)
+                } else { (g.buffer_data)(0x8893, (n * 4) as isize, b.indices.as_ptr() as *const c_void, mode) };
+                let cached = b.id != 0;
+                let (vb, ib) = if !cached { (self.vbo, self.ibo) }
+                    else if let Some(e) = self.cache.get_mut(&b.id) { e.2 = self.frame; (e.0, e.1) }
+                    else {   // malha estática: sobe 1 vez (STATIC_DRAW) e fica na GPU
+                        let (mut v, mut i) = (0u32, 0u32);
+                        (g.gen_buffers)(1, &mut v); (g.gen_buffers)(1, &mut i);
+                        (g.bind_buffer)(0x8892, v); (g.buffer_data)(0x8892, vlen, b.vertices.as_ptr() as *const c_void, 0x88E4);
+                        (g.bind_buffer)(0x8893, i); up_idx(&mut self.idx, 0x88E4);
+                        self.cache.insert(b.id, (v, i, self.frame)); (v, i)
+                    };
+                (g.bind_buffer)(0x8892, vb); (g.bind_buffer)(0x8893, ib);
+                if !cached { (g.buffer_data)(0x8892, vlen, b.vertices.as_ptr() as *const c_void, 0x88E0) }
                 let (st, o) = (VERTEX_LAYOUT.0 as i32, VERTEX_LAYOUT.1);
                 (g.attrib_ptr)(0, 3, 0x1406, 0, st, o[0] as *const c_void);   // FLOAT
                 (g.attrib_ptr)(1, 2, 0x1403, 0, st, o[1] as *const c_void);   // UNSIGNED_SHORT (1/16 texel)
                 (g.attrib_ptr)(2, 4, 0x1401, 1, st, o[2] as *const c_void);   // UNSIGNED_BYTE normalizado
                 (g.attrib_ptr)(3, 1, 0x1403, 0, st, o[3] as *const c_void);
-                let n = b.indices.len() / 3 * 3;
-                if b.vertices.len() <= 65535 {   // índices u16 (GLES2 puro não garante u32)
-                    self.idx.clear(); self.idx.extend(b.indices[..n].iter().map(|&i| i as u16));
-                    (g.buffer_data)(0x8893, (n * 2) as isize, self.idx.as_ptr() as *const c_void, 0x88E0);
-                    (g.draw_elements)(4, n as i32, 0x1403, std::ptr::null());
-                } else if self.u32_idx {
-                    (g.buffer_data)(0x8893, (n * 4) as isize, b.indices.as_ptr() as *const c_void, 0x88E0);
-                    (g.draw_elements)(4, n as i32, 0x1405, std::ptr::null());
-                } else { continue }
+                if !cached { up_idx(&mut self.idx, 0x88E0) }
+                (g.draw_elements)(4, n as i32, ty, std::ptr::null());
                 tris += n / 3;
             }
         }

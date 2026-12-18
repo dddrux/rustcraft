@@ -30,17 +30,17 @@ pub fn icon(b: &mut Batch, x: f32, y: f32, s: f32, id: u16, bl: &Blocks) {
     let fb = PAL[(id as usize).min(PAL.len() - 1)];
     let (l, m) = ((1.0, 4.0), (8.0, 8.0));
     for (nm, o, eu, ev, k) in [(top, l, (7.0, -4.0), (7.0, 4.0), 1.0), (side, l, (7.0, 4.0), (0.0, 8.0), 0.8), (side, m, (7.0, -4.0), (0.0, 8.0), 0.65)] {
-        let tex = atlas::base(nm);
+        let (tile, px) = (atlas::tile(nm, 0) as usize, atlas::pixels());
         let p = |u: f32, v: f32| (x + (o.0 + eu.0 * u + ev.0 * v) * s, y + (o.1 + eu.1 * u + ev.1 * v) * s);
         const N: usize = 8;
         for j in 0..N { for i in 0..N {
-            let c = match &tex {
-                Some(t) => {
+            let c = match tile {
+                0 => shade(fb, k),
+                tl => {
                     let (mut r, mut g, mut bl_) = (0u32, 0u32, 0u32);
-                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] { let c = t[(j * 2 + dy) * 16 + i * 2 + dx]; r += (c >> 16) & 255; g += (c >> 8) & 255; bl_ += c & 255 }
+                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] { let c = px[(tl - 1) * atlas::STRIDE + (j * 2 + dy) * 16 + i * 2 + dx]; r += (c >> 16) & 255; g += (c >> 8) & 255; bl_ += c & 255 }
                     shade(r / 4 << 24 | g / 4 << 16 | bl_ / 4 << 8 | 255, k)
                 }
-                None => shade(fb, k),
             };
             let (u0, u1, v0, v1) = (i as f32 / N as f32, (i + 1) as f32 / N as f32, j as f32 / N as f32, (j + 1) as f32 / N as f32);
             pq(b, [p(u0, v0), p(u1, v0), p(u1, v1), p(u0, v1)], c);
@@ -53,7 +53,7 @@ fn bar(w: u32, h: u32) -> (f32, f32, f32) { let s = (h / 240).max(1) as f32; (s,
 
 /// HUD em pixels: mira + hotbar no estilo vanilla (slots 20x20 em relevo, seletor 24x24, blocos em 3D).
 pub fn hud(w: u32, h: u32, sel: usize, items: &[u16; 9], bl: &Blocks) -> Batch {
-    let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![] };
+    let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let (s, x0, y0) = bar(w, h);
     let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
     quad(&mut b, cx - 4.0 * s, cy - s / 2.0, cx + 4.0 * s, cy + s / 2.0, 0xFFFFFFC0);   // mira: horizontal
@@ -94,7 +94,7 @@ pub(crate) fn glyph(c: char) -> [u8; 7] {
 
 /// Tela de debug (F3): linhas de texto no canto superior esquerdo, com sombra.
 pub fn debug(h: u32, lines: &[String]) -> Batch {
-    let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![] };
+    let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let s = (h / 240).max(1) as f32;
     for (n, l) in lines.iter().enumerate() { put_text(&mut b, 2.0 * s, (2.0 + n as f32 * 10.0) * s, s, l, 0xFFFFFFFF) }
     b
@@ -105,7 +105,7 @@ pub fn put_text(b: &mut Batch, x: f32, y: f32, s: f32, t: &str, col: u32) { crat
 
 /// Números das pilhas da hotbar (>1).
 pub fn counts(w: u32, h: u32, n: &[u8; 9]) -> Batch {
-    let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![] };
+    let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let s = (h / 240).max(1) as f32;
     let (_, x0, y0) = bar(w, h);
     for (i, &k) in n.iter().enumerate() { if k > 1 { let t = k.to_string(); put_text(&mut b, x0 + s * (3.0 + 20.0 * i as f32 + 17.0 - crate::font::width(&t) - 1.0), y0 + 11.0 * s, s, &t, 0xFFFFFFFF) } }

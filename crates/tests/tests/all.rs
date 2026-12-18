@@ -33,11 +33,11 @@ use std::path::Path;
     use rc_gfx::*;
     let mut g = create(64, 48, None);
     let mut l = DrawList::default();
-    l.batches.push(Batch { pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![0, 1, 2, 2, 3, 0] });
+    l.batches.push(Batch { pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![0, 1, 2, 2, 3, 0], id: 0 });
     assert_eq!(g.render(&l), 2); g.resize(32, 32); assert_eq!(g.render(&DrawList::default()), 0);
     // raster: quad de UI 100% opaco pinta só o seu retângulo; meio-transparente mistura com o céu.
     let quad = |rgba: u32| { let v = |x, y| Vertex { pos: [x, y, 0.0], uv: [0, 0], rgba, tile: 0 };
-        Batch { pipeline: Pipeline::Ui, vertices: vec![v(4., 4.), v(12., 4.), v(12., 12.), v(4., 12.)], indices: vec![0, 1, 2, 0, 2, 3] } };
+        Batch { pipeline: Pipeline::Ui, vertices: vec![v(4., 4.), v(12., 4.), v(12., 12.), v(4., 12.)], indices: vec![0, 1, 2, 0, 2, 3], id: 0 } };
     for (c, dentro, fora) in [(0xFF0000FF, 0xFFFF0000, 0xFF78A7FF), (0x000000FF, 0xFF000000, 0xFF78A7FF), (0x00000080, 0xFF3C537F, 0xFF78A7FF)] {
         let mut g = create(16, 16, None); let mut l = DrawList::default(); l.batches.push(quad(c)); g.render(&l);
         let fb = g.framebuffer().unwrap().2; assert_eq!((fb[8 * 16 + 8], fb[0]), (dentro, fora), "{c:#x}");
@@ -181,7 +181,7 @@ use std::path::Path;
     for idx in [[0, 1, 2, 0, 2, 3], [0, 2, 1, 0, 3, 2]] {   // um dos dois enrolamentos é a face da frente
         let mut g = create(16, 16, None);
         let mut l = DrawList { view_proj: [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]], hand_proj: Default::default(), batches: vec![] };
-        l.batches.push(Batch { pipeline: Pipeline::Opaque, vertices: vec![v(-1., -1., 0, 256), v(1., -1., 256, 256), v(1., 1., 256, 0), v(-1., 1., 0, 0)], indices: idx.to_vec() });
+        l.batches.push(Batch { pipeline: Pipeline::Opaque, vertices: vec![v(-1., -1., 0, 256), v(1., -1., 256, 256), v(1., 1., 256, 0), v(-1., 1., 0, 0)], indices: idx.to_vec(), id: 0 });
         g.render(&l);
         let fb = g.framebuffer().unwrap().2;
         let k = atlas::LEVELS[2];
@@ -250,7 +250,7 @@ use std::path::Path;
 #[test] fn mao_na_frente() {
     use rc_gfx::*;
     let v = |x: f32, y: f32, z: f32, c: u32| Vertex { pos: [x, y, z], uv: [0, 0], rgba: c, tile: 0 };
-    let quad = |p: Pipeline, z: f32, c: u32| Batch { pipeline: p, vertices: vec![v(-5., -5., z, c), v(5., -5., z, c), v(5., 5., z, c), v(-5., 5., z, c)], indices: vec![0, 1, 2, 0, 2, 3] };
+    let quad = |p: Pipeline, z: f32, c: u32| Batch { pipeline: p, vertices: vec![v(-5., -5., z, c), v(5., -5., z, c), v(5., 5., z, c), v(-5., 5., z, c)], indices: vec![0, 1, 2, 0, 2, 3], id: 0 };
     // câmera na origem olhando +z, projeção simples: x/y/w = z, z_ndc = (z - 0.05) / z
     let vp = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., -0.05], [0., 0., 1., 0.]];
     let mut g = create(16, 16, None);
@@ -438,7 +438,7 @@ use std::path::Path;
 /// game/font: fonte proporcional com minúsculas e acentos; letras estreitas ocupam menos que largas e todo lote é válido.
 #[test] fn fonte_proporcional() {
     use rc_game::hud::put_text;
-    let mk = |t: &str| { let mut b = rc_gfx::Batch { pipeline: rc_gfx::Pipeline::Ui, vertices: vec![], indices: vec![] }; put_text(&mut b, 0.0, 0.0, 1.0, t, 0xFFFFFFFF); b };
+    let mk = |t: &str| { let mut b = rc_gfx::Batch { pipeline: rc_gfx::Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 }; put_text(&mut b, 0.0, 0.0, 1.0, t, 0xFFFFFFFF); b };
     let (a, mx) = (mk("a"), |b: &rc_gfx::Batch| b.vertices.iter().map(|v| v.pos[0] as i32).max().unwrap_or(0));
     assert!(a.indices.len() > 0 && mk("a").vertices.len() != mk("A").vertices.len());
     assert!(mx(&mk("iiii")) < mx(&mk("mmmm")) && mx(&mk("11x")) == mx(&mk("88x")));   // dígitos fixos, letras proporcionais

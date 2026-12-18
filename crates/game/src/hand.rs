@@ -27,7 +27,7 @@ const SKIN: u32 = 0xC69470FF; const SHIRT: u32 = 0x1FA3A3FF;
 
 /// `s` = animação interpolada; `item` = id do bloco na mão (0 = mão vazia).
 pub fn hand(p: &Player, s: &Snap, item: u16, bl: &Blocks) -> Batch {
-    let mut b = Batch { pipeline: Pipeline::Hand, vertices: vec![], indices: vec![] };
+    let mut b = Batch { pipeline: Pipeline::Hand, vertices: vec![], indices: vec![], id: 0 };
     let (eye, [r, u, f]) = (p.eye(), Player::basis(p.yaw, p.pitch));
     let to_world = |v: V3| -> V3 { std::array::from_fn(|i| eye[i] + v[0] * r[i] + v[1] * u[i] - v[2] * f[i]) };
     // balanço ao andar + atraso do braço em relação à câmera
