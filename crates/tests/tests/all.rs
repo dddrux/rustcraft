@@ -96,7 +96,7 @@ use std::path::Path;
     assert!(p.place(&mut w)); assert_eq!(w.get(BlockPos::new(0, 3, 0)), STONE);
     assert!(b.get(BEDROCK).hardness < 0.0);
     for (d, s) in [(1, 8), (-1, 1)] { p.hotbar.select(0); p.hotbar.scroll(d); assert_eq!(p.hotbar.sel, s % 9); }
-    let hb = hud(854, 480, 2, &p.hotbar.slots);
+    let hb = hud(854, 480, 2, &p.hotbar.slots, &b);
     assert!(hb.indices.len() / 3 > 20 && hb.indices.iter().all(|&i| (i as usize) < hb.vertices.len()));
     for t in ["stone", "dirt", "grass_top", "cobblestone", "planks_oak", "bedrock"] {
         let png = std::fs::read(format!("{}/../../assets/minecraft/textures/blocks/{t}.png", env!("CARGO_MANIFEST_DIR"))).unwrap();
@@ -399,7 +399,7 @@ use std::path::Path;
     let (sw, sh) = (854u32, 480u32);
     for i in 0..N { let (x, y) = slot_xy(i); let s = scale(sh); let (ox, oy) = ((sw as f32 - 176.0 * s) / 2.0, (sh as f32 - 166.0 * s) / 2.0);
         assert_eq!(slot_at(sw, sh, ox + (x as f32 + 9.0) * s, oy + (y as f32 + 9.0) * s), Some(i), "slot {i}"); }
-    let g = gui(sw, sh, &Inventory::default(), (400.0, 240.0));
+    let g = gui(sw, sh, &Inventory::default(), (400.0, 240.0), &vanilla());
     assert!(g.indices.len() > 300 && g.indices.iter().all(|&i| (i as usize) < g.vertices.len()));
 }
 

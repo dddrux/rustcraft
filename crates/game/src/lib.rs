@@ -213,10 +213,10 @@ impl Game {
         let nworld = bs.len();
         if self.view == 0 { bs.push(hand::hand(&self.player, &an, self.anim.shown, &self.blocks)) }
         else { bs.push(model::player_with(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks)) }
-        bs.push(hud::hud(self.size.0, self.size.1, self.player.hotbar.sel, &self.player.hotbar.slots));
+        bs.push(hud::hud(self.size.0, self.size.1, self.player.hotbar.sel, &self.player.hotbar.slots, &self.blocks));
         bs.push(hud::counts(self.size.0, self.size.1, &self.player.hotbar.counts()));
         let st = rc_core::settings::get();
-        if self.inv_open { bs.push(inv::gui(self.size.0, self.size.1, &self.player.hotbar.inv, self.cur)) }
+        if self.inv_open { bs.push(inv::gui(self.size.0, self.size.1, &self.player.hotbar.inv, self.cur, &self.blocks)) }
         if self.menu != 0 { bs.push(menu::draw(self.menu, &st, self.size.0, self.size.1, self.cur)) }
         if self.debug {
             let (p, c) = (self.player.pos, self.player.pos.map(|v| (v / 16.0).floor() as i32));

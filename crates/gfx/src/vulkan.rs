@@ -122,7 +122,7 @@ fn cs(s: &str) -> CString { CString::new(s).unwrap() }
 struct Frame { cmd: H, fence: N, avail: N }
 
 pub struct Vk {
-    lib: usize, i: I, d: D, inst: H, pd: H, dev: H, q: H, qf: u32, surf: N, mp: MemProps, fmt: u32, dfmt: u32, mode: u32,
+    lib: usize, i: I, d: D, inst: H, pd: H, dev: H, q: H, surf: N, mp: MemProps, fmt: u32, dfmt: u32, mode: u32,
     ext: (u32, u32), want: (u32, u32), dirty: bool, sc: N, imgs: Vec<N>, views: Vec<N>, fbs: Vec<N>, done: Vec<N>, rp: N, depth: [N; 3],
     pool: N, fr: Vec<Frame>, arena: Vec<Arena>, dsl: N, dpool: N, set: N, lay: N, pipes: [N; 3], sampler: N, tex: [N; 3], cur: usize, capture: bool, cap: (N, N, *mut u8), pub info: String,
 }
@@ -176,7 +176,7 @@ impl Vk {
         // RC_VSYNC=1 -> FIFO; senão (FPS livre, como o GL) IMMEDIATE > MAILBOX > FIFO
         let vs = rc_core::settings::get().vsync;
         let mode = if vs { 2 } else if has(0) { 0 } else if has(1) { 1 } else { 2 };
-        let mut v = Vk { lib, i, d, inst, pd, dev, q, qf, surf, mp, fmt, dfmt, mode, ext: (0, 0), want: (w, h), dirty: false, sc: 0, imgs: vec![], views: vec![], fbs: vec![], done: vec![],
+        let mut v = Vk { lib, i, d, inst, pd, dev, q, surf, mp, fmt, dfmt, mode, ext: (0, 0), want: (w, h), dirty: false, sc: 0, imgs: vec![], views: vec![], fbs: vec![], done: vec![],
             rp: 0, depth: [0; 3], pool: 0, fr: vec![], arena: vec![], dsl: 0, dpool: 0, set: 0, lay: 0, pipes: [0; 3], sampler: 0, tex: [0; 3], cur: 0, capture: false, cap: (0, 0, std::ptr::null_mut()), info: format!("{info} | Vulkan") };
         v.make_pass()?; v.make_swap()?;
         let pi = PoolInfo { st: 39, next: std::ptr::null(), flags: 2, family: qf }; chk((v.d.create_pool)(dev, &pi, std::ptr::null(), &mut v.pool), "pool")?;

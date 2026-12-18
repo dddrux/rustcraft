@@ -1,4 +1,6 @@
-use rc_gfx::{Batch, Pipeline, Vertex};
+use crate::mesh::shade;
+use rc_gfx::{atlas, Batch, Pipeline, Vertex};
+use rc_world::Blocks;
 
 pub(crate) fn quad(b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32, c: u32) {
     let i = b.vertices.len() as u32;
@@ -9,27 +11,66 @@ pub(crate) fn quad(b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32, c: u32) {
 /// Cor provisória por id de bloco (RGBA) até existir atlas de texturas.
 pub const PAL: [u32; 16] = [0, 0x808080FF, 0x5D9C3CFF, 0x866043FF, 0x7A7A7AFF, 0x9C7F4EFF, 0x333333FF, 0xDBCB8EFF, 0x7F7B77FF, 0x5A4421FF, 0x377F1FFF, 0xA84F3BFF, 0x3A3A3AFF, 0xC49A7CFF, 0xE6C93AFF, 0x3CC8D4FF];
 
-/// HUD em pixels: mira + hotbar (182x22 como no vanilla, escala inteira).
-pub fn hud(w: u32, h: u32, sel: usize, items: &[u16; 9]) -> Batch {
+/// Quadrilátero qualquer (paralelogramo do cubo isométrico), cor RGBA.
+fn pq(b: &mut Batch, p: [(f32, f32); 4], c: u32) {
+    let i = b.vertices.len() as u32;
+    for (x, y) in p { b.vertices.push(Vertex { pos: [x, y, 0.0], uv: [0, 0], rgba: c, tile: 0 }) }
+    b.indices.extend([i, i + 1, i + 2, i, i + 2, i + 3]);
+}
+fn ring(b: &mut Batch, x: f32, y: f32, w: f32, h: f32, t: f32, c: u32) {
+    for (a, d, e, f) in [(x, y, x + w, y + t), (x, y + h - t, x + w, y + h), (x, y + t, x + t, y + h - t), (x + w - t, y + t, x + w, y + h - t)] { quad(b, a, d, e, f, c) }
+}
+
+/// Ícone de bloco 3D (cubo isométrico como no vanilla): topo, lado esquerdo e direito com a textura do atlas
+/// (8x8 amostras por face) e brilho 1.0 / 0.8 / 0.65. `(x, y)` = canto da área 16x16 (em pixels), `s` = escala.
+pub fn icon(b: &mut Batch, x: f32, y: f32, s: f32, id: u16, bl: &Blocks) {
+    if id == 0 { return }
+    let name = bl.get(id).tex;
+    let (top, side) = match name { "grass_top" => ("grass_top", "grass_side"), "log_oak" => ("log_oak_top", "log_oak"), n => (n, n) };
+    let fb = PAL[(id as usize).min(PAL.len() - 1)];
+    let (l, m) = ((1.0, 5.0), (8.0, 8.5));
+    for (nm, o, eu, ev, k) in [(top, l, (7.0, -3.5), (7.0, 3.5), 1.0), (side, l, (7.0, 3.5), (0.0, 7.0), 0.8), (side, m, (7.0, -3.5), (0.0, 7.0), 0.65)] {
+        let tex = atlas::base(nm);
+        let p = |u: f32, v: f32| (x + (o.0 + eu.0 * u + ev.0 * v) * s, y + (o.1 + eu.1 * u + ev.1 * v) * s);
+        const N: usize = 8;
+        for j in 0..N { for i in 0..N {
+            let c = match &tex {
+                Some(t) => {
+                    let (mut r, mut g, mut bl_) = (0u32, 0u32, 0u32);
+                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] { let c = t[(j * 2 + dy) * 16 + i * 2 + dx]; r += (c >> 16) & 255; g += (c >> 8) & 255; bl_ += c & 255 }
+                    shade(r / 4 << 24 | g / 4 << 16 | bl_ / 4 << 8 | 255, k)
+                }
+                None => shade(fb, k),
+            };
+            let (u0, u1, v0, v1) = (i as f32 / N as f32, (i + 1) as f32 / N as f32, j as f32 / N as f32, (j + 1) as f32 / N as f32);
+            pq(b, [p(u0, v0), p(u1, v0), p(u1, v1), p(u0, v1)], c);
+        } }
+    }
+}
+
+/// Origem da hotbar vanilla (182x22, colada embaixo): (escala, x0, y0).
+fn bar(w: u32, h: u32) -> (f32, f32, f32) { let s = (h / 240).max(1) as f32; (s, w as f32 / 2.0 - 91.0 * s, h as f32 - 22.0 * s) }
+
+/// HUD em pixels: mira + hotbar no estilo vanilla (slots 20x20 em relevo, seletor 24x24, blocos em 3D).
+pub fn hud(w: u32, h: u32, sel: usize, items: &[u16; 9], bl: &Blocks) -> Batch {
     let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![] };
-    let s = (h / 240).max(1) as f32;
+    let (s, x0, y0) = bar(w, h);
     let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
     quad(&mut b, cx - 4.0 * s, cy - s / 2.0, cx + 4.0 * s, cy + s / 2.0, 0xFFFFFFC0);   // mira: horizontal
     quad(&mut b, cx - s / 2.0, cy - 4.0 * s, cx + s / 2.0, cy + 4.0 * s, 0xFFFFFFC0);   // mira: vertical
-    let (x0, y1) = (cx - 91.0 * s, h as f32 - s);
-    let y0 = y1 - 22.0 * s;
-    quad(&mut b, x0, y0, x0 + 182.0 * s, y1, 0x000000A0);
-    for (i, &id) in items.iter().enumerate() {
-        let sx = x0 + s * (3.0 + 20.0 * i as f32);
-        quad(&mut b, sx, y0 + 3.0 * s, sx + 16.0 * s, y0 + 19.0 * s, 0x8B8B8B60);
-        if id != 0 { quad(&mut b, sx + 2.0 * s, y0 + 5.0 * s, sx + 14.0 * s, y0 + 17.0 * s, PAL[(id as usize).min(PAL.len() - 1)]) }
-        if i == sel { // moldura branca de 4 lados
-            let (a, c, t) = (sx - 2.0 * s, sx + 18.0 * s, s);
-            for (x0, y0, x1, y1) in [(a, y0 + s, c, y0 + s + t), (a, y1 - s - t, c, y1 - s), (a, y0 + s, a + t, y1 - s), (c - t, y0 + s, c, y1 - s)] {
-                quad(&mut b, x0, y0, x1, y1, 0xFFFFFFFF)
-            }
-        }
+    quad(&mut b, x0, y0, x0 + 182.0 * s, y0 + 22.0 * s, 0x000000FF);                       // contorno preto
+    quad(&mut b, x0 + s, y0 + s, x0 + 181.0 * s, y0 + 21.0 * s, 0x555555FF);               // moldura
+    for i in 0..9 {
+        let (sx, sy) = (x0 + s * (1.0 + 20.0 * i as f32), y0 + s);
+        quad(&mut b, sx, sy, sx + 20.0 * s, sy + 20.0 * s, 0x373737FF);                    // sombra (cima/esquerda)
+        quad(&mut b, sx + s, sy + s, sx + 20.0 * s, sy + 20.0 * s, 0xFFFFFFFF);            // luz (baixo/direita)
+        quad(&mut b, sx + s, sy + s, sx + 19.0 * s, sy + 19.0 * s, 0x8B8B8BFF);            // fundo do slot
     }
+    let (a, c) = (x0 + s * (20.0 * sel as f32 - 1.0), y0 - s);   // seletor 24x24: preto / branco 2 px / preto
+    ring(&mut b, a, c, 24.0 * s, 24.0 * s, s, 0x000000FF);
+    ring(&mut b, a + s, c + s, 22.0 * s, 22.0 * s, 2.0 * s, 0xFFFFFFFF);
+    ring(&mut b, a + 3.0 * s, c + 3.0 * s, 18.0 * s, 18.0 * s, s, 0x000000FF);
+    for (i, &id) in items.iter().enumerate() { icon(&mut b, x0 + s * (3.0 + 20.0 * i as f32), y0 + 3.0 * s, s, id, bl) }
     b
 }
 
@@ -66,7 +107,7 @@ pub fn put_text(b: &mut Batch, x: f32, y: f32, s: f32, t: &str, col: u32) { crat
 pub fn counts(w: u32, h: u32, n: &[u8; 9]) -> Batch {
     let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![] };
     let s = (h / 240).max(1) as f32;
-    let (x0, y0) = (w as f32 / 2.0 - 91.0 * s, h as f32 - s - 22.0 * s);
+    let (_, x0, y0) = bar(w, h);
     for (i, &k) in n.iter().enumerate() { if k > 1 { let t = k.to_string(); put_text(&mut b, x0 + s * (3.0 + 20.0 * i as f32 + 17.0 - crate::font::width(&t) - 1.0), y0 + 11.0 * s, s, &t, 0xFFFFFFFF) } }
     b
 }

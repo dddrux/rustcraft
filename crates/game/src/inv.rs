@@ -115,7 +115,7 @@ impl Inventory {
 }
 
 // ---------- GUI (layout 176x166 do vanilla, escala inteira) ----------
-use crate::hud::{put_text, quad, PAL};
+use crate::hud::{put_text, quad};
 use rc_gfx::{Batch, Pipeline};
 
 /// Canto (x, y) da caixa 18x18 de cada slot no painel de 176x166 (o item vanilla fica 1 px dentro).
@@ -136,13 +136,13 @@ pub fn slot_at(w: u32, h: u32, x: f32, y: f32) -> Option<usize> {
     let (s, (ox, oy)) = (scale(h), origin(w, h));
     (0..N).find(|&i| { let (sx, sy) = slot_xy(i); let (a, b) = (ox + sx as f32 * s, oy + sy as f32 * s); x >= a && x < a + 18.0 * s && y >= b && y < b + 18.0 * s })
 }
-fn item(b: &mut Batch, x: f32, y: f32, s: f32, st: Stack) {
+fn item(b: &mut Batch, x: f32, y: f32, s: f32, st: Stack, bl: &rc_world::Blocks) {
     if st.is_empty() { return }
-    quad(b, x + s, y + s, x + 17.0 * s, y + 17.0 * s, PAL[(st.id as usize).min(PAL.len() - 1)]);
+    crate::hud::icon(b, x + s, y + s, s, st.id, bl);
     if st.n > 1 { let t = st.n.to_string(); put_text(b, x + (17.0 - crate::font::width(&t) - 1.0) * s, y + 9.0 * s, s, &t, 0xFFFFFFFF) }
 }
 /// Tela do inventário: escurece o mundo, painel, slots, itens, destaque e item do cursor.
-pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32)) -> Batch {
+pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Blocks) -> Batch {
     let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![] };
     let (s, (ox, oy)) = (scale(h), origin(w, h));
     quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x00000090);
@@ -159,9 +159,9 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32)) -> Batch {
     r(&mut b, 133.0, 31.0, 146.0, 35.0, 0x8B8B8BFF); for (a, y0, y1) in [(146.0, 27.0, 39.0), (148.0, 29.0, 37.0), (150.0, 31.0, 35.0)] { r(&mut b, a, y0, a + 2.0, y1, 0x8B8B8BFF) }   // seta da receita
     for i in 0..N { let (x, y) = slot_xy(i); inset(&mut b, x as f32, y as f32, x as f32 + 18.0, y as f32 + 18.0) }
     crate::font::draw_ex(&mut b, ox + 97.0 * s, oy + 8.0 * s, s, "Crafting", 0x404040FF, false);
-    for i in 0..N { let (x, y) = slot_xy(i); item(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, inv.s[i]) }
+    for i in 0..N { let (x, y) = slot_xy(i); item(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, inv.s[i], bl) }
     if let Some(i) = slot_at(w, h, cur.0, cur.1) { let (x, y) = slot_xy(i); r(&mut b, x as f32 + 1.0, y as f32 + 1.0, x as f32 + 17.0, y as f32 + 17.0, 0xFFFFFF80) }
-    item(&mut b, cur.0 - 9.0 * s, cur.1 - 9.0 * s, s, inv.cursor);
+    item(&mut b, cur.0 - 9.0 * s, cur.1 - 9.0 * s, s, inv.cursor, bl);
     quad(&mut b, cur.0 - 3.0 * s, cur.1 - s / 2.0, cur.0 + 3.0 * s, cur.1 + s / 2.0, 0xFFFFFFFF); quad(&mut b, cur.0 - s / 2.0, cur.1 - 3.0 * s, cur.0 + s / 2.0, cur.1 + 3.0 * s, 0xFFFFFFFF);
     b
 }

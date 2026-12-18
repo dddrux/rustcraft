@@ -110,7 +110,7 @@ fn tri(color: &mut [u32], depth: &mut [f32], w: i32, ylo: i32, yhi: i32, t: &T, 
             else if f < -1e-4 { lo = 1; hi = 0 }
         }
         let (g0, g1) = (f0, f1); f0 += dy0; f1 += dy1;
-        let (f0, f1, f2) = (g0, g1, 1.0 - g0 - g1);
+        let (f0, f1) = (g0, g1);
         let row = ((y - ylo) * w + xmin) as usize;
         if textured && lo <= hi {   // perspectiva exata a cada 16 px (interpolação linear dentro do trecho) + mipmap pelo tamanho do texel na tela
             let (dz, z0) = (k0 * (a.2 - c.2) + k1 * (b.2 - c.2), c.2 + f0 * (a.2 - c.2) + f1 * (b.2 - c.2));
