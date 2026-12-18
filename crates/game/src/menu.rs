@@ -1,55 +1,95 @@
-//! Menu de pausa (ESC) e Options: botões com o visual do vanilla. Esquerdo/direito altera a opção; grava em `options.txt`.
+//! Menus no estilo vanilla 1.12: pausa (ESC), Options, Video (gráficos) e Controls. Só há botões do que existe no jogo;
+//! o resto do layout vanilla (Advancements, Statistics, Skin, Music…) fica como espaço vazio.
+//! Botão esq/dir altera a opção; sliders arrastam; tudo grava em `options.txt`.
 use crate::hud::{put_text, quad};
 use rc_core::settings::{Gfx, Settings};
 use rc_gfx::{Batch, Pipeline};
 
-pub const PAUSE: u8 = 1; pub const OPTIONS: u8 = 2; pub const DONE: usize = 99;
-pub struct Btn { pub id: usize, pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub label: String }
+pub const PAUSE: u8 = 1; pub const OPTIONS: u8 = 2; pub const GRAPHICS: u8 = 3; pub const CONTROLS: u8 = 4;
+pub const DONE: usize = 99; pub const GFX: usize = 20; pub const CTRL: usize = 21;
+/// Sliders (ids de `Settings::step`): distância, FOV, sensibilidade.
+pub fn slider(id: usize) -> bool { id < 3 }
+/// `frac` = Some(0..1) nos sliders.
+pub struct Btn { pub id: usize, pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub label: String, pub frac: Option<f32> }
 
 pub fn scale(h: u32) -> f32 { (h / 240).max(1) as f32 }
-/// Texto do botão `i` de Options (`*` = vale após reiniciar).
+/// Texto do botão `i` (`*` = vale após reiniciar).
 pub fn label(i: usize, s: &Settings) -> String {
     let on = |b: bool| if b { "ON" } else { "OFF" };
     match i {
-        0 => format!("Render Dist: {}", s.view), 1 => format!("FOV: {}", s.fov), 2 => format!("Mouse Sens: {}%", s.sens),
+        0 => format!("Render Distance: {}", s.view), 1 => if s.fov == 70 { "FOV: Normal".into() } else { format!("FOV: {}", s.fov) }, 2 => format!("Mouse Sens: {}%", s.sens),
         3 => if s.fps == 0 { "Max FPS: Unlimited".into() } else { format!("Max FPS: {}", s.fps) },
         4 => format!("Fullscreen: {}", on(s.fullscreen)), 5 => format!("VSync*: {}", on(s.vsync)),
         6 => format!("Graphics*: {}", match s.gfx { Gfx::Auto => "Auto", Gfx::Gl => "OpenGL", Gfx::Soft => "Software", Gfx::Vulkan => "Vulkan" }),
         7 => format!("Render Scale*: {}x", s.scale), 8 => if s.threads == 0 { "CPU Threads*: Auto".into() } else { format!("CPU Threads*: {}", s.threads) },
+        GFX => "Video Settings...".into(), CTRL => "Controls...".into(), DONE => "Done".into(),
         _ => String::new(),
     }
 }
-/// Botões da tela `menu` (em pixels, centralizados; grade lógica de 320x240 × escala).
+fn frac(i: usize, s: &Settings) -> Option<f32> {
+    match i { 0 => Some((s.view as f32 - 2.0) / 14.0), 1 => Some((s.fov as f32 - 50.0) / 60.0), 2 => Some((s.sens as f32 - 25.0) / 175.0), _ => None }
+}
+/// Move o slider `i` para a fração `f` (0..1), com os mesmos passos de `Settings::step`.
+pub fn slide(i: usize, s: &mut Settings, f: f32) {
+    let f = f.clamp(0.0, 1.0);
+    match i { 0 => s.view = 2 + (f * 14.0).round() as u8, 1 => s.fov = 50 + 5 * (f * 12.0).round() as u8, 2 => s.sens = 25 + 25 * (f * 7.0).round() as u8, _ => {} }
+}
+/// Botões da tela `menu` (pixels, centralizados; grade lógica 320x240 × escala). Posições seguem o vanilla; slots sem função não existem.
 pub fn buttons(menu: u8, st: &Settings, w: u32, h: u32) -> Vec<Btn> {
     let (s, cx) = (scale(h), w as f32 / 2.0);
     let (ox, oy) = (cx - 160.0 * s, (h as f32 - 240.0 * s) / 2.0);
-    let b = |id, x: f32, y: f32, bw: f32, label: String| Btn { id, x: ox + x * s, y: oy + y * s, w: bw * s, h: 20.0 * s, label };
-    if menu == PAUSE {
-        ["Back to Game", "Options...", "Release Mouse", "Quit Game"].iter().enumerate().map(|(i, t)| b(i, 60.0, 72.0 + 24.0 * i as f32, 200.0, t.to_string())).collect()
-    } else {
-        let mut v: Vec<Btn> = (0..9).map(|i| b(i, 5.0 + 160.0 * (i % 2) as f32, 36.0 + 24.0 * (i / 2) as f32, 150.0, label(i, st))).collect();
-        v.push(b(DONE, 60.0, 190.0, 200.0, "Done".into())); v
+    let b = |id: usize, x: f32, y: f32, bw: f32| Btn { id, x: ox + x * s, y: oy + y * s, w: bw * s, h: 20.0 * s, label: label(id, st), frac: if menu == PAUSE { None } else { frac(id, st) } };
+    let (l, r, done) = (5.0, 165.0, b(DONE, 60.0, 198.0, 200.0));   // colunas largas (150) e "Done"
+    match menu {
+        PAUSE => vec![b(0, 60.0, 72.0, 200.0).named("Back to Game"), b(1, 60.0, 144.0, 98.0).named("Options..."), b(3, 60.0, 168.0, 200.0).named("Quit Game")],
+        OPTIONS => vec![b(1, l, 36.0, 150.0), b(GFX, l, 108.0, 150.0), b(CTRL, r, 108.0, 150.0), done],
+        GRAPHICS => vec![b(0, l, 36.0, 150.0), b(3, r, 36.0, 150.0), b(4, l, 60.0, 150.0), b(5, r, 60.0, 150.0), b(6, l, 84.0, 150.0), b(7, r, 84.0, 150.0), b(8, l, 108.0, 150.0), done],
+        _ => vec![b(2, l, 36.0, 150.0), done],
     }
 }
+impl Btn { fn named(mut self, t: &str) -> Self { self.label = t.into(); self } }
 pub fn hit(menu: u8, st: &Settings, w: u32, h: u32, x: f32, y: f32) -> Option<usize> {
     buttons(menu, st, w, h).iter().find(|b| x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h).map(|b| b.id)
+}
+fn center(b: &mut Batch, w: f32, y: f32, s: f32, t: &str, c: u32) { put_text(b, ((w - 6.0 * s * t.len() as f32) / 2.0).round(), y, s, t, c) }
+/// Fundo de terra escurecida (como o vanilla): base + manchas determinísticas.
+fn dirt(b: &mut Batch, w: u32, h: u32, s: f32) {
+    quad(b, 0.0, 0.0, w as f32, h as f32, 0x30251BFF);
+    let c = 4.0 * s;
+    for j in 0..(h as f32 / c).ceil() as u32 { for i in 0..(w as f32 / c).ceil() as u32 {
+        let n = (i.wrapping_mul(374761393) ^ j.wrapping_mul(668265263)).wrapping_mul(1274126177); let n = n ^ (n >> 15);
+        let col = match n % 5 { 0 => 0x3C2F23FF, 1 => 0x281E16FF, 2 => 0x38291DFF, _ => continue };
+        quad(b, i as f32 * c, j as f32 * c, (i + 1) as f32 * c, (j + 1) as f32 * c, col);
+    } }
+}
+fn button(b: &mut Batch, k: &Btn, hov: bool, s: f32) {
+    let (x1, y1) = (k.x + k.w, k.y + k.h);
+    quad(b, k.x, k.y, x1, y1, 0x000000FF);
+    if let Some(f) = k.frac {   // slider: trilho escuro + cursor em forma de botão
+        quad(b, k.x + s, k.y + s, x1 - s, y1 - s, 0x2B2B2BFF);
+        let hx = k.x + s + f * (k.w - 10.0 * s);
+        let hc = if hov { 0x7D8BC9FF } else { 0x8B8B8BFF };
+        quad(b, hx, k.y + s, hx + 8.0 * s, y1 - s, 0x000000FF); quad(b, hx + s, k.y + 2.0 * s, hx + 7.0 * s, y1 - 2.0 * s, hc);
+        quad(b, hx + s, k.y + 2.0 * s, hx + 7.0 * s, k.y + 3.0 * s, 0xC0C0C0FF);
+    } else {   // botão: preenchimento cinza, luz em cima/esquerda, sombra embaixo/direita
+        quad(b, k.x + s, k.y + s, x1 - s, y1 - s, if hov { 0x7D8BC9FF } else { 0x6F6F6FFF });
+        quad(b, k.x + s, k.y + s, x1 - s, k.y + 2.0 * s, 0xFFFFFF60); quad(b, k.x + s, k.y + s, k.x + 2.0 * s, y1 - s, 0xFFFFFF40);
+        quad(b, k.x + s, y1 - 3.0 * s, x1 - s, y1 - s, 0x00000050); quad(b, x1 - 2.0 * s, k.y + s, x1 - s, y1 - s, 0x00000040);
+    }
+    let col = if hov { 0xFFFFA0FF } else { 0xFFFFFFFF };
+    put_text(b, (k.x + (k.w - 6.0 * s * k.label.len() as f32) / 2.0).round(), (k.y + 6.0 * s).round(), s, &k.label, col);
 }
 pub fn draw(menu: u8, st: &Settings, w: u32, h: u32, cur: (f32, f32)) -> Batch {
     let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![] };
     let s = scale(h);
-    quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x00000080);
+    if menu == PAUSE { for i in 0..8 { let (y0, y1) = (h as f32 * i as f32 / 8.0, h as f32 * (i + 1) as f32 / 8.0); quad(&mut b, 0.0, y0, w as f32, y1, 0x101010A0 + (i as u32 * 2)) } }   // pausa: mundo escurecido
+    else { dirt(&mut b, w, h, s) }
     let hov = hit(menu, st, w, h, cur.0, cur.1);
-    for k in buttons(menu, st, w, h) {
-        let (x1, y1) = (k.x + k.w, k.y + k.h);
-        quad(&mut b, k.x, k.y, x1, y1, 0x000000FF);
-        quad(&mut b, k.x + s, k.y + s, x1 - s, y1 - s, if hov == Some(k.id) { 0x7D8BC9FF } else { 0x6F6F6FFF });
-        quad(&mut b, k.x + s, k.y + s, x1 - s, k.y + 2.0 * s, 0xFFFFFF50);   // brilho no topo
-        put_text(&mut b, k.x + (k.w - 6.0 * s * k.label.len() as f32) / 2.0, k.y + 6.5 * s, s, &k.label, 0xFFFFFFFF);
-    }
-    let (t, y) = if menu == PAUSE { ("GAME MENU", 40.0) } else { ("OPTIONS", 14.0) };
+    for k in buttons(menu, st, w, h) { button(&mut b, &k, hov == Some(k.id), s) }
     let oy = (h as f32 - 240.0 * s) / 2.0;
-    put_text(&mut b, (w as f32 - 6.0 * s * t.len() as f32) / 2.0, oy + y * s, s * 1.5, t, 0xFFFFFFFF);
-    if menu == OPTIONS { let t = "* APPLIES AFTER RESTART"; put_text(&mut b, (w as f32 - 6.0 * s * t.len() as f32) / 2.0, oy + 170.0 * s, s, t, 0xA0A0A0FF) }
+    let (t, y) = match menu { PAUSE => ("Game Menu", 40.0), OPTIONS => ("Options", 15.0), GRAPHICS => ("Video Settings", 15.0), _ => ("Controls", 15.0) };
+    center(&mut b, w as f32, oy + y * s, s, t, 0xFFFFFFFF);
+    if menu == GRAPHICS { center(&mut b, w as f32, oy + 150.0 * s, s, "* applies after restart", 0xA0A0A0FF) }
     quad(&mut b, cur.0 - 3.0 * s, cur.1 - s / 2.0, cur.0 + 3.0 * s, cur.1 + s / 2.0, 0xFFFFFFFF); quad(&mut b, cur.0 - s / 2.0, cur.1 - 3.0 * s, cur.0 + s / 2.0, cur.1 + 3.0 * s, 0xFFFFFFFF);
     b
 }

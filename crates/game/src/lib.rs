@@ -19,7 +19,7 @@ use std::time::Duration;
 
 pub struct Game { pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32,
     pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, fs: bool,
-    gen: rc_world::Gen, mesher: mesher::Mesher, inflight: std::collections::HashSet<ChunkPos>, redo: std::collections::HashSet<ChunkPos> }
+    drag: Option<usize>, gen: rc_world::Gen, mesher: mesher::Mesher, inflight: std::collections::HashSet<ChunkPos>, redo: std::collections::HashSet<ChunkPos> }
 const SEED: u32 = 1337;
 
 impl Game {
@@ -35,7 +35,7 @@ impl Game {
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
         Self { ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false,
-            gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), redo: Default::default() }
+            drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), redo: Default::default() }
     }
     pub fn block_count(&self) -> usize { self.blocks.len() }
 
@@ -80,20 +80,32 @@ impl Game {
         let mut st = rc_core::settings::get();
         match e {
             Event::Quit => return true,
-            Event::MouseMove { dx, dy } => self.cur = ((self.cur.0 + dx).clamp(0.0, self.size.0 as f32), (self.cur.1 + dy).clamp(0.0, self.size.1 as f32)),
+            Event::MouseMove { dx, dy } => { self.cur = ((self.cur.0 + dx).clamp(0.0, self.size.0 as f32), (self.cur.1 + dy).clamp(0.0, self.size.1 as f32)); self.drag_to() }
             Event::Resize { w, h } => self.size = (w, h),
+            Event::Button { down: false, .. } => self.drag = None,
             Event::Button { btn: b @ 0..=1, down: true } => match (self.menu, menu::hit(self.menu, &st, self.size.0, self.size.1, self.cur.0, self.cur.1)) {
                 (menu::PAUSE, Some(0)) => self.menu = 0,
                 (menu::PAUSE, Some(1)) => self.menu = menu::OPTIONS,
-                (menu::PAUSE, Some(2)) => { self.menu = 0; self.acts.1 = true }
                 (menu::PAUSE, Some(3)) => return true,
+                (menu::OPTIONS, Some(menu::GFX)) => self.menu = menu::GRAPHICS,
+                (menu::OPTIONS, Some(menu::CTRL)) => self.menu = menu::CONTROLS,
                 (menu::OPTIONS, Some(menu::DONE)) => self.menu = menu::PAUSE,
-                (menu::OPTIONS, Some(i)) => { st.step(i, if b == 1 { -1 } else { 1 }); rc_core::settings::set(st); self.apply(&st) }
+                (menu::GRAPHICS | menu::CONTROLS, Some(menu::DONE)) => self.menu = menu::OPTIONS,
+                (_, Some(i)) if menu::slider(i) => { self.drag = Some(i); self.drag_to() }
+                (menu::OPTIONS | menu::GRAPHICS | menu::CONTROLS, Some(i)) => { st.step(i, if b == 1 { -1 } else { 1 }); rc_core::settings::set(st); self.apply(&st) }
                 _ => {}
             },
             _ => {}
         }
         false
+    }
+    /// Arrasta o slider pressionado até a posição do cursor.
+    fn drag_to(&mut self) {
+        let Some(i) = self.drag else { return };
+        let (mut st, sc) = (rc_core::settings::get(), menu::scale(self.size.1));
+        let Some(b) = menu::buttons(self.menu, &st, self.size.0, self.size.1).into_iter().find(|b| b.id == i) else { return };
+        let old = st; menu::slide(i, &mut st, (self.cur.0 - b.x - 5.0 * sc) / (b.w - 10.0 * sc));
+        if st != old { rc_core::settings::set(st); self.apply(&st) }
     }
     /// Aplica na hora o que não precisa reiniciar.
     fn apply(&mut self, s: &rc_core::settings::Settings) {
@@ -104,6 +116,7 @@ impl Game {
     pub fn esc(&mut self) {
         match (self.menu, self.inv_open) {
             (menu::OPTIONS, _) => self.menu = menu::PAUSE,
+            (menu::GRAPHICS | menu::CONTROLS, _) => self.menu = menu::OPTIONS,
             (menu::PAUSE, _) => self.menu = 0,
             (_, true) => self.set_inv(false),
             _ => { self.menu = menu::PAUSE; self.attack = false; self.cur = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0) }
