@@ -141,3 +141,21 @@ pub fn grid() -> (usize, usize, Vec<u8>) {
     } } }
     (aw, ah, img)
 }
+
+/// Atlas do GL com mipmaps: o nível `m` (tiles de 16>>m px, `COLS` por linha) fica numa faixa própria à direita do anterior
+/// (deslocamento x = 2·COLS·16·(1-2^-m)). O shader escolhe o nível pela derivada da tela e mistura 2 níveis (NEAREST + trilinear manual,
+/// sem vazar entre tiles). Devolve (largura, altura potência de 2, pixels).
+pub fn grid_mips() -> (usize, usize, Vec<u8>) {
+    let (px, n) = (pixels(), pixels().len() / STRIDE);
+    let (aw, ah) = (COLS * 16, (n.div_ceil(COLS) * 16).next_power_of_two());
+    let w = aw * 2 - aw / 16;
+    let mut img = vec![0u8; w * ah * 4];
+    for m in 0..5usize {
+        let (s, ox) = (16 >> m, aw * 2 - (aw * 2 >> m));
+        for t in 0..n { for y in 0..s { for x in 0..s {
+            let c = px[t * STRIDE + MIP[m] + y * s + x]; let (gx, gy) = (ox + (t % COLS) * s + x, (t / COLS) * s + y);
+            img[(gy * w + gx) * 4..][..4].copy_from_slice(&[(c >> 16) as u8, (c >> 8) as u8, c as u8, (c >> 24) as u8]);
+        } } }
+    }
+    (w, ah, img)
+}

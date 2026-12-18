@@ -45,8 +45,11 @@ pub fn sources(es: bool, ui: bool, atlas: (usize, usize)) -> (String, String) {
               else { "uniform mat4 m;\nvoid main(){ gl_Position = m*vec4(p,1.0);" };
     let v = format!("{head}attribute vec3 p; attribute vec2 uv; attribute vec4 c; attribute float t;\nvarying highp vec2 vuv; varying vec4 vc; varying float vt;\n{pos} vuv = uv/256.0; vc = c.wzyx; vt = t; }}\n");
     let prec = if es { "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n" } else { "" };
-    let f = format!("{head}{prec}uniform sampler2D tex; uniform float tx; uniform float cut;\nvarying highp vec2 vuv; varying vec4 vc; varying float vt;\n\
-        void main(){{ vec4 o = vc;\n  if (tx > 0.5 && vt > 0.5) {{\n    float i = floor(vt + 0.5) - 1.0; float row = floor(i / {cols:.1}); float col = i - row * {cols:.1};\n    vec2 f = clamp(fract(vuv) * 16.0, 0.001, 15.999);\n    o = texture2D(tex, (vec2(col, row) * 16.0 + f) / vec2({w:.1}, {h:.1}));\n    if (cut > 0.5 && o.a < 0.5) discard; }}\n  gl_FragColor = o; }}\n", cols = COLS as f32, w = atlas.0 as f32, h = atlas.1 as f32);
+    let dx = "#ifdef GL_OES_standard_derivatives\n#extension GL_OES_standard_derivatives : enable\n#endif\n";
+    let lod = "#if defined(GL_OES_standard_derivatives) || !defined(GL_ES)\n  vec2 t = vuv * 16.0; float d = max(dot(dFdx(t), dFdx(t)), dot(dFdy(t), dFdy(t))); float l = clamp(0.5 * log2(max(d, 1e-8)) - 0.35, 0.0, 4.0);\n#else\n  float l = 0.0;\n#endif\n";
+    let f = format!("{head}{dx}{prec}uniform sampler2D tex; uniform float tx; uniform float cut;\nvarying highp vec2 vuv; varying vec4 vc; varying float vt;\n\
+        vec4 S(float m, float i){{ float row = floor(i / {cols:.1}); float col = i - row * {cols:.1}; float s = 16.0 / exp2(m);\n  vec2 q = clamp(fract(vuv) * s, 0.001, s - 0.001);\n  return texture2D(tex, (vec2({aw:.1} * 2.0 * (1.0 - exp2(-m)) + col * s, row * s) + q) / vec2({w:.1}, {h:.1})); }}\n\
+        void main(){{ vec4 o = vc;\n{lod}  if (tx > 0.5 && vt > 0.5) {{\n    float i = floor(vt + 0.5) - 1.0; float m0 = floor(l);\n    o = mix(S(m0, i), S(min(m0 + 1.0, 4.0), i), l - m0);\n    if (cut > 0.5 && S(0.0, i).a < 0.5) discard; }}\n  gl_FragColor = o; }}\n", cols = COLS as f32, aw = (COLS * 16) as f32, w = atlas.0 as f32, h = atlas.1 as f32);
     (v, f)
 }
 
@@ -63,7 +66,7 @@ impl Gl {
         let es = ver.starts_with("OpenGL ES");
         let major: u32 = ver.trim_start_matches("OpenGL ES ").chars().next().and_then(|c| c.to_digit(10)).unwrap_or(0);
         if major < 2 { return Err(format!("OpenGL {ver}: precisa de 2.0+ / ES 2.0+")) }
-        let (aw, ah, img) = crate::atlas::grid();
+        let (aw, ah, img) = crate::atlas::grid_mips();
         let mut gl = Gl { w, h, world: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1 }, ui: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1 },
             vbo: 0, ibo: 0, tex: 0, u32_idx: !es || ext.contains("GL_OES_element_index_uint"), idx: vec![], cache: Default::default(), frame: 0, info: format!("{} | {}", s(0x1F01), ver), f };
         unsafe {
