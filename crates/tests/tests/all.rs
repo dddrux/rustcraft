@@ -291,3 +291,13 @@ use std::path::Path;
     for s in [true, false, true] { k[32] = s; p.tick_move(&w, &b, &k) }
     assert!(p.flying, "voo por duplo toque");
 }
+
+/// platform/x11: pedido de tela cheia = SendEvent de 44 bytes (opcode 25, ClientMessage 33, formato 32) com o estado pedido.
+#[cfg(all(unix, not(any(target_os = "android", target_os = "macos", target_os = "ios"))))]
+#[test] fn tela_cheia_x11() {
+    let r = rc_platform::x11::fullscreen_req(0x11, 0x22, 0x33, 0x44, true);
+    assert_eq!((r.len(), r[0], u16::from_le_bytes([r[2], r[3]]), r[12], r[13]), (44, 25, 11, 33, 32));
+    let w = |o: usize| u32::from_le_bytes([r[o], r[o + 1], r[o + 2], r[o + 3]]);
+    assert_eq!([w(4), w(16), w(20), w(24), w(28)], [0x11, 0x22, 0x33, 1, 0x44]);
+    assert_eq!(rc_platform::x11::fullscreen_req(0x11, 0x22, 0x33, 0x44, false)[24], 0);
+}

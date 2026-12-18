@@ -15,7 +15,7 @@ use rc_world::World;
 use std::time::{Duration, Instant};
 
 pub struct Game { pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32,
-    pub anim: Anim, pub view: u8, pending: Vec<ChunkPos>, loaded: bool }
+    pub anim: Anim, pub view: u8, pending: Vec<ChunkPos>, loaded: bool, fs: bool }
 const SEED: u32 = 1337;
 /// Tempo máximo por quadro refazendo malhas (depois da carga inicial): editar blocos nunca trava o quadro.
 const MESH_BUDGET: Duration = Duration::from_millis(3);
@@ -28,7 +28,7 @@ impl Game {
         let mut player = Player::default();
         player.pos = [0.5, World::height(SEED, 0, 0) as f32 + 2.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
-        Self { ticks: 0, blocks, world: World::terrain(4, SEED), player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, anim, view: 0, pending: vec![], loaded: false }
+        Self { ticks: 0, blocks, world: World::terrain(4, SEED), player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, anim, view: 0, pending: vec![], loaded: false, fs: false }
     }
     pub fn block_count(&self) -> usize { self.blocks.len() }
 
@@ -125,13 +125,15 @@ impl Game {
 
     pub fn run(&mut self, p: &mut dyn Platform, gfx: &mut dyn rc_gfx::Backend) {
         self.grab = true; p.grab(true);
+        if std::env::var_os("RC_FULLSCREEN").is_some() { self.fs = true; p.fullscreen(true) }   // começa em tela cheia
         let (mut last, mut acc) = (p.now(), 0.0);
         let cap = std::env::var("RC_FPS").ok().and_then(|v| v.parse::<f64>().ok()).filter(|&c| c > 0.0);   // FPS ilimitado; RC_FPS=N limita
         let mut fr = (p.now(), 0u32);
         'main: loop {
             for e in p.poll() {
                 if let Event::Resize { w, h } = e { if w > 0 && h > 0 { gfx.resize(w, h) } }
-                match e {   // ESC solta o mouse; clique esquerdo captura de novo
+                match e {   // F11 alterna tela cheia; ESC solta o mouse; clique esquerdo captura de novo
+                    Event::Key { code: 122, down: true } => { self.fs = !self.fs; p.fullscreen(self.fs); continue }
                     Event::Key { code: 27, down: true } => { self.grab = !self.grab; p.grab(self.grab); continue }
                     Event::Button { btn: 0, down: true } if !self.grab => { self.grab = true; p.grab(true); continue }
                     _ => {}

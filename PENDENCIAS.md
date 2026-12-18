@@ -1,5 +1,6 @@
 # PENDÊNCIAS (fonte da verdade — atualizar a cada patch; histórico em patches/INDEX.md)
 ## Próximo
+- plataforma: tela cheia (F11, RC_FULLSCREEN=1) feita em X11; Win32 escrita mas não compilada aqui (VIS)
 - patch 2: mundo infinito (chunks por distância + geração sob demanda)
 - patch 3: slotbar no formato 1.12.2 (widgets.png gerado + ícones isométricos dos blocos)
 - game: skin real do Steve (hoje cores por face; precisa de decodificador PNG) e camada de chapéu/manga 2ª camada

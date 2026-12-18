@@ -24,6 +24,8 @@ pub trait Platform {
     fn present(&mut self) {}
     /// Captura o mouse (cursor preso no centro; só deltas). Padrão: no-op.
     fn grab(&mut self, _on: bool) {}
+    /// Liga/desliga tela cheia (F11). Padrão: no-op (Android já é tela cheia). O SO responde com `Event::Resize`.
+    fn fullscreen(&mut self, _on: bool) {}
     /// Leitura de arquivo (no Android cai nos assets do APK).
     fn read(&self, p: &str) -> std::io::Result<Vec<u8>> { std::fs::read(p) }
 }

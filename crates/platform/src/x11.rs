@@ -91,9 +91,15 @@ impl Conn {
     }
 }
 
+/// SendEvent(ClientMessage _NET_WM_STATE) para a janela raiz: o gerenciador de janelas liga/desliga a tela cheia (EWMH). 44 bytes.
+pub fn fullscreen_req(root: u32, win: u32, state: u32, fs: u32, on: bool) -> Vec<u8> {
+    let mut e = vec![33u8, 32, 0, 0]; for v in [win, state, on as u32, fs, 0, 1, 0] { e.extend(v.to_le_bytes()) }
+    let mut r = vec![25u8, 0, 11, 0]; for v in [root, 0x0018_0000u32] { r.extend(v.to_le_bytes()) } r.extend(e); r
+}
+
 pub struct X11 {
     c: Conn, win: u32, gc: u32, depth: u8, msb: bool, max_req: usize,
-    wm_delete: u32, min_kc: u8, keymap: Vec<u32>,
+    wm_delete: u32, root: u32, net: (u32, u32), min_kc: u8, keymap: Vec<u32>,
     grab: bool, xi_major: u8, shm_major: u8, base: u32, seg_ptr: *mut u8, seg_len: usize, retry: bool, warping: u8, t0: Instant, last: Option<(i32, i32)>, size: (u32, u32), pending: Vec<Event>, early: Vec<[u8; 32]>,
 }
 
@@ -130,7 +136,7 @@ impl X11 {
         if mask < 4 { return err("X11: máscara de ids inválida") }
         let (win, gc) = (base | 1, base | 2);
 
-        let mut x = X11 { c, win, gc, depth, msb: order == 1, max_req, wm_delete: 0, min_kc, keymap: vec![],
+        let mut x = X11 { c, win, gc, depth, msb: order == 1, max_req, wm_delete: 0, root, net: (0, 0), min_kc, keymap: vec![],
             grab: false, xi_major: 0, shm_major: 0, base, seg_ptr: std::ptr::null_mut(), seg_len: 0, retry: false, warping: 0, t0: Instant::now(), last: None, size: (w, h), pending: vec![Event::Resize { w, h }], early: vec![] };
 
         // --- janela + GC ---
@@ -152,6 +158,7 @@ impl X11 {
         x.prop(39, 31, 8, title.as_bytes())?;                                        // WM_NAME (STRING)
         let (protocols, delete) = (x.atom("WM_PROTOCOLS")?, x.atom("WM_DELETE_WINDOW")?);
         x.wm_delete = delete;
+        x.net = (x.atom("_NET_WM_STATE")?, x.atom("_NET_WM_STATE_FULLSCREEN")?);
         let (p, d) = (protocols, delete.to_le_bytes()); x.prop(p, 4, 32, &d)?;       // WM_PROTOCOLS = [WM_DELETE_WINDOW]
         let mut b = vec![]; b.extend(win.to_le_bytes()); x.c.req(8, 0, &b)?;         // MapWindow
 
@@ -292,6 +299,10 @@ impl Platform for X11 {
         if self.warping > 0 && self.last == Some(self.center()) { self.warping -= 1 }
         if self.grab && self.xi_major == 0 && self.warping == 0 && self.last != Some(self.center()) { self.warp() }
         out
+    }
+    fn fullscreen(&mut self, on: bool) {
+        let r = fullscreen_req(self.root, self.win, self.net.0, self.net.1, on);
+        let _ = self.c.send(&r); let _ = self.c.s.flush();
     }
     fn grab(&mut self, on: bool) {
         self.grab = on; self.last = None;

@@ -22,6 +22,9 @@ type Hwnd = isize;
     fn DestroyWindow(h: Hwnd) -> i32;
     fn LoadCursorW(inst: isize, name: usize) -> isize;
     fn AdjustWindowRect(r: *mut Rect, style: u32, menu: i32) -> i32;
+    fn SetWindowLongW(h: Hwnd, i: i32, v: i32) -> i32;
+    fn SetWindowPos(h: Hwnd, after: Hwnd, x: i32, y: i32, w: i32, h2: i32, flags: u32) -> i32;
+    fn GetSystemMetrics(i: i32) -> i32;
 }
 #[link(name = "gdi32")] extern "system" {
     fn SetDIBitsToDevice(dc: isize, x: i32, y: i32, w: u32, h: u32, xs: i32, ys: i32, start: u32, lines: u32, bits: *const c_void, bmi: *const BmiHeader, usage: u32) -> i32;
@@ -83,6 +86,10 @@ impl Platform for Win32 {
         unsafe { let mut m: Msg = std::mem::zeroed(); while PeekMessageW(&mut m, 0, 0, 0, 1) != 0 { TranslateMessage(&m); DispatchMessageW(&m); } }
         Q.with(|q| std::mem::take(&mut q.borrow_mut().ev))
     }
+    fn fullscreen(&mut self, on: bool) { unsafe {   // sem borda cobrindo o monitor / volta à janela 854×480
+        if on { SetWindowLongW(self.hwnd, -16, 0x9000_0000u32 as i32); SetWindowPos(self.hwnd, 0, 0, 0, GetSystemMetrics(0), GetSystemMetrics(1), 0x60); }
+        else { let mut r = Rect { l: 0, t: 0, r: 854, b: 480 }; AdjustWindowRect(&mut r, STYLE, 0); SetWindowLongW(self.hwnd, -16, STYLE as i32); SetWindowPos(self.hwnd, 0, 100, 100, r.r - r.l, r.b - r.t, 0x60); }
+    } }
     fn now(&self) -> f64 { self.t0.elapsed().as_secs_f64() }
     fn blit(&mut self, w: u32, h: u32, px: &[u32]) {
         if px.len() < (w * h) as usize || w == 0 { return }
