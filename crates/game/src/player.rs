@@ -56,8 +56,10 @@ impl Player {
     /// Botão direito: coloca o bloco da mão na face atingida (não dentro do próprio corpo).
     pub fn place(&mut self, w: &mut World) -> bool {
         let (Some(h), id) = (self.target(w), self.hotbar.held()) else { return false };
-        let feet = BlockPos::new(self.pos[0].floor() as i32, self.pos[1].floor() as i32, self.pos[2].floor() as i32);
-        let body = h.prev == feet || h.prev == BlockPos::new(feet.x, feet.y + 1, feet.z);
+        let (p, c) = (self.pos, h.prev);
+        let body = p[0] + 0.3 > c.x as f32 + 1e-4 && p[0] - 0.3 < c.x as f32 + 1.0 - 1e-4
+            && p[1] + self.h > c.y as f32 + 1e-4 && p[1] < c.y as f32 + 1.0 - 1e-4
+            && p[2] + 0.3 > c.z as f32 + 1e-4 && p[2] - 0.3 < c.z as f32 + 1.0 - 1e-4;
         if id == AIR || body { return false }
         w.set(h.prev, id); self.hotbar.inv.take_one(self.hotbar.sel); self.hotbar.sync(); true
     }
@@ -138,14 +140,13 @@ impl Player {
             while d[2] != 0.0 && !sup(self, 0.0, d[2]) { dec(&mut d[2]) }
             while d[0] != 0.0 && d[2] != 0.0 && !sup(self, d[0], d[2]) { dec(&mut d[0]); dec(&mut d[2]) }
         }
-        let vy = d[1];
+        let (vy, start) = (d[1], self.pos);
         let by = self.mv(w, bl, 1, d[1]);
-        let after_y = self.pos;
         let (bx, bz) = (self.mv(w, bl, 0, d[0]), self.mv(w, bl, 2, d[2]));
         let (mut hit, mut gr) = ([bx, by, bz], by && vy < 0.0);
         if (bx || bz) && (was || gr) {
-            let (plain, h2) = (self.pos, |p: [f32; 3]| (p[0] - after_y[0]).powi(2) + (p[2] - after_y[2]).powi(2));
-            self.pos = after_y;
+            let (plain, h2) = (self.pos, |p: [f32; 3]| (p[0] - start[0]).powi(2) + (p[2] - start[2]).powi(2));
+            self.pos = start;
             self.mv(w, bl, 1, STEP);
             let (sx, sz) = (self.mv(w, bl, 0, d[0]), self.mv(w, bl, 2, d[2]));
             let down = self.mv(w, bl, 1, -STEP);
