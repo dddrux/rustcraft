@@ -1,5 +1,4 @@
 //! Gera texturas 16x16 procedurais em assets/minecraft/textures/blocks/*.png (PNG sem compressão, sem libs).
-use rc_audio::synth::Noise;
 
 fn crc(d: &[u8]) -> u32 {
     let mut c = !0u32;
@@ -26,14 +25,11 @@ fn png(w: u32, h: u32, rgb: &[u8]) -> Vec<u8> {
     o
 }
 fn main() {
-    // (nome, cor base RGB, variação de ruído)
-    let tex = [("stone", [125, 125, 125], 18), ("dirt", [134, 96, 67], 16), ("grass_top", [93, 156, 60], 14),
-               ("cobblestone", [110, 110, 110], 30), ("planks_oak", [156, 127, 78], 10), ("bedrock", [60, 60, 60], 28)];
+    // pixel-art 16x16 de rc_gfx::atlas (mesma fonte que o jogo usa em tempo de execução)
     std::fs::create_dir_all("assets/minecraft/textures/blocks").unwrap();
-    for (i, (n, c, v)) in tex.iter().enumerate() {
-        let mut r = Noise::new(i as u32 + 7);
-        let px: Vec<u8> = (0..256).flat_map(|_| { let d = (r.next() * *v as f32) as i32; c.map(|x| (x + d).clamp(0, 255) as u8) }).collect();
+    for n in rc_gfx::atlas::NAMES {
+        let px: Vec<u8> = rc_gfx::atlas::base(n).unwrap().iter().flat_map(|c| [(c >> 16) as u8, (c >> 8) as u8, *c as u8]).collect();
         std::fs::write(format!("assets/minecraft/textures/blocks/{n}.png"), png(16, 16, &px)).unwrap();
     }
-    println!("{} texturas geradas", tex.len());
+    println!("{} texturas geradas", rc_gfx::atlas::NAMES.len());
 }

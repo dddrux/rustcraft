@@ -1,16 +1,24 @@
 //! Loop principal: lógica a 20 TPS fixo (acumulador), render desbloqueado.
+pub mod anim;
+pub mod hand;
 pub mod hud;
 pub mod mesh;
+pub mod model;
 pub mod player;
+use anim::Anim;
 use player::Player;
 use rc_core::{ChunkPos, TICK_SECS};
 use rc_gfx::{Batch, DrawList};
 use rc_modapi::{Mod, Registries};
 use rc_platform::{Event, Platform};
 use rc_world::World;
+use std::time::{Duration, Instant};
 
-pub struct Game { pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize }
+pub struct Game { pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32,
+    pub anim: Anim, pub view: u8, pending: Vec<ChunkPos>, loaded: bool }
 const SEED: u32 = 1337;
+/// Tempo máximo por quadro refazendo malhas (depois da carga inicial): editar blocos nunca trava o quadro.
+const MESH_BUDGET: Duration = Duration::from_millis(3);
 
 impl Game {
     /// Entrada instantânea: só 3x3 chunks planos; o resto carrega em background (TODO(patch)).
@@ -18,8 +26,9 @@ impl Game {
         let mut blocks = rc_world::block::vanilla();
         for m in mods { m.init(&mut Registries { blocks: &mut blocks }) }
         let mut player = Player::default();
-        player.pos = [0.5, World::height(SEED, 0, 0) as f32 + 2.0, 0.5];
-        Self { ticks: 0, blocks, world: World::terrain(4, SEED), player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0 }
+        player.pos = [0.5, World::height(SEED, 0, 0) as f32 + 2.0, 0.5]; player.prev = player.pos;
+        let anim = Anim::new(&player);
+        Self { ticks: 0, blocks, world: World::terrain(4, SEED), player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, anim, view: 0, pending: vec![], loaded: false }
     }
     pub fn block_count(&self) -> usize { self.blocks.len() }
 
@@ -28,11 +37,12 @@ impl Game {
         if let Event::Key { code, down } = e { if code < 256 { self.keys[code as usize] = down } }
         match e {
             Event::Quit => return true,
-            Event::Button { btn: 0, down } => self.attack = down,
-            Event::Button { btn: 1, down: true } => { self.player.place(&mut self.world); }
+            Event::Button { btn: 0, down } => { self.attack = down; if down && self.grab { self.anim.punch() } }
+            Event::Button { btn: 1, down: true } => if self.player.place(&mut self.world) { self.anim.punch() },
             Event::Key { code: c @ 49..=57, down: true } => self.player.hotbar.select((c - 49) as usize),
             Event::Key { code: 70, down: true } => self.player.flying = !self.player.flying,
             Event::Key { code: 114, down: true } => self.debug = !self.debug,   // F3
+            Event::Key { code: 116, down: true } => self.view = (self.view + 1) % 3,   // F5: 1ª pessoa / 3ª atrás / 3ª frente
             Event::Scroll(d) => self.player.hotbar.scroll(d),
             Event::MouseMove { dx, dy } => if self.grab { self.player.look(dx, dy) },
             Event::Resize { w, h } => self.size = (w, h),
@@ -40,22 +50,64 @@ impl Game {
         }
         false
     }
-    pub fn tick(&mut self) { self.ticks += 1; self.player.tick_break(&mut self.world, &self.blocks, self.attack); }
+    pub fn tick(&mut self) {
+        self.ticks += 1;
+        self.player.tick_move(&self.world, &self.blocks, &self.keys);
+        let hit = self.attack && self.grab && self.player.target(&self.world).is_some();
+        self.player.tick_break(&mut self.world, &self.blocks, self.attack);
+        self.anim.tick(&self.player, hit);
+    }
+    fn sneaking(&self) -> bool { self.keys[16] && !self.player.flying }
+
+    /// Câmera (olho, yaw, pitch): 1ª pessoa, ou 3ª pessoa a até 4 blocos, recuada se houver bloco no caminho.
+    fn camera(&self) -> ([f32; 3], f32, f32) {
+        let p = &self.player;
+        if self.view == 0 { return (p.eye(), p.yaw, p.pitch) }
+        let (e0, d, s) = (p.eye(), p.dir(), if self.view == 1 { -1.0 } else { 1.0 });
+        let at = |k: f32| [e0[0] + d[0] * s * k, e0[1] + d[1] * s * k, e0[2] + d[2] * s * k];
+        let mut t = 4.0;
+        let mut k = 0.2;
+        while k <= 4.0 {
+            let q = at(k);
+            if self.world.get(rc_core::BlockPos::new(q[0].floor() as i32, q[1].floor() as i32, q[2].floor() as i32)) != 0 { t = (k - 0.2).max(0.1); break }
+            k += 0.1;
+        }
+        (at(t), if self.view == 1 { p.yaw } else { p.yaw + std::f32::consts::PI }, if self.view == 1 { p.pitch } else { -p.pitch })
+    }
 
     /// Refaz a malha dos chunks alterados e desenha mundo + HUD.
     pub fn frame(&mut self, gfx: &mut dyn rc_gfx::Backend) {
-        for cp in self.world.take_dirty() {
+        self.player.set_cam(self.alpha);
+        for cp in self.world.take_dirty() { if !self.pending.contains(&cp) { self.pending.push(cp) } }
+        let (e, yaw, pitch) = self.camera();
+        // mais próximos primeiro (pop pelo fim); carga inicial sem limite, depois no máximo MESH_BUDGET por quadro (pelo menos 1 chunk)
+        let dist = |c: &ChunkPos| { let (dx, dz) = (c.x as f32 * 16.0 + 8.0 - e[0], c.z as f32 * 16.0 + 8.0 - e[2]); dx * dx + dz * dz };
+        self.pending.sort_unstable_by(|a, b| dist(b).total_cmp(&dist(a)));
+        let t0 = Instant::now();
+        while let Some(cp) = self.pending.pop() {
             let b = mesh::chunk(&self.world, &self.blocks, cp);
             match self.mk.iter().position(|&k| k == cp) { Some(i) => self.meshes[i] = b, None => { self.mk.push(cp); self.meshes.push(b) } }
+            if self.loaded && t0.elapsed() >= MESH_BUDGET { break }
         }
+        self.loaded = true;
         let aspect = self.size.0 as f32 / self.size.1.max(1) as f32;
-        let (e, f, (sy, cy)) = (self.player.eye(), self.player.dir(), (self.player.yaw.sin(), self.player.yaw.cos()));
-        let (mut vis, mut bs) = (vec![], vec![]);
-        for (i, cp) in self.mk.iter().enumerate() {   // descarta chunks atrás/ao lado da câmera
-            let v = [cp.x as f32 * 16.0 + 8.0 - e[0], 24.0 - e[1], cp.z as f32 * 16.0 + 8.0 - e[2]];
-            let (d, s) = (v[0] * f[0] + v[1] * f[1] + v[2] * f[2], (-v[0] * cy - v[2] * sy).abs());
-            if d > -30.0 && s < d * 1.4 + 30.0 { vis.push(i); bs.push(std::mem::replace(&mut self.meshes[i], Batch { pipeline: rc_gfx::Pipeline::Opaque, vertices: vec![], indices: vec![] })) }
+        let vp = Player::view_proj_from(aspect, e, yaw, pitch);
+        // frustum de verdade (4 lados + atrás da câmera) contra a caixa de cada chunk; visíveis em ordem frente→trás (menos overdraw)
+        let add = |a: [f32; 4], b: [f32; 4], k: f32| std::array::from_fn::<f32, 4, _>(|j| a[j] + k * b[j]);
+        let pl = [add(vp[3], vp[0], 1.0), add(vp[3], vp[0], -1.0), add(vp[3], vp[1], 1.0), add(vp[3], vp[1], -1.0), vp[3]];
+        let mut ord: Vec<(f32, usize)> = vec![];
+        for (i, cp) in self.mk.iter().enumerate() {
+            let (x0, z0, y1) = (cp.x as f32 * 16.0, cp.z as f32 * 16.0, self.world.chunk_top(*cp) as f32);
+            let out = pl.iter().any(|p| p[0] * if p[0] > 0.0 { x0 + 16.0 } else { x0 } + p[1] * if p[1] > 0.0 { y1 } else { 0.0 } + p[2] * if p[2] > 0.0 { z0 + 16.0 } else { z0 } + p[3] < 0.0);
+            if !out { let (dx, dz) = (x0 + 8.0 - e[0], z0 + 8.0 - e[2]); ord.push((dx * dx + dz * dz, i)) }
         }
+        ord.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        let (mut vis, mut bs) = (vec![], vec![]);
+        for (_, i) in ord { vis.push(i); bs.push(std::mem::replace(&mut self.meshes[i], Batch { pipeline: rc_gfx::Pipeline::Opaque, vertices: vec![], indices: vec![] })) }
+        let nworld = bs.len();
+        let an = self.anim.at(self.alpha);
+        if self.view == 0 { bs.push(hand::hand(&self.player, &an, self.anim.shown, &self.blocks)) }
+        else { bs.push(model::player(&self.player, &an, self.sneaking())) }
         bs.push(hud::hud(self.size.0, self.size.1, self.player.hotbar.sel, &self.player.hotbar.slots));
         if self.debug {
             let (p, c) = (self.player.pos, self.player.pos.map(|v| (v / 16.0).floor() as i32));
@@ -65,16 +117,15 @@ impl Game {
                 format!("TRIS: {} CHUNKS: {}/{}", self.tris, vis.len(), self.mk.len()), format!("GROUND: {} FLY: {}", self.player.ground as u8, self.player.flying as u8), format!("TICKS: {}", self.ticks)];
             bs.push(hud::debug(self.size.1, &l));
         }
-        let mut list = DrawList { view_proj: self.player.view_proj(aspect), batches: bs };
+        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vp), batches: bs };
         self.tris = gfx.render(&list);
-        for _ in 0..1 + self.debug as usize { list.batches.pop(); }
+        list.batches.truncate(nworld);
         for (i, b) in vis.into_iter().zip(list.batches) { self.meshes[i] = b }
     }
 
     pub fn run(&mut self, p: &mut dyn Platform, gfx: &mut dyn rc_gfx::Backend) {
         self.grab = true; p.grab(true);
         let (mut last, mut acc) = (p.now(), 0.0);
-        let mut pacc = 0.0f64;
         let cap = std::env::var("RC_FPS").ok().and_then(|v| v.parse::<f64>().ok()).filter(|&c| c > 0.0);   // FPS ilimitado; RC_FPS=N limita
         let mut fr = (p.now(), 0u32);
         'main: loop {
@@ -88,14 +139,13 @@ impl Game {
                 if self.handle(e) { break 'main }
             }
             let now = p.now(); let dt = (now - last).min(0.25); acc += dt; last = now;   // clamp evita "espiral da morte"
-            pacc += dt;   // física em passo fixo (1/120 s): mesma velocidade com qualquer FPS
-            for _ in 0..24 { if pacc < 1.0 / 120.0 { break } self.player.update(&self.world, &self.blocks, &self.keys, 1.0 / 120.0); pacc -= 1.0 / 120.0 }
-            pacc = pacc.min(1.0 / 120.0);
             while acc >= TICK_SECS { self.tick(); acc -= TICK_SECS }
+            self.alpha = (acc / TICK_SECS) as f32;
             self.frame(gfx);
             fr.1 += 1; if now - fr.0 >= 0.5 { self.fps = fr.1 as f32 / (now - fr.0) as f32; fr = (now, 0) }
             if let Some((w, h, px)) = gfx.framebuffer() { p.blit(w, h, px) }
             p.present();
+            if !self.grab { std::thread::sleep(Duration::from_millis(16)) }   // pausado (ESC): ~60 FPS, sem gastar CPU à toa
             if let Some(c) = cap { let el = p.now() - now; if el < 1.0 / c { std::thread::sleep(std::time::Duration::from_secs_f64(1.0 / c - el)) } }
         }
     }

@@ -1,44 +1,35 @@
-# SKILL — como evoluir o Rustcraft (leia antes de qualquer mudança)
+# SKILL — Rustcraft (leia SÓ este arquivo; abra outros docs apenas se a tarefa pedir)
 
-## 1. Regras de ouro
-1. **100% Rust** → `docs/RUST_ONLY.md`. 2. Clean-room: zero código/asset da Mojang; sons e texturas vêm de `tools/`.
-3. Dependências só descem: `game → … → core`. 4. SO/GPU só atrás de `Platform`/`Backend`.
-5. Código curto, comentado, sem gambiarra e sem redundância. Dados > código.
-6. Uma mudança = um patch pequeno. Marque pendências com `TODO(patch)`.
+## 1. Economia de tokens (regras do dono do projeto)
+1. Não leia arquivos inteiros: `./mapa.sh` (linhas por arquivo) → `./mapa.sh <crate|arquivo>` (API pública, arquivo:linha) → `grep -n` → `view` só do intervalo.
+2. Nunca `cargo` cru nem `cat` de log: `./teste.sh` (2–3 linhas) e `./build.sh`; qualquer outra saída com `| tail -5`.
+3. Antes de mexer: grep + backup (`tar --exclude=target -czf ../bk.tgz .`). Faltou arquivo/pasta? Peça, não invente.
+4. Um patch por vez, 2–4 itens relacionados; espere aprovação. Zip só com o que mudou; testar antes de zipar.
+5. Resposta final ~8 linhas: **Mudou / Testado / Conferir no app (VIS) / AINDA FALTA / Zip**. Nunca "funciona no app": diga "compila e passa nos testes" e marque (VIS) o que só ele vê.
+6. `PENDENCIAS.md` = fila (fonte da verdade); `patches/INDEX.md` = histórico. Atualize os dois a cada patch.
+7. Meça antes de otimizar: `cargo run --release -p rc-game --example bench [W H]` (FPS + hash; `RC_THREADS=1` p/ comparar). Imagem não pode mudar sem motivo.
 
-## 2. Protocolo de patch
-- Nome: `patch-NN.zip` (NN com 2 dígitos, sequencial, lido de `patches/applied.txt` + 1).
-- Conteúdo: **só** os arquivos novos/alterados, com caminhos relativos à raiz do projeto.
-- Aplicar: `./patch.sh patch-NN.zip` → descompacta, roda `./teste.sh`, registra e commita `patch-NN`.
-- (Só o patch-01 é aplicado à mão: `unzip -o patch-01.zip` e depois `./teste.sh`.)
-- Ao reportar um bug, a resposta deve ser: **o patch-NN que corrige** (zip) + 3 linhas dizendo o que mudou.
-- Todo patch inclui/ajusta testes da área tocada. Nenhum patch pode quebrar `./teste.sh`.
-- Atualize `patches/INDEX.md` (número → área → status) em todo patch.
+## 2. Regras de ouro
+100% Rust (`docs/RUST_ONLY.md`) · clean-room (zero código/asset da Mojang) · dependências só descem (`game→…→core`) · SO/GPU só atrás de `Platform`/`Backend` · código curto e comentado, dados > código · pendência = `TODO(patch)`.
 
-## 3. Mapa área → onde mexer
-| Problema | Crate | Roadmap |
-|---|---|---|
-| render lento/errado | `gfx` | P13 rasterizador, P09 GL, P10 Vulkan |
-| janela/input/SO | `platform` | P03 |
-| blocos/chunks/luz/geração/save | `world` | P04–P07 |
-| mobs/IA | `entity` | P08 |
-| som | `audio`, `tools/soundgen` | sob demanda |
-| mods | `modapi` | P11 |
-| loop/FPS/ticks | `game` | sob demanda |
-| rede/servidor | `bins/server` | P12 |
+## 3. Patch
+Nome `patch-NN.zip` (NN = último do INDEX + 1), só arquivos novos/alterados, caminhos relativos à raiz. `./patch.sh patch-NN.zip` descompacta, testa, registra e commita. Todo patch ajusta testes da área (1 função por área, casos em tabela: `crates/tests/tests/all.rs`) e `INDEX.md`. Nenhum patch quebra `./teste.sh`.
 
-## 4. Testes (compactos, economizam tokens)
-- Tudo em `crates/tests/tests/all.rs`: **1 função por área, casos em tabela**.
-- `./teste.sh` imprime só 2–3 linhas (passou/falhou + erros). `./teste.sh -v` = saída completa.
-- Novo caso = 1 linha na tabela, não uma função nova.
+## 4. Onde mexer
+| Assunto | Arquivo |
+|---|---|
+| render (raster, mip, threads) | `crates/gfx/src/soft.rs`, `pool.rs` |
+| texturas/atlas (pixel-art 16x, gerado por código) | `crates/gfx/src/atlas.rs` (+ `tools/texgen`) |
+| malha (greedy, UV, tile) | `crates/game/src/mesh.rs` |
+| loop, ticks, câmera, culling | `crates/game/src/lib.rs` |
+| física/jogador/quebrar/colocar | `crates/game/src/player.rs` |
+| blocos/chunks/mundo/raycast | `crates/world/src/` |
+| janela/input | `crates/platform/src/` |
+| mods | `crates/modapi` · mobs `crates/entity` · som `crates/audio` |
 
-## 5. Scripts
-`./build.sh [alvo]` compila+sons+commit · `./run.sh [--debug] [client|server]` roda · `./teste.sh` testes · `./patch.sh zip` aplica patch.
-
-## 6. Performance (diretrizes)
-Render sem limite de FPS, lógica 20 TPS fixo; chunks em seções 16³ lazy; IA com `interval` e LOD por distância;
-mesher com culling de faces ocultas; loja de vértices compacta (16 B); poucos pipelines. Inspirações: Sodium (meshing/batching),
-Lithium (IA/ticks), Starlight (luz), Phosphor, C2ME (chunks em paralelo) — reimplementar a ideia em Rust, nunca copiar código.
-
-## 7. Pesquisa pendente (mega skill)
-Compilar notas sobre TinyGL, Vulkan↔GL unificado, porting para kernel novo, formato Anvil, protocolo 340. Adicionar aqui via patch.
+## 5. Fatos que evitam reler código
+- Lógica 20 TPS fixo; render livre; câmera interpolada (`Player::set_cam(alpha)`). Física em ticks, constantes vanilla 1.12.2 (andar 4.317 b/s, correr 5.612, pulo 1.25, degrau 0.6).
+- `Vertex{pos,uv,rgba,tile}`: `tile`≠0 = atlas (`atlas::tile(nome, nível)`), uv em 1/16 texel (256 = 1 bloco, repete). Atlas vem pré-sombreado em 4 níveis + mipmaps.
+- Render soft: transforma por vértice → bins por faixa de linhas → faixas em paralelo (pool persistente, `RC_THREADS`, `RC_FPS` limita).
+- Teclas: WASD, Espaço, Shift, Ctrl corre, F voa, F3 debug, 1–9/scroll hotbar, ESC solta o mouse.
+- Cargo.lock novo (v4) não abre em cargo < 1.78: troque `version = 4` por `3` só localmente.

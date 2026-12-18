@@ -102,7 +102,7 @@ dependencies = [
 name = "rc-texgen"
 version = "0.1.0"
 dependencies = [
- "rc-audio",
+ "rc-gfx",
 ]
 
 [[package]]

@@ -1,0 +1,122 @@
+//! Geometria de caixas + corpo do jogador (3ª pessoa, tecla F5).
+//! Proporções do ModelBiped/Steve do vanilla: cabeça 8³, tronco 8×12×4, braços e pernas 4×12×4 px, escala 0.9375 (1.875 bloco de altura).
+//! Sem PNG de skin (não há decodificador ainda): as cores são as do Steve, pintadas por face (rosto 8×8 em pixels).
+use crate::{anim::{wrap, Snap}, mesh::shade, player::Player};
+use rc_gfx::{Batch, Pipeline, Vertex};
+use std::f32::consts::PI;
+
+pub type V3 = [f32; 3];
+fn sub(a: V3, b: V3) -> V3 { [a[0] - b[0], a[1] - b[1], a[2] - b[2]] }
+fn dot(a: V3, b: V3) -> f32 { a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
+fn cross(a: V3, b: V3) -> V3 { [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] }
+
+/// Quad com a frente voltada para `out` (a ordem dos índices é escolhida pela geometria, não pela ordem dos pontos).
+pub fn quad(b: &mut Batch, p: [V3; 4], uv: [[u16; 2]; 4], tile: u16, col: u32, out: V3) {
+    let q = b.vertices.len() as u32;
+    for i in 0..4 { b.vertices.push(Vertex { pos: p[i], uv: uv[i], rgba: col, tile }) }
+    let n = cross(sub(p[1], p[0]), sub(p[2], p[0]));
+    b.indices.extend(if dot(n, out) >= 0.0 { [q, q + 1, q + 2, q, q + 2, q + 3] } else { [q, q + 2, q + 1, q, q + 3, q + 2] });
+}
+
+/// Caixa [min,max] levada por `tf` ao destino. `face(i, normal)` devolve (rgba, tile) ou None p/ pular a face.
+/// i: 0 -x, 1 +x, 2 -y, 3 +y, 4 -z, 5 +z (no espaço da caixa). UV no mesmo esquema do mesher (256 = 1 bloco).
+pub fn cuboid(b: &mut Batch, min: V3, max: V3, tf: &dyn Fn(V3) -> V3, face: &dyn Fn(usize, V3) -> Option<(u32, u16)>) {
+    let c = tf([0, 1, 2].map(|i| (min[i] + max[i]) * 0.5));
+    for a in 0..3usize { for s in [-1i32, 1] {
+        let (u, v) = ((a + 1) % 3, (a + 2) % 3);
+        let (mut pts, mut uvs) = ([[0.0; 3]; 4], [[0u16; 2]; 4]);
+        for (k, (du, dv)) in [(0u16, 0u16), (1, 0), (1, 1), (0, 1)].into_iter().enumerate() {
+            let mut p = [0.0; 3];
+            p[a] = if s > 0 { max[a] } else { min[a] };
+            p[u] = if du == 1 { max[u] } else { min[u] };
+            p[v] = if dv == 1 { max[v] } else { min[v] };
+            pts[k] = tf(p);
+            let (tx, ty) = match a { 0 => (if s > 0 { 1 - dv } else { dv }, 1 - du), 1 => (dv, du), _ => (if s > 0 { du } else { 1 - du }, 1 - dv) };
+            uvs[k] = [tx * 256, ty * 256];
+        }
+        let fc = [0, 1, 2].map(|i| pts.iter().map(|p| p[i]).sum::<f32>() / 4.0);
+        let out = sub(fc, c);
+        if let Some((col, tile)) = face(a * 2 + (s > 0) as usize, out) { quad(b, pts, uvs, tile, col, out) }
+    } }
+}
+
+const SKIN: u32 = 0xC69470FF; const HAIR: u32 = 0x3B2A1AFF; const SHIRT: u32 = 0x1FA3A3FF; const PANTS: u32 = 0x3C4399FF; const SHOE: u32 = 0x6B6B6BFF;
+/// Rosto 8×8 (H cabelo, S pele, W branco do olho, E íris, N nariz, B barba, M boca).
+const FACE: [&str; 8] = ["HHHHHHHH", "HHHHHHHH", "HSSSSSSH", "SWESSEWS", "SSSNNSSS", "SSBBBBSS", "SSBMMBSS", "SSSSSSSS"];
+fn face_col(c: u8) -> u32 { match c { b'H' => HAIR, b'W' => 0xFFFFFFFF, b'E' => 0x4B3C8CFF, b'N' => 0xB07F5FFF, b'B' => 0x6B4630FF, b'M' => 0x8E5B45FF, _ => SKIN } }
+
+/// Brilho por orientação da face no mundo (mesmos níveis do atlas: topo 1, leste/oeste .8, norte/sul .65, base .5).
+fn level(n: V3) -> f32 {
+    let a = n.map(f32::abs);
+    if a[1] >= a[0] && a[1] >= a[2] { if n[1] > 0.0 { 1.0 } else { 0.5 } } else if a[0] >= a[2] { 0.8 } else { 0.65 }
+}
+
+fn rot3(p: V3, r: V3) -> V3 {   // ordem do ModelRenderer: X, depois Y, depois Z
+    let (c, s) = (r[0].cos(), r[0].sin()); let p = [p[0], p[1] * c - p[2] * s, p[1] * s + p[2] * c];
+    let (c, s) = (r[1].cos(), r[1].sin()); let p = [p[0] * c + p[2] * s, p[1], -p[0] * s + p[2] * c];
+    let (c, s) = (r[2].cos(), r[2].sin()); [p[0] * c - p[1] * s, p[0] * s + p[1] * c, p[2]]
+}
+
+struct Ctx { feet: V3, sy: f32, cy: f32, drop: f32 }
+/// Ponto do modelo (px; y para baixo, frente = -z) -> mundo. Equivale ao scale(-1,-1,1) + rotação de yaw do RenderLivingBase.
+fn world(c: &Ctx, pivot: V3, rot: V3, q: V3) -> V3 {
+    const S: f32 = 0.0625 * 0.9375;
+    let m = rot3(q, rot);
+    let (x, y, z) = ((pivot[0] + m[0]) * S, (24.0 - pivot[1] - m[1]) * S - c.drop, -(pivot[2] + m[2]) * S);
+    [c.feet[0] + x * c.cy - z * c.sy, c.feet[1] + y, c.feet[2] + x * c.sy + z * c.cy]
+}
+
+/// Corpo completo na posição interpolada do jogador. `s` = animação interpolada, `sneak` = agachado.
+pub fn player(p: &Player, s: &Snap, sneak: bool) -> Batch {
+    let mut b = Batch { pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![] };
+    let c = Ctx { feet: p.cam, sy: s.body.sin(), cy: s.body.cos(), drop: if sneak { 0.125 } else { 0.0 } };
+    let flat = |col: u32| move |_: usize, n: V3| Some((shade(col, level(n)), 0u16));
+    let (ph, amt, sp) = (s.limb * 0.6662, s.amt, s.swing);
+    let head_rx = p.pitch;
+    // tronco (com torção do golpe e inclinação ao agachar)
+    let by = if sp > 0.0 { (sp.sqrt() * 2.0 * PI).sin() * 0.2 } else { 0.0 };
+    let brot = [if sneak { 0.5 } else { 0.0 }, by, 0.0];
+    cuboid(&mut b, [-4.0, 0.0, -2.0], [4.0, 12.0, 2.0], &|q| world(&c, [0.0; 3], brot, q), &flat(SHIRT));
+    // braços
+    let (mut rp, mut lp) = ([-5.0, 2.0, 0.0], [5.0, 2.0, 0.0]);
+    let (mut ra, mut la) = ([(ph + PI).cos() * amt, 0.0, 0.0], [ph.cos() * amt, 0.0, 0.0]);
+    if sp > 0.0 {
+        rp = [-by.cos() * 5.0, 2.0, by.sin() * 5.0]; lp = [by.cos() * 5.0, 2.0, -by.sin() * 5.0];
+        ra[1] += by; la[1] += by; la[0] += by;
+        let f = 1.0 - (1.0 - sp).powi(4);
+        ra[0] -= (f * PI).sin() * 1.2 + (sp * PI).sin() * -(head_rx - 0.7) * 0.75;
+        ra[1] += by * 2.0; ra[2] += (sp * PI).sin() * -0.4;
+    }
+    if sneak { ra[0] += 0.4; la[0] += 0.4 }
+    let (iz, ix) = ((s.age * 0.09).cos() * 0.05 + 0.05, (s.age * 0.067).sin() * 0.05);
+    ra[2] += iz; ra[0] += ix; la[2] -= iz; la[0] -= ix;
+    for (piv, rot, x0) in [(rp, ra, -3.0), (lp, la, -1.0)] {
+        cuboid(&mut b, [x0, -2.0, -2.0], [x0 + 4.0, 2.0, 2.0], &|q| world(&c, piv, rot, q), &flat(SHIRT));
+        cuboid(&mut b, [x0, 2.0, -2.0], [x0 + 4.0, 10.0, 2.0], &|q| world(&c, piv, rot, q), &flat(SKIN));
+    }
+    // pernas
+    let (ly, lz) = if sneak { (9.0, 4.0) } else { (12.0, 0.1) };
+    for (x, rx) in [(-1.9, ph.cos() * 1.4 * amt), (1.9, (ph + PI).cos() * 1.4 * amt)] {
+        let (piv, rot) = ([x, ly, lz], [rx, 0.0, 0.0]);
+        cuboid(&mut b, [-2.0, 0.0, -2.0], [2.0, 10.0, 2.0], &|q| world(&c, piv, rot, q), &flat(PANTS));
+        cuboid(&mut b, [-2.0, 10.0, -2.0], [2.0, 12.0, 2.0], &|q| world(&c, piv, rot, q), &flat(SHOE));
+    }
+    // cabeça: segue yaw/pitch do olhar (relativo ao corpo)
+    let (piv, rot) = ([0.0, if sneak { 1.0 } else { 0.0 }, 0.0], [head_rx, wrap(p.yaw - s.body), 0.0]);
+    let tf = |q: V3| world(&c, piv, rot, q);
+    cuboid(&mut b, [-4.0, -8.0, -4.0], [4.0, -5.0, 4.0], &tf, &|i, n| if i == 4 { None } else { Some((shade(HAIR, level(n)), 0)) });
+    cuboid(&mut b, [-4.0, -5.0, -4.0], [4.0, 0.0, 4.0], &tf, &|i, n| match i { 4 => None, 5 => Some((shade(HAIR, level(n)), 0)), _ => Some((shade(SKIN, level(n)), 0)) });
+    let (cen, fro) = (tf([0.0, -4.0, 0.0]), tf([0.0, -4.0, -4.0]));
+    for (r, row) in FACE.iter().enumerate() {
+        let row = row.as_bytes();
+        let mut i = 0;
+        while i < 8 {   // funde pixels vizinhos da mesma cor
+            let mut j = i + 1; while j < 8 && row[j] == row[i] { j += 1 }
+            let (x0, x1, y0, y1) = (-4.0 + i as f32, -4.0 + j as f32, -8.0 + r as f32, -7.0 + r as f32);
+            let pts = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| tf([x, y, -4.0]));
+            quad(&mut b, pts, [[0; 2]; 4], 0, shade(face_col(row[i]), level(sub(fro, cen))), sub(fro, cen));
+            i = j;
+        }
+    }
+    b
+}

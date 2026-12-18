@@ -36,7 +36,7 @@ use std::path::Path;
     l.batches.push(Batch { pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![0, 1, 2, 2, 3, 0] });
     assert_eq!(g.render(&l), 2); g.resize(32, 32); assert_eq!(g.render(&DrawList::default()), 0);
     // raster: quad de UI 100% opaco pinta só o seu retângulo; meio-transparente mistura com o céu.
-    let quad = |rgba: u32| { let v = |x, y| Vertex { pos: [x, y, 0.0], uv: [0, 0], rgba };
+    let quad = |rgba: u32| { let v = |x, y| Vertex { pos: [x, y, 0.0], uv: [0, 0], rgba, tile: 0 };
         Batch { pipeline: Pipeline::Ui, vertices: vec![v(4., 4.), v(12., 4.), v(12., 12.), v(4., 12.)], indices: vec![0, 1, 2, 0, 2, 3] } };
     for (c, dentro, fora) in [(0xFF0000FF, 0xFFFF0000, 0xFF78A7FF), (0x000000FF, 0xFF000000, 0xFF78A7FF), (0x00000080, 0xFF3C537F, 0xFF78A7FF)] {
         let mut g = create(16, 16); let mut l = DrawList::default(); l.batches.push(quad(c)); g.render(&l);
@@ -143,4 +143,123 @@ use std::path::Path;
     assert_eq!(x.poll(), vec![Event::Resize { w: 64, h: 48 }]);
     x.blit(64, 48, &vec![0xff12_3456; 64 * 48]); x.present();
     std::thread::sleep(std::time::Duration::from_millis(50)); x.poll();
+}
+
+/// game/mesh: o mesher guloso cobre exatamente as faces expostas (área total igual à contagem bruta) com bem menos quadrados.
+#[test] fn mesh_greedy() {
+    use rc_core::{BlockPos, ChunkPos};
+    let (bl, w) = (rc_world::block::vanilla(), rc_world::World::terrain(2, 7));
+    for (cx, cz) in [(0, 0), (1, -1), (-2, 2)] {
+        let cp = ChunkPos { x: cx, z: cz };
+        let b = rc_game::mesh::chunk(&w, &bl, cp);
+        let area: f32 = b.vertices.chunks(4).map(|q| { let d: Vec<f32> = (0..3).map(|i| (q[2].pos[i] - q[0].pos[i]).abs()).filter(|&v| v > 0.0).collect(); d.iter().product::<f32>() }).sum();
+        let mut faces = 0;
+        for y in 0..w.chunk_top(cp) { for z in 0..16 { for x in 0..16 {
+            let p = BlockPos::new(cx * 16 + x, y, cz * 16 + z);
+            if w.get(p) == 0 { continue }
+            for (dx, dy, dz) in [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)] {
+                let n = BlockPos::new(p.x + dx, p.y + dy, p.z + dz);
+                if !(n.y < 0 || bl.get(w.get(n)).opaque) { faces += 1 }
+            }
+        } } }
+        assert_eq!(area as usize, faces, "chunk {cx},{cz}");
+        assert!(b.vertices.len() / 4 < faces / 3, "chunk {cx},{cz}: {} quadrados p/ {faces} faces", b.vertices.len() / 4);
+    }
+}
+
+/// gfx/atlas: toda textura existe, tem >= 3 cores (não é lisa) e o rasterizador devolve exatamente os texels (1 texel = 1 pixel, mip 0).
+#[test] fn gfx_atlas() {
+    use rc_gfx::{atlas, *};
+    for (i, n) in atlas::NAMES.iter().enumerate() {
+        let b = atlas::base(n).unwrap();
+        let mut c = b.to_vec(); c.sort(); c.dedup();
+        assert!(c.len() >= 3 && atlas::tile(n, 0) as usize == i * 4 + 1, "{n}");
+    }
+    assert_eq!(atlas::tile("nada", 0), 0);
+    let (t, base) = (atlas::tile("planks_oak", 2), atlas::base("planks_oak").unwrap());
+    let v = |x: f32, y: f32, u: u16, w: u16| Vertex { pos: [x, y, 0.5], uv: [u, w], rgba: 0, tile: t };
+    for idx in [[0, 1, 2, 0, 2, 3], [0, 2, 1, 0, 3, 2]] {   // um dos dois enrolamentos é a face da frente
+        let mut g = create(16, 16);
+        let mut l = DrawList { view_proj: [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]], hand_proj: Default::default(), batches: vec![] };
+        l.batches.push(Batch { pipeline: Pipeline::Opaque, vertices: vec![v(-1., -1., 0, 256), v(1., -1., 256, 256), v(1., 1., 256, 0), v(-1., 1., 0, 0)], indices: idx.to_vec() });
+        g.render(&l);
+        let fb = g.framebuffer().unwrap().2;
+        let k = atlas::LEVELS[2];
+        let sh = |c: u32| { let f = |s: u32| (((c >> s) & 255) as f32 * k) as u32; 0xFF00_0000 | f(16) << 16 | f(8) << 8 | f(0) };
+        if fb.iter().zip(base.iter()).all(|(a, b)| *a == sh(*b)) { return }
+    }
+    panic!("quad texturizado não reproduz o atlas");
+}
+
+/// game/player: física por ticks com as constantes do vanilla 1.12.2 (andar 4.317 b/s, correr 5.612 b/s, pulo 1.25 bloco, queda terminal 3.92 b/tick, parede de 1 bloco).
+#[test] fn player_physics() {
+    use rc_game::player::Player;
+    use rc_world::{block::*, World};
+    let (mut w, b) = (World::flat(2), vanilla());
+    w.set(rc_core::BlockPos::new(0, 4, 3), STONE);   // parede de 1 bloco a +z
+    // (nome, teclas, ticks, o que medir, esperado, tolerância)
+    for (nome, keys, ticks, esperado, tol) in [("andar", vec![87], 60, 0.2159, 0.002), ("correr", vec![87, 17], 60, 0.2806, 0.003), ("pulo", vec![32], 25, 1.2532, 0.02), ("queda", vec![], 250, -3.92, 0.04)] {
+        let mut p = Player::default(); let mut k = [false; 256];
+        if nome == "queda" { p.pos[1] = 1000.0 } else { p.pos[2] = -30.0 }
+        for _ in 0..5 { p.tick_move(&w, &b, &k) }
+        for c in &keys { k[*c as usize] = true }
+        let (y0, mut maxy, mut last) = (p.pos[1], 0f32, 0f32);
+        for i in 0..ticks {
+            let z = p.pos[2]; p.tick_move(&w, &b, &k); last = p.pos[2] - z;
+            if nome == "pulo" { k[32] = false; maxy = maxy.max(p.pos[1] - y0) }
+            if nome == "queda" && i == ticks - 1 { last = p.vel[1] }
+        }
+        let got = match nome { "pulo" => maxy, "queda" => last, _ => last };
+        assert!((got - esperado).abs() <= tol, "{nome}: {got} != {esperado}");
+    }
+    let mut p = Player::default(); p.pos = [0.5, 4.0, 1.0]; let mut k = [false; 256]; k[87] = true;
+    for _ in 0..40 { p.tick_move(&w, &b, &k) }
+    assert!(p.pos[2] < 2.75 && p.ground, "não pode atravessar/subir parede de 1 bloco: z={}", p.pos[2]);
+}
+
+/// game/anim: golpe dura 6 ticks e volta a 0; trocar de item abaixa a mão (equip) e ela sobe de novo; andar gera amplitude de balanço.
+#[test] fn anim_vanilla() {
+    use rc_game::{anim::Anim, player::Player};
+    let mut p = Player::default(); let mut a = Anim::new(&p);
+    a.punch(); let mut max = 0f32;
+    for _ in 0..8 { a.tick(&p, false); max = max.max(a.cur.swing) }
+    assert!(max > 0.5 && a.cur.swing == 0.0 && !a.swinging(), "golpe: max={max}");
+    p.hotbar.select(3); let mut baixo = 1f32;
+    for _ in 0..12 { a.tick(&p, false); baixo = baixo.min(a.cur.equip) }
+    assert!(baixo < 0.1 && a.cur.equip > 0.99 && a.shown == p.hotbar.held(), "equip: min={baixo} fim={}", a.cur.equip);
+    for _ in 0..10 { p.prev = p.pos; p.pos[2] += 0.3; p.ground = true; a.tick(&p, false) }
+    assert!(a.cur.amt > 0.9 && a.cur.limb > 3.0, "balanço: amt={}", a.cur.amt);
+}
+
+/// game/model+hand: toda geometria finita, triângulos válidos; mão usa o pipeline Hand e corpo tem ~100 triângulos (barato).
+#[test] fn corpo_e_mao() {
+    use rc_game::{anim::Anim, hand, model, player::Player};
+    use rc_gfx::Pipeline;
+    let (mut p, bl) = (Player::default(), rc_world::block::vanilla());
+    p.pitch = 0.4; let a = Anim::new(&p).at(0.5);
+    for (nome, b) in [("corpo", model::player(&p, &a, false)), ("agachado", model::player(&p, &a, true)), ("braço", hand::hand(&p, &a, 0, &bl)), ("bloco", hand::hand(&p, &a, rc_world::block::GRASS, &bl))] {
+        assert!(!b.indices.is_empty() && b.indices.len() % 3 == 0, "{nome}");
+        assert!(b.indices.iter().all(|&i| (i as usize) < b.vertices.len()), "{nome}: índice fora");
+        assert!(b.vertices.iter().all(|v| v.pos.iter().all(|c| c.is_finite())), "{nome}: NaN");
+        assert_eq!(b.pipeline == Pipeline::Hand, nome == "braço" || nome == "bloco", "{nome}");
+    }
+    assert!(model::player(&p, &a, false).indices.len() / 3 < 300);
+}
+
+/// gfx: lote Hand sempre à frente do mundo, mesmo colado numa parede (profundidade espremida), e some atrás do plano near.
+#[test] fn mao_na_frente() {
+    use rc_gfx::*;
+    let v = |x: f32, y: f32, z: f32, c: u32| Vertex { pos: [x, y, z], uv: [0, 0], rgba: c, tile: 0 };
+    let quad = |p: Pipeline, z: f32, c: u32| Batch { pipeline: p, vertices: vec![v(-5., -5., z, c), v(5., -5., z, c), v(5., 5., z, c), v(-5., 5., z, c)], indices: vec![0, 1, 2, 0, 2, 3] };
+    // câmera na origem olhando +z, projeção simples: x/y/w = z, z_ndc = (z - 0.05) / z
+    let vp = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., -0.05], [0., 0., 1., 0.]];
+    let mut g = create(16, 16);
+    let mut l = DrawList { view_proj: vp, hand_proj: rc_game::hand::hand_proj(&vp), batches: vec![] };
+    for (p, z, c) in [(Pipeline::Opaque, 0.2, 0xFF0000FFu32), (Pipeline::Hand, 0.5, 0x00FF00FF)] { l.batches.push(quad(p, z, c)) }
+    for pass in 0..2 {   // a ordem dos lotes não importa
+        if pass == 1 { l.batches.reverse() }
+        g.render(&l);
+        let px = g.framebuffer().unwrap().2[16 * 8 + 8];
+        assert_eq!(px & 0x00FF_FFFF, 0x00FF00, "pass {pass}: mão deveria cobrir a parede, got {px:08x}");
+    }
 }

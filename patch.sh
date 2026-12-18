@@ -7,4 +7,4 @@ grep -qx "$N" patches/applied.txt 2>/dev/null && { echo "$N já aplicado"; exit 
 unzip -oq "$Z"
 ./teste.sh
 mkdir -p patches; echo "$N" >> patches/applied.txt
-git add -A; git commit -qm "$N" && echo "aplicado: $N"
+./autocommit.sh "$N" && echo "aplicado: $N"

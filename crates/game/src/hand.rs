@@ -1,0 +1,70 @@
+//! Mão em 1ª pessoa, passo a passo como o ItemRenderer do vanilla 1.12.2:
+//! mão vazia = braço do Steve; com bloco = o bloco na mão (sem braço). Golpe, troca de item (equip), atraso da câmera (sway) e balanço ao andar.
+//! A cadeia de matrizes é a do vanilla (espaço da câmera: x direita, y cima, -z frente); no fim vira coordenada de mundo e
+//! vai num lote `Pipeline::Hand` (profundidade espremida: nunca atravessa paredes).
+use crate::{anim::Snap, hud::PAL, mesh::shade, model::{cuboid, V3}, player::Player};
+use rc_gfx::{atlas, Batch, Pipeline};
+use rc_world::Blocks;
+use std::f32::consts::PI;
+
+type M = [[f32; 4]; 4];
+const ID: M = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]];
+fn mul(a: &M, b: &M) -> M { std::array::from_fn(|i| std::array::from_fn(|j| (0..4).map(|k| a[i][k] * b[k][j]).sum())) }
+fn tr(x: f32, y: f32, z: f32) -> M { let mut m = ID; m[0][3] = x; m[1][3] = y; m[2][3] = z; m }
+fn sc(s: f32) -> M { let mut m = ID; for i in 0..3 { m[i][i] = s } m }
+/// glRotatef(graus, eixo) em torno de x (0), y (1) ou z (2).
+fn rot(deg: f32, ax: usize) -> M {
+    let (s, c) = deg.to_radians().sin_cos(); let mut m = ID;
+    let (i, j) = ((ax + 1) % 3, (ax + 2) % 3);
+    m[i][i] = c; m[i][j] = -s; m[j][i] = s; m[j][j] = c; m
+}
+fn ap(m: &M, p: V3) -> V3 { std::array::from_fn(|i| m[i][0] * p[0] + m[i][1] * p[1] + m[i][2] * p[2] + m[i][3]) }
+
+/// Matriz do "shader" da mão: a mesma da câmera, com a profundidade comprimida em 0..0.01 (sempre à frente do mundo).
+pub fn hand_proj(vp: &[[f32; 4]; 4]) -> [[f32; 4]; 4] { let mut m = *vp; m[2] = m[2].map(|v| v * 0.01); m }
+
+const SKIN: u32 = 0xC69470FF; const SHIRT: u32 = 0x1FA3A3FF;
+
+/// `s` = animação interpolada; `item` = id do bloco na mão (0 = mão vazia).
+pub fn hand(p: &Player, s: &Snap, item: u16, bl: &Blocks) -> Batch {
+    let mut b = Batch { pipeline: Pipeline::Hand, vertices: vec![], indices: vec![] };
+    let (eye, [r, u, f]) = (p.eye(), Player::basis(p.yaw, p.pitch));
+    let to_world = |v: V3| -> V3 { std::array::from_fn(|i| eye[i] + v[0] * r[i] + v[1] * u[i] - v[2] * f[i]) };
+    // balanço ao andar + atraso do braço em relação à câmera
+    let (sw, cw) = ((-s.walk * PI).sin(), (-s.walk * PI).cos());
+    let mut m = tr(sw * s.bob * 0.5, -(cw * s.bob).abs(), 0.0);
+    for t in [rot(sw * s.bob * 3.0, 2), rot((((-s.walk * PI - 0.2).cos()) * s.bob).abs() * 5.0, 0),
+              rot((p.pitch.to_degrees() - s.arm_pitch) * 0.1, 0), rot((p.yaw.to_degrees() - s.arm_yaw) * 0.1, 1)] { m = mul(&m, &t) }
+    let (sp, eq) = (s.swing, 1.0 - s.equip);
+    let f1 = sp.sqrt();
+    if item == 0 {
+        // renderArmFirstPerson (braço direito)
+        for t in [tr(-0.3 * (f1 * PI).sin() + 0.64000005, 0.4 * (f1 * 2.0 * PI).sin() - 0.6 + eq * -0.6, -0.4 * (sp * PI).sin() - 0.71999997),
+                  rot(45.0, 1), rot((f1 * PI).sin() * 70.0, 1), rot((sp * sp * PI).sin() * -20.0, 2),
+                  tr(-1.0, 3.6, 3.5), rot(120.0, 2), rot(200.0, 0), rot(-135.0, 1), tr(5.6, 0.0, 0.0), sc(0.0625)] { m = mul(&m, &t) }
+        let light = |n: V3| {   // luz padrão de item do vanilla: de cima, levemente à frente
+            let k = [n[0] * r[0] + n[1] * r[1] + n[2] * r[2], n[0] * u[0] + n[1] * u[1] + n[2] * u[2], -(n[0] * f[0] + n[1] * f[1] + n[2] * f[2])];
+            let l = (k[0] * 0.15 + k[1] * 1.0 + k[2] * 0.6) / (k[0] * k[0] + k[1] * k[1] + k[2] * k[2]).sqrt().max(1e-6) / 1.17;
+            0.45 + 0.55 * l.max(0.0)
+        };
+        let tf = |q: V3| to_world(ap(&m, q));
+        // braço: x -8..-4, y 0..12 (para baixo no espaço do modelo), z -2..2 px; manga 4 px, resto pele
+        cuboid(&mut b, [-8.0, 0.0, -2.0], [-4.0, 4.0, 2.0], &tf, &|_, n| Some((shade(SHIRT, light(n)), 0)));
+        cuboid(&mut b, [-8.0, 4.0, -2.0], [-4.0, 12.0, 2.0], &tf, &|_, n| Some((shade(SKIN, light(n)), 0)));
+    } else {
+        // renderItemInFirstPerson (bloco) + transformação "firstperson_righthand" do modelo de bloco: rotY 45, escala 0.4
+        let fs = (sp * sp * PI).sin(); let f2 = (f1 * PI).sin();
+        for t in [tr(-0.4 * f2, 0.2 * (f1 * 2.0 * PI).sin(), -0.2 * (sp * PI).sin()), tr(0.56, -0.52 + eq * -0.6, -0.72),
+                  rot(45.0 - 20.0 * fs, 1), rot(f2 * -20.0, 2), rot(f2 * -80.0, 0), rot(-45.0, 1),
+                  rot(45.0, 1), sc(0.4), tr(-0.5, -0.5, -0.5)] { m = mul(&m, &t) }
+        let name = bl.get(item).tex;
+        let tf = |q: V3| to_world(ap(&m, q));
+        cuboid(&mut b, [0.0; 3], [1.0; 3], &tf, &|i, _| {
+            let (lvl, nm) = match i { 3 => (0, if name == "grass_top" { "grass_top" } else { name }), 2 => (3, if name == "grass_top" { "dirt" } else { name }),
+                0 | 1 => (1, if name == "grass_top" { "grass_side" } else { name }), _ => (2, if name == "grass_top" { "grass_side" } else { name }) };
+            let tile = atlas::tile(nm, lvl);
+            Some((if tile == 0 { shade(PAL.get(item as usize).copied().unwrap_or(0xFF00FFFF), atlas::LEVELS[lvl]) } else { 0xFFFF_FFFF }, tile))
+        });
+    }
+    b
+}

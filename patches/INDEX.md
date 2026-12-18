@@ -4,7 +4,7 @@
 | 01 | infra | run.sh, patch.sh, testes compactos, SKILL, regra 100% Rust | aplicado |
 | 02 | game | assets 1.12.2, mundo plano, hotbar, mira, quebrar/colocar | aplicado |
 | 03 | platform | janela X11 do zero, Win32, Android (NativeActivity), ponte FFI p/ qualquer SO | aplicado |
-| 04 | world | mesher + culling | pendente |
+| 04 | game/gfx | mesher greedy, frustum culling frente→trás, pool de threads, binning por faixa, preenchimento plano vetorizável (bench: `cargo run --release -p rc-game --example bench`) | aplicado |
 | 05 | world | luz | pendente |
 | 06 | world | geração de terreno | pendente |
 | 07 | world | save Anvil | pendente |
@@ -14,3 +14,6 @@
 | 11 | modapi | mods WASM | pendente |
 | 12 | server | rede protocolo 340 | pendente |
 | 13 | gfx | rasterizador soft real | parcial (UI+3D básico; falta clip near e perspectiva correta) |
+| 14 | gfx/game | atlas pixel-art 16x (7 texturas, 4 níveis de luz, mipmaps), UV + perspectiva por trecho, tile no Vertex, texgen usa o mesmo gerador | aplicado |
+| 15 | game/gfx/docs | física por ticks estilo 1.12.2 (câmera interpolada, degrau, pulo, corrida), raster mais rápido, SKILL enxuta + mapa.sh + PENDENCIAS.md | aplicado |
+| 16 | game/gfx | corpo do jogador 3ª pessoa (F5: atrás/frente, animação vanilla), mão 1ª pessoa (braço/bloco, golpe, equip, sway, bob) via `Pipeline::Hand`, malha por orçamento de 3 ms, resize sem recriar threads, autocommit.sh (push p/ dddrux/rustcraft) | aplicado |
