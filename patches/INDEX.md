@@ -18,3 +18,4 @@
 | 15 | game/gfx/docs | física por ticks estilo 1.12.2 (câmera interpolada, degrau, pulo, corrida), raster mais rápido, SKILL enxuta + mapa.sh + PENDENCIAS.md | aplicado |
 | 16 | game/gfx | corpo do jogador 3ª pessoa (F5: atrás/frente, animação vanilla), mão 1ª pessoa (braço/bloco, golpe, equip, sway, bob) via `Pipeline::Hand`, malha por orçamento de 3 ms, resize sem recriar threads, autocommit.sh (push p/ dddrux/rustcraft) | aplicado |
 | 17 | game | suavidade de FPS: relógio virtual com média aparada dos últimos 16 quadros + correção de deriva (FPS continua ilimitado) | aplicado (não compilado no container; VIS) |
+| 18 | game | RC_SCALE=1..4 (render em resolução interna menor + ampliação, padrão 1), linha ATK/GRAB/DIG no F3 p/ diagnosticar quebra de bloco | aplicado (não compilado no container; VIS) |

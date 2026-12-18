@@ -46,6 +46,8 @@ impl Player {
         if n >= ((hard * 30.0).round() as u32).max(1) { w.set(h.pos, AIR); self.breaking = None; true }
         else { self.breaking = Some((h.pos, n)); false }
     }
+    /// Ticks já gastos quebrando o bloco mirado (diagnóstico F3).
+    pub fn dig(&self) -> Option<u32> { self.breaking.map(|b| b.1) }
     /// Botão direito: coloca o bloco da mão na face atingida (não dentro do próprio corpo).
     pub fn place(&self, w: &mut World) -> bool {
         let (Some(h), id) = (self.target(w), self.hotbar.held()) else { return false };

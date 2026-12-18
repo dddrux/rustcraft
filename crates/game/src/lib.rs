@@ -114,7 +114,7 @@ impl Game {
             let look = self.player.target(&self.world).map_or("-".to_string(), |h| format!("{} {} {} ID: {}", h.pos.x, h.pos.y, h.pos.z, self.world.get(h.pos)));
             let l = [format!("FPS: {:.0}", self.fps), format!("XYZ: {:.2} / {:.2} / {:.2}", p[0], p[1], p[2]), format!("CHUNK: {} {}", c[0], c[2]),
                 format!("YAW: {:.1} PITCH: {:.1}", self.player.yaw.to_degrees().rem_euclid(360.0), self.player.pitch.to_degrees()), format!("LOOK: {look}"),
-                format!("TRIS: {} CHUNKS: {}/{}", self.tris, vis.len(), self.mk.len()), format!("GROUND: {} FLY: {}", self.player.ground as u8, self.player.flying as u8), format!("TICKS: {}", self.ticks)];
+                format!("TRIS: {} CHUNKS: {}/{}", self.tris, vis.len(), self.mk.len()), format!("GROUND: {} FLY: {}", self.player.ground as u8, self.player.flying as u8), format!("TICKS: {}", self.ticks), format!("ATK: {} GRAB: {} DIG: {}", self.attack as u8, self.grab as u8, self.player.dig().map_or("-".to_string(), |n| n.to_string()))];
             bs.push(hud::debug(self.size.1, &l));
         }
         let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs };
@@ -129,11 +129,15 @@ impl Game {
         let (mut last, mut acc) = (p.now(), 0.0);
         let cap = std::env::var("RC_FPS").ok().and_then(|v| v.parse::<f64>().ok()).filter(|&c| c > 0.0);   // FPS ilimitado; RC_FPS=N limita
         let mut fr = (p.now(), 0u32);
+        // RC_SCALE=N (1..4): renderiza em 1/N da janela e amplia (nearest) ao apresentar; padrão 1 = imagem idêntica
+        let sc: u32 = std::env::var("RC_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(1u32).clamp(1, 4);
+        let mut up: Vec<u32> = vec![];
         // suavização de tempo de quadro (estilo "Smooth FPS"): relógio virtual avança pela média aparada dos últimos quadros,
         // então tick/interpolação andam em ritmo constante mesmo com tempo de render irregular (janela grande/tela cheia)
         let (mut hist, mut hi, mut vt) = ([0.0f64; 16], 0usize, p.now());
         'main: loop {
             for e in p.poll() {
+                let e = if let Event::Resize { w, h } = e { Event::Resize { w: (w / sc).max(1), h: (h / sc).max(1) } } else { e };   // tamanho interno
                 if let Event::Resize { w, h } = e { if w > 0 && h > 0 { gfx.resize(w, h) } }
                 match e {   // F11 alterna tela cheia; ESC solta o mouse; clique esquerdo captura de novo
                     Event::Key { code: 122, down: true } => { self.fs = !self.fs; p.fullscreen(self.fs); continue }
@@ -154,7 +158,18 @@ impl Game {
             self.alpha = (acc / TICK_SECS) as f32;
             self.frame(gfx);
             fr.1 += 1; if now - fr.0 >= 0.5 { self.fps = fr.1 as f32 / (now - fr.0) as f32; fr = (now, 0) }
-            if let Some((w, h, px)) = gfx.framebuffer() { p.blit(w, h, px) }
+            if let Some((w, h, px)) = gfx.framebuffer() {
+                if sc == 1 { p.blit(w, h, px) }
+                else {   // amplia por repetição de pixel: monta 1 linha e copia as outras sc-1
+                    let (s, ow) = (sc as usize, (w * sc) as usize); up.resize(ow * (h * sc) as usize, 0);
+                    for y in 0..h as usize {
+                        let r0 = y * s * ow;
+                        for (x, &c) in px[y * w as usize..(y + 1) * w as usize].iter().enumerate() { up[r0 + x * s..r0 + x * s + s].fill(c) }
+                        for k in 1..s { up.copy_within(r0..r0 + ow, r0 + k * ow) }
+                    }
+                    p.blit(w * sc, h * sc, &up)
+                }
+            }
             p.present();
             if !self.grab { std::thread::sleep(Duration::from_millis(16)) }   // pausado (ESC): ~60 FPS, sem gastar CPU à toa
             if let Some(c) = cap { let el = p.now() - now; if el < 1.0 / c { std::thread::sleep(std::time::Duration::from_secs_f64(1.0 / c - el)) } }
