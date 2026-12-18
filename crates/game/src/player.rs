@@ -1,5 +1,6 @@
 use rc_world::{block::*, Hit, World};
 use rc_core::BlockPos;
+use std::f32::consts::PI;
 
 /// Hotbar: 9 slots com ids de bloco. (Itens/quantidade: patch futuro.)
 pub struct Hotbar { pub slots: [u16; 9], pub sel: usize }
@@ -12,18 +13,21 @@ impl Hotbar {
 
 const EYE: f32 = 1.62;
 const REACH: f32 = 5.0;
+const SENS: f32 = 0.0026179938;   // 0.15° em radianos
 const STEP: f32 = 0.6;   // altura de degrau automático
 
 /// Jogador: posição dos pés, olhar (radianos), hotbar e progresso de quebra.
 /// Movimento em TICKS de 50 ms como no vanilla 1.12.2: `vel` em blocos/tick; `prev`/`cam` servem à interpolação de câmera.
 pub struct Player { pub pos: [f32; 3], pub prev: [f32; 3], pub cam: [f32; 3], pub yaw: f32, pub pitch: f32, pub hotbar: Hotbar, breaking: Option<(BlockPos, u32)>,
-    pub vel: [f32; 3], pub ground: bool, pub flying: bool, pub sprint: bool, jump_cd: u8, hcol: bool }
-impl Default for Player { fn default() -> Self { Self { pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, vel: [0.0; 3], ground: false, flying: false, sprint: false, jump_cd: 0, hcol: false } } }
+    pub vel: [f32; 3], pub ground: bool, pub flying: bool, pub sprint: bool, pub sneak: bool, /// altura da caixa (1.8 em pé, 1.65 agachado)
+    pub h: f32, jump_cd: u8, hcol: bool, fly_t: u8, spr_t: u8, jump_prev: bool, fwd_prev: bool, sneak_prev: bool, fovm: f32, fovm_prev: f32 }
+impl Default for Player { fn default() -> Self { Self { pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0 } } }
 
 impl Player {
     pub fn look(&mut self, dx: f32, dy: f32) {
-        self.yaw += dx * 0.0018;
-        self.pitch = (self.pitch + dy * 0.0018).clamp(-1.5707, 1.5707);
+        // vanilla 1.12.2, sensibilidade 100%: 0.15° por pixel, pitch travado em ±90°
+        self.yaw += dx * SENS;
+        self.pitch = (self.pitch + dy * SENS).clamp(-PI / 2.0, PI / 2.0);
     }
     /// Direção do olhar, convenção Minecraft (yaw 0 = +Z).
     pub fn dir(&self) -> [f32; 3] {
@@ -31,7 +35,7 @@ impl Player {
         [-sy * cp, -sp, cy * cp]
     }
     pub fn target(&self, w: &World) -> Option<Hit> {
-        w.raycast([self.pos[0], self.pos[1] + EYE, self.pos[2]], self.dir(), REACH)
+        w.raycast([self.pos[0], self.pos[1] + self.eye_h(), self.pos[2]], self.dir(), REACH)
     }
     /// 1 tick de "botão esquerdo". Tempo de quebra = dureza*30 ticks (mão nua). Retorna true se quebrou.
     pub fn tick_break(&mut self, w: &mut World, blocks: &Blocks, attack: bool) -> bool {
@@ -54,44 +58,61 @@ impl Player {
 
 impl Player {
     /// Olho da câmera (posição interpolada entre ticks).
-    pub fn eye(&self) -> [f32; 3] { [self.cam[0], self.cam[1] + EYE, self.cam[2]] }
+    pub fn eye(&self) -> [f32; 3] { [self.cam[0], self.cam[1] + self.eye_h(), self.cam[2]] }
+    /// Altura do olho: 1.62, agachado 1.54 (troca instantânea no 1.12.2).
+    pub fn eye_h(&self) -> f32 { if self.sneak { EYE - 0.08 } else { EYE } }
+    /// FOV vertical em graus: 70 × modificador suavizado (correr 1.15, voar 1.1), interpolado entre ticks.
+    pub fn fov(&self, alpha: f32) -> f32 { 70.0 * (self.fovm_prev + (self.fovm - self.fovm_prev) * alpha) }
     /// `alpha` 0..1 = fração do tick atual já decorrida: câmera suave a qualquer FPS.
     pub fn set_cam(&mut self, alpha: f32) { self.cam = std::array::from_fn(|i| self.prev[i] + (self.pos[i] - self.prev[i]) * alpha) }
     /// Caixa 0.6×1.8×0.6 (pés em `pos`) intersecta algum bloco opaco?
-    fn solid(w: &World, bl: &Blocks, p: [f32; 3]) -> bool {
-        let (lo, hi) = (Self::LO, Self::HI);
+    fn solid(w: &World, bl: &Blocks, p: [f32; 3], h: f32) -> bool {
+        let (lo, hi) = (Self::LO, [0.3, h, 0.3]);
         let r = |a: usize| ((p[a] + lo[a]).floor() as i32)..=((p[a] + hi[a] - 1e-4).floor() as i32);
         r(0).any(|x| r(1).any(|y| r(2).any(|z| bl.get(w.get(BlockPos::new(x, y, z))).opaque)))
     }
     const LO: [f32; 3] = [-0.3, 0.0, -0.3];
-    const HI: [f32; 3] = [0.3, 1.8, 0.3];
     /// Move o corpo no eixo `a` por `s`, parando na face do bloco (passos de 0.25 p/ não atravessar). true = bateu.
     fn mv(&mut self, w: &World, bl: &Blocks, a: usize, s: f32) -> bool {
         if s == 0.0 { return false }
+        let hi = if a == 1 { self.h } else { 0.3 };
         let n = (s.abs() / 0.25).ceil() as i32; let st = s / n as f32;
         for _ in 0..n {
             let mut q = self.pos; q[a] += st;
-            if !Self::solid(w, bl, q) { self.pos = q; continue }
-            self.pos[a] = if st > 0.0 { (self.pos[a] + Self::HI[a] + st).floor() - Self::HI[a] - 1e-3 } else { (self.pos[a] + Self::LO[a] + st).floor() + 1.0 - Self::LO[a] + 1e-3 };
+            if !Self::solid(w, bl, q, self.h) { self.pos = q; continue }
+            self.pos[a] = if st > 0.0 { (self.pos[a] + hi + st).floor() - hi - 1e-3 } else { (self.pos[a] + Self::LO[a] + st).floor() + 1.0 - Self::LO[a] + 1e-3 };
             return true;
         }
         false
     }
     /// 1 tick de física (20/s), mesmas constantes do vanilla 1.12.2: gravidade 0.08 e arrasto 0.98, pulo 0.42 (1.25 bloco),
-    /// atrito 0.6·0.91 no chão e 0.91 no ar, aceleração 0.1 (corre ×1.3; ar 0.02/0.026), degrau 0.6, pulo a cada 10 ticks.
-    /// Teclas: WASD, Espaço pula/sobe, Shift agacha/desce, Ctrl corre, F alterna voo.
+    /// atrito 0.6·0.91 no chão e 0.91 no ar, aceleração 0.1 (corre ×1.3; ar 0.02/0.026), degrau 0.6, pulo a cada 10 ticks segurando.
+    /// Teclas: WASD, Espaço pula/sobe (2 toques = voar), Shift agacha/desce (borda protegida), Ctrl ou 2×W corre.
     pub fn tick_move(&mut self, w: &World, bl: &Blocks, k: &[bool; 256]) {
         self.prev = self.pos;
         let g = |c: usize| k[c] as i32 as f32;
-        let sneak = g(16) > 0.0 && !self.flying;
+        self.spr_t = self.spr_t.saturating_sub(1); self.fly_t = self.fly_t.saturating_sub(1);
+        let jump = g(32) > 0.0;
+        if jump && !self.jump_prev { if self.fly_t == 0 { self.fly_t = 7 } else { self.flying = !self.flying; self.fly_t = 0 } }
+        self.jump_prev = jump;
+        if self.ground && self.flying { self.flying = false }
+        // entrada: agachar ×0.3; corrida como EntityPlayerSP (frente ≥ 0.8; 2×W no chão; para ao bater ou soltar a frente)
+        self.sneak = g(16) > 0.0;
         let (mut fw, mut st) = (g(87) - g(83), g(68) - g(65));
-        if sneak { fw *= 0.3; st *= 0.3 }
-        if fw <= 0.0 || sneak || self.hcol { self.sprint = false } else if g(17) > 0.0 { self.sprint = true }
+        if self.sneak { fw *= 0.3; st *= 0.3 }
+        let (ok, ctrl) = (fw >= 0.8, g(17) > 0.0);
+        if self.ground && !self.sneak_prev && !self.fwd_prev && ok && !self.sprint { if self.spr_t == 0 && !ctrl { self.spr_t = 7 } else { self.sprint = true } }
+        if !self.sprint && ok && ctrl { self.sprint = true }
+        if self.sprint && (!ok || self.hcol) { self.sprint = false }
+        (self.fwd_prev, self.sneak_prev) = (ok, self.sneak);
+        let want = if self.sneak { 1.65 } else { 1.8 };
+        if want != self.h && !Self::solid(w, bl, self.pos, want) { self.h = want }
         let (sy, cy) = (self.yaw.sin(), self.yaw.cos());
+        if self.flying { self.vel[1] += (g(32) - g(16)) * 0.15 }
         for v in &mut self.vel { if v.abs() < 0.003 { *v = 0.0 } }
         self.jump_cd = self.jump_cd.saturating_sub(1);
-        if self.flying { self.vel[1] += (g(32) - g(16)) * 0.15 }
-        else if g(32) > 0.0 && self.ground && self.jump_cd == 0 {
+        if !jump { self.jump_cd = 0 }
+        else if !self.flying && self.ground && self.jump_cd == 0 {
             self.vel[1] = 0.42; self.jump_cd = 10;
             if self.sprint { self.vel[0] -= sy * 0.2; self.vel[2] += cy * 0.2 }
         }
@@ -102,7 +123,14 @@ impl Player {
         let l = (fw * fw + st * st).sqrt();
         if l >= 0.01 { let k = fr / l.max(1.0); self.vel[0] += (-sy * fw - cy * st) * k; self.vel[2] += (cy * fw - sy * st) * k }
         // colisão: y, depois x e z; se bateu de lado no chão (ou caindo) tenta subir degrau de 0.6
-        let (d, was) = (self.vel, self.ground);
+        let (mut d, was) = (self.vel, self.ground);
+        if self.sneak && was {   // Entity.move do vanilla: agachado no chão não anda para onde a caixa 0.6 abaixo ficaria sem apoio
+            let sup = |s: &Self, x: f32, z: f32| Self::solid(w, bl, [s.pos[0] + x, s.pos[1] - STEP, s.pos[2] + z], s.h);
+            let dec = |v: &mut f32| if v.abs() < 0.05 { *v = 0.0 } else if *v > 0.0 { *v -= 0.05 } else { *v += 0.05 };
+            while d[0] != 0.0 && !sup(self, d[0], 0.0) { dec(&mut d[0]) }
+            while d[2] != 0.0 && !sup(self, 0.0, d[2]) { dec(&mut d[2]) }
+            while d[0] != 0.0 && d[2] != 0.0 && !sup(self, d[0], d[2]) { dec(&mut d[0]); dec(&mut d[2]) }
+        }
         let vy = d[1];
         let by = self.mv(w, bl, 1, d[1]);
         let after_y = self.pos;
@@ -118,8 +146,11 @@ impl Player {
         }
         self.ground = gr; self.hcol = hit[0] || hit[2];
         for a in 0..3 { if hit[a] { self.vel[a] = 0.0 } }
-        if self.flying { self.vel[1] *= 0.6; if gr && vy < 0.0 { self.flying = false } } else { self.vel[1] = (self.vel[1] - 0.08) * 0.98 }
+        if self.flying { self.vel[1] *= 0.6 } else { self.vel[1] = (self.vel[1] - 0.08) * 0.98 }
         self.vel[0] *= f4; self.vel[2] *= f4;
+        // modificador de FOV (EntityPlayerSP.getFovModifier + EntityRenderer.updateFovModifierHand): suaviza 0.5 por tick
+        let tgt = (if self.flying { 1.1 } else { 1.0 }) * ((if self.sprint { 0.13 } else { 0.1 }) / 0.1 + 1.0) / 2.0;
+        self.fovm_prev = self.fovm; self.fovm = (self.fovm + (tgt - self.fovm) * 0.5).clamp(0.1, 1.5);
         if self.pos[1] < -64.0 { self.pos = [0.5, 80.0, 0.5]; self.prev = self.pos; self.vel = [0.0; 3] }
     }
     /// Matriz projeção×visão (linhas; clip = M·p). Visão: x direita, y cima, z frente; z de 0 (near) a 1 (far).
@@ -130,16 +161,27 @@ impl Player {
         let (f, r) = ([-sy * cp, -sp, cy * cp], [-cy, 0.0, -sy]);
         [r, [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]], f]
     }
-    /// Projeção×visão para uma câmera qualquer (1ª pessoa ou 3ª pessoa).
-    pub fn view_proj_from(aspect: f32, e: [f32; 3], yaw: f32, pitch: f32) -> [[f32; 4]; 4] {
+    /// Projeção×visão para uma câmera qualquer (1ª pessoa ou 3ª pessoa), FOV 70, sem balanço.
+    pub fn view_proj_from(aspect: f32, e: [f32; 3], yaw: f32, pitch: f32) -> [[f32; 4]; 4] { Self::view_proj_ex(aspect, e, yaw, pitch, 70.0, [0.0; 3]) }
+    /// Com FOV vertical (graus) e balanço de câmera `bob` = [fase andada, amplitude, inclinação em graus] (EntityRenderer.setupViewBobbing).
+    pub fn view_proj_ex(aspect: f32, e: [f32; 3], yaw: f32, pitch: f32, fov: f32, bob: [f32; 3]) -> [[f32; 4]; 4] {
         let [r, u, f] = Self::basis(yaw, pitch);
         let d = |a: [f32; 3]| -(a[0] * e[0] + a[1] * e[1] + a[2] * e[2]);
-        let t = 1.0 / (70f32.to_radians() / 2.0).tan();
+        let mut m = [[r[0], r[1], r[2], d(r)], [u[0], u[1], u[2], d(u)], [f[0], f[1], f[2], d(f)]];
+        let [walk, amp, tilt] = bob;
+        if amp != 0.0 || tilt != 0.0 {
+            // vanilla: translate(sin·amp·0.5, -|cos·amp|) · rotZ(sin·amp·3) · rotX(|cos(·-0.2)·amp|·5 + tilt), no espaço da câmera (z p/ frente: rotX troca de sinal)
+            let (sw, cw) = ((-walk * PI).sin(), (-walk * PI).cos());
+            let (sz, cz) = (sw * amp * 3.0).to_radians().sin_cos();
+            let (sx, cx) = ((((-walk * PI - 0.2).cos()) * amp).abs() * 5.0 + tilt).to_radians().sin_cos();
+            let lin = |a: [f32; 4], b: [f32; 4], ka: f32, kb: f32| std::array::from_fn::<f32, 4, _>(|j| ka * a[j] + kb * b[j]);
+            let (y1, z1) = (lin(m[1], m[2], cx, sx), lin(m[1], m[2], -sx, cx));
+            m = [lin(m[0], y1, cz, -sz), lin(m[0], y1, sz, cz), z1];
+            m[0][3] += sw * amp * 0.5; m[1][3] -= (cw * amp).abs();
+        }
+        let t = 1.0 / (fov.to_radians() / 2.0).tan();
         let (n, fa) = (0.05, 512.0);
         let (a, b, tx) = (fa / (fa - n), -fa * n / (fa - n), t / aspect);
-        [[r[0] * tx, r[1] * tx, r[2] * tx, d(r) * tx],
-         [u[0] * t, u[1] * t, u[2] * t, d(u) * t],
-         [f[0] * a, f[1] * a, f[2] * a, d(f) * a + b],
-         [f[0], f[1], f[2], d(f)]]
+        [m[0].map(|v| v * tx), m[1].map(|v| v * t), [m[2][0] * a, m[2][1] * a, m[2][2] * a, m[2][3] * a + b], m[2]]
     }
 }

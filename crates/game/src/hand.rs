@@ -34,6 +34,7 @@ pub fn hand(p: &Player, s: &Snap, item: u16, bl: &Blocks) -> Batch {
     let (sw, cw) = ((-s.walk * PI).sin(), (-s.walk * PI).cos());
     let mut m = tr(sw * s.bob * 0.5, -(cw * s.bob).abs(), 0.0);
     for t in [rot(sw * s.bob * 3.0, 2), rot((((-s.walk * PI - 0.2).cos()) * s.bob).abs() * 5.0, 0),
+              rot(s.tilt, 0),
               rot((p.pitch.to_degrees() - s.arm_pitch) * 0.1, 0), rot((p.yaw.to_degrees() - s.arm_yaw) * 0.1, 1)] { m = mul(&m, &t) }
     let (sp, eq) = (s.swing, 1.0 - s.equip);
     let f1 = sp.sqrt();

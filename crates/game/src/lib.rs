@@ -40,7 +40,6 @@ impl Game {
             Event::Button { btn: 0, down } => { self.attack = down; if down && self.grab { self.anim.punch() } }
             Event::Button { btn: 1, down: true } => if self.player.place(&mut self.world) { self.anim.punch() },
             Event::Key { code: c @ 49..=57, down: true } => self.player.hotbar.select((c - 49) as usize),
-            Event::Key { code: 70, down: true } => self.player.flying = !self.player.flying,
             Event::Key { code: 114, down: true } => self.debug = !self.debug,   // F3
             Event::Key { code: 116, down: true } => self.view = (self.view + 1) % 3,   // F5: 1ª pessoa / 3ª atrás / 3ª frente
             Event::Scroll(d) => self.player.hotbar.scroll(d),
@@ -57,7 +56,7 @@ impl Game {
         self.player.tick_break(&mut self.world, &self.blocks, self.attack);
         self.anim.tick(&self.player, hit);
     }
-    fn sneaking(&self) -> bool { self.keys[16] && !self.player.flying }
+    fn sneaking(&self) -> bool { self.player.sneak }
 
     /// Câmera (olho, yaw, pitch): 1ª pessoa, ou 3ª pessoa a até 4 blocos, recuada se houver bloco no caminho.
     fn camera(&self) -> ([f32; 3], f32, f32) {
@@ -91,7 +90,9 @@ impl Game {
         }
         self.loaded = true;
         let aspect = self.size.0 as f32 / self.size.1.max(1) as f32;
-        let vp = Player::view_proj_from(aspect, e, yaw, pitch);
+        let (an, fov) = (self.anim.at(self.alpha), self.player.fov(self.alpha));
+        let vp = Player::view_proj_ex(aspect, e, yaw, pitch, fov, [an.walk, an.bob, an.tilt]);   // mundo: balanço + FOV de corrida
+        let vph = Player::view_proj_ex(aspect, e, yaw, pitch, 70.0, [0.0; 3]);   // mão: FOV fixo 70, balanço já está na cadeia da mão
         // frustum de verdade (4 lados + atrás da câmera) contra a caixa de cada chunk; visíveis em ordem frente→trás (menos overdraw)
         let add = |a: [f32; 4], b: [f32; 4], k: f32| std::array::from_fn::<f32, 4, _>(|j| a[j] + k * b[j]);
         let pl = [add(vp[3], vp[0], 1.0), add(vp[3], vp[0], -1.0), add(vp[3], vp[1], 1.0), add(vp[3], vp[1], -1.0), vp[3]];
@@ -105,7 +106,6 @@ impl Game {
         let (mut vis, mut bs) = (vec![], vec![]);
         for (_, i) in ord { vis.push(i); bs.push(std::mem::replace(&mut self.meshes[i], Batch { pipeline: rc_gfx::Pipeline::Opaque, vertices: vec![], indices: vec![] })) }
         let nworld = bs.len();
-        let an = self.anim.at(self.alpha);
         if self.view == 0 { bs.push(hand::hand(&self.player, &an, self.anim.shown, &self.blocks)) }
         else { bs.push(model::player(&self.player, &an, self.sneaking())) }
         bs.push(hud::hud(self.size.0, self.size.1, self.player.hotbar.sel, &self.player.hotbar.slots));
@@ -117,7 +117,7 @@ impl Game {
                 format!("TRIS: {} CHUNKS: {}/{}", self.tris, vis.len(), self.mk.len()), format!("GROUND: {} FLY: {}", self.player.ground as u8, self.player.flying as u8), format!("TICKS: {}", self.ticks)];
             bs.push(hud::debug(self.size.1, &l));
         }
-        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vp), batches: bs };
+        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs };
         self.tris = gfx.render(&list);
         list.batches.truncate(nworld);
         for (i, b) in vis.into_iter().zip(list.batches) { self.meshes[i] = b }

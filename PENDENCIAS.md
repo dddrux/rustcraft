@@ -1,5 +1,7 @@
 # PENDÊNCIAS (fonte da verdade — atualizar a cada patch; histórico em patches/INDEX.md)
 ## Próximo
+- patch 2: mundo infinito (chunks por distância + geração sob demanda)
+- patch 3: slotbar no formato 1.12.2 (widgets.png gerado + ícones isométricos dos blocos)
 - game: skin real do Steve (hoje cores por face; precisa de decodificador PNG) e camada de chapéu/manga 2ª camada
 - game: crosshair só em 1ª pessoa, câmera com balanço (bobbing) e agachar de verdade; render em escala interna (RC_SCALE) p/ PCs fracos
 - gfx: backend GL (09) e Vulkan (10) — fillrate em 1080p+; `create()` ainda só devolve Soft
@@ -8,6 +10,6 @@
 ## Fila (INDEX)
 - 05 luz · 06 geração · 07 save Anvil · 08 mobs · 11 mods WASM · 12 rede (protocolo 340)
 ## Física (vanilla 1.12.2) — falta
-- agachar de verdade (borda sem cair, câmera 1.54), água/lava, escadas, gelo (atrito), dano de queda, duplo toque no Espaço p/ voar, FOV de corrida
+- água/lava, escadas, gelo (atrito), dano de queda
 ## Pesquisa
 - TinyGL, Vulkan↔GL unificado, porting p/ kernel novo, formato Anvil, protocolo 340

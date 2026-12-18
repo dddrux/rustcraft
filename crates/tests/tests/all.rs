@@ -263,3 +263,31 @@ use std::path::Path;
         assert_eq!(px & 0x00FF_FFFF, 0x00FF00, "pass {pass}: mão deveria cobrir a parede, got {px:08x}");
     }
 }
+
+/// patch 1: câmera e movimento como no vanilla 1.12.2 (mouse 0.15°/px, balanço, FOV, agachar/borda, corrida, voo por 2 toques).
+#[test] fn camera_e_movimento_vanilla() {
+    use rc_game::player::Player;
+    use rc_world::{block::*, World};
+    let (mut w, b) = (World::flat(2), vanilla());
+    let mut p = Player::default(); p.look(100.0, 0.0);
+    assert!((p.yaw.to_degrees() - 15.0).abs() < 0.01, "mouse: {}", p.yaw.to_degrees());
+    p.look(0.0, 1e6); assert!((p.pitch.to_degrees() - 90.0).abs() < 0.01);
+    let (e, a) = ([1.0, 5.0, 2.0], 16.0 / 9.0);
+    assert_eq!(Player::view_proj_ex(a, e, 0.3, 0.2, 70.0, [0.0; 3]), Player::view_proj_from(a, e, 0.3, 0.2));
+    let bob = Player::view_proj_ex(a, e, 0.3, 0.2, 70.0, [2.3, 0.1, 1.0]);
+    assert!(bob != Player::view_proj_from(a, e, 0.3, 0.2) && bob.iter().flatten().all(|v| v.is_finite()), "balanço");
+    // chão plano (topo y=3); plataforma com borda em x=1
+    for x in 1..8 { for z in -4..4 { for y in 0..4 { w.set(rc_core::BlockPos::new(x, y, z), AIR) } } }
+    let run = |keys: &[usize], n: usize, w: &World| { let mut p = Player::default(); p.pos = [0.5, 4.0, 0.5]; p.prev = p.pos; let mut k = [false; 256];
+        for _ in 0..5 { p.tick_move(w, &b, &k) } for c in keys { k[*c] = true } for _ in 0..n { p.tick_move(w, &b, &k) } p };
+    let s = run(&[16, 65], 60, &w);   // Shift + A (anda p/ +x): não cai da borda
+    assert!(s.pos[0] < 1.31 && s.pos[1] > 3.9 && s.ground && s.h == 1.65 && (s.eye_h() - 1.54).abs() < 1e-6, "borda: x={} y={}", s.pos[0], s.pos[1]);
+    let f = run(&[65], 20, &w); assert!(f.pos[1] < 3.0, "sem Shift cai: y={}", f.pos[1]);
+    assert!(run(&[87, 17], 8, &w).sprint && !run(&[17], 8, &w).sprint && !run(&[87, 17, 16], 8, &w).sprint, "corrida");
+    assert!(run(&[87, 17], 20, &w).fov(1.0) > 70.0 * 1.14, "fov de corrida");
+    // 2 toques no Espaço no ar ligam o voo; 1 toque só pula
+    let (mut p, mut k) = (Player::default(), [false; 256]); p.pos = [0.5, 4.0, 0.5]; p.prev = p.pos;
+    for _ in 0..5 { p.tick_move(&w, &b, &k) }
+    for s in [true, false, true] { k[32] = s; p.tick_move(&w, &b, &k) }
+    assert!(p.flying, "voo por duplo toque");
+}
