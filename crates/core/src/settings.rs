@@ -17,10 +17,12 @@ pub struct Settings {
     pub fov: u8,         // 50..110
     pub sens: u8,        // sensibilidade do mouse em % (25..200)
     pub fullscreen: bool,
+    pub mips: bool,      // mipmap trilinear das texturas (GL), na hora
+    pub icons3d: bool,   // ícones de bloco em 3D na hotbar/inventário, na hora
     pub aa: u8,          // * MSAA do GL: 0 (off), 2, 4 ou 8 amostras (cai para o maior suportado)
 }
 impl Default for Settings {
-    fn default() -> Self { Self { gfx: Gfx::Auto, vsync: false, scale: 1, threads: 0, fps: 0, view: 6, fov: 70, sens: 100, fullscreen: false, aa: 4 } }
+    fn default() -> Self { Self { gfx: Gfx::Auto, vsync: false, scale: 1, threads: 0, fps: 0, view: 6, fov: 70, sens: 100, fullscreen: false, aa: 4, mips: true, icons3d: true } }
 }
 
 pub const FPS_STEPS: [u16; 6] = [0, 30, 60, 120, 144, 240];
@@ -38,6 +40,8 @@ impl Settings {
             "scale" => if let Some(n) = n() { self.scale = n.clamp(1, 4) as u8 },
             "threads" => if let Some(n) = n() { self.threads = n.clamp(0, 16) as u8 },
             "fps" => if let Some(n) = n() { self.fps = n.clamp(0, 1000) as u16 },
+            "mips" => self.mips = v.trim() == "true" || v.trim() == "1",
+            "icons3d" => self.icons3d = v.trim() == "true" || v.trim() == "1",
             "aa" => if let Some(n) = n() { self.aa = [0, 2, 4, 8].into_iter().filter(|&a| a as i64 <= n.max(0)).max().unwrap_or(0) },
             "view" => if let Some(n) = n() { self.view = n.clamp(2, 16) as u8 },
             "fov" => if let Some(n) = n() { self.fov = n.clamp(50, 110) as u8 },
@@ -48,11 +52,11 @@ impl Settings {
     pub fn parse(text: &str) -> Self { let mut s = Self::default(); for l in text.lines() { if let Some((k, v)) = l.split_once(':') { s.set_kv(k, v) } } s }
     pub fn to_text(&self) -> String {
         let g = GFX.iter().find(|g| g.1 == self.gfx).unwrap().0;
-        format!("gfx:{g}\nvsync:{}\nscale:{}\nthreads:{}\nfps:{}\nview:{}\nfov:{}\nsens:{}\nfullscreen:{}\naa:{}\n", self.vsync, self.scale, self.threads, self.fps, self.view, self.fov, self.sens, self.fullscreen, self.aa)
+        format!("gfx:{g}\nvsync:{}\nscale:{}\nthreads:{}\nfps:{}\nview:{}\nfov:{}\nsens:{}\nfullscreen:{}\naa:{}\nmips:{}\nicons3d:{}\n", self.vsync, self.scale, self.threads, self.fps, self.view, self.fov, self.sens, self.fullscreen, self.aa, self.mips, self.icons3d)
     }
     /// Sobrescritas `RC_*` (só nesta sessão).
     fn env(&mut self) {
-        for (e, k) in [("RC_GFX", "gfx"), ("RC_VSYNC", "vsync"), ("RC_SCALE", "scale"), ("RC_THREADS", "threads"), ("RC_FPS", "fps"), ("RC_VIEW", "view"), ("RC_AA", "aa")] {
+        for (e, k) in [("RC_GFX", "gfx"), ("RC_VSYNC", "vsync"), ("RC_SCALE", "scale"), ("RC_THREADS", "threads"), ("RC_FPS", "fps"), ("RC_VIEW", "view"), ("RC_AA", "aa"), ("RC_MIPS", "mips"), ("RC_ICONS3D", "icons3d")] {
             if let Ok(v) = std::env::var(e) { self.set_kv(k, &v) }
         }
         if std::env::var_os("RC_FULLSCREEN").is_some() { self.fullscreen = true }
@@ -70,6 +74,9 @@ impl Settings {
             6 => { let l: Vec<Gfx> = GFX.iter().map(|g| g.1).collect(); cyc(&mut self.gfx, &l, dir) }
             7 => self.scale = (self.scale as i32 - 1 + dir).rem_euclid(4) as u8 + 1,
             8 => cyc(&mut self.threads, &THREAD_STEPS, dir),
+            9 => cyc(&mut self.aa, &[0, 2, 4, 8], dir),
+            10 => self.mips = !self.mips,
+            11 => self.icons3d = !self.icons3d,
             _ => {}
         }
     }
@@ -89,7 +96,7 @@ pub fn set(s: Settings) { *cell().lock().unwrap() = s; let _ = std::fs::write(FI
 
 #[cfg(test)] mod t { use super::*;
     #[test] fn texto_ida_e_volta() {
-        let mut s = Settings::default(); for i in 0..9 { s.step(i, 1); s.step(i, 1) }
+        let mut s = Settings::default(); for i in 0..12 { s.step(i, 1); s.step(i, 1) }
         assert_eq!(Settings::parse(&s.to_text()), s);
         assert_eq!(Settings::parse("view:99\nfov:1\nlixo\nsens:abc").view, 16);
         let mut d = Settings::default(); d.step(7, 1); assert_eq!(d.scale, 2); d.step(7, -1); d.step(7, -1); assert_eq!(d.scale, 4);

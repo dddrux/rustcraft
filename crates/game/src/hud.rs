@@ -25,6 +25,7 @@ fn ring(b: &mut Batch, x: f32, y: f32, w: f32, h: f32, t: f32, c: u32) {
 /// (8x8 amostras por face) e brilho 1.0 / 0.8 / 0.65. `(x, y)` = canto da área 16x16 (em pixels), `s` = escala.
 pub fn icon(b: &mut Batch, x: f32, y: f32, s: f32, id: u16, bl: &Blocks) {
     if id == 0 { return }
+    if !rc_core::settings::get().icons3d { quad(b, x + s, y + s, x + 15.0 * s, y + 15.0 * s, PAL[(id as usize).min(PAL.len() - 1)]); return }   // modo plano
     let name = bl.get(id).tex;
     let (top, side) = match name { "grass_top" => ("grass_top", "grass_side"), "log_oak" => ("log_oak_top", "log_oak"), n => (n, n) };
     let fb = PAL[(id as usize).min(PAL.len() - 1)];

@@ -46,14 +46,14 @@ pub fn sources(es: bool, ui: bool, atlas: (usize, usize)) -> (String, String) {
     let v = format!("{head}attribute vec3 p; attribute vec2 uv; attribute vec4 c; attribute float t;\nvarying highp vec2 vuv; varying vec4 vc; varying float vt;\n{pos} vuv = uv/256.0; vc = c.wzyx; vt = t; }}\n");
     let prec = if es { "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n" } else { "" };
     let dx = "#ifdef GL_OES_standard_derivatives\n#extension GL_OES_standard_derivatives : enable\n#endif\n";
-    let lod = "#if defined(GL_OES_standard_derivatives) || !defined(GL_ES)\n  vec2 t = vuv * 16.0; float d = max(dot(dFdx(t), dFdx(t)), dot(dFdy(t), dFdy(t))); float l = clamp(0.5 * log2(max(d, 1e-8)) - 0.35, 0.0, 4.0);\n#else\n  float l = 0.0;\n#endif\n";
-    let f = format!("{head}{dx}{prec}uniform sampler2D tex; uniform float tx; uniform float cut;\nvarying highp vec2 vuv; varying vec4 vc; varying float vt;\n\
+    let lod = "#if defined(GL_OES_standard_derivatives) || !defined(GL_ES)\n  vec2 t = vuv * 16.0; float d = max(dot(dFdx(t), dFdx(t)), dot(dFdy(t), dFdy(t))); float l = clamp(0.5 * log2(max(d, 1e-8)) - 0.35, 0.0, 4.0) * mip;\n#else\n  float l = 0.0;\n#endif\n";
+    let f = format!("{head}{dx}{prec}uniform sampler2D tex; uniform float tx; uniform float cut; uniform float mip;\nvarying highp vec2 vuv; varying vec4 vc; varying float vt;\n\
         vec4 S(float m, float i){{ float row = floor(i / {cols:.1}); float col = i - row * {cols:.1}; float s = 16.0 / exp2(m);\n  vec2 q = clamp(fract(vuv) * s, 0.001, s - 0.001);\n  return texture2D(tex, (vec2({aw:.1} * 2.0 * (1.0 - exp2(-m)) + col * s, row * s) + q) / vec2({w:.1}, {h:.1})); }}\n\
         void main(){{ vec4 o = vc;\n{lod}  if (tx > 0.5 && vt > 0.5) {{\n    float i = floor(vt + 0.5) - 1.0; float m0 = floor(l);\n    o = mix(S(m0, i), S(min(m0 + 1.0, 4.0), i), l - m0);\n    if (cut > 0.5 && S(0.0, i).a < 0.5) discard; }}\n  gl_FragColor = o; }}\n", cols = COLS as f32, aw = (COLS * 16) as f32, w = atlas.0 as f32, h = atlas.1 as f32);
     (v, f)
 }
 
-struct Prog { id: u32, m: i32, vp: i32, tx: i32, cut: i32 }
+struct Prog { id: u32, m: i32, vp: i32, tx: i32, cut: i32, mip: i32 }
 
 pub struct Gl { f: F, w: u32, h: u32, world: Prog, ui: Prog, vbo: u32, ibo: u32, tex: u32, u32_idx: bool, idx: Vec<u16>, cache: std::collections::HashMap<u64, (u32, u32, u64)>, frame: u64, pub info: String }
 
@@ -67,7 +67,7 @@ impl Gl {
         let major: u32 = ver.trim_start_matches("OpenGL ES ").chars().next().and_then(|c| c.to_digit(10)).unwrap_or(0);
         if major < 2 { return Err(format!("OpenGL {ver}: precisa de 2.0+ / ES 2.0+")) }
         let (aw, ah, img) = crate::atlas::grid_mips();
-        let mut gl = Gl { w, h, world: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1 }, ui: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1 },
+        let mut gl = Gl { w, h, world: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1, mip: -1 }, ui: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1, mip: -1 },
             vbo: 0, ibo: 0, tex: 0, u32_idx: !es || ext.contains("GL_OES_element_index_uint"), idx: vec![], cache: Default::default(), frame: 0, info: format!("{} | {}", s(0x1F01), ver), f };
         unsafe {
             gl.world = gl.program(sources(es, false, (aw, ah)))?; gl.ui = gl.program(sources(es, true, (aw, ah)))?;
@@ -99,7 +99,7 @@ impl Gl {
         let mut ok = 0; (g.get_programiv)(id, 0x8B82, &mut ok);
         if ok == 0 { let mut b = vec![0 as c_char; 1024]; (g.program_log)(id, 1024, std::ptr::null_mut(), b.as_mut_ptr()); return Err(format!("link: {}", std::ffi::CStr::from_ptr(b.as_ptr()).to_string_lossy())) }
         let u = |n: &str| { let c = CString::new(n).unwrap(); (g.uniform_loc)(id, c.as_ptr()) };
-        Ok(Prog { id, m: u("m"), vp: u("vp"), tx: u("tx"), cut: u("cut") })
+        Ok(Prog { id, m: u("m"), vp: u("vp"), tx: u("tx"), cut: u("cut"), mip: u("mip") })
     }
 
     /// Lê o quadro atual (só p/ testes/capturas): ARGB de cima p/ baixo, como `Soft::framebuffer`.
@@ -123,9 +123,10 @@ impl Backend for Gl {
             let old: Vec<u64> = self.cache.iter().filter(|(_, e)| e.2 + 600 < self.frame).map(|(k, _)| *k).collect();
             for k in old { if let Some((v, i, _)) = self.cache.remove(&k) { unsafe { (self.f.del_buffers)(1, &v); (self.f.del_buffers)(1, &i) } } }
         }
-        let (g, mut tris) = (&self.f, 0);
+        let (g, mut tris, st) = (&self.f, 0, rc_core::settings::get());
         unsafe {
             (g.viewport)(0, 0, self.w as i32, self.h as i32);
+            if st.aa > 0 { (g.enable)(0x809D) } else { (g.disable)(0x809D) }   // MSAA liga/desliga na hora (mais amostras só após reiniciar)
             (g.depth_mask)(1); (g.clear)(0x4100);   // COLOR | DEPTH
             (g.bind_buffer)(0x8892, self.vbo); (g.bind_buffer)(0x8893, self.ibo); (g.bind_texture)(0x0DE1, self.tex);
             for a in 0..4 { (g.enable_attrib)(a) }
@@ -147,7 +148,7 @@ impl Backend for Gl {
                     let m = colmajor(if b.pipeline == Pipeline::Hand { &l.hand_proj } else { &l.view_proj });
                     (g.uniform_m4)(p.m, 1, 0, m.as_ptr());
                     (g.uniform_1f)(p.tx, (b.pipeline != Pipeline::Translucent) as u8 as f32);   // soft: translucente nunca usa textura
-                    (g.uniform_1f)(p.cut, (b.pipeline == Pipeline::Cutout) as u8 as f32);
+                    (g.uniform_1f)(p.cut, (b.pipeline == Pipeline::Cutout) as u8 as f32); (g.uniform_1f)(p.mip, st.mips as u8 as f32);
                 } else { (g.uniform_1f)(p.tx, 0.0); (g.uniform_1f)(p.cut, 0.0) }
                 let (n, short) = (b.indices.len() / 3 * 3, b.vertices.len() <= 65535);
                 if !short && !self.u32_idx { continue }
