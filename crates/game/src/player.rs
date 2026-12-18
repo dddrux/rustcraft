@@ -3,9 +3,12 @@ use rc_core::BlockPos;
 use std::f32::consts::PI;
 
 /// Hotbar: 9 slots com ids de bloco. (Itens/quantidade: patch futuro.)
-pub struct Hotbar { pub slots: [u16; 9], pub sel: usize }
-impl Default for Hotbar { fn default() -> Self { Self { slots: [STONE, DIRT, GRASS, COBBLE, PLANKS, 0, 0, 0, 0], sel: 0 } } }
+pub struct Hotbar { pub slots: [u16; 9], pub sel: usize, pub inv: crate::inv::Inventory }
+impl Default for Hotbar { fn default() -> Self { let mut h = Self { slots: [0; 9], sel: 0, inv: Default::default() }; h.sync(); h } }
 impl Hotbar {
+    /// `slots` = ids visíveis (0 = vazio), espelho dos 9 primeiros slots do inventário (a fonte da verdade).
+    pub fn sync(&mut self) { for i in 0..9 { let s = self.inv.s[i]; self.slots[i] = if s.is_empty() { 0 } else { s.id } } }
+    pub fn counts(&self) -> [u8; 9] { std::array::from_fn(|i| self.inv.s[i].n) }
     pub fn select(&mut self, i: usize) { self.sel = i.min(8) }
     pub fn scroll(&mut self, d: i32) { self.sel = (self.sel as i32 - d.signum()).rem_euclid(9) as usize }
     pub fn held(&self) -> u16 { self.slots[self.sel] }
@@ -18,16 +21,16 @@ const STEP: f32 = 0.6;   // altura de degrau automático
 
 /// Jogador: posição dos pés, olhar (radianos), hotbar e progresso de quebra.
 /// Movimento em TICKS de 50 ms como no vanilla 1.12.2: `vel` em blocos/tick; `prev`/`cam` servem à interpolação de câmera.
-pub struct Player { pub pos: [f32; 3], pub prev: [f32; 3], pub cam: [f32; 3], pub yaw: f32, pub pitch: f32, pub hotbar: Hotbar, breaking: Option<(BlockPos, u32)>,
+pub struct Player { pub sens: f32, pub fov_base: f32, pub pos: [f32; 3], pub prev: [f32; 3], pub cam: [f32; 3], pub yaw: f32, pub pitch: f32, pub hotbar: Hotbar, breaking: Option<(BlockPos, u32)>,
     pub vel: [f32; 3], pub ground: bool, pub flying: bool, pub sprint: bool, pub sneak: bool, /// altura da caixa (1.8 em pé, 1.65 agachado)
     pub h: f32, jump_cd: u8, hcol: bool, fly_t: u8, spr_t: u8, jump_prev: bool, fwd_prev: bool, sneak_prev: bool, fovm: f32, fovm_prev: f32 }
-impl Default for Player { fn default() -> Self { Self { pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0 } } }
+impl Default for Player { fn default() -> Self { Self { sens: 1.0, fov_base: 70.0, pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0 } } }
 
 impl Player {
     pub fn look(&mut self, dx: f32, dy: f32) {
         // vanilla 1.12.2, sensibilidade 100%: 0.15° por pixel, pitch travado em ±90°
-        self.yaw += dx * SENS;
-        self.pitch = (self.pitch + dy * SENS).clamp(-PI / 2.0, PI / 2.0);
+        self.yaw += dx * SENS * self.sens;
+        self.pitch = (self.pitch + dy * SENS * self.sens).clamp(-PI / 2.0, PI / 2.0);
     }
     /// Direção do olhar, convenção Minecraft (yaw 0 = +Z).
     pub fn dir(&self) -> [f32; 3] {
@@ -43,18 +46,20 @@ impl Player {
         let hard = blocks.get(w.get(h.pos)).hardness;
         if hard < 0.0 { return false }
         let n = match self.breaking { Some((p, n)) if p == h.pos => n + 1, _ => 1 };
-        if n >= ((hard * 30.0).round() as u32).max(1) { w.set(h.pos, AIR); self.breaking = None; true }
+        if n >= ((hard * 30.0).round() as u32).max(1) {
+            if let Some(d) = crate::inv::drop_of(w.get(h.pos)) { self.hotbar.inv.give(d); self.hotbar.sync() }
+            w.set(h.pos, AIR); self.breaking = None; true }
         else { self.breaking = Some((h.pos, n)); false }
     }
     /// Ticks já gastos quebrando o bloco mirado (diagnóstico F3).
     pub fn dig(&self) -> Option<u32> { self.breaking.map(|b| b.1) }
     /// Botão direito: coloca o bloco da mão na face atingida (não dentro do próprio corpo).
-    pub fn place(&self, w: &mut World) -> bool {
+    pub fn place(&mut self, w: &mut World) -> bool {
         let (Some(h), id) = (self.target(w), self.hotbar.held()) else { return false };
         let feet = BlockPos::new(self.pos[0].floor() as i32, self.pos[1].floor() as i32, self.pos[2].floor() as i32);
         let body = h.prev == feet || h.prev == BlockPos::new(feet.x, feet.y + 1, feet.z);
         if id == AIR || body { return false }
-        w.set(h.prev, id); true
+        w.set(h.prev, id); self.hotbar.inv.take_one(self.hotbar.sel); self.hotbar.sync(); true
     }
 }
 
@@ -64,7 +69,7 @@ impl Player {
     /// Altura do olho: 1.62, agachado 1.54 (troca instantânea no 1.12.2).
     pub fn eye_h(&self) -> f32 { if self.sneak { EYE - 0.08 } else { EYE } }
     /// FOV vertical em graus: 70 × modificador suavizado (correr 1.15, voar 1.1), interpolado entre ticks.
-    pub fn fov(&self, alpha: f32) -> f32 { 70.0 * (self.fovm_prev + (self.fovm - self.fovm_prev) * alpha) }
+    pub fn fov(&self, alpha: f32) -> f32 { self.fov_base * (self.fovm_prev + (self.fovm - self.fovm_prev) * alpha) }
     /// `alpha` 0..1 = fração do tick atual já decorrida: câmera suave a qualquer FPS.
     pub fn set_cam(&mut self, alpha: f32) { self.cam = std::array::from_fn(|i| self.prev[i] + (self.pos[i] - self.prev[i]) * alpha) }
     /// Caixa 0.6×1.8×0.6 (pés em `pos`) intersecta algum bloco opaco?

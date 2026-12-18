@@ -39,7 +39,7 @@ impl Glx {
     pub fn make_current(&mut self, win: c_ulong) -> bool { unsafe {
         if (self.make)(self.dpy, win, self.ctx) == 0 { return false }
         self.win = win;
-        if let Some(n) = std::env::var("RC_VSYNC").ok().and_then(|v| v.parse::<c_int>().ok()) {
+        { let n = rc_core::settings::get().vsync as c_int;
             if let Some(f) = self.proc_("glXSwapIntervalEXT") { std::mem::transmute::<_, unsafe extern "C" fn(*mut c_void, c_ulong, c_int)>(f)(self.dpy, win, n) }
             else if let Some(f) = self.proc_("glXSwapIntervalSGI") { std::mem::transmute::<_, unsafe extern "C" fn(c_int) -> c_int>(f)(n); }
         }

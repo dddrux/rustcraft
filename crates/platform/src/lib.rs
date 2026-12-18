@@ -52,4 +52,4 @@ pub fn native(_: &str, _: u32, _: u32) -> std::io::Result<Box<dyn Platform>> {
 }
 
 /// Tenta OpenGL nas janelas nativas? Padrão sim; `RC_GFX=soft` ou `vulkan` não (a janela fica com o visual comum; o soft é sempre a reserva).
-pub fn gl_wanted() -> bool { std::env::var("RC_GFX").map_or(true, |v| v == "gl") }
+pub fn gl_wanted() -> bool { matches!(rc_core::settings::get().gfx, rc_core::settings::Gfx::Auto | rc_core::settings::Gfx::Gl) }

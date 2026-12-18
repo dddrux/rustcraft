@@ -39,7 +39,7 @@ fn wgl_init(hwnd: Hwnd) -> Option<(isize, isize, isize)> { unsafe {
     let pfd = Pfd { size: 40, ver: 1, flags: 0x25, ptype: 0, color: 32, bits: [0; 8], accum: [0; 5], depth: 24, stencil: 0, aux: 0, layer: 0, res: 0, lm: 0, vm: 0, dm: 0 };   // DRAW_TO_WINDOW|SUPPORT_OPENGL|DOUBLEBUFFER
     let f = ChoosePixelFormat(dc, &pfd); if f == 0 || SetPixelFormat(dc, f, &pfd) == 0 { return None }
     let rc = wglCreateContext(dc); if rc == 0 || wglMakeCurrent(dc, rc) == 0 { return None }
-    if let Some(n) = std::env::var("RC_VSYNC").ok().and_then(|v| v.parse::<i32>().ok()) {   // RC_VSYNC=0|1
+    { let n = rc_core::settings::get().vsync as i32;   // Options → VSync
         let p = wglGetProcAddress(b"wglSwapIntervalEXT\0".as_ptr()); if !p.is_null() { std::mem::transmute::<_, unsafe extern "system" fn(i32) -> i32>(p)(n); }
     }
     Some((dc, rc, LoadLibraryA(b"opengl32.dll\0".as_ptr())))

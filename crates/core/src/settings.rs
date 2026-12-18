@@ -1,0 +1,94 @@
+//! Configurações do jogador: arquivo `options.txt` (linhas `chave:valor`, como o vanilla), editadas no menu do jogo (ESC → Options).
+//! Variáveis `RC_*` ainda valem como sobrescrita da sessão (scripts/testes), mas o jeito normal é o menu.
+//! Itens marcados `*` no menu só valem após reiniciar (backend, vsync, escala, threads).
+use std::sync::{Mutex, OnceLock};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gfx { Auto, Gl, Soft, Vulkan }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Settings {
+    pub gfx: Gfx,        // * renderizador
+    pub vsync: bool,     // *
+    pub scale: u8,       // * render em 1/N da janela (1..4)
+    pub threads: u8,     // * threads do raster soft (0 = automático)
+    pub fps: u16,        // limite de FPS (0 = ilimitado)
+    pub view: u8,        // distância de renderização em chunks (2..16)
+    pub fov: u8,         // 50..110
+    pub sens: u8,        // sensibilidade do mouse em % (25..200)
+    pub fullscreen: bool,
+}
+impl Default for Settings {
+    fn default() -> Self { Self { gfx: Gfx::Auto, vsync: false, scale: 1, threads: 0, fps: 0, view: 6, fov: 70, sens: 100, fullscreen: false } }
+}
+
+pub const FPS_STEPS: [u16; 6] = [0, 30, 60, 120, 144, 240];
+pub const THREAD_STEPS: [u8; 5] = [0, 1, 2, 4, 8];
+const FILE: &str = "options.txt";
+const GFX: [(&str, Gfx); 4] = [("auto", Gfx::Auto), ("gl", Gfx::Gl), ("soft", Gfx::Soft), ("vulkan", Gfx::Vulkan)];
+
+impl Settings {
+    fn set_kv(&mut self, k: &str, v: &str) {
+        let n = || v.trim().parse::<i64>().ok();
+        match k.trim() {
+            "gfx" => if let Some(g) = GFX.iter().find(|g| g.0 == v.trim()) { self.gfx = g.1 },
+            "vsync" => self.vsync = v.trim() == "true" || v.trim() == "1",
+            "fullscreen" => self.fullscreen = v.trim() == "true" || v.trim() == "1",
+            "scale" => if let Some(n) = n() { self.scale = n.clamp(1, 4) as u8 },
+            "threads" => if let Some(n) = n() { self.threads = n.clamp(0, 16) as u8 },
+            "fps" => if let Some(n) = n() { self.fps = n.clamp(0, 1000) as u16 },
+            "view" => if let Some(n) = n() { self.view = n.clamp(2, 16) as u8 },
+            "fov" => if let Some(n) = n() { self.fov = n.clamp(50, 110) as u8 },
+            "sens" => if let Some(n) = n() { self.sens = n.clamp(25, 200) as u8 },
+            _ => {}
+        }
+    }
+    pub fn parse(text: &str) -> Self { let mut s = Self::default(); for l in text.lines() { if let Some((k, v)) = l.split_once(':') { s.set_kv(k, v) } } s }
+    pub fn to_text(&self) -> String {
+        let g = GFX.iter().find(|g| g.1 == self.gfx).unwrap().0;
+        format!("gfx:{g}\nvsync:{}\nscale:{}\nthreads:{}\nfps:{}\nview:{}\nfov:{}\nsens:{}\nfullscreen:{}\n", self.vsync, self.scale, self.threads, self.fps, self.view, self.fov, self.sens, self.fullscreen)
+    }
+    /// Sobrescritas `RC_*` (só nesta sessão).
+    fn env(&mut self) {
+        for (e, k) in [("RC_GFX", "gfx"), ("RC_VSYNC", "vsync"), ("RC_SCALE", "scale"), ("RC_THREADS", "threads"), ("RC_FPS", "fps"), ("RC_VIEW", "view")] {
+            if let Ok(v) = std::env::var(e) { self.set_kv(k, &v) }
+        }
+        if std::env::var_os("RC_FULLSCREEN").is_some() { self.fullscreen = true }
+    }
+    /// Passo do botão `i` do menu (`dir` = +1 / -1; cíclico nas listas, limitado nas faixas).
+    pub fn step(&mut self, i: usize, dir: i32) {
+        fn cyc<T: Copy + PartialEq>(v: &mut T, l: &[T], d: i32) { let p = l.iter().position(|x| x == v).unwrap_or(0) as i32; *v = l[(p + d).rem_euclid(l.len() as i32) as usize] }
+        match i {
+            0 => self.view = (self.view as i32 + dir).clamp(2, 16) as u8,
+            1 => self.fov = (self.fov as i32 + dir * 5).clamp(50, 110) as u8,
+            2 => self.sens = (self.sens as i32 + dir * 25).clamp(25, 200) as u8,
+            3 => cyc(&mut self.fps, &FPS_STEPS, dir),
+            4 => self.fullscreen = !self.fullscreen,
+            5 => self.vsync = !self.vsync,
+            6 => { let l: Vec<Gfx> = GFX.iter().map(|g| g.1).collect(); cyc(&mut self.gfx, &l, dir) }
+            7 => self.scale = (self.scale as i32 - 1 + dir).rem_euclid(4) as u8 + 1,
+            8 => cyc(&mut self.threads, &THREAD_STEPS, dir),
+            _ => {}
+        }
+    }
+}
+
+fn cell() -> &'static Mutex<Settings> {
+    static S: OnceLock<Mutex<Settings>> = OnceLock::new();
+    S.get_or_init(|| {
+        let mut s = Settings::parse(&std::fs::read_to_string(FILE).unwrap_or_default());
+        s.env(); Mutex::new(s)
+    })
+}
+/// Configurações atuais (cópia barata).
+pub fn get() -> Settings { *cell().lock().unwrap() }
+/// Troca e grava `options.txt` (falha de I/O é ignorada: o jogo segue com o valor em memória).
+pub fn set(s: Settings) { *cell().lock().unwrap() = s; let _ = std::fs::write(FILE, s.to_text()); }
+
+#[cfg(test)] mod t { use super::*;
+    #[test] fn texto_ida_e_volta() {
+        let mut s = Settings::default(); for i in 0..9 { s.step(i, 1); s.step(i, 1) }
+        assert_eq!(Settings::parse(&s.to_text()), s);
+        assert_eq!(Settings::parse("view:99\nfov:1\nlixo\nsens:abc").view, 16);
+        let mut d = Settings::default(); d.step(7, 1); assert_eq!(d.scale, 2); d.step(7, -1); d.step(7, -1); assert_eq!(d.scale, 4);
+    } }

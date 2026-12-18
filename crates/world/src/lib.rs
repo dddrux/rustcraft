@@ -4,4 +4,4 @@ pub mod chunk;
 pub mod world;
 pub use block::{Block, Blocks};
 pub use chunk::Chunk;
-pub use world::{Hit, World};
+pub use world::{Biome, Hit, World};

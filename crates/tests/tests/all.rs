@@ -62,7 +62,7 @@ use std::path::Path;
 /// mods + game: mod registra bloco; loop headless termina e roda ticks.
 #[test] fn game_and_mods() {
     let mut g = rc_game::Game::new(&[Box::new(rc_modapi::Example)]);
-    assert_eq!(g.block_count(), 8);
+    assert_eq!(g.block_count(), 17);
     let mut gfx = rc_gfx::create(16, 16, None);
     g.run(&mut rc_platform::headless::Headless::new(5), gfx.as_mut());
 }
@@ -163,7 +163,7 @@ use std::path::Path;
             }
         } } }
         assert_eq!(area as usize, faces, "chunk {cx},{cz}");
-        assert!(b.vertices.len() / 4 < faces / 3, "chunk {cx},{cz}: {} quadrados p/ {faces} faces", b.vertices.len() / 4);
+        assert!(b.vertices.len() / 4 < faces * 2 / 5, "chunk {cx},{cz}: {} quadrados p/ {faces} faces", b.vertices.len() / 4);
     }
 }
 
@@ -341,4 +341,78 @@ use std::path::Path;
         assert!(bound > 10 && bound < 400, "{nome}: bound {bound}");
         if let Ok(d) = std::env::var("RC_SPV_OUT") { std::fs::write(format!("{d}/{nome}.spv"), w.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>()).unwrap() }
     }
+}
+
+/// world: terreno infinito — gen_chunk determinístico, stream gera perto/ drop_far descarrega longe (menos editados), blocos novos aparecem.
+#[test] fn mundo_infinito() {
+    use rc_core::{BlockPos, ChunkPos};
+    use rc_world::{block::*, World};
+    let k = ChunkPos { x: 1000, z: -777 };
+    let (a, b) = (World::gen_chunk(5, k), World::gen_chunk(5, k));
+    assert!((0..40).all(|y| a.get(BlockPos::new(16000 + 3, y, -777 * 16 + 5)) == b.get(BlockPos::new(16000 + 3, y, -777 * 16 + 5))) && a.top() > 0);
+    let mut w = World::default();
+    w.stream(1, ChunkPos { x: 0, z: 0 }, 3, 1000);
+    assert!(w.has(ChunkPos { x: 3, z: 0 }) && !w.has(ChunkPos { x: 3, z: 3 }));
+    w.set(BlockPos::new(0, 60, 0), STONE);   // chunk editado nunca é descarregado
+    let gone = w.drop_far(ChunkPos { x: 40, z: 0 }, 2);
+    assert!(gone.len() > 20 && w.has(ChunkPos { x: 0, z: 0 }) && !w.has(ChunkPos { x: 1, z: 0 }));
+    let (mut seen, mut air, mut sub, mut bio) = (std::collections::HashSet::new(), 0u32, 0u32, std::collections::HashSet::new());
+    for cx in (-60..60).step_by(3) { for cz in (-60..60).step_by(7) {
+        let c = World::gen_chunk(1337, ChunkPos { x: cx, z: cz });
+        bio.insert(World::biome(1337, cx * 16, cz * 16));
+        for x in 0..16 { for z in 0..16 { let h = World::height(1337, cx * 16 + x, cz * 16 + z); for y in 0..h + 8 {
+            let id = c.get(BlockPos::new(cx * 16 + x, y, cz * 16 + z)); seen.insert(id);
+            if y > 5 && y < h - 4 { sub += 1; if id == AIR { air += 1 } }
+        } } }
+    } }
+    for id in [GRASS, SAND, STONE, GRAVEL, COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, LOG, LEAVES, BEDROCK] { assert!(seen.contains(&id), "bloco {id} não gerado"); }
+    assert_eq!(bio.len(), 4, "biomas: {bio:?}");
+    let f = air as f32 / sub as f32; assert!(f > 0.003 && f < 0.1, "fração de caverna {f}");
+}
+
+/// game/inv: cliques do vanilla (pegar/juntar/dividir/trocar/shift/número/duplo), criação log→4 tábuas, fechar devolve a grade, colocar consome, quebrar dropa, GUI.
+#[test] fn inventario() {
+    use rc_game::inv::*; use rc_world::block::*;
+    let mut v = Inventory::default();
+    v.click(0, false, false); assert_eq!((v.cursor, v.s[0].n), (Stack { id: STONE, n: 64 }, 0));   // pega tudo
+    v.click(20, true, false); v.click(20, true, false); assert_eq!((v.s[20], v.cursor.n), (Stack { id: STONE, n: 2 }, 62));   // dir: 1 por clique
+    v.click(1, false, false); assert_eq!((v.cursor.id, v.s[1].id), (DIRT, STONE));   // troca
+    v.click(2, false, false); v.click(5, false, false);   // dirt(cursor) vs grass → troca; depois solta no vazio
+    let mut v = Inventory::default();
+    v.click(3, true, false); assert_eq!((v.cursor.n, v.s[3].n), (32, 32));   // metade
+    v.click(36, false, false); assert_eq!(v.s[36], Stack::default());   // armadura não aceita
+    v.click(3, false, false); assert_eq!(v.s[3].n, 64);
+    v.click(0, false, true); assert_eq!((v.s[0].n, v.s[11].id), (0, STONE));   // shift: hotbar → principal
+    v.s[CRAFT] = Stack { id: LOG, n: 3 }; v.refresh(); assert_eq!(v.s[OUT], Stack { id: PLANKS, n: 4 });
+    v.click(OUT, false, false); assert_eq!((v.cursor, v.s[CRAFT].n), (Stack { id: PLANKS, n: 4 }, 2));
+    v.click(OUT, false, true); v.click(OUT, false, true); assert_eq!(v.s[OUT], Stack::default());   // grade vazia, 2 shift-crafts já gastaram os toras
+    v.s[CRAFT] = Stack { id: LOG, n: 5 }; v.refresh(); v.close(); assert!(v.s[CRAFT].is_empty() && v.s[..36].iter().any(|s| s.id == LOG));
+    let mut v = Inventory::default(); v.swap_hotbar(9 + 3, 0); assert_eq!(v.s[12].id, STONE);
+    let mut v = Inventory::default(); v.s[5] = Stack::default(); v.s[20] = Stack { id: SAND, n: 5 }; v.s[21] = Stack { id: SAND, n: 7 }; v.cursor = Stack { id: SAND, n: 1 }; v.collect(); assert_eq!(v.cursor.n, 13);
+    // colocar consome 1 / quebrar dropa
+    let (mut p, mut w) = (rc_game::player::Player::default(), rc_world::World::flat(0));
+    p.pos = [0.5, 6.0, 0.5]; p.pitch = 1.5707; let antes = p.hotbar.inv.s[0].n;
+    assert!(p.place(&mut w) && p.hotbar.inv.s[0].n == antes - 1);
+    p.hotbar.inv.s[0] = Stack::default(); p.hotbar.sync(); assert_eq!(p.hotbar.held(), 0);
+    assert_eq!(drop_of(STONE), Some(COBBLE)); assert_eq!(drop_of(LEAVES), None);
+    // GUI: cada slot é achado no próprio centro; lote válido
+    let (sw, sh) = (854u32, 480u32);
+    for i in 0..N { let (x, y) = slot_xy(i); let s = scale(sh); let (ox, oy) = ((sw as f32 - 176.0 * s) / 2.0, (sh as f32 - 166.0 * s) / 2.0);
+        assert_eq!(slot_at(sw, sh, ox + (x as f32 + 9.0) * s, oy + (y as f32 + 9.0) * s), Some(i), "slot {i}"); }
+    let g = gui(sw, sh, &Inventory::default(), (400.0, 240.0));
+    assert!(g.indices.len() > 300 && g.indices.iter().all(|&i| (i as usize) < g.vertices.len()));
+}
+
+/// game/menu + core/settings: ESC navega pausa→options→jogo, botões acham o clique no centro, lote válido, opções limitadas e grava/lê texto.
+#[test] fn menu_e_opcoes() {
+    use rc_core::settings::Settings; use rc_game::menu::*;
+    let mut g = rc_game::Game::new(&[]);
+    assert_eq!(g.menu, 0); g.esc(); assert_eq!(g.menu, PAUSE); g.menu = OPTIONS; g.esc(); assert_eq!(g.menu, PAUSE); g.esc(); assert_eq!(g.menu, 0);
+    let st = Settings::default();
+    for m in [PAUSE, OPTIONS] { for b in buttons(m, &st, 854, 480) { assert_eq!(hit(m, &st, 854, 480, b.x + b.w / 2.0, b.y + b.h / 2.0), Some(b.id), "{m} {}", b.label); } }
+    assert_eq!(buttons(OPTIONS, &st, 854, 480).len(), 10);
+    let d = draw(OPTIONS, &st, 854, 480, (10.0, 10.0));
+    assert!(d.indices.len() > 500 && d.indices.iter().all(|&i| (i as usize) < d.vertices.len()));
+    let mut s = Settings::default(); for _ in 0..40 { s.step(0, 1); s.step(2, -1) } assert_eq!((s.view, s.sens), (16, 25));
+    s.step(3, 1); assert_eq!(label(3, &s), "Max FPS: 30"); s.step(6, 1); assert_eq!(label(6, &s), "Graphics*: OpenGL");
 }

@@ -3,7 +3,8 @@
 use std::sync::OnceLock;
 
 /// Nomes = `Block::tex` (textures/blocks/<nome>.png). `grass_side` é escolhido pelo mesher nas laterais da grama.
-pub const NAMES: [&str; 7] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock"];
+pub const NAMES: [&str; 17] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
+    "sand", "gravel", "log_oak", "log_oak_top", "leaves_oak", "brick", "coal_ore", "iron_ore", "gold_ore", "diamond_ore"];
 /// Brilho por nível de face: 0 topo, 1 leste/oeste, 2 norte/sul, 3 base.
 pub const LEVELS: [f32; 4] = [1.0, 0.8, 0.65, 0.5];
 /// Pixels por (textura, nível): 256+64+16+4+1, e onde começa cada mip dentro dele.
@@ -68,11 +69,38 @@ fn planks(x: i32, y: i32) -> u32 {
     tone(&[0x8F7347, 0x9C7F4E, 0xA88A55, 0xB4955E], v)
 }
 
+fn sand(x: i32, y: i32) -> u32 { tone(&[0xC9B97A, 0xD6C685, 0xDBCB8E, 0xE3D59B, 0xEBDFA9], lvl(x, y, 81, 4, 0.5)) }
+fn gravel(x: i32, y: i32) -> u32 { tone(&[0x5E5A57, 0x6F6B67, 0x807B77, 0x918C87, 0xA39E98], lvl(x, y, 91, 2, 0.7)) }
+fn log_side(x: i32, y: i32) -> u32 { tone(&[0x3B2A14, 0x4A3719, 0x5A4421, 0x6B522A], (hh(x, 0, 101) & 255) as f32 / 255.0 * 0.6 + blot(x * 2, y, 102, 4) * 0.4) }
+/// Topo do tronco: anéis quadrados e casca na borda.
+fn log_top(x: i32, y: i32) -> u32 {
+    let d = (2 * x - 15).abs().max((2 * y - 15).abs()) / 2;
+    if d >= 7 { return log_side(x, y) }
+    tone(&[0x8F7347, 0x9C7F4E, 0xA88A55, 0xB4955E], if d % 2 == 0 { 0.2 + (hh(x, y, 103) & 63) as f32 / 255.0 } else { 0.7 + (hh(x, y, 104) & 63) as f32 / 255.0 })
+}
+fn leaves(x: i32, y: i32) -> u32 { tone(&[0x1F4D12, 0x2B6618, 0x377F1F, 0x449A27, 0x52B02F], lvl(x, y, 111, 2, 0.6)) }
+/// Tijolos 8x4 com argamassa; fileiras alternadas deslocadas.
+fn brick(x: i32, y: i32) -> u32 {
+    let (b, xo) = (y / 4, (x + (y / 4 % 2) * 4) % 16);
+    if y % 4 == 3 || xo % 8 == 7 { return 0xFFB0A89C }
+    tone(&[0x8E3B2E, 0x9C4535, 0xA84F3B, 0xB35A42], (hh(b, xo / 8, 121) & 255) as f32 / 255.0 * 0.7 + (hh(x, y, 122) & 255) as f32 / 255.0 * 0.3)
+}
+/// Pedra com manchas de minério (`p` = paleta das manchas, `k` = semente).
+fn ore(x: i32, y: i32, k: u32, p: &[u32]) -> u32 {
+    let n = blot(x, y, k, 4);
+    if n > 0.72 || (n > 0.58 && hh(x, y, k + 1) % 5 == 0) { tone(p, (hh(x, y, k + 2) & 255) as f32 / 255.0) } else { stone(x, y) }
+}
+fn coal_ore(x: i32, y: i32) -> u32 { ore(x, y, 131, &[0x101010, 0x1C1C1C, 0x2A2A2A]) }
+fn iron_ore(x: i32, y: i32) -> u32 { ore(x, y, 141, &[0xA97E5F, 0xC49A7C, 0xD8AF93]) }
+fn gold_ore(x: i32, y: i32) -> u32 { ore(x, y, 151, &[0xC9A12B, 0xE6C93A, 0xFCEE4B]) }
+fn diamond_ore(x: i32, y: i32) -> u32 { ore(x, y, 161, &[0x2AA3B0, 0x3CC8D4, 0x5DECF5]) }
+
 /// Textura base (mip 0) por nome: 256 pixels 0xAARRGGBB.
 pub fn base(name: &str) -> Option<[u32; 256]> {
     let f: fn(i32, i32) -> u32 = match name {
         "stone" => stone, "dirt" => dirt, "grass_top" => grass_top, "grass_side" => grass_side,
-        "cobblestone" => cobble, "planks_oak" => planks, "bedrock" => bedrock, _ => return None };
+        "cobblestone" => cobble, "planks_oak" => planks, "bedrock" => bedrock, "sand" => sand, "gravel" => gravel,
+        "log_oak" => log_side, "log_oak_top" => log_top, "leaves_oak" => leaves, "brick" => brick, "coal_ore" => coal_ore, "iron_ore" => iron_ore, "gold_ore" => gold_ore, "diamond_ore" => diamond_ore, _ => return None };
     Some(std::array::from_fn(|i| f((i % 16) as i32, (i / 16) as i32)))
 }
 

@@ -46,7 +46,7 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                 for y in j..j + h_ { for x in i..i + w_ { mask[y * nu + x] = 0 } }
                 // textura do atlas (grama: topo / lateral / terra embaixo); sem textura no atlas -> cor lisa
                 let name = bl.get(id).tex;
-                let name = if name == "grass_top" { match (a, s) { (1, 1) => "grass_top", (1, _) => "dirt", _ => "grass_side" } } else { name };
+                let name = match name { "grass_top" => match (a, s) { (1, 1) => "grass_top", (1, _) => "dirt", _ => "grass_side" }, "log_oak" if a == 1 => "log_oak_top", n => n };
                 let tile = atlas::tile(name, lvl);
                 let c = if tile == 0 { shade(PAL.get(id as usize).copied().unwrap_or(0xFF00FFFF), k) } else { 0xFFFF_FFFF };
                 let mut o = [cp.x as f32 * 16.0, 0.0, cp.z as f32 * 16.0];

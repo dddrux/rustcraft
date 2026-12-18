@@ -36,11 +36,11 @@ pub trait Backend {
     fn framebuffer(&self) -> Option<(u32, u32, &[u32])> { None }
 }
 
-/// Escolhe backend em runtime: GL (se o `Platform` entregou contexto e `RC_GFX` não é `soft`) > Soft (portátil, sempre disponível).
+/// Escolhe backend em runtime: GL (se o `Platform` entregou contexto e a opção Graphics não é Software) > Soft (portátil, sempre disponível).
 /// `RC_GFX=soft|gl` força. GL que falhar ao iniciar cai no Soft com aviso.
 pub fn create(w: u32, h: u32, gl: Option<&dyn Fn(&str) -> *const std::ffi::c_void>) -> Box<dyn Backend> {
     #[cfg(feature = "gl")]
-    if let (Some(l), true) = (gl, std::env::var("RC_GFX").map_or(true, |v| v != "soft")) {
+    if let (Some(l), true) = (gl, rc_core::settings::get().gfx != rc_core::settings::Gfx::Soft) {
         match gl::Gl::new(w, h, l) { Ok(g) => return Box::new(g), Err(e) => eprintln!("GL indisponível ({e}); usando soft") }
     }
     let _ = gl;

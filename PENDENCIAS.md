@@ -7,7 +7,10 @@
 - game: suavidade de FPS (patch 17) feita; falta VIS em janela grande/tela cheia. Se ainda tremer: SHM sem sincronia (x11.rs shm_put escreve no mesmo segmento que o servidor lê) -> usar 2 segmentos alternados
 - game: bloco na mão em 3ª pessoa feito (LayerHeldItem); item não-bloco/ferramenta e 2ª camada da skin ainda não
 - plataforma: tela cheia (F11, RC_FULLSCREEN=1) feita em X11; Win32 escrita mas não compilada aqui (VIS)
-- patch 2: mundo infinito (chunks por distância + geração sob demanda)
+- world: terreno infinito (24) + biomas/cavernas/minérios/árvores (26) feitos; falta água/lava e oceanos, neve, mais biomas (savana, taiga, pântano), cavernas em verme + ravinas, estruturas (vilas, minas), save de chunks editados, geração em thread
+- game: inventário feito (patch 25: E, 36 slots, grade 2x2 com 1 receita, cliques vanilla); falta armadura/itens reais, prévia do boneco, mesa de criação 3x3, soltar itens (Q), ícones com textura, modo criativo
+- game: opções feitas (patch 27); falta controles remapeáveis, volume, GUI scale, idioma, aplicar backend/VSync sem reiniciar
+- game: itens de verdade (hoje hotbar = 9 ids de bloco; gravel/coal_ore só naturais), inventário
 - patch 3: slotbar no formato 1.12.2 (widgets.png gerado + ícones isométricos dos blocos)
 - game: skin real do Steve (hoje cores por face; precisa de decodificador PNG) e camada de chapéu/manga 2ª camada
 - game: crosshair só em 1ª pessoa, câmera com balanço (bobbing) e agachar de verdade; render em escala interna (RC_SCALE) p/ PCs fracos

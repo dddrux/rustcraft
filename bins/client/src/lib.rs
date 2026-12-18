@@ -2,9 +2,9 @@
 use rc_platform::{ffi, Platform};
 
 pub fn run(p: &mut dyn Platform) {
-    // RC_GFX=vulkan: Vulkan (se a porta oferecer superfície); falhou -> soft. Padrão: GL se houver contexto, senão soft.
+    // Options → Graphics = Vulkan: Vulkan (se a porta oferecer superfície); falhou -> soft. Padrão: GL se houver contexto, senão soft.
     let exts = p.vk_exts();
-    let vk: Option<Box<dyn rc_gfx::Backend>> = if std::env::var("RC_GFX").map_or(false, |v| v == "vulkan") && !exts.is_empty() {
+    let vk: Option<Box<dyn rc_gfx::Backend>> = if rc_core::settings::get().gfx == rc_core::settings::Gfx::Vulkan && !exts.is_empty() {
         match rc_gfx::vulkan::Vk::new(854, 480, exts, &mut |i, g| p.vk_surface(i, g)) { Ok(v) => { eprintln!("{}", v.info); Some(Box::new(v)) } Err(e) => { eprintln!("{e}; usando soft"); None } }
     } else { None };
     let ld = |n: &str| p.gl_proc(n);

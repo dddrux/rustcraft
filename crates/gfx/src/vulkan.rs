@@ -174,7 +174,7 @@ impl Vk {
         let (mut nm, mut modes) = (0, vec![0u32; 16]); (i.surf_modes)(pd, surf, &mut nm, std::ptr::null_mut()); nm = nm.min(16); (i.surf_modes)(pd, surf, &mut nm, modes.as_mut_ptr());
         let has = |m: u32| modes[..nm as usize].contains(&m);
         // RC_VSYNC=1 -> FIFO; senão (FPS livre, como o GL) IMMEDIATE > MAILBOX > FIFO
-        let vs = std::env::var("RC_VSYNC").ok().and_then(|v| v.parse::<i32>().ok()).unwrap_or(0) != 0;
+        let vs = rc_core::settings::get().vsync;
         let mode = if vs { 2 } else if has(0) { 0 } else if has(1) { 1 } else { 2 };
         let mut v = Vk { lib, i, d, inst, pd, dev, q, qf, surf, mp, fmt, dfmt, mode, ext: (0, 0), want: (w, h), dirty: false, sc: 0, imgs: vec![], views: vec![], fbs: vec![], done: vec![],
             rp: 0, depth: [0; 3], pool: 0, fr: vec![], arena: vec![], dsl: 0, dpool: 0, set: 0, lay: 0, pipes: [0; 3], sampler: 0, tex: [0; 3], cur: 0, capture: false, cap: (0, 0, std::ptr::null_mut()), info: format!("{info} | Vulkan") };

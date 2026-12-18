@@ -11,6 +11,7 @@ fn main() {
     g.player.yaw = 0.5; g.player.pitch = 0.35;
     if n(6, 0) == 1 { g.handle(rc_platform::Event::Key { code: 87, down: true }); }   // anda (W)
     if n(7, 0) == 1 { g.handle(rc_platform::Event::Key { code: 16, down: true }); }   // agacha (Shift)
+    if std::env::var_os("SHOT_INV").is_some() { if std::env::var_os("SHOT_MENU").is_some() { g.menu = 2 } else { g.handle(rc_platform::Event::Key { code: 69, down: true }); } g.handle(rc_platform::Event::MouseMove { dx: -60.0, dy: 40.0 }); }   // E: inventário aberto
     for _ in 0..30 { g.tick() }
     if n(2, 0) > 0 { g.anim.punch(); for _ in 0..n(2, 0) { g.tick() } }
     g.frame(gfx.as_mut());

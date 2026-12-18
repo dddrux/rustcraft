@@ -1,6 +1,7 @@
-//! Tipos base compartilhados. Sem dependências, sem I/O.
+//! Tipos base compartilhados + configurações (`settings`, único I/O: options.txt). Sem dependências.
 pub mod pos;
 pub mod registry;
+pub mod settings;
 pub use pos::{BlockPos, ChunkPos};
 pub use registry::Registry;
 

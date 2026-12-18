@@ -20,10 +20,10 @@ struct T { v: [SV; 3], blend: bool, ztest: bool, tile: u16 }
 
 fn rgba(c: u32) -> [f32; 4] { [(c >> 24) as f32, ((c >> 16) & 255) as f32, ((c >> 8) & 255) as f32, (c & 255) as f32] }
 
-/// Threads usadas: núcleos-1 (deixa um para o servidor gráfico/SO), máx. 16. `RC_THREADS` força.
+/// Threads usadas: núcleos-1 (deixa um para o servidor gráfico/SO), máx. 16. Options → CPU Threads força.
 fn threads() -> usize {
-    std::env::var("RC_THREADS").ok().and_then(|v| v.parse().ok())
-        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1).max(1))).clamp(1, 16)
+    let t = rc_core::settings::get().threads as usize;
+    if t > 0 { t.min(16) } else { std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1).max(1)).clamp(1, 16) }
 }
 
 fn clip(m: &[[f32; 4]; 4], v: &Vertex) -> CV {
