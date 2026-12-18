@@ -1,4 +1,4 @@
-gfx:soft
+gfx:gl
 vsync:false
 scale:1
 threads:4
