@@ -29,11 +29,18 @@ pub trait Backend {
     /// Envia a lista; retorna nº de triângulos desenhados (útil p/ métricas e testes).
     fn render(&mut self, list: &DrawList) -> usize;
     /// Pixels 0xAARRGGBB prontos p/ `Platform::blit` (só backends por software; GL/Vulkan apresentam sozinhos).
+    /// true = o backend apresenta sozinho (GL/Vulkan): o jogo não usa `framebuffer`/`blit` nem `RC_SCALE`.
+    fn native_present(&self) -> bool { false }
     fn framebuffer(&self) -> Option<(u32, u32, &[u32])> { None }
 }
 
-/// Escolhe backend em runtime: Vulkan > GL > Soft, conforme features e suporte.
-pub fn create(w: u32, h: u32) -> Box<dyn Backend> {
-    // TODO(patch): sondar Vulkan/GL; por ora sempre Soft.
+/// Escolhe backend em runtime: GL (se o `Platform` entregou contexto e `RC_GFX` não é `soft`) > Soft (portátil, sempre disponível).
+/// `RC_GFX=soft|gl` força. GL que falhar ao iniciar cai no Soft com aviso.
+pub fn create(w: u32, h: u32, gl: Option<&dyn Fn(&str) -> *const std::ffi::c_void>) -> Box<dyn Backend> {
+    #[cfg(feature = "gl")]
+    if let (Some(l), true) = (gl, std::env::var("RC_GFX").map_or(true, |v| v != "soft")) {
+        match gl::Gl::new(w, h, l) { Ok(g) => return Box::new(g), Err(e) => eprintln!("GL indisponível ({e}); usando soft") }
+    }
+    let _ = gl;
     Box::new(soft::Soft::new(w, h))
 }

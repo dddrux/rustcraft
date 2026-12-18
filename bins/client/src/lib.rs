@@ -2,7 +2,8 @@
 use rc_platform::{ffi, Platform};
 
 pub fn run(p: &mut dyn Platform) {
-    let mut gfx = rc_gfx::create(854, 480);
+    let ld = |n: &str| p.gl_proc(n);
+    let mut gfx = rc_gfx::create(854, 480, if p.gl_ready() { Some(&ld) } else { None });   // GL (Linux/Windows) ou soft portátil
     let mut game = rc_game::Game::new(&[Box::new(rc_modapi::Example)]);
     println!("rustcraft client | gfx={} | blocos={}", gfx.name(), game.block_count());
     game.run(p, gfx.as_mut());

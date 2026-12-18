@@ -9,7 +9,7 @@
 | 06 | world | geração de terreno | pendente |
 | 07 | world | save Anvil | pendente |
 | 08 | entity | mobs vanilla-like | pendente |
-| 09 | gfx | backend GL | pendente |
+| 09 | gfx | backend GL | aplicado no patch 21 (Linux/Windows; Android pendente) |
 | 10 | gfx | backend Vulkan | pendente |
 | 11 | modapi | mods WASM | pendente |
 | 12 | server | rede protocolo 340 | pendente |
@@ -21,3 +21,4 @@
 | 18 | game | RC_SCALE=1..4 (render em resolução interna menor + ampliação, padrão 1), linha ATK/GRAB/DIG no F3 p/ diagnosticar quebra de bloco | aplicado (não compilado no container; VIS) |
 | 19 | game/world/core | malha de chunks em threads de CPU (mesher.rs) em paralelo com o render; World::snapshot 3x3, Chunk/Registry Clone; carga inicial continua síncrona; imagem idêntica | aplicado (não compilado no container; VIS) |
 | 20 | build | build.sh com menu de seleção múltipla (Pi 3B 32/64, Windows x64/x86, Linux x86/x64/ARM32/ARM64, Android 4 ABIs), cross-linker autodetectado com dica de instalação, saída em dist/<id>/ | aplicado (testado com cargo simulado; build real VIS) |
+| 21 | gfx/platform/docs | OpenGL 2.1/ES2 (`gl.rs`, shaders gerados em Rust) padrão em Linux (GLX via dlopen) e Windows (WGL); soft continua como portátil/reserva (`RC_GFX=soft|gl`, `RC_VSYNC`); `create(w,h,loader)`; `glcmp`/`glcheck.sh` (paridade ~0,4% no llvmpipe); SKILL mais enxuta + `ctx.sh` | aplicado (Linux testado no Xvfb/llvmpipe; Windows só type-check: VIS) |

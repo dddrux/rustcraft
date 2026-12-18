@@ -143,7 +143,7 @@ impl Game {
         let cap = std::env::var("RC_FPS").ok().and_then(|v| v.parse::<f64>().ok()).filter(|&c| c > 0.0);   // FPS ilimitado; RC_FPS=N limita
         let mut fr = (p.now(), 0u32);
         // RC_SCALE=N (1..4): renderiza em 1/N da janela e amplia (nearest) ao apresentar; padrão 1 = imagem idêntica
-        let sc: u32 = std::env::var("RC_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(1u32).clamp(1, 4);
+        let sc: u32 = if gfx.native_present() { 1 } else { std::env::var("RC_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(1u32).clamp(1, 4) };
         let mut up: Vec<u32> = vec![];
         // suavização de tempo de quadro (estilo "Smooth FPS"): relógio virtual avança pela média aparada dos últimos quadros,
         // então tick/interpolação andam em ritmo constante mesmo com tempo de render irregular (janela grande/tela cheia)

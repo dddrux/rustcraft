@@ -4,7 +4,7 @@ fn main() {
     let a: Vec<u32> = std::env::args().skip(1).filter_map(|v| v.parse().ok()).collect();
     let (w, h) = (a.first().copied().unwrap_or(854), a.get(1).copied().unwrap_or(480));
     let mut g = Game::new(&[]);
-    let mut gfx = rc_gfx::create(w, h);
+    let mut gfx = rc_gfx::create(w, h, None);
     g.handle(rc_platform::Event::Resize { w, h });
     let mut hash = 0u64;
     for (i, yaw) in [0.0f32, 1.6, 3.2, 4.8].into_iter().enumerate() {

@@ -2,6 +2,7 @@
 //! Para portar a um sistema novo: implemente `Platform` (mínimo: `poll`, `now`, `blit`)
 //! ou, sem tocar neste crate, forneça 3 callbacks C via `ffi::Host` (ver docs/PORTING.md).
 pub mod ffi;
+#[cfg(all(unix, not(any(target_os = "android", target_os = "macos", target_os = "ios"))))] pub mod glx;
 pub mod headless;
 pub mod keys;
 #[cfg(windows)] pub mod win32;
@@ -26,6 +27,10 @@ pub trait Platform {
     fn grab(&mut self, _on: bool) {}
     /// Liga/desliga tela cheia (F11). Padrão: no-op (Android já é tela cheia). O SO responde com `Event::Resize`.
     fn fullscreen(&mut self, _on: bool) {}
+    /// Contexto OpenGL já corrente nesta janela? (criado em `open` quando `gl_wanted()`; o `present` faz o swap).
+    fn gl_ready(&self) -> bool { false }
+    /// Endereço de função GL (nulo = ausente). Só vale se `gl_ready()`.
+    fn gl_proc(&self, _name: &str) -> *const std::ffi::c_void { std::ptr::null() }
     /// Leitura de arquivo (no Android cai nos assets do APK).
     fn read(&self, p: &str) -> std::io::Result<Vec<u8>> { std::fs::read(p) }
 }
@@ -40,3 +45,6 @@ pub fn native(title: &str, w: u32, h: u32) -> std::io::Result<Box<dyn Platform>>
 pub fn native(_: &str, _: u32, _: u32) -> std::io::Result<Box<dyn Platform>> {
     Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "sem janela nativa neste SO: use ffi::Bridge (docs/PORTING.md)"))
 }
+
+/// Tenta OpenGL nas janelas nativas? Sim, a menos que `RC_GFX=soft` (o soft portátil continua sempre disponível como reserva).
+pub fn gl_wanted() -> bool { std::env::var("RC_GFX").map_or(true, |v| v != "soft") }

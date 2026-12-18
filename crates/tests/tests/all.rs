@@ -31,7 +31,7 @@ use std::path::Path;
 /// gfx: backend soft conta triângulos; troca de tamanho não quebra.
 #[test] fn gfx_soft() {
     use rc_gfx::*;
-    let mut g = create(64, 48);
+    let mut g = create(64, 48, None);
     let mut l = DrawList::default();
     l.batches.push(Batch { pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![0, 1, 2, 2, 3, 0] });
     assert_eq!(g.render(&l), 2); g.resize(32, 32); assert_eq!(g.render(&DrawList::default()), 0);
@@ -39,7 +39,7 @@ use std::path::Path;
     let quad = |rgba: u32| { let v = |x, y| Vertex { pos: [x, y, 0.0], uv: [0, 0], rgba, tile: 0 };
         Batch { pipeline: Pipeline::Ui, vertices: vec![v(4., 4.), v(12., 4.), v(12., 12.), v(4., 12.)], indices: vec![0, 1, 2, 0, 2, 3] } };
     for (c, dentro, fora) in [(0xFF0000FF, 0xFFFF0000, 0xFF78A7FF), (0x000000FF, 0xFF000000, 0xFF78A7FF), (0x00000080, 0xFF3C537F, 0xFF78A7FF)] {
-        let mut g = create(16, 16); let mut l = DrawList::default(); l.batches.push(quad(c)); g.render(&l);
+        let mut g = create(16, 16, None); let mut l = DrawList::default(); l.batches.push(quad(c)); g.render(&l);
         let fb = g.framebuffer().unwrap().2; assert_eq!((fb[8 * 16 + 8], fb[0]), (dentro, fora), "{c:#x}");
     }
 }
@@ -63,7 +63,7 @@ use std::path::Path;
 #[test] fn game_and_mods() {
     let mut g = rc_game::Game::new(&[Box::new(rc_modapi::Example)]);
     assert_eq!(g.block_count(), 8);
-    let mut gfx = rc_gfx::create(16, 16);
+    let mut gfx = rc_gfx::create(16, 16, None);
     g.run(&mut rc_platform::headless::Headless::new(5), gfx.as_mut());
 }
 
@@ -130,7 +130,7 @@ use std::path::Path;
     extern "C" fn blit(u: *mut std::ffi::c_void, w: u32, h: u32, p: *const u32) { let s = unsafe { &mut *(u as *mut S) }; s.blits += 1; s.size = (w, h); assert!(!p.is_null()) }
     let mut s = S::default();
     let mut b = Bridge(Host { user: &mut s as *mut S as *mut _, poll, now, blit });
-    let mut gfx = rc_gfx::create(64, 48);
+    let mut gfx = rc_gfx::create(64, 48, None);
     rc_game::Game::new(&[]).run(&mut b, gfx.as_mut());
     assert_eq!((s.size, s.blits >= 3), ((32, 24), true));       // Resize chegou ao gfx; blit a cada quadro
 }
@@ -179,7 +179,7 @@ use std::path::Path;
     let (t, base) = (atlas::tile("planks_oak", 2), atlas::base("planks_oak").unwrap());
     let v = |x: f32, y: f32, u: u16, w: u16| Vertex { pos: [x, y, 0.5], uv: [u, w], rgba: 0, tile: t };
     for idx in [[0, 1, 2, 0, 2, 3], [0, 2, 1, 0, 3, 2]] {   // um dos dois enrolamentos é a face da frente
-        let mut g = create(16, 16);
+        let mut g = create(16, 16, None);
         let mut l = DrawList { view_proj: [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]], hand_proj: Default::default(), batches: vec![] };
         l.batches.push(Batch { pipeline: Pipeline::Opaque, vertices: vec![v(-1., -1., 0, 256), v(1., -1., 256, 256), v(1., 1., 256, 0), v(-1., 1., 0, 0)], indices: idx.to_vec() });
         g.render(&l);
@@ -253,7 +253,7 @@ use std::path::Path;
     let quad = |p: Pipeline, z: f32, c: u32| Batch { pipeline: p, vertices: vec![v(-5., -5., z, c), v(5., -5., z, c), v(5., 5., z, c), v(-5., 5., z, c)], indices: vec![0, 1, 2, 0, 2, 3] };
     // câmera na origem olhando +z, projeção simples: x/y/w = z, z_ndc = (z - 0.05) / z
     let vp = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., -0.05], [0., 0., 1., 0.]];
-    let mut g = create(16, 16);
+    let mut g = create(16, 16, None);
     let mut l = DrawList { view_proj: vp, hand_proj: rc_game::hand::hand_proj(&vp), batches: vec![] };
     for (p, z, c) in [(Pipeline::Opaque, 0.2, 0xFF0000FFu32), (Pipeline::Hand, 0.5, 0x00FF00FF)] { l.batches.push(quad(p, z, c)) }
     for pass in 0..2 {   // a ordem dos lotes não importa
@@ -314,4 +314,20 @@ use std::path::Path;
     let c: Vec<f32> = (0..3).map(|i| novos.iter().map(|v| v.pos[i]).sum::<f32>() / novos.len() as f32).collect();
     assert!(c[1] > 10.4 && c[1] < 11.6 && c[0].hypot(c[2]) < 1.2 && c[0].hypot(c[2]) > 0.2, "posição do bloco: {c:?}");
     assert_eq!(model::player_with(&p, &a, false, 0, &bl).indices.len(), sem.indices.len(), "mão vazia não ganha bloco");
+}
+
+/// gfx/gl: layout de `Vertex` = offsets dos atributos GL; matriz sobe em ordem de coluna; GLSL gerado em Rust p/ desktop (1.20) e ES (1.00).
+#[test] fn gfx_gl_layout() {
+    use rc_gfx::{gl, Vertex};
+    let (v, o) = (Vertex::default(), |p: usize, b: usize| p - b);
+    let b = &v as *const _ as usize;
+    let off = [o(&v.pos as *const _ as usize, b), o(&v.uv as *const _ as usize, b), o(&v.rgba as *const _ as usize, b), o(&v.tile as *const _ as usize, b)];
+    assert_eq!((std::mem::size_of::<Vertex>(), off), gl::VERTEX_LAYOUT);
+    let mut m = [[0.0f32; 4]; 4]; m[0][3] = 7.0; m[3][0] = 9.0;
+    let c = gl::colmajor(&m); assert_eq!((c[12], c[3]), (7.0, 9.0));
+    for (es, ui) in [(false, false), (false, true), (true, false), (true, true)] {
+        let (v, f) = gl::sources(es, ui, (128, 64));
+        assert!(v.contains("gl_Position") && f.contains("gl_FragColor") && f.contains("128.0"), "es={es} ui={ui}");
+        assert_eq!(v.starts_with("#version 120"), !es); assert_eq!(f.contains("precision"), es);
+    }
 }

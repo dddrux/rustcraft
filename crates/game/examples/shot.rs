@@ -5,7 +5,7 @@ fn main() {
     let n = |i: usize, d: u32| a.get(i).and_then(|v| v.parse().ok()).unwrap_or(d);
     let (w, h) = (n(4, 854), n(5, 480));
     let mut g = Game::new(&[]);
-    let mut gfx = rc_gfx::create(w, h);
+    let mut gfx = rc_gfx::create(w, h, None);
     g.handle(rc_platform::Event::Resize { w, h });
     g.view = n(0, 0) as u8; g.player.hotbar.select(n(1, 0) as usize);
     g.player.yaw = 0.5; g.player.pitch = 0.35;

@@ -101,6 +101,7 @@ pub struct X11 {
     c: Conn, win: u32, gc: u32, depth: u8, msb: bool, max_req: usize,
     wm_delete: u32, root: u32, net: (u32, u32), min_kc: u8, keymap: Vec<u32>,
     grab: bool, xi_major: u8, shm_major: u8, base: u32, seg_ptr: *mut u8, seg_len: usize, retry: bool, warping: u8, t0: Instant, last: Option<(i32, i32)>, size: (u32, u32), pending: Vec<Event>, early: Vec<[u8; 32]>,
+    gl: Option<super::glx::Glx>,
 }
 
 impl X11 {
@@ -135,15 +136,20 @@ impl X11 {
         if bpp != 32 { return err(format!("X11: profundidade {depth}/{bpp}bpp não suportada (precisa 24/32)")) }
         if mask < 4 { return err("X11: máscara de ids inválida") }
         let (win, gc) = (base | 1, base | 2);
+        let glx = if super::gl_wanted() { super::glx::Glx::probe().filter(|g| g.depth == depth) } else { None };   // sem GLX/GL: janela comum + soft
 
         let mut x = X11 { c, win, gc, depth, msb: order == 1, max_req, wm_delete: 0, root, net: (0, 0), min_kc, keymap: vec![],
-            grab: false, xi_major: 0, shm_major: 0, base, seg_ptr: std::ptr::null_mut(), seg_len: 0, retry: false, warping: 0, t0: Instant::now(), last: None, size: (w, h), pending: vec![Event::Resize { w, h }], early: vec![] };
+            grab: false, xi_major: 0, shm_major: 0, base, seg_ptr: std::ptr::null_mut(), seg_len: 0, retry: false, warping: 0, t0: Instant::now(), last: None, size: (w, h), pending: vec![Event::Resize { w, h }], early: vec![], gl: None };
 
         // --- janela + GC ---
         let ev_mask: u32 = 1 | 2 | 4 | 8 | 0x40 | 0x8000 | 0x20000;   // Key±, Button±, PointerMotion, Exposure, StructureNotify
         let mut b = vec![]; for v in [win, root] { b.extend(v.to_le_bytes()) }
         for v in [0i16, 0, w as i16, h as i16, 0, 1] { b.extend(v.to_le_bytes()) }   // x y w h borda classe=InputOutput
-        for v in [0u32, 0x2 | 0x800, 0, ev_mask] { b.extend(v.to_le_bytes()) }       // visual=CopyFromParent, máscara, BackPixel=0, eventos
+        if let Some(g) = &glx {   // visual do GLX: precisa de colormap e borda próprios (BackPixel, BorderPixel, EventMask, Colormap)
+            let mut cm = vec![]; for v in [base | 7, root, g.visual] { cm.extend(v.to_le_bytes()) }
+            x.c.req(78, 0, &cm)?;                                                    // CreateColormap
+            for v in [g.visual, 0x2 | 0x8 | 0x800 | 0x2000, 0, 0, ev_mask, base | 7] { b.extend(v.to_le_bytes()) }
+        } else { for v in [0u32, 0x2 | 0x800, 0, ev_mask] { b.extend(v.to_le_bytes()) } }   // visual=CopyFromParent, máscara, BackPixel=0, eventos
         x.c.req(1, 0, &b)?;                                                          // depth 0 = CopyFromParent
         let mut b = vec![]; for v in [gc, win, 0] { b.extend(v.to_le_bytes()) }
         x.c.req(55, 0, &b)?;                                                         // CreateGC
@@ -168,6 +174,7 @@ impl X11 {
         let r = x.c.reply(&mut x.early)?;
         let kspk = (r[1] as usize).max(1);
         x.keymap = (0..count as usize).map(|i| u32le(&r, 32 + i * kspk * 4)).collect();   // só a coluna 0 (sem shift)
+        if let Some(mut g) = glx { if g.make_current(win as std::ffi::c_ulong) { x.gl = Some(g) } }   // já houve round-trips após CreateWindow
         // XInput2: movimento bruto do mouse (funciona em X11 puro e XWayland; sem depender de warp)
         if let Some(m) = x.ext("XInputExtension") {
             if x.c.req(m, 47, &[2, 0, 0, 0]).is_ok() && x.c.reply(&mut x.early).is_ok() {
@@ -332,7 +339,9 @@ impl Platform for X11 {
             y += n;
         }
     }
-    fn present(&mut self) { let _ = self.c.s.flush(); }
+    fn gl_ready(&self) -> bool { self.gl.is_some() }
+    fn gl_proc(&self, n: &str) -> *const std::ffi::c_void { self.gl.as_ref().map_or(std::ptr::null(), |g| g.proc(n)) }
+    fn present(&mut self) { if let Some(g) = &self.gl { g.swap() } let _ = self.c.s.flush(); }
 }
 
 impl Drop for X11 {

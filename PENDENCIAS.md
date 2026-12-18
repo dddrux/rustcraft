@@ -1,7 +1,7 @@
 # PENDÊNCIAS (fonte da verdade — atualizar a cada patch; histórico em patches/INDEX.md)
 ## Próximo
 - build: cross precisa de linkers instalados (mingw-w64, gcc-aarch64-linux-gnu, gcc-arm-linux-gnueabihf, gcc-multilib, Android NDK via ANDROID_NDK_HOME); APK ainda via cargo-apk (VIS)
-- gfx: CPU+GPU juntos — parte 1 (mesher em threads) feita; falta backend GL (portátil: GLX/WGL/EGL) e Vulkan, render de quadro N em paralelo com a lógica de N+1
+- gfx: GL feito p/ Linux (GLX) e Windows (WGL, não compilado no Windows: VIS); falta EGL/Android, cache de VBO por malha (hoje reenvia lotes todo quadro), mipmap/LOD no GL, Vulkan, render de quadro N em paralelo com a lógica de N+1
 - plataforma: Win32 existe mas nunca foi compilado aqui (VIS no Windows)
 - game: quebra de bloco não confirmada no app: rodar com F3 e ver ATK/GRAB/DIG ao segurar o botão esquerdo (RC_SCALE feito; falta crack animation)
 - game: suavidade de FPS (patch 17) feita; falta VIS em janela grande/tela cheia. Se ainda tremer: SHM sem sincronia (x11.rs shm_put escreve no mesmo segmento que o servidor lê) -> usar 2 segmentos alternados
@@ -11,7 +11,7 @@
 - patch 3: slotbar no formato 1.12.2 (widgets.png gerado + ícones isométricos dos blocos)
 - game: skin real do Steve (hoje cores por face; precisa de decodificador PNG) e camada de chapéu/manga 2ª camada
 - game: crosshair só em 1ª pessoa, câmera com balanço (bobbing) e agachar de verdade; render em escala interna (RC_SCALE) p/ PCs fracos
-- gfx: backend GL (09) e Vulkan (10) — fillrate em 1080p+; `create()` ainda só devolve Soft
+- gfx: Vulkan (10) — `create()` só escolhe GL ou Soft
 - game: ícones da hotbar com a textura do bloco (hoje quadrado de cor)
 - gfx: carregar resource pack externo (precisa de inflate/PNG decoder em Rust puro)
 ## Fila (INDEX)
@@ -20,3 +20,5 @@
 - água/lava, escadas, gelo (atrito), dano de queda
 ## Pesquisa
 - TinyGL, Vulkan↔GL unificado, porting p/ kernel novo, formato Anvil, protocolo 340
+## Soft (portátil) — segue em desenvolvimento
+- paridade com o GL por `./glcheck.sh`; recursos novos de render entram nos dois backends

@@ -29,7 +29,21 @@ type Hwnd = isize;
 #[link(name = "gdi32")] extern "system" {
     fn SetDIBitsToDevice(dc: isize, x: i32, y: i32, w: u32, h: u32, xs: i32, ys: i32, start: u32, lines: u32, bits: *const c_void, bmi: *const BmiHeader, usage: u32) -> i32;
 }
-#[link(name = "kernel32")] extern "system" { fn GetModuleHandleW(name: *const u16) -> isize; }
+#[link(name = "kernel32")] extern "system" { fn GetModuleHandleW(name: *const u16) -> isize; fn LoadLibraryA(n: *const u8) -> isize; fn GetProcAddress(m: isize, n: *const u8) -> *const c_void; }
+// OpenGL (WGL): contexto legado 2.1+ na própria janela; funções >1.1 por wglGetProcAddress, 1.1 direto da opengl32.dll
+#[repr(C)] struct Pfd { size: u16, ver: u16, flags: u32, ptype: u8, color: u8, bits: [u8; 8], accum: [u8; 5], depth: u8, stencil: u8, aux: u8, layer: u8, res: u8, lm: u32, vm: u32, dm: u32 }
+#[link(name = "gdi32")] extern "system" { fn ChoosePixelFormat(dc: isize, p: *const Pfd) -> i32; fn SetPixelFormat(dc: isize, f: i32, p: *const Pfd) -> i32; fn SwapBuffers(dc: isize) -> i32; }
+#[link(name = "opengl32")] extern "system" { fn wglCreateContext(dc: isize) -> isize; fn wglMakeCurrent(dc: isize, rc: isize) -> i32; fn wglDeleteContext(rc: isize) -> i32; fn wglGetProcAddress(n: *const u8) -> *const c_void; }
+fn wgl_init(hwnd: Hwnd) -> Option<(isize, isize, isize)> { unsafe {
+    let dc = GetDC(hwnd); if dc == 0 { return None }   // DC mantido (sem ReleaseDC) enquanto a janela existir
+    let pfd = Pfd { size: 40, ver: 1, flags: 0x25, ptype: 0, color: 32, bits: [0; 8], accum: [0; 5], depth: 24, stencil: 0, aux: 0, layer: 0, res: 0, lm: 0, vm: 0, dm: 0 };   // DRAW_TO_WINDOW|SUPPORT_OPENGL|DOUBLEBUFFER
+    let f = ChoosePixelFormat(dc, &pfd); if f == 0 || SetPixelFormat(dc, f, &pfd) == 0 { return None }
+    let rc = wglCreateContext(dc); if rc == 0 || wglMakeCurrent(dc, rc) == 0 { return None }
+    if let Some(n) = std::env::var("RC_VSYNC").ok().and_then(|v| v.parse::<i32>().ok()) {   // RC_VSYNC=0|1
+        let p = wglGetProcAddress(b"wglSwapIntervalEXT\0".as_ptr()); if !p.is_null() { std::mem::transmute::<_, unsafe extern "system" fn(i32) -> i32>(p)(n); }
+    }
+    Some((dc, rc, LoadLibraryA(b"opengl32.dll\0".as_ptr())))
+} }
 
 /// Fila de eventos preenchida pela WndProc (a janela vive numa só thread).
 #[derive(Default)] struct Q { ev: Vec<Event>, last: Option<(i32, i32)> }
@@ -62,7 +76,7 @@ fn key(vk: usize, down: bool) -> Option<Event> {
     Some(Event::Key { code, down })
 }
 
-pub struct Win32 { hwnd: Hwnd, t0: Instant }
+pub struct Win32 { hwnd: Hwnd, t0: Instant, gl: Option<(isize, isize, isize)> }
 impl Win32 {
     /// `w`×`h` é a área cliente (a borda da janela é somada por AdjustWindowRect).
     pub fn open(title: &str, w: u32, h: u32) -> io::Result<Self> {
@@ -77,7 +91,8 @@ impl Win32 {
             let hwnd = CreateWindowExW(0, cls.as_ptr(), t.as_ptr(), STYLE, i32::MIN, i32::MIN, r.r - r.l, r.b - r.t, 0, 0, inst, std::ptr::null_mut());
             if hwnd == 0 { return Err(io::Error::last_os_error()) }
             Q.with(|q| q.borrow_mut().ev.push(Event::Resize { w, h }));
-            Ok(Self { hwnd, t0: Instant::now() })
+            let gl = if super::gl_wanted() { wgl_init(hwnd) } else { None };   // falhou/RC_GFX=soft: janela comum + soft
+            Ok(Self { hwnd, t0: Instant::now(), gl })
         }
     }
 }
@@ -90,6 +105,13 @@ impl Platform for Win32 {
         if on { SetWindowLongW(self.hwnd, -16, 0x9000_0000u32 as i32); SetWindowPos(self.hwnd, 0, 0, 0, GetSystemMetrics(0), GetSystemMetrics(1), 0x60); }
         else { let mut r = Rect { l: 0, t: 0, r: 854, b: 480 }; AdjustWindowRect(&mut r, STYLE, 0); SetWindowLongW(self.hwnd, -16, STYLE as i32); SetWindowPos(self.hwnd, 0, 100, 100, r.r - r.l, r.b - r.t, 0x60); }
     } }
+    fn gl_ready(&self) -> bool { self.gl.is_some() }
+    fn gl_proc(&self, n: &str) -> *const c_void {
+        let Some((_, _, lib)) = self.gl else { return std::ptr::null() };
+        let c = format!("{n}\0"); let p = unsafe { wglGetProcAddress(c.as_ptr()) };
+        if (p as usize) > 3 && p as usize != usize::MAX { p } else { unsafe { GetProcAddress(lib, c.as_ptr()) } }
+    }
+    fn present(&mut self) { if let Some((dc, _, _)) = self.gl { unsafe { SwapBuffers(dc); } } }
     fn now(&self) -> f64 { self.t0.elapsed().as_secs_f64() }
     fn blit(&mut self, w: u32, h: u32, px: &[u32]) {
         if px.len() < (w * h) as usize || w == 0 { return }
@@ -98,4 +120,4 @@ impl Platform for Win32 {
         unsafe { let dc = GetDC(self.hwnd); SetDIBitsToDevice(dc, 0, 0, w, h, 0, 0, 0, h, px.as_ptr() as *const c_void, &bi, 0); ReleaseDC(self.hwnd, dc); }
     }
 }
-impl Drop for Win32 { fn drop(&mut self) { unsafe { DestroyWindow(self.hwnd); } } }
+impl Drop for Win32 { fn drop(&mut self) { unsafe { if let Some((_, rc, _)) = self.gl { wglMakeCurrent(0, 0); wglDeleteContext(rc); } DestroyWindow(self.hwnd); } } }
