@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 /// Registro genérico nome -> id numérico denso. Base de blocos, itens, mobs e mods.
 /// IDs são índices de Vec: lookup O(1) no hot path, nome só na carga.
+#[derive(Clone)]
 pub struct Registry<T> { items: Vec<T>, names: HashMap<String, u16> }
 
 impl<T> Default for Registry<T> { fn default() -> Self { Self { items: vec![], names: HashMap::new() } } }

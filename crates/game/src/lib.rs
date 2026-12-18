@@ -3,6 +3,7 @@ pub mod anim;
 pub mod hand;
 pub mod hud;
 pub mod mesh;
+mod mesher;
 pub mod model;
 pub mod player;
 use anim::Anim;
@@ -12,13 +13,12 @@ use rc_gfx::{Batch, DrawList};
 use rc_modapi::{Mod, Registries};
 use rc_platform::{Event, Platform};
 use rc_world::World;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub struct Game { pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32,
-    pub anim: Anim, pub view: u8, pending: Vec<ChunkPos>, loaded: bool, fs: bool }
+    pub anim: Anim, pub view: u8, pending: Vec<ChunkPos>, loaded: bool, fs: bool,
+    mesher: mesher::Mesher, inflight: std::collections::HashSet<ChunkPos>, redo: std::collections::HashSet<ChunkPos> }
 const SEED: u32 = 1337;
-/// Tempo máximo por quadro refazendo malhas (depois da carga inicial): editar blocos nunca trava o quadro.
-const MESH_BUDGET: Duration = Duration::from_millis(3);
 
 impl Game {
     /// Entrada instantânea: só 3x3 chunks planos; o resto carrega em background (TODO(patch)).
@@ -28,7 +28,9 @@ impl Game {
         let mut player = Player::default();
         player.pos = [0.5, World::height(SEED, 0, 0) as f32 + 2.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
-        Self { ticks: 0, blocks, world: World::terrain(4, SEED), player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, anim, view: 0, pending: vec![], loaded: false, fs: false }
+        let mesher = mesher::Mesher::new(&blocks, std::thread::available_parallelism().map_or(1, |n| n.get() / 4).clamp(1, 3));   // CPU malha enquanto o render roda
+        Self { ticks: 0, blocks, world: World::terrain(4, SEED), player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, anim, view: 0, pending: vec![], loaded: false, fs: false,
+            mesher, inflight: Default::default(), redo: Default::default() }
     }
     pub fn block_count(&self) -> usize { self.blocks.len() }
 
@@ -75,6 +77,9 @@ impl Game {
     }
 
     /// Refaz a malha dos chunks alterados e desenha mundo + HUD.
+    fn put_mesh(&mut self, cp: ChunkPos, b: Batch) {
+        match self.mk.iter().position(|&k| k == cp) { Some(i) => self.meshes[i] = b, None => { self.mk.push(cp); self.meshes.push(b) } }
+    }
     pub fn frame(&mut self, gfx: &mut dyn rc_gfx::Backend) {
         self.player.set_cam(self.alpha);
         for cp in self.world.take_dirty() { if !self.pending.contains(&cp) { self.pending.push(cp) } }
@@ -82,11 +87,19 @@ impl Game {
         // mais próximos primeiro (pop pelo fim); carga inicial sem limite, depois no máximo MESH_BUDGET por quadro (pelo menos 1 chunk)
         let dist = |c: &ChunkPos| { let (dx, dz) = (c.x as f32 * 16.0 + 8.0 - e[0], c.z as f32 * 16.0 + 8.0 - e[2]); dx * dx + dz * dz };
         self.pending.sort_unstable_by(|a, b| dist(b).total_cmp(&dist(a)));
-        let t0 = Instant::now();
-        while let Some(cp) = self.pending.pop() {
-            let b = mesh::chunk(&self.world, &self.blocks, cp);
-            match self.mk.iter().position(|&k| k == cp) { Some(i) => self.meshes[i] = b, None => { self.mk.push(cp); self.meshes.push(b) } }
-            if self.loaded && t0.elapsed() >= MESH_BUDGET { break }
+        if !self.loaded {   // carga inicial síncrona: o mundo aparece completo no primeiro quadro
+            while let Some(cp) = self.pending.pop() { let b = mesh::chunk(&self.world, &self.blocks, cp); self.put_mesh(cp, b) }
+        } else {   // depois: threads de CPU malham em paralelo; aqui só instalamos o que ficou pronto e enviamos poucos chunks por quadro
+            while let Some((cp, b)) = self.mesher.try_recv() {
+                self.inflight.remove(&cp); self.put_mesh(cp, b);
+                if self.redo.remove(&cp) && !self.pending.contains(&cp) { self.pending.push(cp) }   // mudou enquanto era malhado
+            }
+            let mut sent = 0;
+            while sent < 4 {
+                let Some(cp) = self.pending.pop() else { break };
+                if self.inflight.contains(&cp) { self.redo.insert(cp); continue }
+                self.mesher.submit(cp, self.world.snapshot(cp)); self.inflight.insert(cp); sent += 1;
+            }
         }
         self.loaded = true;
         let aspect = self.size.0 as f32 / self.size.1.max(1) as f32;

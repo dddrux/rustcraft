@@ -1,5 +1,8 @@
 # PENDÊNCIAS (fonte da verdade — atualizar a cada patch; histórico em patches/INDEX.md)
 ## Próximo
+- build: cross precisa de linkers instalados (mingw-w64, gcc-aarch64-linux-gnu, gcc-arm-linux-gnueabihf, gcc-multilib, Android NDK via ANDROID_NDK_HOME); APK ainda via cargo-apk (VIS)
+- gfx: CPU+GPU juntos — parte 1 (mesher em threads) feita; falta backend GL (portátil: GLX/WGL/EGL) e Vulkan, render de quadro N em paralelo com a lógica de N+1
+- plataforma: Win32 existe mas nunca foi compilado aqui (VIS no Windows)
 - game: quebra de bloco não confirmada no app: rodar com F3 e ver ATK/GRAB/DIG ao segurar o botão esquerdo (RC_SCALE feito; falta crack animation)
 - game: suavidade de FPS (patch 17) feita; falta VIS em janela grande/tela cheia. Se ainda tremer: SHM sem sincronia (x11.rs shm_put escreve no mesmo segmento que o servidor lê) -> usar 2 segmentos alternados
 - game: bloco na mão em 3ª pessoa feito (LayerHeldItem); item não-bloco/ferramenta e 2ª camada da skin ainda não

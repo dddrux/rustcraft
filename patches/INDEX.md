@@ -19,3 +19,5 @@
 | 16 | game/gfx | corpo do jogador 3ª pessoa (F5: atrás/frente, animação vanilla), mão 1ª pessoa (braço/bloco, golpe, equip, sway, bob) via `Pipeline::Hand`, malha por orçamento de 3 ms, resize sem recriar threads, autocommit.sh (push p/ dddrux/rustcraft) | aplicado |
 | 17 | game | suavidade de FPS: relógio virtual com média aparada dos últimos 16 quadros + correção de deriva (FPS continua ilimitado) | aplicado (não compilado no container; VIS) |
 | 18 | game | RC_SCALE=1..4 (render em resolução interna menor + ampliação, padrão 1), linha ATK/GRAB/DIG no F3 p/ diagnosticar quebra de bloco | aplicado (não compilado no container; VIS) |
+| 19 | game/world/core | malha de chunks em threads de CPU (mesher.rs) em paralelo com o render; World::snapshot 3x3, Chunk/Registry Clone; carga inicial continua síncrona; imagem idêntica | aplicado (não compilado no container; VIS) |
+| 20 | build | build.sh com menu de seleção múltipla (Pi 3B 32/64, Windows x64/x86, Linux x86/x64/ARM32/ARM64, Android 4 ABIs), cross-linker autodetectado com dica de instalação, saída em dist/<id>/ | aplicado (testado com cargo simulado; build real VIS) |

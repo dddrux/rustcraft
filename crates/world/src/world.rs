@@ -21,6 +21,12 @@ impl World {
         if z == 0 { self.dirty.insert(ChunkPos { x: c.x, z: c.z - 1 }); }
         if z == 15 { self.dirty.insert(ChunkPos { x: c.x, z: c.z + 1 }); }
     }
+    /// Cópia dos 3x3 chunks ao redor de `cp` (tudo que o mesher lê): permite malhar em outra thread sem travar o mundo.
+    pub fn snapshot(&self, cp: ChunkPos) -> World {
+        let mut s = World::default();
+        for dx in -1..=1 { for dz in -1..=1 { let k = ChunkPos { x: cp.x + dx, z: cp.z + dz }; if let Some(c) = self.chunks.get(&k) { s.chunks.insert(k, c.clone()); } } }
+        s
+    }
     /// Chunks alterados desde a última chamada (e que existem): o mesher refaz só esses.
     pub fn take_dirty(&mut self) -> Vec<ChunkPos> {
         let d = std::mem::take(&mut self.dirty);
