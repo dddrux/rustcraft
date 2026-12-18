@@ -1,0 +1,10 @@
+[package]
+name = "rc-client"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rc-platform = { path = "../../crates/platform" }
+rc-gfx = { path = "../../crates/gfx" }
+rc-game = { path = "../../crates/game" }
+rc-modapi = { path = "../../crates/modapi" }

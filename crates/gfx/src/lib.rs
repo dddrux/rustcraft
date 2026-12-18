@@ -1,0 +1,34 @@
+//! Camada gráfica ÚNICA. O jogo só gera `DrawList`; backends só implementam `Backend`.
+//! Soft/GL/Vulkan compartilham: formato de vértice, lista de draw e o mesmo "shader" lógico (`Pipeline`).
+//! Assim nada é escrito 2x: a paridade é garantida pelo trait + testes de imagem em `backend_conformance`.
+pub mod soft;
+#[cfg(feature = "gl")] pub mod gl;
+#[cfg(feature = "vulkan")] pub mod vulkan;
+
+/// Vértice compacto (16 bytes): posição, uv, cor empacotada, luz (sky|block).
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Vertex { pub pos: [f32; 3], pub uv: [u16; 2], pub rgba: u32 }
+
+/// Pipelines fixos: poucos estados = poucos trocas = rápido em GPUs fracas.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pipeline { Opaque, Cutout, Translucent, Ui }
+
+/// Um lote de triângulos já em espaço de mundo. Um lote por seção de chunk (16³).
+pub struct Batch { pub pipeline: Pipeline, pub vertices: Vec<Vertex>, pub indices: Vec<u32> }
+
+#[derive(Default)]
+pub struct DrawList { pub view_proj: [[f32; 4]; 4], pub batches: Vec<Batch> }
+
+pub trait Backend {
+    fn name(&self) -> &'static str;
+    fn resize(&mut self, w: u32, h: u32);
+    /// Envia a lista; retorna nº de triângulos desenhados (útil p/ métricas e testes).
+    fn render(&mut self, list: &DrawList) -> usize;
+}
+
+/// Escolhe backend em runtime: Vulkan > GL > Soft, conforme features e suporte.
+pub fn create(w: u32, h: u32) -> Box<dyn Backend> {
+    // TODO(patch): sondar Vulkan/GL; por ora sempre Soft.
+    Box::new(soft::Soft::new(w, h))
+}

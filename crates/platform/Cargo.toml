@@ -1,0 +1,7 @@
+[package]
+name = "rc-platform"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rc-core = { path = "../core" }

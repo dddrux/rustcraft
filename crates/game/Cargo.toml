@@ -1,0 +1,13 @@
+[package]
+name = "rc-game"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rc-core = { path = "../core" }
+rc-platform = { path = "../platform" }
+rc-gfx = { path = "../gfx" }
+rc-audio = { path = "../audio" }
+rc-world = { path = "../world" }
+rc-entity = { path = "../entity" }
+rc-modapi = { path = "../modapi" }

@@ -1,0 +1,9 @@
+[package]
+name = "rc-modapi"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rc-core = { path = "../core" }
+rc-world = { path = "../world" }
+rc-entity = { path = "../entity" }

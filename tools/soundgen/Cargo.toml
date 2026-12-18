@@ -1,0 +1,7 @@
+[package]
+name = "rc-soundgen"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rc-audio = { path = "../../crates/audio" }
