@@ -331,3 +331,14 @@ use std::path::Path;
         assert_eq!(v.starts_with("#version 120"), !es); assert_eq!(f.contains("precision"), es);
     }
 }
+
+/// gfx/spirv: módulos bem formados (magic, limite de ids, tamanho de cada instrução). `RC_SPV_OUT=dir` grava `vs.spv`/`fs.spv` p/ `spirv-val`.
+#[test] fn gfx_spirv_wellformed() {
+    use rc_gfx::spirv;
+    for (nome, w) in [("vs", spirv::vertex()), ("fs", spirv::fragment((128, 64)))] {
+        assert_eq!(w[0], 0x0723_0203); let bound = w[3];
+        let mut i = 5; while i < w.len() { let (n, op) = ((w[i] >> 16) as usize, w[i] & 0xFFFF); assert!(n >= 1 && i + n <= w.len(), "{nome}: op {op} @ {i}"); i += n }
+        assert!(bound > 10 && bound < 400, "{nome}: bound {bound}");
+        if let Ok(d) = std::env::var("RC_SPV_OUT") { std::fs::write(format!("{d}/{nome}.spv"), w.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>()).unwrap() }
+    }
+}

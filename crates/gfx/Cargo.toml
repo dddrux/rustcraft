@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [features]
-default = ["soft", "gl"]
+default = ["soft", "gl", "vulkan"]
 soft = []    # TinyGL-like: rasterizador por software (Pi3, fallback universal)
 gl = []      # OpenGL 2.1 / ES 2.0
 vulkan = []  # Vulkan 1.0

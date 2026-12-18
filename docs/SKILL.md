@@ -17,9 +17,10 @@
 100% Rust (`docs/RUST_ONLY.md`) · clean-room (zero código/asset da Mojang) · dependências só descem (`game→…→core`) · SO/GPU só atrás de `Platform`/`Backend` · código curto e comentado, dados > código · pendência = `TODO(patch)`.
 
 ## 3. Gráficos: GL e Soft andam juntos
+- **Vulkan** (`vulkan.rs` + `spirv.rs`, SPIR-V gerado em Rust) é opt-in: `RC_GFX=vulkan` (`RC_VK_VALIDATE=1` liga a camada de validação). Tem a mesma semântica de `Pipeline` do GL; falhou = soft.
 - **GL** (`gl.rs`) é o padrão em Linux (GLX, `glx.rs`) e Windows (WGL, `win32.rs`); contexto criado pelo `Platform`, funções por `gl_proc` (dlopen/wglGetProcAddress, sem linkar libGL). **Soft** (`soft.rs`) = portátil e **referência de imagem**: Pi 3, headless, `ffi::Bridge`, Android (até ter EGL) e reserva se o GL falhar. `RC_GFX=soft|gl` força; `RC_VSYNC=0|1`.
-- O soft **continua sendo desenvolvido**: toda feature visual nasce em `DrawList`/`Pipeline` (jogo não sabe qual backend roda) e é feita nos **dois**; nunca só no GL. Mudou `Pipeline`/`Vertex`? Atualize soft, gl (`VERTEX_LAYOUT`, `sources`) e o teste `gfx_gl_layout`.
-- Conferir paridade: `./glcheck.sh` (usa Xvfb se não houver DISPLAY; esperado < 2% de pixels diferentes).
+- O soft **continua sendo desenvolvido**: toda feature visual nasce em `DrawList`/`Pipeline` (jogo não sabe qual backend roda) e é feita nos **dois**; nunca só no GL. Mudou `Pipeline`/`Vertex`? Atualize soft, gl (`VERTEX_LAYOUT`, `sources`), vulkan (`spirv.rs`, atributos/pipelines) e os testes `gfx_gl_layout`/`gfx_spirv_wellformed` (`RC_SPV_OUT=dir` + `spirv-val`).
+- Conferir paridade: `./glcheck.sh` (GL e Vulkan; usa Xvfb se não houver DISPLAY; esperado < 2% de pixels diferentes cada).
 
 ## 4. Patch
 Nome `patch-NN.zip` (NN = último do INDEX + 1), só arquivos novos/alterados, caminhos relativos à raiz. `./patch.sh patch-NN.zip` descompacta, testa, registra e commita. Todo patch ajusta testes da área (1 função por área, casos em tabela: `crates/tests/tests/all.rs`) e `INDEX.md`. Nenhum patch quebra `./teste.sh`.
@@ -29,7 +30,8 @@ Nome `patch-NN.zip` (NN = último do INDEX + 1), só arquivos novos/alterados, c
 |---|---|
 | render soft (raster, mip, threads) | `crates/gfx/src/soft.rs`, `pool.rs` |
 | render GL (shaders gerados, estados por pipeline) | `crates/gfx/src/gl.rs` |
-| contexto GL: Linux / Windows | `crates/platform/src/glx.rs` (+`x11.rs`) / `win32.rs` |
+| render Vulkan / SPIR-V gerado | `crates/gfx/src/vulkan.rs` / `spirv.rs` |
+| contexto GL: Linux / Windows | `crates/platform/src/glx.rs` (+`x11.rs`) / `win32.rs` · superfície Vulkan: `vkx.rs` / `win32.rs` |
 | escolha de backend | `rc_gfx::create` (`lib.rs`) |
 | texturas/atlas (pixel-art 16x, gerado por código) | `crates/gfx/src/atlas.rs` (+ `tools/texgen`) |
 | malha (greedy, UV, tile) | `crates/game/src/mesh.rs` |
@@ -43,6 +45,6 @@ Nome `patch-NN.zip` (NN = último do INDEX + 1), só arquivos novos/alterados, c
 - Lógica 20 TPS fixo; render livre; câmera interpolada (`Player::set_cam(alpha)`). Física em ticks, constantes vanilla 1.12.2 (andar 4.317 b/s, correr 5.612, pulo 1.25, degrau 0.6).
 - `Vertex{pos,uv,rgba,tile}` (24 bytes): `tile`≠0 = atlas (`atlas::tile(nome, nível)`), uv em 1/16 texel (256 = 1 bloco, repete). `rgba` = 0xRRGGBBAA. Atlas pré-sombreado em 4 níveis (+ mipmaps no soft; GL usa só mip 0, NEAREST).
 - Pipelines: Opaque/Cutout/Hand = z-test+z-write+cull de trás (CCW = frente); Translucent = z-test, sem z-write, blend, sem textura; Ui = pixels (y p/ baixo), só blend. Matrizes em linhas (`clip[r]=Σm[r][j]p[j]`); GL sobe com `gl::colmajor`.
-- Soft: transforma por vértice → bins por faixa de linhas → faixas em paralelo (pool persistente, `RC_THREADS`, `RC_FPS` limita). GL: 1 draw por lote, índices u16 (u32 só se couber/for suportado), `RC_SCALE` ignorado.
+- Soft: transforma por vértice → bins por faixa de linhas → faixas em paralelo (pool persistente, `RC_THREADS`, `RC_FPS` limita). Vulkan: NDC y p/ baixo (matriz com y invertido), z 0..1 (igual ao jogo), viewport dinâmico, frente = CCW. GL: 1 draw por lote, índices u16 (u32 só se couber/for suportado), `RC_SCALE` ignorado.
 - Teclas: WASD, Espaço, Shift, Ctrl corre, F voa, F3 debug, F5 3ª pessoa, F11 tela cheia, 1–9/scroll hotbar, ESC solta o mouse.
 - Cargo.lock novo (v4) não abre em cargo < 1.78: troque `version = 4` por `3` só localmente (não entre no patch).

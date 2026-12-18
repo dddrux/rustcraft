@@ -4,6 +4,8 @@
 pub mod atlas;
 pub mod pool;
 pub mod soft;
+#[cfg(feature = "vulkan")] mod dl;
+#[cfg(feature = "vulkan")] pub mod spirv;
 #[cfg(feature = "gl")] pub mod gl;
 #[cfg(feature = "vulkan")] pub mod vulkan;
 

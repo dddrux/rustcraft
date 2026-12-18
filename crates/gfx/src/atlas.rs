@@ -100,3 +100,16 @@ pub fn pixels() -> &'static [u32] {
 
 /// Id de textura para `Vertex::tile` (0 = sem textura): `nível` 0..3 de `LEVELS`.
 pub fn tile(name: &str, level: usize) -> u16 { NAMES.iter().position(|&n| n == name).map_or(0, |i| (i * 4 + level.min(3) + 1) as u16) }
+
+/// Atlas em grade p/ GPU (GL/Vulkan): `COLS` tiles 16×16 por linha, só mip 0, RGBA8. Devolve (largura, altura potência de 2, pixels).
+pub const COLS: usize = 8;
+pub fn grid() -> (usize, usize, Vec<u8>) {
+    let (px, n) = (pixels(), pixels().len() / STRIDE);
+    let (aw, ah) = (COLS * 16, (n.div_ceil(COLS) * 16).next_power_of_two());
+    let mut img = vec![0u8; aw * ah * 4];
+    for t in 0..n { for y in 0..16 { for x in 0..16 {
+        let c = px[t * STRIDE + y * 16 + x]; let (gx, gy) = ((t % COLS) * 16 + x, (t / COLS) * 16 + y);
+        img[(gy * aw + gx) * 4..][..4].copy_from_slice(&[(c >> 16) as u8, (c >> 8) as u8, c as u8, (c >> 24) as u8]);
+    } } }
+    (aw, ah, img)
+}

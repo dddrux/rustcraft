@@ -13,6 +13,9 @@ O backend `soft` só precisa disso. Códigos de tecla: `rc_platform::keys` (ASCI
 ## OpenGL
 `Platform::gl_ready()/gl_proc()` + `present()` (swap). `rc_gfx::create(w,h,loader)` usa GL se houver contexto, senão Soft. Porta nova de GL: crie o contexto em `open`, devolva `gl_proc`, faça o swap em `present`. Android (EGL) ainda não: usa soft.
 
+## Vulkan
+`Platform::vk_exts()` (extensões de instância) + `vk_surface(instance, vkGetInstanceProcAddr)` (cria o VkSurfaceKHR). Linux: `vkx.rs` (xcb, dlopen). Windows: `win32.rs`. `rc_gfx::vulkan::Vk::new(w,h,exts,&mut surface_fn)`; o cliente usa com `RC_GFX=vulkan` (a janela nasce sem visual GLX).
+
 ## Escolhendo a porta
 `rc_platform::native(titulo, w, h)` escolhe X11 ou Win32 por `cfg`; sem janela, o `main` cai em `Headless`. Android entra pelo SO: `rc_platform::android_entry!(fn)`.
 

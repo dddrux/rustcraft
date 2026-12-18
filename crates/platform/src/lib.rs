@@ -3,6 +3,7 @@
 //! ou, sem tocar neste crate, forneça 3 callbacks C via `ffi::Host` (ver docs/PORTING.md).
 pub mod ffi;
 #[cfg(all(unix, not(any(target_os = "android", target_os = "macos", target_os = "ios"))))] pub mod glx;
+#[cfg(all(unix, not(any(target_os = "android", target_os = "macos", target_os = "ios"))))] pub mod vkx;
 pub mod headless;
 pub mod keys;
 #[cfg(windows)] pub mod win32;
@@ -31,6 +32,10 @@ pub trait Platform {
     fn gl_ready(&self) -> bool { false }
     /// Endereço de função GL (nulo = ausente). Só vale se `gl_ready()`.
     fn gl_proc(&self, _name: &str) -> *const std::ffi::c_void { std::ptr::null() }
+    /// Vulkan: extensões de instância exigidas pela janela (vazio = sem Vulkan nesta porta).
+    fn vk_exts(&self) -> &'static [&'static str] { &[] }
+    /// Cria o VkSurfaceKHR da janela. `gipa` = vkGetInstanceProcAddr. 0 = falhou.
+    fn vk_surface(&mut self, _instance: usize, _gipa: *const std::ffi::c_void) -> u64 { 0 }
     /// Leitura de arquivo (no Android cai nos assets do APK).
     fn read(&self, p: &str) -> std::io::Result<Vec<u8>> { std::fs::read(p) }
 }
@@ -46,5 +51,5 @@ pub fn native(_: &str, _: u32, _: u32) -> std::io::Result<Box<dyn Platform>> {
     Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "sem janela nativa neste SO: use ffi::Bridge (docs/PORTING.md)"))
 }
 
-/// Tenta OpenGL nas janelas nativas? Sim, a menos que `RC_GFX=soft` (o soft portátil continua sempre disponível como reserva).
-pub fn gl_wanted() -> bool { std::env::var("RC_GFX").map_or(true, |v| v != "soft") }
+/// Tenta OpenGL nas janelas nativas? Padrão sim; `RC_GFX=soft` ou `vulkan` não (a janela fica com o visual comum; o soft é sempre a reserva).
+pub fn gl_wanted() -> bool { std::env::var("RC_GFX").map_or(true, |v| v == "gl") }

@@ -11,7 +11,7 @@
 - patch 3: slotbar no formato 1.12.2 (widgets.png gerado + ícones isométricos dos blocos)
 - game: skin real do Steve (hoje cores por face; precisa de decodificador PNG) e camada de chapéu/manga 2ª camada
 - game: crosshair só em 1ª pessoa, câmera com balanço (bobbing) e agachar de verdade; render em escala interna (RC_SCALE) p/ PCs fracos
-- gfx: Vulkan (10) — `create()` só escolhe GL ou Soft
+- gfx: Vulkan desenha (22+23); falta: testar em GPU real, cache de VBO por malha (hoje copia os lotes todo quadro, como o GL), mipmap/LOD, Android (EGL/Vulkan), escolha automática Vulkan>GL>Soft (hoje `RC_GFX=vulkan` é opt-in)
 - game: ícones da hotbar com a textura do bloco (hoje quadrado de cor)
 - gfx: carregar resource pack externo (precisa de inflate/PNG decoder em Rust puro)
 ## Fila (INDEX)

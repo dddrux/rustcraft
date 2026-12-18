@@ -32,8 +32,7 @@ gl_fns! {
 
 /// Layout de `Vertex` (repr(C), 24 bytes): pos f32×3 @0 · uv u16×2 @12 · rgba u8×4 @16 · tile u16 @20. Conferido por teste.
 pub const VERTEX_LAYOUT: (usize, [usize; 4]) = (24, [0, 12, 16, 20]);
-/// Atlas em grade de `COLS` tiles 16×16 por linha (só mip 0).
-const COLS: usize = 8;
+use crate::atlas::COLS;
 
 /// Matriz do jogo (linhas, `clip[r] = Σ m[r][j]·p[j]`) -> 16 floats em ordem de coluna (glUniformMatrix4fv sem transpose, válido em GLES2).
 pub fn colmajor(m: &[[f32; 4]; 4]) -> [f32; 16] { std::array::from_fn(|i| m[i % 4][i / 4]) }
@@ -64,21 +63,13 @@ impl Gl {
         let es = ver.starts_with("OpenGL ES");
         let major: u32 = ver.trim_start_matches("OpenGL ES ").chars().next().and_then(|c| c.to_digit(10)).unwrap_or(0);
         if major < 2 { return Err(format!("OpenGL {ver}: precisa de 2.0+ / ES 2.0+")) }
-        let (n, side) = (crate::atlas::pixels().len() / crate::atlas::STRIDE, COLS * 16);
-        let (aw, ah) = (side, (n.div_ceil(COLS) * 16).next_power_of_two());
+        let (aw, ah, img) = crate::atlas::grid();
         let mut gl = Gl { w, h, world: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1 }, ui: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1 },
             vbo: 0, ibo: 0, tex: 0, u32_idx: !es || ext.contains("GL_OES_element_index_uint"), idx: vec![], info: format!("{} | {}", s(0x1F01), ver), f };
         unsafe {
             gl.world = gl.program(sources(es, false, (aw, ah)))?; gl.ui = gl.program(sources(es, true, (aw, ah)))?;
             let g = &gl.f;
             (g.gen_buffers)(1, &mut gl.vbo); (g.gen_buffers)(1, &mut gl.ibo); (g.gen_textures)(1, &mut gl.tex);
-            // atlas: ARGB -> RGBA em grade (mip 0 de cada tile)
-            let px = crate::atlas::pixels();
-            let mut img = vec![0u8; aw * ah * 4];
-            for t in 0..n { for y in 0..16 { for x in 0..16 {
-                let c = px[t * crate::atlas::STRIDE + y * 16 + x]; let (gx, gy) = ((t % COLS) * 16 + x, (t / COLS) * 16 + y);
-                img[(gy * aw + gx) * 4..][..4].copy_from_slice(&[(c >> 16) as u8, (c >> 8) as u8, c as u8, (c >> 24) as u8]);
-            } } }
             (g.bind_texture)(0x0DE1, gl.tex); (g.pixel_store)(0x0CF5, 1);
             for (k, v) in [(0x2800, 0x2600), (0x2801, 0x2600), (0x2802, 0x812F), (0x2803, 0x812F)] { (g.tex_param)(0x0DE1, k, v) }   // NEAREST, CLAMP_TO_EDGE
             (g.tex_image)(0x0DE1, 0, 0x1908, aw as i32, ah as i32, 0, 0x1908, 0x1401, img.as_ptr() as *const c_void);

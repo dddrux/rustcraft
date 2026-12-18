@@ -105,6 +105,12 @@ impl Platform for Win32 {
         if on { SetWindowLongW(self.hwnd, -16, 0x9000_0000u32 as i32); SetWindowPos(self.hwnd, 0, 0, 0, GetSystemMetrics(0), GetSystemMetrics(1), 0x60); }
         else { let mut r = Rect { l: 0, t: 0, r: 854, b: 480 }; AdjustWindowRect(&mut r, STYLE, 0); SetWindowLongW(self.hwnd, -16, STYLE as i32); SetWindowPos(self.hwnd, 0, 100, 100, r.r - r.l, r.b - r.t, 0x60); }
     } }
+    fn vk_exts(&self) -> &'static [&'static str] { &["VK_KHR_surface", "VK_KHR_win32_surface"] }
+    fn vk_surface(&mut self, i: usize, g: *const c_void) -> u64 { unsafe {   // vkCreateWin32SurfaceKHR(instance, {sType, pNext, flags, hinstance, hwnd})
+        let f = std::mem::transmute::<_, unsafe extern "system" fn(usize, *const u8) -> *const c_void>(g)(i, b"vkCreateWin32SurfaceKHR\0".as_ptr()); if f.is_null() { return 0 }
+        let info: [usize; 5] = [1000009000, 0, 0, GetModuleHandleW(std::ptr::null()) as usize, self.hwnd as usize]; let mut out = 0u64;
+        if std::mem::transmute::<_, unsafe extern "system" fn(usize, *const usize, *const c_void, *mut u64) -> i32>(f)(i, info.as_ptr(), std::ptr::null(), &mut out) == 0 { out } else { 0 }
+    } }
     fn gl_ready(&self) -> bool { self.gl.is_some() }
     fn gl_proc(&self, n: &str) -> *const c_void {
         let Some((_, _, lib)) = self.gl else { return std::ptr::null() };

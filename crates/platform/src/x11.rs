@@ -339,6 +339,8 @@ impl Platform for X11 {
             y += n;
         }
     }
+    fn vk_exts(&self) -> &'static [&'static str] { &["VK_KHR_surface", "VK_KHR_xcb_surface"] }
+    fn vk_surface(&mut self, i: usize, g: *const std::ffi::c_void) -> u64 { let _ = self.c.s.flush(); super::vkx::xcb_surface(i, g, self.win) }
     fn gl_ready(&self) -> bool { self.gl.is_some() }
     fn gl_proc(&self, n: &str) -> *const std::ffi::c_void { self.gl.as_ref().map_or(std::ptr::null(), |g| g.proc(n)) }
     fn present(&mut self) { if let Some(g) = &self.gl { g.swap() } let _ = self.c.s.flush(); }
