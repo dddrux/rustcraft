@@ -1,5 +1,6 @@
 # PENDÊNCIAS (fonte da verdade — atualizar a cada patch; histórico em patches/INDEX.md)
 ## Próximo
+- game: suavidade de FPS (patch 17) feita; falta VIS em janela grande/tela cheia. Se ainda tremer: SHM sem sincronia (x11.rs shm_put escreve no mesmo segmento que o servidor lê) -> usar 2 segmentos alternados
 - game: bloco na mão em 3ª pessoa feito (LayerHeldItem); item não-bloco/ferramenta e 2ª camada da skin ainda não
 - plataforma: tela cheia (F11, RC_FULLSCREEN=1) feita em X11; Win32 escrita mas não compilada aqui (VIS)
 - patch 2: mundo infinito (chunks por distância + geração sob demanda)

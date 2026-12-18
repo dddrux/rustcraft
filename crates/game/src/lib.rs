@@ -129,6 +129,9 @@ impl Game {
         let (mut last, mut acc) = (p.now(), 0.0);
         let cap = std::env::var("RC_FPS").ok().and_then(|v| v.parse::<f64>().ok()).filter(|&c| c > 0.0);   // FPS ilimitado; RC_FPS=N limita
         let mut fr = (p.now(), 0u32);
+        // suavização de tempo de quadro (estilo "Smooth FPS"): relógio virtual avança pela média aparada dos últimos quadros,
+        // então tick/interpolação andam em ritmo constante mesmo com tempo de render irregular (janela grande/tela cheia)
+        let (mut hist, mut hi, mut vt) = ([0.0f64; 16], 0usize, p.now());
         'main: loop {
             for e in p.poll() {
                 if let Event::Resize { w, h } = e { if w > 0 && h > 0 { gfx.resize(w, h) } }
@@ -140,7 +143,13 @@ impl Game {
                 }
                 if self.handle(e) { break 'main }
             }
-            let now = p.now(); let dt = (now - last).min(0.25); acc += dt; last = now;   // clamp evita "espiral da morte"
+            let now = p.now(); let raw = (now - last).min(0.25); last = now;   // clamp evita "espiral da morte"
+            hist[hi] = raw; hi = (hi + 1) % hist.len();
+            let mut srt = hist; srt.sort_by(|a, b| a.total_cmp(b));
+            let smooth = if srt[0] > 0.0 { srt[3..13].iter().sum::<f64>() / 10.0 } else { raw };   // média aparada (descarta 3 menores e 3 maiores)
+            let err = now - vt;
+            let step = if err.abs() > 0.1 || raw > 4.0 * smooth { vt = now; raw } else { vt += smooth + err * 0.08; smooth + err * 0.08 };   // trava no relógio real: hitch grande = ressincroniza
+            acc += step.clamp(0.0, 0.25);
             while acc >= TICK_SECS { self.tick(); acc -= TICK_SECS }
             self.alpha = (acc / TICK_SECS) as f32;
             self.frame(gfx);
