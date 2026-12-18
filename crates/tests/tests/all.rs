@@ -416,3 +416,19 @@ use std::path::Path;
     let mut s = Settings::default(); for _ in 0..40 { s.step(0, 1); s.step(2, -1) } assert_eq!((s.view, s.sens), (16, 25));
     s.step(3, 1); assert_eq!(label(3, &s), "Max FPS: 30"); s.step(6, 1); assert_eq!(label(6, &s), "Graphics*: OpenGL");
 }
+
+/// world: geração em threads (terrain paralelo e `Gen`) é idêntica à síncrona `gen_chunk`.
+#[test] fn world_gen_parallel() {
+    use rc_core::{BlockPos, ChunkPos};
+    use rc_world::{Gen, World};
+    let same = |a: &rc_world::Chunk, b: &rc_world::Chunk| (0..16).all(|x| (0..16).all(|z| (0..128).all(|y| { let p = BlockPos::new(x, y, z); a.get(p) == b.get(p) })));
+    let w = World::terrain(3, 11);
+    let g = Gen::new(11, 3);
+    let want: Vec<ChunkPos> = (-2..=2).map(|x| ChunkPos { x, z: 1 }).collect();
+    g.request(&want);
+    let mut got = 0;
+    for _ in 0..2000 { while let Some((cp, c)) = g.try_recv() { assert!(same(&c, &World::gen_chunk(11, cp))); got += 1 } if got == want.len() { break } std::thread::sleep(std::time::Duration::from_millis(5)) }
+    assert_eq!(got, want.len());
+    for k in [ChunkPos { x: 0, z: 0 }, ChunkPos { x: -3, z: 3 }] { for (dx, dz) in [(1, 1), (7, 9)] { let p = BlockPos::new(k.x * 16 + dx, 70, k.z * 16 + dz); assert_eq!(w.get(p), World::gen_chunk(11, k).get(p)) } }
+    assert!(w.has(ChunkPos { x: 3, z: -3 }) && !w.has(ChunkPos { x: 4, z: 0 }));
+}

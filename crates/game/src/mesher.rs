@@ -25,8 +25,20 @@ impl Mesher {
     }
     /// Enfileira a malha de `cp` a partir de uma cópia do mundo (`World::snapshot`).
     pub fn submit(&self, cp: ChunkPos, snap: World) { if let Some(t) = &self.tx { let _ = t.send((cp, snap)); } }
+    pub fn workers(&self) -> usize { self.th.len() }
     /// Próxima malha pronta, sem bloquear.
     pub fn try_recv(&self) -> Option<(ChunkPos, Batch)> { self.rx.try_recv().ok() }
 }
 
 impl Drop for Mesher { fn drop(&mut self) { self.tx = None; for t in self.th.drain(..) { let _ = t.join(); } } }
+
+/// Malha vários chunks de uma vez em todos os núcleos (carga inicial): o mundo aparece completo e rápido.
+pub fn batch_par(w: &World, bl: &Blocks, cps: Vec<ChunkPos>) -> Vec<(ChunkPos, Batch)> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let (next, out) = (AtomicUsize::new(0), Mutex::new(Vec::with_capacity(cps.len())));
+    std::thread::scope(|s| { for _ in 0..rc_world::gen::workers() { s.spawn(|| loop {
+        let Some(&cp) = cps.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
+        let b = mesh::chunk(w, bl, cp); out.lock().unwrap().push((cp, b));
+    }); } });
+    out.into_inner().unwrap()
+}

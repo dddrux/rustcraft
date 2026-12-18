@@ -19,7 +19,7 @@ use std::time::Duration;
 
 pub struct Game { pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32,
     pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, fs: bool,
-    mesher: mesher::Mesher, inflight: std::collections::HashSet<ChunkPos>, redo: std::collections::HashSet<ChunkPos> }
+    gen: rc_world::Gen, mesher: mesher::Mesher, inflight: std::collections::HashSet<ChunkPos>, redo: std::collections::HashSet<ChunkPos> }
 const SEED: u32 = 1337;
 
 impl Game {
@@ -33,9 +33,9 @@ impl Game {
         let top = (0..256).rev().find(|&y| world.get(rc_core::BlockPos::new(0, y, 0)) != 0).unwrap_or(40);   // topo real (árvore, se houver)
         player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
-        let mesher = mesher::Mesher::new(&blocks, std::thread::available_parallelism().map_or(1, |n| n.get() / 4).clamp(1, 3));   // CPU malha enquanto o render roda
+        let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
         Self { ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false,
-            mesher, inflight: Default::default(), redo: Default::default() }
+            gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), redo: Default::default() }
     }
     pub fn block_count(&self) -> usize { self.blocks.len() }
 
@@ -119,7 +119,12 @@ impl Game {
         self.ticks += 1;
         // terreno infinito: gera até 2 chunks/tick perto do jogador e descarrega (com malha) os distantes
         let c = ChunkPos { x: (self.player.pos[0] / 16.0).floor() as i32, z: (self.player.pos[2] / 16.0).floor() as i32 };
-        self.world.stream(SEED, c, self.vr, 2);
+        // chunks novos: threads geram (mais próximos primeiro); aqui só instalamos o que ficou pronto
+        self.gen.request(&self.world.missing(c, self.vr, 128));
+        for _ in 0..32 {
+            let Some((cp, ch)) = self.gen.try_recv() else { break };
+            if (cp.x - c.x).pow(2) + (cp.z - c.z).pow(2) <= (self.vr + 2).pow(2) { self.world.insert_chunk(cp, ch) }   // jogador já se afastou: descarta
+        }
         for cp in self.world.drop_far(c, self.vr + 2) {
             self.pending.retain(|&k| k != cp); self.redo.remove(&cp);
             if let Some(i) = self.mk.iter().position(|&k| k == cp) { self.mk.swap_remove(i); self.meshes.swap_remove(i); }
@@ -159,18 +164,19 @@ impl Game {
         let dist = |c: &ChunkPos| { let (dx, dz) = (c.x as f32 * 16.0 + 8.0 - e[0], c.z as f32 * 16.0 + 8.0 - e[2]); dx * dx + dz * dz };
         self.pending.sort_unstable_by(|a, b| dist(b).total_cmp(&dist(a)));
         if !self.loaded {   // carga inicial síncrona: o mundo aparece completo no primeiro quadro
-            while let Some(cp) = self.pending.pop() { let b = mesh::chunk(&self.world, &self.blocks, cp); self.put_mesh(cp, b) }
+            let all = std::mem::take(&mut self.pending);
+            for (cp, b) in mesher::batch_par(&self.world, &self.blocks, all) { self.put_mesh(cp, b) }
         } else {   // depois: threads de CPU malham em paralelo; aqui só instalamos o que ficou pronto e enviamos poucos chunks por quadro
             while let Some((cp, b)) = self.mesher.try_recv() {
                 self.inflight.remove(&cp); if !self.world.has(cp) { continue }   // descarregado enquanto era malhado
                 self.put_mesh(cp, b);
                 if self.redo.remove(&cp) && !self.pending.contains(&cp) { self.pending.push(cp) }   // mudou enquanto era malhado
             }
-            let mut sent = 0;
-            while sent < 4 {
+            let cap = self.mesher.workers() * 3;   // trabalhos simultâneos: enche todos os núcleos sem inundar a fila
+            while self.inflight.len() < cap {
                 let Some(cp) = self.pending.pop() else { break };
                 if self.inflight.contains(&cp) { self.redo.insert(cp); continue }
-                self.mesher.submit(cp, self.world.snapshot(cp)); self.inflight.insert(cp); sent += 1;
+                self.mesher.submit(cp, self.world.snapshot(cp)); self.inflight.insert(cp);
             }
         }
         self.loaded = true;

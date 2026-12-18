@@ -13,6 +13,7 @@ dependencies = [
 name = "rc-client"
 version = "0.1.0"
 dependencies = [
+ "rc-core",
  "rc-game",
  "rc-gfx",
  "rc-modapi",

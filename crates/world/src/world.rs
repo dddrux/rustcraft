@@ -1,6 +1,7 @@
 use crate::{block::*, Chunk};
 use rc_core::{BlockPos, ChunkPos};
 use std::collections::{HashMap, HashSet};
+use std::sync::{atomic::{AtomicUsize, Ordering}, Arc, Mutex};
 
 /// Bioma (define topo, árvores e relevo).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -11,13 +12,13 @@ pub enum Biome { Plains, Forest, Desert, Mountains }
 pub struct Hit { pub pos: BlockPos, pub prev: BlockPos }
 
 #[derive(Default)]
-pub struct World { chunks: HashMap<ChunkPos, Chunk>, dirty: HashSet<ChunkPos>, edited: HashSet<ChunkPos> }
+pub struct World { chunks: HashMap<ChunkPos, Arc<Chunk>>, dirty: HashSet<ChunkPos>, edited: HashSet<ChunkPos> }
 
 impl World {
     pub fn get(&self, p: BlockPos) -> u16 { self.chunks.get(&p.chunk()).map_or(AIR, |c| c.get(p)) }
     pub fn set(&mut self, p: BlockPos, id: u16) {
         let c = p.chunk();
-        self.chunks.entry(c).or_default().set(p, id);
+        Arc::make_mut(self.chunks.entry(c).or_default()).set(p, id);   // Arc: snapshot é barato, cópia só se alguém ainda lê
         self.dirty.insert(c); self.edited.insert(c);
         let (x, _, z) = p.local();
         if x == 0 { self.dirty.insert(ChunkPos { x: c.x - 1, z: c.z }); }
@@ -89,6 +90,7 @@ impl World {
     fn tree(seed: u32, x: i32, z: i32) -> Option<i32> {
         let d = match Self::biome(seed, x, z) { Biome::Forest => 0.03, Biome::Plains => 0.003, Biome::Mountains => 0.006, Biome::Desert => 0.0 };
         let n = Self::noise(seed ^ 0x7EE, x, z);
+        if n >= 0.03 { return None }   // atalho: 99% das colunas saem aqui sem calcular bioma
         (n < d && Self::column(seed, x, z).1 == GRASS).then(|| 4 + (n * 1e5) as i32 % 3)
     }
     /// Minério pelo bloco de pedra (x, y, z): manchas 3D, mais raras e mais fundas conforme o tipo.
@@ -106,7 +108,7 @@ impl World {
     pub fn has(&self, c: ChunkPos) -> bool { self.chunks.contains_key(&c) }
     /// Instala um chunk gerado e marca ele e os 4 vizinhos p/ nova malha (bordas).
     pub fn insert_chunk(&mut self, c: ChunkPos, ch: Chunk) {
-        self.chunks.insert(c, ch);
+        self.chunks.insert(c, Arc::new(ch));
         for (dx, dz) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] { self.dirty.insert(ChunkPos { x: c.x + dx, z: c.z + dz }); }
     }
     /// Gera 1 chunk só a partir de (seed, posição): sem depender de vizinhos, logo o terreno é infinito e determinístico
@@ -143,21 +145,31 @@ impl World {
         } }
         c
     }
-    /// Terreno inicial: `radius` chunks ao redor da origem.
+    /// Terreno inicial: `radius` chunks ao redor da origem, gerado por todos os núcleos (resultado idêntico ao serial).
     pub fn terrain(radius: i32, seed: u32) -> Self {
+        let ks: Vec<ChunkPos> = (-radius..=radius).flat_map(|x| (-radius..=radius).map(move |z| ChunkPos { x, z })).collect();
+        let (next, out) = (AtomicUsize::new(0), Mutex::new(Vec::with_capacity(ks.len())));
+        std::thread::scope(|s| { for _ in 0..crate::gen::workers() { s.spawn(|| loop {
+            let Some(&k) = ks.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
+            let c = Self::gen_chunk(seed, k); out.lock().unwrap().push((k, c));
+        }); } });
         let mut w = Self::default();
-        for x in -radius..=radius { for z in -radius..=radius { let k = ChunkPos { x, z }; w.insert_chunk(k, Self::gen_chunk(seed, k)) } }
+        for (k, c) in out.into_inner().unwrap() { w.insert_chunk(k, c) }
         w
     }
-    /// Terreno infinito: gera até `max` chunks faltantes num raio `r` (em chunks) de `c`, os mais próximos primeiro.
-    pub fn stream(&mut self, seed: u32, c: ChunkPos, r: i32, max: usize) {
+    /// Até `max` chunks faltantes num raio `r` (em chunks) de `c`, os mais próximos primeiro.
+    pub fn missing(&self, c: ChunkPos, r: i32, max: usize) -> Vec<ChunkPos> {
         let mut miss: Vec<(i32, ChunkPos)> = vec![];
         for dx in -r..=r { for dz in -r..=r {
             let k = ChunkPos { x: c.x + dx, z: c.z + dz };
             if dx * dx + dz * dz <= r * r && !self.has(k) { miss.push((dx * dx + dz * dz, k)) }
         } }
         miss.sort_unstable_by_key(|m| m.0);
-        for (_, k) in miss.into_iter().take(max) { self.insert_chunk(k, Self::gen_chunk(seed, k)) }
+        miss.into_iter().take(max).map(|m| m.1).collect()
+    }
+    /// Terreno infinito síncrono: gera até `max` chunks faltantes (o jogo usa `Gen`, em threads).
+    pub fn stream(&mut self, seed: u32, c: ChunkPos, r: i32, max: usize) {
+        for k in self.missing(c, r, max) { self.insert_chunk(k, Self::gen_chunk(seed, k)) }
     }
     /// Descarrega chunks além de `r` de `c` (menos os editados, que não têm save ainda). Devolve os removidos.
     pub fn drop_far(&mut self, c: ChunkPos, r: i32) -> Vec<ChunkPos> {
