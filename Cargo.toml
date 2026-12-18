@@ -5,7 +5,6 @@ members = ["crates/*", "bins/*", "tools/*"]
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-license = "MIT"
 
 # Regra: zero dependências externas no núcleo (portabilidade total, builds offline).
 [profile.release]

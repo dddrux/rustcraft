@@ -7,7 +7,7 @@ fn quad(b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32, c: u32) {
 }
 
 /// Cor provisória por id de bloco (RGBA) até existir atlas de texturas.
-const PAL: [u32; 7] = [0, 0x808080FF, 0x5D9C3CFF, 0x866043FF, 0x7A7A7AFF, 0x9C7F4EFF, 0x333333FF];
+pub const PAL: [u32; 7] = [0, 0x808080FF, 0x5D9C3CFF, 0x866043FF, 0x7A7A7AFF, 0x9C7F4EFF, 0x333333FF];
 
 /// HUD em pixels: mira + hotbar (182x22 como no vanilla, escala inteira).
 pub fn hud(w: u32, h: u32, sel: usize, items: &[u16; 9]) -> Batch {
@@ -27,6 +27,40 @@ pub fn hud(w: u32, h: u32, sel: usize, items: &[u16; 9]) -> Batch {
             let (a, c, t) = (sx - 2.0 * s, sx + 18.0 * s, s);
             for (x0, y0, x1, y1) in [(a, y0 + s, c, y0 + s + t), (a, y1 - s - t, c, y1 - s), (a, y0 + s, a + t, y1 - s), (c - t, y0 + s, c, y1 - s)] {
                 quad(&mut b, x0, y0, x1, y1, 0xFFFFFFFF)
+            }
+        }
+    }
+    b
+}
+
+/// Fonte 5x7 (só os caracteres usados no F3). Cada linha = 5 bits, MSB à esquerda.
+fn glyph(c: char) -> [u8; 7] {
+    match c {
+        '0' => [14, 17, 19, 21, 25, 17, 14], '1' => [4, 12, 4, 4, 4, 4, 14], '2' => [14, 17, 1, 2, 4, 8, 31], '3' => [30, 1, 1, 14, 1, 1, 30],
+        '4' => [2, 6, 10, 18, 31, 2, 2], '5' => [31, 16, 30, 1, 1, 17, 14], '6' => [6, 8, 16, 30, 17, 17, 14], '7' => [31, 1, 2, 4, 8, 8, 8],
+        '8' => [14, 17, 17, 14, 17, 17, 14], '9' => [14, 17, 17, 15, 1, 2, 12],
+        'A' => [14, 17, 17, 31, 17, 17, 17], 'C' => [14, 17, 16, 16, 16, 17, 14], 'D' => [30, 17, 17, 17, 17, 17, 30], 'F' => [31, 16, 16, 30, 16, 16, 16],
+        'G' => [14, 17, 16, 23, 17, 17, 15], 'H' => [17, 17, 17, 31, 17, 17, 17], 'I' => [14, 4, 4, 4, 4, 4, 14], 'K' => [17, 18, 20, 24, 20, 18, 17],
+        'L' => [16, 16, 16, 16, 16, 16, 31], 'N' => [17, 25, 21, 19, 17, 17, 17], 'O' => [14, 17, 17, 17, 17, 17, 14], 'P' => [30, 17, 17, 30, 16, 16, 16],
+        'R' => [30, 17, 17, 30, 20, 18, 17], 'S' => [15, 16, 16, 14, 1, 1, 30], 'T' => [31, 4, 4, 4, 4, 4, 4], 'U' => [17, 17, 17, 17, 17, 17, 14],
+        'W' => [17, 17, 17, 21, 21, 27, 17], 'X' => [17, 17, 10, 4, 10, 17, 17], 'Y' => [17, 17, 10, 4, 4, 4, 4], 'Z' => [31, 1, 2, 4, 8, 16, 31],
+        ':' => [0, 4, 0, 0, 0, 4, 0], '.' => [0, 0, 0, 0, 0, 0, 4], '-' => [0, 0, 0, 31, 0, 0, 0], '/' => [1, 1, 2, 4, 8, 16, 16],
+        _ => [0; 7],
+    }
+}
+
+/// Tela de debug (F3): linhas de texto no canto superior esquerdo, com sombra.
+pub fn debug(h: u32, lines: &[String]) -> Batch {
+    let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![] };
+    let s = (h / 240).max(1) as f32;
+    for (n, l) in lines.iter().enumerate() {
+        let y0 = (2.0 + n as f32 * 10.0) * s;
+        for (pass, col) in [(1.0, 0x000000C0u32), (0.0, 0xFFFFFFFF)] {
+            for (i, c) in l.chars().enumerate() {
+                let x0 = (2.0 + i as f32 * 6.0) * s;
+                for (r, bits) in glyph(c.to_ascii_uppercase()).iter().enumerate() { for k in 0..5 {
+                    if bits >> (4 - k) & 1 == 1 { let (x, y) = (x0 + k as f32 * s + pass * s, y0 + r as f32 * s + pass * s); quad(&mut b, x, y, x + s, y + s, col) }
+                } }
             }
         }
     }

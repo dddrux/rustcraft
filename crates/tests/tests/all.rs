@@ -35,6 +35,13 @@ use std::path::Path;
     let mut l = DrawList::default();
     l.batches.push(Batch { pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![0, 1, 2, 2, 3, 0] });
     assert_eq!(g.render(&l), 2); g.resize(32, 32); assert_eq!(g.render(&DrawList::default()), 0);
+    // raster: quad de UI 100% opaco pinta só o seu retângulo; meio-transparente mistura com o céu.
+    let quad = |rgba: u32| { let v = |x, y| Vertex { pos: [x, y, 0.0], uv: [0, 0], rgba };
+        Batch { pipeline: Pipeline::Ui, vertices: vec![v(4., 4.), v(12., 4.), v(12., 12.), v(4., 12.)], indices: vec![0, 1, 2, 0, 2, 3] } };
+    for (c, dentro, fora) in [(0xFF0000FF, 0xFFFF0000, 0xFF78A7FF), (0x000000FF, 0xFF000000, 0xFF78A7FF), (0x00000080, 0xFF3C537F, 0xFF78A7FF)] {
+        let mut g = create(16, 16); let mut l = DrawList::default(); l.batches.push(quad(c)); g.render(&l);
+        let fb = g.framebuffer().unwrap().2; assert_eq!((fb[8 * 16 + 8], fb[0]), (dentro, fora), "{c:#x}");
+    }
 }
 
 /// entity: goal de prioridade alta (menor número) preempta e tudo termina limpo.
@@ -95,4 +102,45 @@ use std::path::Path;
         let png = std::fs::read(format!("{}/../../assets/minecraft/textures/blocks/{t}.png", env!("CARGO_MANIFEST_DIR"))).unwrap();
         assert_eq!(&png[1..4], b"PNG", "{t}");
     }
+}
+
+/// platform (puro, roda em qualquer máquina): DISPLAY, Xauthority, keysym/Android -> código neutro.
+#[test] fn platform_tables() {
+    use rc_platform::{keys::*, x11::*};
+    for (s, d) in [(":0", Some(0)), (":1.0", Some(1)), ("unix:2", Some(2)), (":10.1", Some(10)), ("host:0", None), ("", None)] { assert_eq!(parse_display(s), d, "{s}"); }
+    let ent = |fam: u16, a: &[u8], n: &[u8], nm: &[u8], d: &[u8]| { let mut v = fam.to_be_bytes().to_vec();
+        for f in [a, n, nm, d] { v.extend((f.len() as u16).to_be_bytes()); v.extend(f) } v };
+    let xa = [ent(256, b"outro", b"0", b"MIT-MAGIC-COOKIE-1", b"ruim"), ent(256, b"pc", b"1", b"MIT-MAGIC-COOKIE-1", b"d1"), ent(256, b"pc", b"0", b"MIT-MAGIC-COOKIE-1", b"d0")].concat();
+    for (h, n, r) in [("pc", 0, Some(&b"d0"[..])), ("pc", 1, Some(&b"d1"[..])), ("pc", 7, None), ("x", 0, None)] { assert_eq!(find_cookie(&xa, h, n).as_deref(), r, "{h}:{n}"); }
+    for (sym, k) in [(0x31, 49), (0x61, 65), (0x5a, 90), (0x20, SPACE), (0xff1b, ESC), (0xffe1, SHIFT), (0xff51, LEFT), (0xffbe, F1), (0xffb5, 53), (0xfe03, 0)] { assert_eq!(from_keysym(sym), k, "{sym:#x}"); }
+    for (a, k) in [(8, 49), (29, 65), (54, 90), (62, SPACE), (4, ESC), (21, LEFT), (131, F1), (24, 0)] { assert_eq!(from_android(a), k, "{a}"); }
+}
+
+/// platform: a ponte C entrega eventos ao jogo, recebe os quadros (blit) e encerra no Quit.
+#[test] fn platform_bridge() {
+    use rc_platform::{ffi::*, Platform};
+    #[derive(Default)] struct S { polls: u32, blits: u32, size: (u32, u32) }
+    extern "C" fn poll(u: *mut std::ffi::c_void, e: *mut RawEvent) -> i32 {
+        let s = unsafe { &mut *(u as *mut S) }; s.polls += 1;
+        let k = match s.polls { 1 => RawEvent { kind: 6, a: 32, b: 24, ..Default::default() }, 2 => RawEvent { kind: 2, a: 49, b: 1, ..Default::default() },
+                                7 => RawEvent { kind: 1, ..Default::default() }, _ => return 0 };
+        unsafe { *e = k }; 1
+    }
+    extern "C" fn now(u: *mut std::ffi::c_void) -> f64 { unsafe { (*(u as *mut S)).polls as f64 * 0.05 } }
+    extern "C" fn blit(u: *mut std::ffi::c_void, w: u32, h: u32, p: *const u32) { let s = unsafe { &mut *(u as *mut S) }; s.blits += 1; s.size = (w, h); assert!(!p.is_null()) }
+    let mut s = S::default();
+    let mut b = Bridge(Host { user: &mut s as *mut S as *mut _, poll, now, blit });
+    let mut gfx = rc_gfx::create(64, 48);
+    rc_game::Game::new(&[]).run(&mut b, gfx.as_mut());
+    assert_eq!((s.size, s.blits >= 3), ((32, 24), true));       // Resize chegou ao gfx; blit a cada quadro
+}
+
+/// platform X11 ao vivo (precisa de DISPLAY/Xvfb; senão pula): abre, recebe Resize inicial, desenha, fecha.
+#[test] fn platform_x11_live() {
+    use rc_platform::{x11::X11, Event, Platform};
+    if std::env::var_os("DISPLAY").is_none() { eprintln!("platform_x11_live: sem DISPLAY, pulado"); return }
+    let Ok(mut x) = X11::open("teste", 64, 48) else { eprintln!("platform_x11_live: sem servidor X, pulado"); return };
+    assert_eq!(x.poll(), vec![Event::Resize { w: 64, h: 48 }]);
+    x.blit(64, 48, &vec![0xff12_3456; 64 * 48]); x.present();
+    std::thread::sleep(std::time::Duration::from_millis(50)); x.poll();
 }

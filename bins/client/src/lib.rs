@@ -1,0 +1,19 @@
+//! Montagem do cliente: `run` serve a qualquer `Platform` (desktop, Android, ponte C).
+use rc_platform::{ffi, Platform};
+
+pub fn run(p: &mut dyn Platform) {
+    let mut gfx = rc_gfx::create(854, 480);
+    let mut game = rc_game::Game::new(&[Box::new(rc_modapi::Example)]);
+    println!("rustcraft client | gfx={} | blocos={}", gfx.name(), game.block_count());
+    game.run(p, gfx.as_mut());
+}
+
+/// Android: o SO carrega a .so e chama `ANativeActivity_onCreate` (gerado aqui).
+#[cfg(target_os = "android")]
+fn android_main(p: &mut dyn Platform) { run(p) }
+#[cfg(target_os = "android")]
+rc_platform::android_entry!(android_main);
+
+/// Ponte C: qualquer host (kernel próprio, outro SO, wasm) chama isto com 3 callbacks e pronto.
+#[no_mangle]
+pub extern "C" fn rc_run(host: ffi::Host) { run(&mut ffi::Bridge(host)) }

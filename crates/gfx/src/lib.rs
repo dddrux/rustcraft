@@ -25,6 +25,8 @@ pub trait Backend {
     fn resize(&mut self, w: u32, h: u32);
     /// Envia a lista; retorna nº de triângulos desenhados (útil p/ métricas e testes).
     fn render(&mut self, list: &DrawList) -> usize;
+    /// Pixels 0xAARRGGBB prontos p/ `Platform::blit` (só backends por software; GL/Vulkan apresentam sozinhos).
+    fn framebuffer(&self) -> Option<(u32, u32, &[u32])> { None }
 }
 
 /// Escolhe backend em runtime: Vulkan > GL > Soft, conforme features e suporte.

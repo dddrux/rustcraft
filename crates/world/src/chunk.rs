@@ -7,6 +7,8 @@ pub struct Chunk { sections: [Option<Box<[u16; 4096]>>; 16] }
 impl Default for Chunk { fn default() -> Self { Self { sections: Default::default() } } }
 
 impl Chunk {
+    /// Altura (múltiplo de 16) acima da qual tudo é ar.
+    pub fn top(&self) -> i32 { self.sections.iter().rposition(|s| s.is_some()).map_or(0, |i| (i as i32 + 1) * 16) }
     pub fn get(&self, p: BlockPos) -> u16 {
         let (x, y, z) = p.local();
         if y >= H { return 0 }

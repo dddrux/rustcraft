@@ -1,8 +1,6 @@
-use rc_platform::headless::Headless;
+use rc_platform::{headless::Headless, native, Platform};
 fn main() {
-    // TODO(patch): escolher Platform por cfg(target_os) (sdl-free: x11/wayland/win32/android/web).
-    let mut gfx = rc_gfx::create(854, 480);
-    let mut game = rc_game::Game::new(&[Box::new(rc_modapi::Example)]);
-    println!("rustcraft client | gfx={} | blocos={}", gfx.name(), game.block_count());
-    game.run(&mut Headless::new(60), gfx.as_mut());
+    // Janela nativa (X11/Win32); sem ela (SSH, CI) cai em headless por 60 quadros.
+    let mut p: Box<dyn Platform> = native("Rustcraft", 854, 480).unwrap_or_else(|e| { eprintln!("sem janela ({e}); modo headless"); Box::new(Headless::new(60)) });
+    rc_client::run(p.as_mut());
 }

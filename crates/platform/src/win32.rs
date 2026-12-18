@@ -1,0 +1,94 @@
+//! Janela Win32 em Rust puro: FFI declarada à mão (user32/gdi32/kernel32), sem crates.
+//! Código neutro de tecla = Virtual-Key, então a tradução é direta.
+use super::{Event, Platform};
+use std::{cell::RefCell, ffi::c_void, io, time::Instant};
+
+type Hwnd = isize;
+#[repr(C)] struct WndClass { style: u32, proc_: unsafe extern "system" fn(Hwnd, u32, usize, isize) -> isize, cls_extra: i32, wnd_extra: i32,
+    inst: isize, icon: isize, cursor: isize, bg: isize, menu: *const u16, name: *const u16 }
+#[repr(C)] struct Msg { hwnd: Hwnd, msg: u32, wp: usize, lp: isize, time: u32, pt: [i32; 2] }
+#[repr(C)] struct Rect { l: i32, t: i32, r: i32, b: i32 }
+#[repr(C)] struct BmiHeader { size: u32, w: i32, h: i32, planes: u16, bpp: u16, comp: u32, size_img: u32, xppm: i32, yppm: i32, used: u32, important: u32 }
+
+#[link(name = "user32")] extern "system" {
+    fn RegisterClassW(c: *const WndClass) -> u16;
+    fn CreateWindowExW(ex: u32, cls: *const u16, title: *const u16, style: u32, x: i32, y: i32, w: i32, h: i32, parent: Hwnd, menu: isize, inst: isize, param: *mut c_void) -> Hwnd;
+    fn DefWindowProcW(h: Hwnd, m: u32, w: usize, l: isize) -> isize;
+    fn PeekMessageW(m: *mut Msg, h: Hwnd, min: u32, max: u32, remove: u32) -> i32;
+    fn TranslateMessage(m: *const Msg) -> i32;
+    fn DispatchMessageW(m: *const Msg) -> isize;
+    fn GetDC(h: Hwnd) -> isize;
+    fn ReleaseDC(h: Hwnd, dc: isize) -> i32;
+    fn DestroyWindow(h: Hwnd) -> i32;
+    fn LoadCursorW(inst: isize, name: usize) -> isize;
+    fn AdjustWindowRect(r: *mut Rect, style: u32, menu: i32) -> i32;
+}
+#[link(name = "gdi32")] extern "system" {
+    fn SetDIBitsToDevice(dc: isize, x: i32, y: i32, w: u32, h: u32, xs: i32, ys: i32, start: u32, lines: u32, bits: *const c_void, bmi: *const BmiHeader, usage: u32) -> i32;
+}
+#[link(name = "kernel32")] extern "system" { fn GetModuleHandleW(name: *const u16) -> isize; }
+
+/// Fila de eventos preenchida pela WndProc (a janela vive numa só thread).
+#[derive(Default)] struct Q { ev: Vec<Event>, last: Option<(i32, i32)> }
+thread_local! { static Q: RefCell<Q> = RefCell::new(Q::default()); }
+
+const STYLE: u32 = 0x00CF_0000 | 0x1000_0000; // WS_OVERLAPPEDWINDOW | WS_VISIBLE
+fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
+fn lo(l: isize) -> i32 { (l & 0xffff) as u16 as i16 as i32 }
+fn hi(l: isize) -> i32 { ((l >> 16) & 0xffff) as u16 as i16 as i32 }
+
+unsafe extern "system" fn wndproc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
+    let mut out = None;
+    match m {
+        0x0010 => out = Some(Event::Quit),                                                    // WM_CLOSE (destruímos no Drop)
+        0x0005 if w != 1 && lo(l) > 0 && hi(l) > 0 => out = Some(Event::Resize { w: lo(l) as u32, h: hi(l) as u32 }), // WM_SIZE (1 = minimizada)
+        0x0100 | 0x0104 if (l >> 30) & 1 == 0 => out = key(w, true),                          // KEYDOWN/SYSKEYDOWN (ignora auto-repeat)
+        0x0101 | 0x0105 => out = key(w, false),
+        0x0201 => out = Some(Event::Button { btn: 0, down: true }),  0x0202 => out = Some(Event::Button { btn: 0, down: false }),
+        0x0204 => out = Some(Event::Button { btn: 1, down: true }),  0x0205 => out = Some(Event::Button { btn: 1, down: false }),
+        0x0207 => out = Some(Event::Button { btn: 2, down: true }),  0x0208 => out = Some(Event::Button { btn: 2, down: false }),
+        0x020A => out = Some(Event::Scroll(hi(w as isize) / 120)),                            // WM_MOUSEWHEEL (+ = para cima)
+        0x0200 => Q.with(|q| { let mut q = q.borrow_mut(); let p = (lo(l), hi(l));            // WM_MOUSEMOVE: absoluto -> delta
+            if let Some(o) = q.last { q.ev.push(Event::MouseMove { dx: (p.0 - o.0) as f32, dy: (p.1 - o.1) as f32 }) } q.last = Some(p) }),
+        _ => {}
+    }
+    match out { Some(e) => { Q.with(|q| q.borrow_mut().ev.push(e)); 0 } None if m == 0x0200 => 0, None => DefWindowProcW(h, m, w, l) }
+}
+fn key(vk: usize, down: bool) -> Option<Event> {
+    let code = if (96..=105).contains(&vk) { vk as u32 - 48 } else { vk as u32 };               // keypad 0-9 -> dígitos
+    Some(Event::Key { code, down })
+}
+
+pub struct Win32 { hwnd: Hwnd, t0: Instant }
+impl Win32 {
+    /// `w`×`h` é a área cliente (a borda da janela é somada por AdjustWindowRect).
+    pub fn open(title: &str, w: u32, h: u32) -> io::Result<Self> {
+        unsafe {
+            let inst = GetModuleHandleW(std::ptr::null());
+            let cls = wide("RcWindow");
+            let wc = WndClass { style: 0, proc_: wndproc, cls_extra: 0, wnd_extra: 0, inst, icon: 0, cursor: LoadCursorW(0, 32512), bg: 0, menu: std::ptr::null(), name: cls.as_ptr() };
+            RegisterClassW(&wc);                                    // falha se já registrada: inofensivo
+            let mut r = Rect { l: 0, t: 0, r: w as i32, b: h as i32 };
+            AdjustWindowRect(&mut r, STYLE, 0);
+            let t = wide(title);
+            let hwnd = CreateWindowExW(0, cls.as_ptr(), t.as_ptr(), STYLE, i32::MIN, i32::MIN, r.r - r.l, r.b - r.t, 0, 0, inst, std::ptr::null_mut());
+            if hwnd == 0 { return Err(io::Error::last_os_error()) }
+            Q.with(|q| q.borrow_mut().ev.push(Event::Resize { w, h }));
+            Ok(Self { hwnd, t0: Instant::now() })
+        }
+    }
+}
+impl Platform for Win32 {
+    fn poll(&mut self) -> Vec<Event> {
+        unsafe { let mut m: Msg = std::mem::zeroed(); while PeekMessageW(&mut m, 0, 0, 0, 1) != 0 { TranslateMessage(&m); DispatchMessageW(&m); } }
+        Q.with(|q| std::mem::take(&mut q.borrow_mut().ev))
+    }
+    fn now(&self) -> f64 { self.t0.elapsed().as_secs_f64() }
+    fn blit(&mut self, w: u32, h: u32, px: &[u32]) {
+        if px.len() < (w * h) as usize || w == 0 { return }
+        // DIB 32 bpp BI_RGB, altura negativa = top-down; 0xAARRGGBB little-endian já é BGRA.
+        let bi = BmiHeader { size: 40, w: w as i32, h: -(h as i32), planes: 1, bpp: 32, comp: 0, size_img: 0, xppm: 0, yppm: 0, used: 0, important: 0 };
+        unsafe { let dc = GetDC(self.hwnd); SetDIBitsToDevice(dc, 0, 0, w, h, 0, 0, 0, h, px.as_ptr() as *const c_void, &bi, 0); ReleaseDC(self.hwnd, dc); }
+    }
+}
+impl Drop for Win32 { fn drop(&mut self) { unsafe { DestroyWindow(self.hwnd); } } }

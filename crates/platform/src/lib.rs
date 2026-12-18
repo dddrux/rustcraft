@@ -1,17 +1,40 @@
 //! Camada de portabilidade: TUDO que depende de SO passa por aqui.
-//! Para portar a um kernel novo: implemente `Platform` e mais nada.
+//! Para portar a um sistema novo: implemente `Platform` (mínimo: `poll`, `now`, `blit`)
+//! ou, sem tocar neste crate, forneça 3 callbacks C via `ffi::Host` (ver docs/PORTING.md).
+pub mod ffi;
 pub mod headless;
+pub mod keys;
+#[cfg(windows)] pub mod win32;
+#[cfg(target_os = "android")] pub mod android;
+#[cfg(all(unix, not(any(target_os = "android", target_os = "macos", target_os = "ios"))))] pub mod x11;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event { Quit, Key { code: u32, down: bool }, MouseMove { dx: f32, dy: f32 }, Button { btn: u8, down: bool }, Scroll(i32), Resize { w: u32, h: u32 } }
 
+/// Contrato único com o SO. `code` de `Key` segue `keys` (ASCII p/ letras/dígitos, resto = VK do Windows).
+/// `Button`: 0 esquerdo, 1 direito, 2 meio. `Scroll`: +1 = roda para cima.
 pub trait Platform {
     /// Eventos pendentes (não bloqueia).
     fn poll(&mut self) -> Vec<Event>;
     /// Tempo monotônico em segundos.
     fn now(&self) -> f64;
-    /// Apresenta o framebuffer/swapchain.
-    fn present(&mut self);
-    /// Leitura de arquivo (no Android/Web vira asset/IndexedDB).
-    fn read(&self, path: &str) -> std::io::Result<Vec<u8>>;
+    /// Envia o framebuffer (pixels 0xAARRGGBB, linha a linha, `w*h`) para a janela. Sem janela = no-op.
+    fn blit(&mut self, _w: u32, _h: u32, _argb: &[u32]) {}
+    /// Fecha o quadro (flush/swap).
+    fn present(&mut self) {}
+    /// Captura o mouse (cursor preso no centro; só deltas). Padrão: no-op.
+    fn grab(&mut self, _on: bool) {}
+    /// Leitura de arquivo (no Android cai nos assets do APK).
+    fn read(&self, p: &str) -> std::io::Result<Vec<u8>> { std::fs::read(p) }
+}
+
+/// Cria a janela nativa do SO atual (Linux/BSD: X11 · Windows: Win32).
+/// Android não passa por aqui: o SO chama `ANativeActivity_onCreate` (ver `android_entry!`).
+#[cfg(all(unix, not(any(target_os = "android", target_os = "macos", target_os = "ios"))))]
+pub fn native(title: &str, w: u32, h: u32) -> std::io::Result<Box<dyn Platform>> { Ok(Box::new(x11::X11::open(title, w, h)?)) }
+#[cfg(windows)]
+pub fn native(title: &str, w: u32, h: u32) -> std::io::Result<Box<dyn Platform>> { Ok(Box::new(win32::Win32::open(title, w, h)?)) }
+#[cfg(not(any(windows, all(unix, not(any(target_os = "android", target_os = "macos", target_os = "ios"))))))]
+pub fn native(_: &str, _: u32, _: u32) -> std::io::Result<Box<dyn Platform>> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "sem janela nativa neste SO: use ffi::Bridge (docs/PORTING.md)"))
 }
