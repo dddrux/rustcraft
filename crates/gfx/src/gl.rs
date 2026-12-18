@@ -69,6 +69,7 @@ impl Gl {
         unsafe {
             gl.world = gl.program(sources(es, false, (aw, ah)))?; gl.ui = gl.program(sources(es, true, (aw, ah)))?;
             let g = &gl.f;
+            (g.enable)(0x809D);   // GL_MULTISAMPLE (vale só se o visual do GLX tem amostras)
             (g.gen_buffers)(1, &mut gl.vbo); (g.gen_buffers)(1, &mut gl.ibo); (g.gen_textures)(1, &mut gl.tex);
             (g.bind_texture)(0x0DE1, gl.tex); (g.pixel_store)(0x0CF5, 1);
             for (k, v) in [(0x2800, 0x2600), (0x2801, 0x2600), (0x2802, 0x812F), (0x2803, 0x812F)] { (g.tex_param)(0x0DE1, k, v) }   // NEAREST, CLAMP_TO_EDGE

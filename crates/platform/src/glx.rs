@@ -24,8 +24,15 @@ impl Glx {
         if dpy.is_null() { return None }
         let (close, free) = (sym(x, "XCloseDisplay")?, sym::<unsafe extern "C" fn(*mut c_void) -> c_int>(x, "XFree")?);
         let screen = sym::<unsafe extern "C" fn(*mut c_void) -> c_int>(x, "XDefaultScreen")?(dpy);
-        let at: [c_int; 5] = [4, 12, 24, 5, 0];   // GLX_RGBA, GLX_DEPTH_SIZE 24, GLX_DOUBLEBUFFER
-        let vi = sym::<unsafe extern "C" fn(*mut c_void, c_int, *const c_int) -> *mut VisualInfo>(gl, "glXChooseVisual")?(dpy, screen, at.as_ptr());
+        let choose = sym::<unsafe extern "C" fn(*mut c_void, c_int, *const c_int) -> *mut VisualInfo>(gl, "glXChooseVisual")?;
+        // MSAA: tenta as amostras pedidas (GLX_SAMPLE_BUFFERS 100000 / GLX_SAMPLES 100001), depois metade, ... e por fim sem MSAA
+        let mut n = rc_core::settings::get().aa as c_int;
+        let vi = loop {
+            let at: [c_int; 9] = if n > 0 { [4, 12, 24, 5, 100000, 1, 100001, n, 0] } else { [4, 12, 24, 5, 0, 0, 0, 0, 0] };   // GLX_RGBA, GLX_DEPTH_SIZE 24, GLX_DOUBLEBUFFER
+            let v = choose(dpy, screen, at.as_ptr());
+            if !v.is_null() || n == 0 { break v }
+            n = if n > 2 { n / 2 } else { 0 };
+        };
         if vi.is_null() { return None }
         let (visual, depth) = ((*vi).id as u32, (*vi).depth as u8);
         let ctx = sym::<unsafe extern "C" fn(*mut c_void, *mut VisualInfo, *mut c_void, c_int) -> *mut c_void>(gl, "glXCreateContext")?(dpy, vi, std::ptr::null_mut(), 1);

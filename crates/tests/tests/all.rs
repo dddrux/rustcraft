@@ -118,7 +118,7 @@ use std::path::Path;
 
 /// platform: a ponte C entrega eventos ao jogo, recebe os quadros (blit) e encerra no Quit.
 #[test] fn platform_bridge() {
-    use rc_platform::{ffi::*, Platform};
+    use rc_platform::ffi::*;
     #[derive(Default)] struct S { polls: u32, blits: u32, size: (u32, u32) }
     extern "C" fn poll(u: *mut std::ffi::c_void, e: *mut RawEvent) -> i32 {
         let s = unsafe { &mut *(u as *mut S) }; s.polls += 1;
