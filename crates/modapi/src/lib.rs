@@ -17,5 +17,5 @@ pub trait Mod {
 pub struct Example;
 impl Mod for Example {
     fn id(&self) -> &'static str { "example" }
-    fn init(&self, r: &mut Registries) { r.blocks.register("example:glow", Block { opaque: true, light: 15, hardness: 1.0 }); }
+    fn init(&self, r: &mut Registries) { r.blocks.register("example:glow", Block { opaque: true, light: 15, hardness: 1.0, tex: "cobblestone" }); }
 }

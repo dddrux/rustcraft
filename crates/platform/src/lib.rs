@@ -3,7 +3,7 @@
 pub mod headless;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Event { Quit, Key { code: u32, down: bool }, MouseMove { dx: f32, dy: f32 }, Resize { w: u32, h: u32 } }
+pub enum Event { Quit, Key { code: u32, down: bool }, MouseMove { dx: f32, dy: f32 }, Button { btn: u8, down: bool }, Scroll(i32), Resize { w: u32, h: u32 } }
 
 pub trait Platform {
     /// Eventos pendentes (não bloqueia).

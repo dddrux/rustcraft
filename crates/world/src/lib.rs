@@ -1,5 +1,7 @@
-//! Mundo: blocos, chunks, (futuro) luz, geração e save em formato Anvil (1.12.2).
+//! Mundo: blocos, chunks, mundo, raycast (futuro: luz, geração, save Anvil).
 pub mod block;
 pub mod chunk;
+pub mod world;
 pub use block::{Block, Blocks};
 pub use chunk::Chunk;
+pub use world::{Hit, World};
