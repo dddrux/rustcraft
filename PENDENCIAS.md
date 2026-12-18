@@ -1,5 +1,6 @@
 # PENDÊNCIAS (fonte da verdade — atualizar a cada patch; histórico em patches/INDEX.md)
 ## Próximo
+- game: bloco na mão em 3ª pessoa feito (LayerHeldItem); item não-bloco/ferramenta e 2ª camada da skin ainda não
 - plataforma: tela cheia (F11, RC_FULLSCREEN=1) feita em X11; Win32 escrita mas não compilada aqui (VIS)
 - patch 2: mundo infinito (chunks por distância + geração sob demanda)
 - patch 3: slotbar no formato 1.12.2 (widgets.png gerado + ícones isométricos dos blocos)

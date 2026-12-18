@@ -301,3 +301,17 @@ use std::path::Path;
     assert_eq!([w(4), w(16), w(20), w(24), w(28)], [0x11, 0x22, 0x33, 1, 0x44]);
     assert_eq!(rc_platform::x11::fullscreen_req(0x11, 0x22, 0x33, 0x44, false)[24], 0);
 }
+
+/// game/model: em 3ª pessoa o bloco da hotbar aparece na mão direita (+12 triângulos, finito, ao lado do corpo na altura da cintura/peito).
+#[test] fn bloco_na_mao_3a_pessoa() {
+    use rc_game::{anim::Anim, model, player::Player};
+    let (mut p, bl) = (Player::default(), rc_world::block::vanilla());
+    p.cam = [0.0, 10.0, 0.0]; let a = Anim::new(&p).at(0.5);
+    let (sem, com) = (model::player(&p, &a, false), model::player_with(&p, &a, false, rc_world::block::GRASS, &bl));
+    assert_eq!(com.indices.len(), sem.indices.len() + 36, "bloco = 6 faces");
+    let novos = &com.vertices[sem.vertices.len()..];
+    assert!(novos.iter().all(|v| v.pos.iter().all(|c| c.is_finite())));
+    let c: Vec<f32> = (0..3).map(|i| novos.iter().map(|v| v.pos[i]).sum::<f32>() / novos.len() as f32).collect();
+    assert!(c[1] > 10.4 && c[1] < 11.6 && c[0].hypot(c[2]) < 1.2 && c[0].hypot(c[2]) > 0.2, "posição do bloco: {c:?}");
+    assert_eq!(model::player_with(&p, &a, false, 0, &bl).indices.len(), sem.indices.len(), "mão vazia não ganha bloco");
+}

@@ -7,18 +7,18 @@ use rc_gfx::{atlas, Batch, Pipeline};
 use rc_world::Blocks;
 use std::f32::consts::PI;
 
-type M = [[f32; 4]; 4];
-const ID: M = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]];
-fn mul(a: &M, b: &M) -> M { std::array::from_fn(|i| std::array::from_fn(|j| (0..4).map(|k| a[i][k] * b[k][j]).sum())) }
-fn tr(x: f32, y: f32, z: f32) -> M { let mut m = ID; m[0][3] = x; m[1][3] = y; m[2][3] = z; m }
-fn sc(s: f32) -> M { let mut m = ID; for i in 0..3 { m[i][i] = s } m }
+pub(crate) type M = [[f32; 4]; 4];
+pub(crate) const ID: M = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]];
+pub(crate) fn mul(a: &M, b: &M) -> M { std::array::from_fn(|i| std::array::from_fn(|j| (0..4).map(|k| a[i][k] * b[k][j]).sum())) }
+pub(crate) fn tr(x: f32, y: f32, z: f32) -> M { let mut m = ID; m[0][3] = x; m[1][3] = y; m[2][3] = z; m }
+pub(crate) fn sc(s: f32) -> M { let mut m = ID; for i in 0..3 { m[i][i] = s } m }
 /// glRotatef(graus, eixo) em torno de x (0), y (1) ou z (2).
-fn rot(deg: f32, ax: usize) -> M {
+pub(crate) fn rot(deg: f32, ax: usize) -> M {
     let (s, c) = deg.to_radians().sin_cos(); let mut m = ID;
     let (i, j) = ((ax + 1) % 3, (ax + 2) % 3);
     m[i][i] = c; m[i][j] = -s; m[j][i] = s; m[j][j] = c; m
 }
-fn ap(m: &M, p: V3) -> V3 { std::array::from_fn(|i| m[i][0] * p[0] + m[i][1] * p[1] + m[i][2] * p[2] + m[i][3]) }
+pub(crate) fn ap(m: &M, p: V3) -> V3 { std::array::from_fn(|i| m[i][0] * p[0] + m[i][1] * p[1] + m[i][2] * p[2] + m[i][3]) }
 
 /// Matriz do "shader" da mão: a mesma da câmera, com a profundidade comprimida em 0..0.01 (sempre à frente do mundo).
 pub fn hand_proj(vp: &[[f32; 4]; 4]) -> [[f32; 4]; 4] { let mut m = *vp; m[2] = m[2].map(|v| v * 0.01); m }
@@ -58,14 +58,20 @@ pub fn hand(p: &Player, s: &Snap, item: u16, bl: &Blocks) -> Batch {
         for t in [tr(-0.4 * f2, 0.2 * (f1 * 2.0 * PI).sin(), -0.2 * (sp * PI).sin()), tr(0.56, -0.52 + eq * -0.6, -0.72),
                   rot(45.0 - 20.0 * fs, 1), rot(f2 * -20.0, 2), rot(f2 * -80.0, 0), rot(-45.0, 1),
                   rot(45.0, 1), sc(0.4), tr(-0.5, -0.5, -0.5)] { m = mul(&m, &t) }
-        let name = bl.get(item).tex;
         let tf = |q: V3| to_world(ap(&m, q));
-        cuboid(&mut b, [0.0; 3], [1.0; 3], &tf, &|i, _| {
-            let (lvl, nm) = match i { 3 => (0, if name == "grass_top" { "grass_top" } else { name }), 2 => (3, if name == "grass_top" { "dirt" } else { name }),
-                0 | 1 => (1, if name == "grass_top" { "grass_side" } else { name }), _ => (2, if name == "grass_top" { "grass_side" } else { name }) };
-            let tile = atlas::tile(nm, lvl);
-            Some((if tile == 0 { shade(PAL.get(item as usize).copied().unwrap_or(0xFF00FFFF), atlas::LEVELS[lvl]) } else { 0xFFFF_FFFF }, tile))
-        });
+        block_item(&mut b, &tf, item, bl, &|i, _| match i { 3 => 0, 2 => 3, 0 | 1 => 1, _ => 2 });
     }
     b
+}
+
+/// Bloco 1×1×1 do modelo vanilla (grama = topo/lado/terra). `lvl_of(face, normal)` escolhe o nível de brilho do atlas.
+pub fn block_item(b: &mut Batch, tf: &dyn Fn(V3) -> V3, item: u16, bl: &Blocks, lvl_of: &dyn Fn(usize, V3) -> usize) {
+    let name = bl.get(item).tex;
+    let grass = name == "grass_top";
+    cuboid(b, [0.0; 3], [1.0; 3], tf, &|i, n| {
+        let lvl = lvl_of(i, n);
+        let nm = match i { 3 => name, 2 => if grass { "dirt" } else { name }, _ => if grass { "grass_side" } else { name } };
+        let tile = atlas::tile(nm, lvl);
+        Some((if tile == 0 { shade(PAL.get(item as usize).copied().unwrap_or(0xFF00FFFF), atlas::LEVELS[lvl]) } else { 0xFFFF_FFFF }, tile))
+    });
 }
