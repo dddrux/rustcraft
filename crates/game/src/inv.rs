@@ -118,18 +118,18 @@ impl Inventory {
 use crate::hud::{put_text, quad, PAL};
 use rc_gfx::{Batch, Pipeline};
 
-/// Posição (x, y) de cada slot no painel de 176x166.
+/// Canto (x, y) da caixa 18x18 de cada slot no painel de 176x166 (o item vanilla fica 1 px dentro).
 pub fn slot_xy(i: usize) -> (i32, i32) {
     match i {
-        0..=8 => (8 + 18 * i as i32, 142),
-        9..=35 => (8 + 18 * ((i - 9) % 9) as i32, 84 + 18 * ((i - 9) / 9) as i32),
-        ARMOR..=39 => (8, 8 + 18 * (i - ARMOR) as i32),
-        OFF => (77, 62),
-        CRAFT..=44 => (98 + 18 * ((i - CRAFT) % 2) as i32, 18 + 18 * ((i - CRAFT) / 2) as i32),
-        _ => (154, 28),
+        0..=8 => (7 + 18 * i as i32, 141),
+        9..=35 => (7 + 18 * ((i - 9) % 9) as i32, 83 + 18 * ((i - 9) / 9) as i32),
+        ARMOR..=39 => (7, 7 + 18 * (i - ARMOR) as i32),
+        OFF => (76, 61),
+        CRAFT..=44 => (97 + 18 * ((i - CRAFT) % 2) as i32, 17 + 18 * ((i - CRAFT) / 2) as i32),
+        _ => (153, 27),
     }
 }
-pub fn scale(h: u32) -> f32 { (h / 180).max(1) as f32 }
+pub fn scale(h: u32) -> f32 { (h / 240).max(1) as f32 }   // mesma escala dos menus
 fn origin(w: u32, h: u32) -> (f32, f32) { let s = scale(h); ((w as f32 - 176.0 * s) / 2.0, (h as f32 - 166.0 * s) / 2.0) }
 /// Slot sob o ponto (x, y) em pixels.
 pub fn slot_at(w: u32, h: u32, x: f32, y: f32) -> Option<usize> {
@@ -139,7 +139,7 @@ pub fn slot_at(w: u32, h: u32, x: f32, y: f32) -> Option<usize> {
 fn item(b: &mut Batch, x: f32, y: f32, s: f32, st: Stack) {
     if st.is_empty() { return }
     quad(b, x + s, y + s, x + 17.0 * s, y + 17.0 * s, PAL[(st.id as usize).min(PAL.len() - 1)]);
-    if st.n > 1 { let t = st.n.to_string(); put_text(b, x + (17.0 - 6.0 * t.len() as f32) * s, y + 9.0 * s, s, &t, 0xFFFFFFFF) }
+    if st.n > 1 { let t = st.n.to_string(); put_text(b, x + (17.0 - crate::font::width(&t) - 1.0) * s, y + 9.0 * s, s, &t, 0xFFFFFFFF) }
 }
 /// Tela do inventário: escurece o mundo, painel, slots, itens, destaque e item do cursor.
 pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32)) -> Batch {
@@ -147,15 +147,18 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32)) -> Batch {
     let (s, (ox, oy)) = (scale(h), origin(w, h));
     quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x00000090);
     let r = |b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32, c: u32| quad(b, ox + x0 * s, oy + y0 * s, ox + x1 * s, oy + y1 * s, c);
-    r(&mut b, 0.0, 0.0, 176.0, 166.0, 0x000000FF); r(&mut b, 1.0, 1.0, 175.0, 165.0, 0xFFFFFFFF); r(&mut b, 2.0, 2.0, 175.0, 165.0, 0x555555FF); r(&mut b, 2.0, 2.0, 174.0, 164.0, 0xC6C6C6FF);
-    r(&mut b, 26.0, 8.0, 76.0, 60.0, 0x000000FF); r(&mut b, 27.0, 9.0, 75.0, 59.0, 0x2A2A2AFF);   // espaço do boneco (prévia do jogador: patch futuro)
-    r(&mut b, 134.0, 31.0, 150.0, 33.0, 0x555555FF);   // seta da receita
-    for i in 0..N {
-        let (x, y) = slot_xy(i); let (x, y) = (x as f32, y as f32);
-        let big = i == OUT; let (d, e) = if big { (-4.0, 22.0) } else { (0.0, 18.0) };
-        r(&mut b, x + d, y + d, x + e, y + e, 0x373737FF); r(&mut b, x + d + 1.0, y + d + 1.0, x + e, y + e, 0xFFFFFFFF); r(&mut b, x + d + 1.0, y + d + 1.0, x + e - 1.0, y + e - 1.0, 0x8B8B8BFF);
-    }
-    put_text(&mut b, ox + 98.0 * s, oy + 8.0 * s, s, "CRAFTING", 0x404040FF);
+    // painel vanilla: contorno preto, luz 2 px em cima/esquerda, sombra 2 px embaixo/direita, cantos cortados
+    r(&mut b, 1.0, 0.0, 175.0, 166.0, 0x000000FF); r(&mut b, 0.0, 1.0, 176.0, 165.0, 0x000000FF); r(&mut b, 1.0, 1.0, 175.0, 165.0, 0xFFFFFFFF); r(&mut b, 3.0, 3.0, 175.0, 165.0, 0x555555FF); r(&mut b, 3.0, 3.0, 173.0, 163.0, 0xC6C6C6FF);
+    let inset = |b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32| { r(b, x0, y0, x1, y1, 0x373737FF); r(b, x0 + 1.0, y0 + 1.0, x1, y1, 0xFFFFFFFF); r(b, x0 + 1.0, y0 + 1.0, x1 - 1.0, y1 - 1.0, 0x8B8B8BFF) };
+    inset(&mut b, 25.0, 7.0, 76.0, 79.0);   // moldura da prévia do jogador (51x72)
+    for (x0, y0, x1, y1, c) in [   // Steve de frente, pixel-art (16x32 px, dobrado)
+        (4, 0, 12, 8, 0xBD8F6BFF), (4, 0, 12, 2, 0x3B2A1AFF), (4, 2, 5, 3, 0x3B2A1AFF), (11, 2, 12, 3, 0x3B2A1AFF), (5, 4, 7, 5, 0xFFFFFFFF), (9, 4, 11, 5, 0xFFFFFFFF),
+        (6, 4, 7, 5, 0x4B3E8FFF), (9, 4, 10, 5, 0x4B3E8FFF), (6, 6, 10, 7, 0x8A5A44FF), (4, 8, 12, 20, 0x00A8A8FF), (0, 8, 4, 12, 0x00A8A8FF), (12, 8, 16, 12, 0x00A8A8FF),
+        (0, 12, 4, 20, 0xBD8F6BFF), (12, 12, 16, 20, 0xBD8F6BFF), (4, 20, 12, 30, 0x3C3F99FF), (4, 30, 12, 32, 0x4A4A4AFF), (8, 20, 8, 32, 0x2A2D78FF),
+    ] { r(&mut b, 34.0 + 2.0 * x0 as f32, 11.0 + 2.0 * y0 as f32, 34.0 + 2.0 * x1 as f32, 11.0 + 2.0 * y1 as f32, c) }
+    r(&mut b, 133.0, 31.0, 146.0, 35.0, 0x8B8B8BFF); for (a, y0, y1) in [(146.0, 27.0, 39.0), (148.0, 29.0, 37.0), (150.0, 31.0, 35.0)] { r(&mut b, a, y0, a + 2.0, y1, 0x8B8B8BFF) }   // seta da receita
+    for i in 0..N { let (x, y) = slot_xy(i); inset(&mut b, x as f32, y as f32, x as f32 + 18.0, y as f32 + 18.0) }
+    crate::font::draw_ex(&mut b, ox + 97.0 * s, oy + 8.0 * s, s, "Crafting", 0x404040FF, false);
     for i in 0..N { let (x, y) = slot_xy(i); item(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, inv.s[i]) }
     if let Some(i) = slot_at(w, h, cur.0, cur.1) { let (x, y) = slot_xy(i); r(&mut b, x as f32 + 1.0, y as f32 + 1.0, x as f32 + 17.0, y as f32 + 17.0, 0xFFFFFF80) }
     item(&mut b, cur.0 - 9.0 * s, cur.1 - 9.0 * s, s, inv.cursor);
