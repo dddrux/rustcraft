@@ -17,7 +17,7 @@
 - gfx: Vulkan desenha (22+23); falta: testar em GPU real, cache de VBO por malha (hoje copia os lotes todo quadro, como o GL), mipmap/LOD, Android (EGL/Vulkan), escolha automática Vulkan>GL>Soft (hoje `RC_GFX=vulkan` é opt-in)
 - game: ícones da hotbar com a textura do bloco (hoje quadrado de cor)
 - gfx: carregar resource pack externo (precisa de inflate/PNG decoder em Rust puro)
-- game/ui: fonte só em maiúsculas (5x7): falta minúsculas/acentos p/ ficar igual ao vanilla; faltam telas Skin, Music & Sounds, Language, Chat, Resource Packs, Accessibility, Advancements, Statistics, Open to LAN (slots vazios no layout)
+- game/ui: fonte proporcional feita (30); faltam telas Skin, Music & Sounds, Language, Chat, Resource Packs, Accessibility, Advancements, Statistics, Open to LAN (slots vazios no layout)
 ## Fila (INDEX)
 - 05 luz · 06 geração · 07 save Anvil · 08 mobs · 11 mods WASM · 12 rede (protocolo 340)
 ## Física (vanilla 1.12.2) — falta

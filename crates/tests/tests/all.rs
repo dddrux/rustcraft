@@ -434,3 +434,14 @@ use std::path::Path;
     for k in [ChunkPos { x: 0, z: 0 }, ChunkPos { x: -3, z: 3 }] { for (dx, dz) in [(1, 1), (7, 9)] { let p = BlockPos::new(k.x * 16 + dx, 70, k.z * 16 + dz); assert_eq!(w.get(p), World::gen_chunk(11, k).get(p)) } }
     assert!(w.has(ChunkPos { x: 3, z: -3 }) && !w.has(ChunkPos { x: 4, z: 0 }));
 }
+
+/// game/font: fonte proporcional com minúsculas e acentos; letras estreitas ocupam menos que largas e todo lote é válido.
+#[test] fn fonte_proporcional() {
+    use rc_game::hud::put_text;
+    let mk = |t: &str| { let mut b = rc_gfx::Batch { pipeline: rc_gfx::Pipeline::Ui, vertices: vec![], indices: vec![] }; put_text(&mut b, 0.0, 0.0, 1.0, t, 0xFFFFFFFF); b };
+    let (a, mx) = (mk("a"), |b: &rc_gfx::Batch| b.vertices.iter().map(|v| v.pos[0] as i32).max().unwrap_or(0));
+    assert!(a.indices.len() > 0 && mk("a").vertices.len() != mk("A").vertices.len());
+    assert!(mx(&mk("iiii")) < mx(&mk("mmmm")) && mx(&mk("11x")) == mx(&mk("88x")));   // dígitos fixos, letras proporcionais
+    for t in ["Ação áéíóú ãõ çñ ÁÉÍÓÚ ÃÕ Ç gjpqy, f(t)=1+2!?'", " ", ""] { let b = mk(t); assert!(b.indices.iter().all(|&i| (i as usize) < b.vertices.len())); }
+    assert!(mk("é").vertices.len() > mk("e").vertices.len() && mk("ç").vertices.len() > mk("c").vertices.len());
+}

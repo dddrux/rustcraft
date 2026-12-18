@@ -34,7 +34,7 @@ pub fn hud(w: u32, h: u32, sel: usize, items: &[u16; 9]) -> Batch {
 }
 
 /// Fonte 5x7 (só os caracteres usados no F3). Cada linha = 5 bits, MSB à esquerda.
-fn glyph(c: char) -> [u8; 7] {
+pub(crate) fn glyph(c: char) -> [u8; 7] {
     match c {
         '0' => [14, 17, 19, 21, 25, 17, 14], '1' => [4, 12, 4, 4, 4, 4, 14], '2' => [14, 17, 1, 2, 4, 8, 31], '3' => [30, 1, 1, 14, 1, 1, 30],
         '4' => [2, 6, 10, 18, 31, 2, 2], '5' => [31, 16, 30, 1, 1, 17, 14], '6' => [6, 8, 16, 30, 17, 17, 14], '7' => [31, 1, 2, 4, 8, 8, 8],
@@ -55,34 +55,18 @@ fn glyph(c: char) -> [u8; 7] {
 pub fn debug(h: u32, lines: &[String]) -> Batch {
     let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![] };
     let s = (h / 240).max(1) as f32;
-    for (n, l) in lines.iter().enumerate() {
-        let y0 = (2.0 + n as f32 * 10.0) * s;
-        for (pass, col) in [(1.0, 0x000000C0u32), (0.0, 0xFFFFFFFF)] {
-            for (i, c) in l.chars().enumerate() {
-                let x0 = (2.0 + i as f32 * 6.0) * s;
-                for (r, bits) in glyph(c.to_ascii_uppercase()).iter().enumerate() { for k in 0..5 {
-                    if bits >> (4 - k) & 1 == 1 { let (x, y) = (x0 + k as f32 * s + pass * s, y0 + r as f32 * s + pass * s); quad(&mut b, x, y, x + s, y + s, col) }
-                } }
-            }
-        }
-    }
+    for (n, l) in lines.iter().enumerate() { put_text(&mut b, 2.0 * s, (2.0 + n as f32 * 10.0) * s, s, l, 0xFFFFFFFF) }
     b
 }
 
-/// Texto 5x7 com sombra; `s` = escala, (x, y) = canto superior esquerdo em pixels.
-pub fn put_text(b: &mut Batch, x: f32, y: f32, s: f32, t: &str, col: u32) {
-    for (pass, c) in [(1.0, (col >> 1) & 0x7F7F7F00 | 0x000000A0), (0.0, col)] {
-        for (i, ch) in t.chars().enumerate() { for (r, bits) in glyph(ch.to_ascii_uppercase()).iter().enumerate() { for k in 0..5 {
-            if bits >> (4 - k) & 1 == 1 { let (px, py) = (x + (i as f32 * 6.0 + k as f32 + pass) * s, y + (r as f32 + pass) * s); quad(b, px, py, px + s, py + s, c) }
-        } } }
-    }
-}
+/// Texto com a fonte proporcional (`font.rs`) e sombra; `s` = escala, (x, y) = canto superior esquerdo.
+pub fn put_text(b: &mut Batch, x: f32, y: f32, s: f32, t: &str, col: u32) { crate::font::draw(b, x, y, s, t, col) }
 
 /// Números das pilhas da hotbar (>1).
 pub fn counts(w: u32, h: u32, n: &[u8; 9]) -> Batch {
     let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![] };
     let s = (h / 240).max(1) as f32;
     let (x0, y0) = (w as f32 / 2.0 - 91.0 * s, h as f32 - s - 22.0 * s);
-    for (i, &k) in n.iter().enumerate() { if k > 1 { let t = k.to_string(); put_text(&mut b, x0 + s * (3.0 + 20.0 * i as f32 + 17.0 - 6.0 * t.len() as f32), y0 + 11.0 * s, s, &t, 0xFFFFFFFF) } }
+    for (i, &k) in n.iter().enumerate() { if k > 1 { let t = k.to_string(); put_text(&mut b, x0 + s * (3.0 + 20.0 * i as f32 + 17.0 - crate::font::width(&t) - 1.0), y0 + 11.0 * s, s, &t, 0xFFFFFFFF) } }
     b
 }

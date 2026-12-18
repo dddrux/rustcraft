@@ -17,7 +17,7 @@ pub fn scale(h: u32) -> f32 { (h / 240).max(1) as f32 }
 pub fn label(i: usize, s: &Settings) -> String {
     let on = |b: bool| if b { "ON" } else { "OFF" };
     match i {
-        0 => format!("Render Distance: {}", s.view), 1 => if s.fov == 70 { "FOV: Normal".into() } else { format!("FOV: {}", s.fov) }, 2 => format!("Mouse Sens: {}%", s.sens),
+        0 => format!("Render Distance: {} chunks", s.view), 1 => if s.fov == 70 { "FOV: Normal".into() } else { format!("FOV: {}", s.fov) }, 2 => format!("Mouse Sensitivity: {}%", s.sens),
         3 => if s.fps == 0 { "Max FPS: Unlimited".into() } else { format!("Max FPS: {}", s.fps) },
         4 => format!("Fullscreen: {}", on(s.fullscreen)), 5 => format!("VSync*: {}", on(s.vsync)),
         6 => format!("Graphics*: {}", match s.gfx { Gfx::Auto => "Auto", Gfx::Gl => "OpenGL", Gfx::Soft => "Software", Gfx::Vulkan => "Vulkan" }),
@@ -51,7 +51,7 @@ impl Btn { fn named(mut self, t: &str) -> Self { self.label = t.into(); self } }
 pub fn hit(menu: u8, st: &Settings, w: u32, h: u32, x: f32, y: f32) -> Option<usize> {
     buttons(menu, st, w, h).iter().find(|b| x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h).map(|b| b.id)
 }
-fn center(b: &mut Batch, w: f32, y: f32, s: f32, t: &str, c: u32) { put_text(b, ((w - 6.0 * s * t.len() as f32) / 2.0).round(), y, s, t, c) }
+fn center(b: &mut Batch, w: f32, y: f32, s: f32, t: &str, c: u32) { put_text(b, ((w - crate::font::width(t) * s) / 2.0).round(), y, s, t, c) }
 /// Fundo de terra escurecida (como o vanilla): base + manchas determinísticas.
 fn dirt(b: &mut Batch, w: u32, h: u32, s: f32) {
     quad(b, 0.0, 0.0, w as f32, h as f32, 0x30251BFF);
@@ -77,7 +77,7 @@ fn button(b: &mut Batch, k: &Btn, hov: bool, s: f32) {
         quad(b, k.x + s, y1 - 3.0 * s, x1 - s, y1 - s, 0x00000050); quad(b, x1 - 2.0 * s, k.y + s, x1 - s, y1 - s, 0x00000040);
     }
     let col = if hov { 0xFFFFA0FF } else { 0xFFFFFFFF };
-    put_text(b, (k.x + (k.w - 6.0 * s * k.label.len() as f32) / 2.0).round(), (k.y + 6.0 * s).round(), s, &k.label, col);
+    put_text(b, (k.x + (k.w - crate::font::width(&k.label) * s) / 2.0).round(), (k.y + 6.0 * s).round(), s, &k.label, col);
 }
 pub fn draw(menu: u8, st: &Settings, w: u32, h: u32, cur: (f32, f32)) -> Batch {
     let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![] };

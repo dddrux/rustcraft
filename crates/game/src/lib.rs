@@ -5,6 +5,7 @@ pub mod hud;
 pub mod inv;
 pub mod menu;
 pub mod mesh;
+mod font;
 mod mesher;
 pub mod model;
 pub mod player;
