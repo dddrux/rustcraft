@@ -4,6 +4,7 @@
 pub mod ffi;
 #[cfg(all(unix, not(any(target_os = "android", target_os = "macos", target_os = "ios"))))] pub mod glx;
 #[cfg(all(unix, not(any(target_os = "android", target_os = "macos", target_os = "ios"))))] pub mod vkx;
+#[cfg(all(unix, not(any(target_os = "android", target_os = "macos", target_os = "ios"))))] pub mod fbdev;
 pub mod headless;
 pub mod keys;
 #[cfg(windows)] pub mod win32;
@@ -43,7 +44,10 @@ pub trait Platform {
 /// Cria a janela nativa do SO atual (Linux/BSD: X11 · Windows: Win32).
 /// Android não passa por aqui: o SO chama `ANativeActivity_onCreate` (ver `android_entry!`).
 #[cfg(all(unix, not(any(target_os = "android", target_os = "macos", target_os = "ios"))))]
-pub fn native(title: &str, w: u32, h: u32) -> std::io::Result<Box<dyn Platform>> { Ok(Box::new(x11::X11::open(title, w, h)?)) }
+pub fn native(title: &str, w: u32, h: u32) -> std::io::Result<Box<dyn Platform>> { match x11::X11::open(title, w, h) {
+    Ok(x) => Ok(Box::new(x)),
+    Err(e) => match fbdev::Fb::open() { Ok(f) => Ok(Box::new(f)), Err(e2) => Err(std::io::Error::new(e2.kind(), format!("X11: {e}; fbdev: {e2}"))) },   // sem X11: console Linux / Ferrix (/dev/fb0 + evdev)
+} }
 #[cfg(windows)]
 pub fn native(title: &str, w: u32, h: u32) -> std::io::Result<Box<dyn Platform>> { Ok(Box::new(win32::Win32::open(title, w, h)?)) }
 #[cfg(not(any(windows, all(unix, not(any(target_os = "android", target_os = "macos", target_os = "ios"))))))]

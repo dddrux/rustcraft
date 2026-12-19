@@ -5,10 +5,13 @@ use std::sync::{atomic::{AtomicUsize, Ordering::Relaxed}, Mutex};
 /// Cor do céu (fundo) enquanto não há skybox. Formato do framebuffer: 0xAARRGGBB.
 const SKY: u32 = 0xFF78_A7FF;
 const NEAR: f32 = 0.05;
+/// Profundidade em ponto fixo (z 0..1 -> 0..2^30): o laço por pixel fica 100% inteiro (o Ferrix roda i586, sem SSE: float = x87 lento).
+const ZS: f32 = 1073741824.0;
+const ZMAX: i32 = 1 << 30;
 const CULL_SIGN: f32 = 1.0;   // sinal da área (tela, y p/ baixo) das faces de TRÁS
 
 /// Backend por software (z-buffer + triângulos gouraud), multithread: transformação por lote e rasterização por faixas de linhas.
-pub struct Soft { pub w: u32, pub h: u32, pub color: Vec<u32>, pub depth: Vec<f32>, pool: Pool, slots: Vec<Mutex<Vec<T>>>, tris: Vec<T>, bins: Vec<Vec<u32>> }
+pub struct Soft { pub w: u32, pub h: u32, pub color: Vec<u32>, pub depth: Vec<i32>, pool: Pool, slots: Vec<Mutex<Vec<T>>>, tris: Vec<T>, bins: Vec<Vec<u32>> }
 
 /// Vértice já em tela: x, y (pixels), z (0..1), cor RGBA 0..255 — ou, se texturizado, (u/w, v/w, 1/w, 0) com u, v em texels.
 type SV = (f32, f32, f32, [f32; 4]);
@@ -18,6 +21,11 @@ type CV = ([f32; 4], [f32; 4]);
 #[derive(Clone, Copy)]
 struct T { v: [SV; 3], blend: bool, ztest: bool, tile: u16 }
 
+/// float -> inteiro por arredondamento com a soma mágica (|x| < 4M): sem `fldcw`/saturação do `as i32` em x87 (i586). `fl`/`ce` = piso/teto (tolerância 1e-5).
+#[inline(always)] fn fi(x: f32) -> i32 { ((x + 12582912.0).to_bits() as i32).wrapping_sub(0x4B40_0000) }
+#[inline(always)] fn fl(x: f32) -> i32 { fi(x - 0.49999) }
+#[inline(always)] fn ce(x: f32) -> i32 { fi(x + 0.49999) }
+#[inline(always)] fn zfix(z: f32) -> i32 { { let v = z.clamp(0.0, 0.999) * ZS; v as i32 } }
 fn rgba(c: u32) -> [f32; 4] { [(c >> 24) as f32, ((c >> 16) & 255) as f32, ((c >> 8) & 255) as f32, (c & 255) as f32] }
 
 /// Threads usadas: núcleos-1 (deixa um para o servidor gráfico/SO), máx. 16. Options → CPU Threads força.
@@ -77,13 +85,13 @@ fn collect(m: &[[f32; 4]; 4], hm: &[[f32; 4]; 4], b: &Batch, sz: (f32, f32), out
 
 /// Rasteriza um triângulo na faixa de linhas [ylo, yhi): `color`/`depth` são só as linhas da faixa.
 /// Bordas lineares -> intervalo [lo, hi] por linha (sem varrer a caixa inteira).
-fn tri(color: &mut [u32], depth: &mut [f32], w: i32, ylo: i32, yhi: i32, t: &T, atlas: &[u32]) {
+fn tri(color: &mut [u32], depth: &mut [i32], w: i32, ylo: i32, yhi: i32, t: &T, atlas: &[u32]) {
     let [a, b, c] = t.v;
     let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
     if area.abs() < 1e-6 { return }
-    let (ymin, ymax) = ((a.1.min(b.1).min(c.1).floor().max(ylo as f32) as i32), (a.1.max(b.1).max(c.1).ceil().min(yhi as f32) as i32));
+    let (ymin, ymax) = (fl(a.1.min(b.1).min(c.1).max(ylo as f32)), ce(a.1.max(b.1).max(c.1).min(yhi as f32)));
     if ymin >= ymax { return }
-    let (xmin, xmax) = (a.0.min(b.0).min(c.0).floor().max(0.0) as i32, (a.0.max(b.0).max(c.0).ceil() as i32).min(w));
+    let (xmin, xmax) = (fl(a.0.min(b.0).min(c.0).max(0.0)), ce(a.0.max(b.0).max(c.0).min(w as f32)).min(w));
     if xmin >= xmax { return }
     let inv = 1.0 / area;
     let e0 = |px: f32, py: f32| ((b.0 - px) * (c.1 - py) - (b.1 - py) * (c.0 - px)) * inv;
@@ -95,7 +103,7 @@ fn tri(color: &mut [u32], depth: &mut [f32], w: i32, ylo: i32, yhi: i32, t: &T, 
     let flat = !textured && !blend && a.3 == b.3 && b.3 == c.3;
     let k2a = [0, 1, 2].map(|j| k0 * a.3[j] + k1 * b.3[j] + k2 * c.3[j]);   // d(u/w, v/w, 1/w) por pixel em x
     let tb = (t.tile as usize).wrapping_sub(1).wrapping_mul(crate::atlas::STRIDE);
-    let q = |k: usize| a.3[k].round().clamp(0.0, 255.0) as u32;
+    let q = |k: usize| fi(a.3[k].clamp(0.0, 255.0)) as u32;
     let fc = 0xFF00_0000 | q(0) << 16 | q(1) << 8 | q(2);
     let rk = [k0, k1, k2].map(|k| if k.abs() > 1e-9 { 1.0 / k } else { 0.0 });   // 1/k: sem divisão por linha
     let (dy0, dy1) = ((c.0 - b.0) * inv, (a.0 - c.0) * inv);   // variação de f0/f1 por linha
@@ -105,8 +113,8 @@ fn tri(color: &mut [u32], depth: &mut [f32], w: i32, ylo: i32, yhi: i32, t: &T, 
         let f2 = 1.0 - f0 - f1;
         let (mut lo, mut hi) = (0i32, xmax - xmin - 1);
         for ((f, k), r) in [(f0, k0), (f1, k1), (f2, k2)].into_iter().zip(rk) {
-            if k > 1e-9 { lo = lo.max((-f * r - 1e-4).ceil() as i32) }
-            else if k < -1e-9 { hi = hi.min((-f * r + 1e-4).floor() as i32) }
+            if k > 1e-9 { lo = lo.max(ce(-f * r - 1e-4)) }
+            else if k < -1e-9 { hi = hi.min(fl(-f * r + 1e-4)) }
             else if f < -1e-4 { lo = 1; hi = 0 }
         }
         let (g0, g1) = (f0, f1); f0 += dy0; f1 += dy1;
@@ -121,6 +129,7 @@ fn tri(color: &mut [u32], depth: &mut [f32], w: i32, ylo: i32, yhi: i32, t: &T, 
             let (iw0, iw1) = (g2(lo), g2(hi));
             let span = if (iw1 - iw0).abs() < 0.008 * iw0.abs() { i32::MAX } else { 16 };
             let (cs, ds) = (&mut color[row..], &mut depth[row..]);
+            let dzi = (dz * ZS) as i32;
             let mut i = lo;
             while i <= hi {
                 let n = (hi - i + 1).min(span);
@@ -135,10 +144,11 @@ fn tri(color: &mut [u32], depth: &mut [f32], w: i32, ylo: i32, yhi: i32, t: &T, 
                 let (mut uf, mut vf) = ((u0 * 65536.0 + 131.0) as i32, (v0 * 65536.0 + 131.0) as i32);
                 let (duf, dvf) = ((du * 65536.0) as i32, (dv * 65536.0) as i32);
                 let (cr, dr) = (&mut cs[i as usize..=e as usize], &mut ds[i as usize..=e as usize]);
-                for (j, (px, dp)) in cr.iter_mut().zip(dr.iter_mut()).enumerate() {
-                    let z = z0 + dz * (i as usize + j) as f32;
-                    if z < *dp { *dp = z; *px = tex[((((vf >> sh) & msk) << (4 - m)) + ((uf >> sh) & msk)) as usize & (tex.len() - 1)] }
-                    uf += duf; vf += dvf;
+                let mut zi = zfix(z0 + dz * i as f32);
+                let tm = tex.len() - 1;
+                for (px, dp) in cr.iter_mut().zip(dr.iter_mut()) {
+                    if zi < *dp { *dp = zi; *px = tex[((((vf >> sh) & msk) << (4 - m)) + ((uf >> sh) & msk)) as usize & tm] }
+                    uf = uf.wrapping_add(duf); vf = vf.wrapping_add(dvf); zi += dzi;
                 }
                 i += n;
             }
@@ -147,17 +157,17 @@ fn tri(color: &mut [u32], depth: &mut [f32], w: i32, ylo: i32, yhi: i32, t: &T, 
         if flat && ztest && lo <= hi {   // caso dominante (terreno): z incremental, laço sem desvios (vetorizável)
             let (dz, z0) = (k0 * (a.2 - c.2) + k1 * (b.2 - c.2), c.2 + f0 * (a.2 - c.2) + f1 * (b.2 - c.2));
             let (cs, ds) = (&mut color[row + lo as usize..=row + hi as usize], &mut depth[row + lo as usize..=row + hi as usize]);
-            for (n, (px, d)) in cs.iter_mut().zip(ds.iter_mut()).enumerate() {
-                let z = z0 + dz * (lo as usize + n) as f32;
-                let m = z < *d;
-                *d = if m { z } else { *d }; *px = if m { fc } else { *px };
+            let (mut zi, dzi) = (zfix(z0 + dz * lo as f32), (dz * ZS) as i32);
+            for (px, d) in cs.iter_mut().zip(ds.iter_mut()) {
+                if zi < *d { *d = zi; *px = fc }
+                zi += dzi;
             }
             continue;
         }
         for i in lo..=hi {
             let (idx, fi) = (row + i as usize, i as f32);
             let (w0, w1) = (f0 + k0 * fi, f1 + k1 * fi);
-            let z = c.2 + w0 * (a.2 - c.2) + w1 * (b.2 - c.2);
+            let z = zfix(c.2 + w0 * (a.2 - c.2) + w1 * (b.2 - c.2));
             if ztest && z >= depth[idx] { continue }
             if flat { color[idx] = fc }
             else {
@@ -186,7 +196,7 @@ impl Soft {
         let n = w as usize * h as usize;
         (self.w, self.h) = (w, h);
         self.color.clear(); self.color.resize(n, SKY);
-        self.depth.clear(); self.depth.resize(n, 1.0);
+        self.depth.clear(); self.depth.resize(n, ZMAX);
     }
 }
 
@@ -196,6 +206,7 @@ impl Backend for Soft {
     fn resize(&mut self, w: u32, h: u32) { if (w, h) != (self.w, self.h) { self.set_size(w, h) } }
     fn render(&mut self, l: &DrawList) -> usize {
         let (nt, w) = (self.pool.threads(), self.w as usize);
+        let t0 = std::time::Instant::now();
         let pool = &self.pool;
         // fase 1: transforma/recorta cada lote em paralelo (a ordem dos lotes é preservada; buffers reaproveitados entre quadros)
         let (next, sz) = (AtomicUsize::new(0), (self.w as f32, self.h as f32));
@@ -206,6 +217,7 @@ impl Backend for Soft {
             let Some(b) = l.batches.get(i) else { break };
             let mut o = slots[i].lock().unwrap(); o.clear(); collect(&l.view_proj, &l.hand_proj, b, sz, &mut o);
         });
+        let t1 = t0.elapsed();
         self.tris.clear();
         for m in self.slots.iter_mut().take(l.batches.len()) { self.tris.extend_from_slice(m.get_mut().unwrap()) }
         // fase 2: separa os triângulos por faixa de linhas (cada faixa só vê os seus, na ordem de desenho)
@@ -218,6 +230,7 @@ impl Backend for Soft {
             if !(y0.is_finite() && y1.is_finite()) || y1 <= y0.max(0.0) { continue }
             for band in (y0.max(0.0) as usize / bh)..=((y1 as usize - 1) / bh).min(nb - 1) { self.bins[band].push(i as u32) }
         }
+        let t2 = t0.elapsed();
         // fase 3: faixas disputadas por todas as threads (balanceia céu barato x terreno caro)
         let bands: Vec<_> = self.color.chunks_mut(bh * w).zip(self.depth.chunks_mut(bh * w)).enumerate().map(|(i, (c, d))| ((i * bh) as i32, c, d)).collect();
         let it = Mutex::new(bands.into_iter().enumerate());
@@ -225,9 +238,10 @@ impl Backend for Soft {
         pool.run(&|| loop {
             let Some((bi, (ylo, c, d))) = it.lock().unwrap().next() else { break };
             let rows = (c.len() / w) as i32;
-            c.fill(SKY); d.fill(1.0);
+            c.fill(SKY); d.fill(ZMAX);
             for &ti in &bins[bi] { tri(c, d, w as i32, ylo, ylo + rows, &tris[ti as usize], atlas) }
         });
+        if std::env::var_os("RC_PROF").is_some() { eprintln!("collect {:?} bin {:?} raster {:?} tris_in {} tris_out {}", t1, t2 - t1, t0.elapsed() - t2, l.batches.iter().map(|b| b.indices.len() / 3).sum::<usize>(), self.tris.len()) }
         l.batches.iter().map(|b| b.indices.len() / 3).sum()
     }
 }

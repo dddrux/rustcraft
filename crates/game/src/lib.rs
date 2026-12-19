@@ -208,10 +208,13 @@ impl Game {
             let all = std::mem::take(&mut self.pending);
             for (cp, b) in mesher::batch_par(&self.world, &self.blocks, all) { self.put_mesh(cp, b, 0) }
         } else {   // depois: threads de CPU malham em paralelo; aqui só instalamos o que ficou pronto e enviamos poucos chunks por quadro
+            let t0 = std::time::Instant::now(); let mut got = 0;
             while let Some((cp, b, lo)) = self.mesher.try_recv() {
+                got += 1;
                 self.inflight.remove(&cp); if !self.world.has(cp) { continue }   // descarregado enquanto era malhado
                 self.put_mesh(cp, b, lo);
                 if self.redo.remove(&cp) && !self.pending.contains(&cp) { self.pending.push(cp) }   // mudou enquanto era malhado
+                if got >= 24 || t0.elapsed().as_secs_f32() > 0.002 { break }   // orçamento por quadro: o resto fica na fila p/ o próximo (sem pico de upload)
             }
             let cap = self.mesher.workers() * 3;   // trabalhos simultâneos: enche todos os núcleos sem inundar a fila
             while self.inflight.len() < cap {
@@ -231,7 +234,9 @@ impl Game {
         let lvl = rc_core::settings::perf() as usize;
         let lim = if lvl == 0 { f32::MAX } else { let r = ((self.vr + 2) as f32 * 16.0 + 8.0) * gov::FRAC[lvl]; r * r };   // governador: corta os chunks mais distantes
         let culled = |x0: f32, z0: f32, sz: f32, y1: f32| pl.iter().any(|p| p[0] * if p[0] > 0.0 { x0 + sz } else { x0 } + p[1] * if p[1] > 0.0 { y1 } else { 0.0 } + p[2] * if p[2] > 0.0 { z0 + sz } else { z0 } + p[3] < 0.0);
-        for k in std::mem::take(&mut self.regdirty) {   // regiões LOD alteradas: junta as malhas dos chunks numa só (menos chamadas de desenho)
+        let ks: Vec<(i32, i32)> = self.regdirty.iter().take(8).copied().collect();
+        for k in ks {
+            self.regdirty.remove(&k);   // regiões LOD alteradas: junta as malhas dos chunks numa só (menos chamadas de desenho)
             if let Some(old) = self.reg.remove(&k) { self.dead.push(old.id) }
             let (mut vs, mut is) = (vec![], vec![]);
             for dx in 0..4 { for dz in 0..4 { if let Some(p) = self.lodp.get(&ChunkPos { x: k.0 * 4 + dx, z: k.1 * 4 + dz }).map(|x| &x.1) { let base = vs.len() as u32; vs.extend_from_slice(&p.vertices); is.extend(p.indices.iter().map(|i| i + base)) } } }

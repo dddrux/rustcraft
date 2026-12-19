@@ -19,7 +19,7 @@ impl Gen {
         let st = Arc::new((Mutex::new(St::default()), Condvar::new()));
         let th = (0..n.max(1)).map(|_| {
             let (st, tx) = (st.clone(), tx.clone());
-            std::thread::spawn(move || loop {
+            std::thread::spawn(move || { rc_core::background_thread(); loop {
                 let cp = {
                     let (m, cv) = &*st;
                     let mut g = m.lock().unwrap();
@@ -28,7 +28,7 @@ impl Gen {
                     let cp = g.q.pop().unwrap(); g.busy.insert(cp); cp
                 };
                 if tx.send((cp, World::gen_chunk(seed, cp))).is_err() { return }
-            })
+            } })
         }).collect();
         Self { st, rx, th }
     }

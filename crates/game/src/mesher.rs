@@ -15,12 +15,12 @@ impl Mesher {
         let (jrx, bl) = (Arc::new(Mutex::new(jrx)), Arc::new(blocks.clone()));
         let th = (0..n.max(1)).map(|_| {
             let (jrx, rtx, bl) = (jrx.clone(), rtx.clone(), bl.clone());
-            std::thread::spawn(move || loop {
+            std::thread::spawn(move || { rc_core::background_thread(); loop {
                 let job = jrx.lock().unwrap().recv();   // o lock só segura enquanto espera trabalho
                 let Ok((cp, w, lo)) = job else { break };
                 let b = if lo > 0 { lod::chunk(&w, &bl, cp, lo) } else { mesh::chunk(&w, &bl, cp) };
                 if rtx.send((cp, b, lo)).is_err() { break }
-            })
+            } })
         }).collect();
         Self { tx: Some(tx), rx, th }
     }
