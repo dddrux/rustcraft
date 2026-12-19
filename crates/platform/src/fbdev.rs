@@ -9,7 +9,7 @@ extern "C" {
 const O_NONBLOCK: i32 = 0o4000;
 const EV_KEY: u16 = 1; const EV_REL: u16 = 2; const EV_ABS: u16 = 3;
 
-pub struct Fb { _f: File, map: *mut u32, fw: usize, fh: usize, pitch: usize, kb: Option<File>, ms: Option<File>, t0: Instant, abs: [Option<i32>; 2], down: [bool; 3], alt: bool, first: bool }
+pub struct Fb { _f: File, map: *mut u32, fw: usize, fh: usize, pitch: usize, kb: Option<File>, ms: Option<File>, t0: Instant, abs: [Option<i32>; 2], down: [bool; 3], alt: bool, first: bool, smooth: bool }
 // O ponteiro só é usado pela thread do jogo.
 unsafe impl Send for Fb {}
 
@@ -42,7 +42,7 @@ impl Fb {
             let mut st = rc_core::settings::get(); st.scale = 3; st.view = 4; st.threads = 1; rc_core::settings::set(st);
             let _ = std::fs::write(".ferrix-tuned", "scale:3 view:4 threads:1\n");
         }
-        Ok(Self { _f: f, map: m as *mut u32, fw, fh, pitch: pitch / 4, kb: nb("/dev/input/event0"), ms: nb("/dev/input/event1"), t0: Instant::now(), abs: [None; 2], down: [false; 3], alt: false, first: true })
+        Ok(Self { _f: f, map: m as *mut u32, fw, fh, pitch: pitch / 4, kb: nb("/dev/input/event0"), ms: nb("/dev/input/event1"), t0: Instant::now(), abs: [None; 2], down: [false; 3], alt: false, first: true, smooth: std::fs::metadata(".ferrix-nosmooth").is_err() })
     }
 }
 
@@ -84,6 +84,11 @@ impl Platform for Fb {
         let (ox, oy) = ((self.fw - dw) / 2, (self.fh - dh) / 2);
         let row = |m: &mut Self, y: usize| unsafe { std::slice::from_raw_parts_mut(m.map.add((oy + y) * m.pitch + ox), dw) };
         if s == 256 { for y in 0..dh { let d = row(self, y); d.copy_from_slice(&argb[y * w..y * w + dw]) } return }   // 1:1: só cópia de linhas
+        if s % 256 == 0 {   // escala inteira (perfil leve do Ferrix: 3x): bilinear em inteiros, linha pronta em RAM e cópia sequencial para o fb
+            let (k, smooth) = (s / 256, self.smooth);
+            upscale(argb, w, h, k, dw, dh, smooth, &mut |y, r| row(self, y).copy_from_slice(r));
+            return
+        }
         // escala: monta cada linha de origem uma vez numa linha comum (RAM) e copia sequencial para o fb (que é lento para ler/gravar em pontos soltos)
         let xs: Vec<usize> = (0..dw).map(|x| (x * 256 / s).min(w - 1)).collect();
         let (mut tmp, mut last) = (vec![0u32; dw], usize::MAX);
@@ -92,5 +97,48 @@ impl Platform for Fb {
             if sy != last { let src = &argb[sy * w..][..w]; for (d, &x) in tmp.iter_mut().zip(&xs) { *d = src[x] } last = sy }
             row(self, y).copy_from_slice(&tmp);
         }
+    }
+}
+
+/// Mistura packed 0x00RRGGBB: a*(256-t)/256 + b*t/256 (2 multiplicações para 3 canais, sem estouro).
+#[inline(always)] fn lerp(a: u32, b: u32, t: u32) -> u32 {
+    let (rb, g) = (((a & 0xFF00FF) * (256 - t) + (b & 0xFF00FF) * t) >> 8 & 0xFF00FF, ((a & 0xFF00) * (256 - t) + (b & 0xFF00) * t) >> 8 & 0xFF00);
+    0xFF00_0000 | rb | g
+}
+
+/// Amplia k vezes (inteiro). `smooth` = bilinear (horizontal 1x por linha de origem, vertical por linha de saída); senão replica pixels.
+/// Custo extra só na saída: ~6 operações inteiras por pixel, sem divisão nem float (o Ferrix roda i586).
+fn upscale(src: &[u32], w: usize, h: usize, k: usize, dw: usize, dh: usize, smooth: bool, out: &mut dyn FnMut(usize, &[u32])) {
+    let (mut h0, mut h1, mut mix) = (vec![0u32; w * k], vec![0u32; w * k], vec![0u32; dw]);
+    let hor = |sy: usize, o: &mut [u32]| {
+        let r = &src[sy * w..][..w];
+        for x in 0..w {
+            let (a, b) = (r[x], r[(x + 1).min(w - 1)]);
+            for j in 0..k { o[x * k + j] = if smooth { lerp(a, b, (j * 256 / k) as u32) } else { a } }
+        }
+    };
+    hor(0, &mut h0);
+    for sy in 0..h.min(dh.div_ceil(k)) {
+        if smooth { hor((sy + 1).min(h - 1), &mut h1) }
+        for r in 0..k {
+            let y = sy * k + r; if y >= dh { break }
+            if !smooth || r == 0 { out(y, &h0[..dw]) } else { let t = (r * 256 / k) as u32; for ((m, &a), &b) in mix.iter_mut().zip(&h0).zip(&h1) { *m = lerp(a, b, t) } out(y, &mix) }
+        }
+        if smooth { std::mem::swap(&mut h0, &mut h1) } else if sy + 1 < h { hor(sy + 1, &mut h0) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn upscale_basico() {
+        // cor constante continua constante; degradê vira degradê monótono; sem suavização = replicação exata
+        let c = vec![0xFF336699u32; 4 * 3]; let mut n = 0;
+        upscale(&c, 4, 3, 3, 12, 9, true, &mut |_, r| { n += 1; assert!(r.iter().all(|&p| p == 0xFF336699)) }); assert_eq!(n, 9);
+        let g: Vec<u32> = (0..4 * 2).map(|i| 0xFF000000 | ((i % 4) * 60) as u32 * 0x010101).collect();
+        upscale(&g, 4, 2, 3, 12, 6, true, &mut |_, r| assert!(r.windows(2).all(|p| p[0] & 255 <= p[1] & 255)));
+        let mut rows = vec![]; upscale(&g, 4, 2, 3, 12, 6, false, &mut |y, r| rows.push((y, r.to_vec())));
+        assert_eq!(rows[0].1[..3], [g[0]; 3]); assert_eq!(rows[5].1[9..], [g[7]; 3]);
     }
 }

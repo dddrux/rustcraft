@@ -11,7 +11,7 @@ const ZMAX: i32 = 1 << 30;
 const CULL_SIGN: f32 = 1.0;   // sinal da área (tela, y p/ baixo) das faces de TRÁS
 
 /// Backend por software (z-buffer + triângulos gouraud), multithread: transformação por lote e rasterização por faixas de linhas.
-pub struct Soft { pub w: u32, pub h: u32, pub color: Vec<u32>, pub depth: Vec<i32>, pool: Pool, slots: Vec<Mutex<Vec<T>>>, tris: Vec<T>, bins: Vec<Vec<u32>> }
+pub struct Soft { pub w: u32, pub h: u32, pub color: Vec<u32>, pub depth: Vec<i32>, pool: Pool, slots: Vec<Mutex<Vec<T>>>, tris: Vec<T>, bins: Vec<Vec<u32>>, bbox: std::collections::HashMap<u64, [f32; 6]> }
 
 /// Vértice já em tela: x, y (pixels), z (0..1), cor RGBA 0..255 — ou, se texturizado, (u/w, v/w, 1/w, 0) com u, v em texels.
 type SV = (f32, f32, f32, [f32; 4]);
@@ -64,8 +64,27 @@ fn world_tri(t: [CV; 3], blend: bool, tile: u16, (sw, sh): (f32, f32), out: &mut
     }
 }
 
-fn collect(m: &[[f32; 4]; 4], hm: &[[f32; 4]; 4], b: &Batch, sz: (f32, f32), out: &mut Vec<T>) {
+/// Caixa da malha (mín xyz, máx xyz), calculada 1x por malha estática.
+fn bounds(b: &Batch) -> [f32; 6] {
+    let mut r = [f32::MAX, f32::MAX, f32::MAX, f32::MIN, f32::MIN, f32::MIN];
+    for v in &b.vertices { for k in 0..3 { r[k] = r[k].min(v.pos[k]); r[k + 3] = r[k + 3].max(v.pos[k]) } }
+    if b.vertices.is_empty() { r = [0.0; 6] }
+    r
+}
+/// true = os 8 cantos da caixa estão fora do mesmo plano do frustum (ou atrás do near): nenhum triângulo da malha aparece, então nem transforma os vértices.
+fn culled(m: &[[f32; 4]; 4], b: &[f32; 6]) -> bool {
+    let mut out = [true; 5];
+    for k in 0..8 {
+        let p = [b[(k & 1) * 3], b[1 + ((k >> 1) & 1) * 3], b[2 + ((k >> 2) & 1) * 3]];
+        let c: [f32; 4] = std::array::from_fn(|r| m[r][0] * p[0] + m[r][1] * p[1] + m[r][2] * p[2] + m[r][3]);
+        out[0] &= c[0] > c[3]; out[1] &= c[0] < -c[3]; out[2] &= c[1] > c[3]; out[3] &= c[1] < -c[3]; out[4] &= c[3] < NEAR;
+    }
+    out.iter().any(|&o| o)
+}
+
+fn collect(m: &[[f32; 4]; 4], hm: &[[f32; 4]; 4], b: &Batch, bb: Option<&[f32; 6]>, sz: (f32, f32), out: &mut Vec<T>) {
     let m = if b.pipeline == Pipeline::Hand { hm } else { m };
+    if let Some(bb) = bb { if b.pipeline != Pipeline::Hand && culled(m, bb) { return } }
     let ui = b.pipeline == Pipeline::Ui;
     let blend = matches!(b.pipeline, Pipeline::Ui | Pipeline::Translucent);
     let cv: Vec<CV> = if ui { vec![] } else { b.vertices.iter().map(|v| clip(m, v)).collect() };   // 1 transformação por vértice
@@ -130,6 +149,10 @@ fn tri(color: &mut [u32], depth: &mut [i32], w: i32, ylo: i32, yhi: i32, t: &T, 
             let span = if (iw1 - iw0).abs() < 0.008 * iw0.abs() { i32::MAX } else { 16 };
             let (cs, ds) = (&mut color[row..], &mut depth[row..]);
             let dzi = (dz * ZS) as i32;
+            {   // linha inteira atrás do que já foi desenhado: pula antes do setup de textura (exato)
+                let mut zt = zfix(z0 + dz * lo as f32);
+                if !ds[lo as usize..=hi as usize].iter().any(|&d| { let r = zt < d; zt += dzi; r }) { continue }
+            }
             let mut i = lo;
             while i <= hi {
                 let n = (hi - i + 1).min(span);
@@ -185,7 +208,7 @@ fn tri(color: &mut [u32], depth: &mut [i32], w: i32, ylo: i32, yhi: i32, t: &T, 
 
 impl Soft {
     pub fn new(w: u32, h: u32) -> Self {
-        let mut s = Self { w: 0, h: 0, color: vec![], depth: vec![], pool: Pool::new(0), slots: vec![], tris: vec![], bins: vec![] };
+        let mut s = Self { w: 0, h: 0, color: vec![], depth: vec![], pool: Pool::new(0), slots: vec![], tris: vec![], bins: vec![], bbox: Default::default() };
         s.set_size(w, h); s
     }
     /// Redimensiona reaproveitando buffers e threads (arrastar a janela não recria o pool a cada evento).
@@ -202,6 +225,7 @@ impl Soft {
 
 impl Backend for Soft {
     fn name(&self) -> &'static str { "soft" }
+    fn forget(&mut self, ids: &[u64]) { for i in ids { self.bbox.remove(i); } }
     fn framebuffer(&self) -> Option<(u32, u32, &[u32])> { Some((self.w, self.h, &self.color)) }
     fn resize(&mut self, w: u32, h: u32) { if (w, h) != (self.w, self.h) { self.set_size(w, h) } }
     fn render(&mut self, l: &DrawList) -> usize {
@@ -211,15 +235,28 @@ impl Backend for Soft {
         // fase 1: transforma/recorta cada lote em paralelo (a ordem dos lotes é preservada; buffers reaproveitados entre quadros)
         let (next, sz) = (AtomicUsize::new(0), (self.w as f32, self.h as f32));
         self.slots.resize_with(l.batches.len(), Default::default);
-        let slots = &self.slots;
+        for b in &l.batches { if b.id != 0 && b.pipeline != Pipeline::Ui && !self.bbox.contains_key(&b.id) { self.bbox.insert(b.id, bounds(b)); } }
+        let (slots, bbox) = (&self.slots, &self.bbox);
         pool.run(&|| loop {
             let i = next.fetch_add(1, Relaxed);
             let Some(b) = l.batches.get(i) else { break };
-            let mut o = slots[i].lock().unwrap(); o.clear(); collect(&l.view_proj, &l.hand_proj, b, sz, &mut o);
+            let mut o = slots[i].lock().unwrap(); o.clear(); collect(&l.view_proj, &l.hand_proj, b, bbox.get(&b.id), sz, &mut o);
         });
         let t1 = t0.elapsed();
         self.tris.clear();
-        for m in self.slots.iter_mut().take(l.batches.len()) { self.tris.extend_from_slice(m.get_mut().unwrap()) }
+        // opacos/recortados da frente p/ trás (o z-test descarta o que está atrás sem texturizar); translúcidos, UI e mão mantêm a ordem original, por último
+        let mut ord: Vec<(f32, usize)> = vec![];
+        for (i, m) in self.slots.iter_mut().take(l.batches.len()).enumerate() {
+            if matches!(l.batches[i].pipeline, Pipeline::Opaque | Pipeline::Cutout) {
+                let t = m.get_mut().unwrap();
+                ord.push((t.iter().fold(f32::MAX, |a, t| a.min(t.v[0].2)), i));
+            }
+        }
+        ord.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        for &(_, i) in &ord { self.tris.extend_from_slice(self.slots[i].get_mut().unwrap()) }
+        for (i, m) in self.slots.iter_mut().take(l.batches.len()).enumerate() {
+            if !matches!(l.batches[i].pipeline, Pipeline::Opaque | Pipeline::Cutout) { self.tris.extend_from_slice(m.get_mut().unwrap()) }
+        }
         // fase 2: separa os triângulos por faixa de linhas (cada faixa só vê os seus, na ordem de desenho)
         let bh = (self.h as usize / (nt * 4)).clamp(8, 32);
         let nb = (self.h as usize).div_ceil(bh);
