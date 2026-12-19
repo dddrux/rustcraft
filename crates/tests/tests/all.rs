@@ -411,11 +411,11 @@ use std::path::Path;
     let st = Settings::default();
     for m in [PAUSE, OPTIONS, GRAPHICS, CONTROLS] { for b in buttons(m, &st, 854, 480) { assert_eq!(hit(m, &st, 854, 480, b.x + b.w / 2.0, b.y + b.h / 2.0), Some(b.id), "{m} {}", b.label); } }
     assert!(buttons(PAUSE, &st, 854, 480).iter().all(|b| b.frac.is_none()));
-    assert_eq!((buttons(PAUSE, &st, 854, 480).len(), buttons(OPTIONS, &st, 854, 480).len(), buttons(GRAPHICS, &st, 854, 480).len()), (3, 4, 11));
+    assert_eq!((buttons(PAUSE, &st, 854, 480).len(), buttons(OPTIONS, &st, 854, 480).len(), buttons(GRAPHICS, &st, 854, 480).len()), (3, 4, 12));
     let mut t = Settings::default(); slide(1, &mut t, 1.0); slide(0, &mut t, 0.0); slide(2, &mut t, 0.5); assert_eq!((t.fov, t.view, t.sens), (110, 2, 125));
     let d = draw(OPTIONS, &st, 854, 480, (10.0, 10.0));
     assert!(d.indices.len() > 500 && d.indices.iter().all(|&i| (i as usize) < d.vertices.len()));
-    let mut s = Settings::default(); for _ in 0..40 { s.step(0, 1); s.step(2, -1) } assert_eq!((s.view, s.sens), (16, 25));
+    let mut s = Settings::default(); for _ in 0..40 { s.step(0, 1); s.step(2, -1) } assert_eq!((s.view, s.sens), (46, 25));
     s.step(3, 1); assert_eq!(label(3, &s), "Max FPS: 30"); s.step(6, 1); assert_eq!(label(6, &s), "Graphics*: OpenGL");
 }
 

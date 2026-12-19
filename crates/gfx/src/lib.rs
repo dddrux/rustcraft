@@ -35,6 +35,10 @@ pub trait Backend {
     /// Pixels 0xAARRGGBB prontos p/ `Platform::blit` (só backends por software; GL/Vulkan apresentam sozinhos).
     /// true = o backend apresenta sozinho (GL/Vulkan): o jogo não usa `framebuffer`/`blit` nem `RC_SCALE`.
     fn native_present(&self) -> bool { false }
+    /// true = a malha `id` já está na memória do backend (GPU): o jogo pode soltar a cópia da CPU.
+    fn resident(&self, _id: u64) -> bool { false }
+    /// Malhas `id` descartadas pelo jogo: libere os buffers.
+    fn forget(&mut self, _ids: &[u64]) {}
     fn framebuffer(&self) -> Option<(u32, u32, &[u32])> { None }
 }
 

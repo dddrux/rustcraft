@@ -23,18 +23,19 @@ pub fn label(i: usize, s: &Settings) -> String {
         6 => format!("Graphics*: {}", match s.gfx { Gfx::Auto => "Auto", Gfx::Gl => "OpenGL", Gfx::Soft => "Software", Gfx::Vulkan => "Vulkan" }),
         7 => format!("Render Scale*: {}x", s.scale), 8 => if s.threads == 0 { "CPU Threads*: Auto".into() } else { format!("CPU Threads*: {}", s.threads) },
         9 => if s.aa == 0 { "Anti-Aliasing*: OFF".into() } else { format!("Anti-Aliasing*: {}x", s.aa) },
+        12 => format!("Auto Performance: {}", on(s.auto)),
         10 => format!("Mipmaps: {}", on(s.mips)), 11 => format!("3D Block Icons: {}", on(s.icons3d)),
         GFX => "Video Settings...".into(), CTRL => "Controls...".into(), DONE => "Done".into(),
         _ => String::new(),
     }
 }
 fn frac(i: usize, s: &Settings) -> Option<f32> {
-    match i { 0 => Some((s.view as f32 - 2.0) / 14.0), 1 => Some((s.fov as f32 - 50.0) / 60.0), 2 => Some((s.sens as f32 - 25.0) / 175.0), _ => None }
+    match i { 0 => Some((s.view as f32 - 2.0) / 62.0), 1 => Some((s.fov as f32 - 50.0) / 60.0), 2 => Some((s.sens as f32 - 25.0) / 175.0), _ => None }
 }
 /// Move o slider `i` para a fração `f` (0..1), com os mesmos passos de `Settings::step`.
 pub fn slide(i: usize, s: &mut Settings, f: f32) {
     let f = f.clamp(0.0, 1.0);
-    match i { 0 => s.view = 2 + (f * 14.0).round() as u8, 1 => s.fov = 50 + 5 * (f * 12.0).round() as u8, 2 => s.sens = 25 + 25 * (f * 7.0).round() as u8, _ => {} }
+    match i { 0 => s.view = 2 + (f * 62.0).round() as u8, 1 => s.fov = 50 + 5 * (f * 12.0).round() as u8, 2 => s.sens = 25 + 25 * (f * 7.0).round() as u8, _ => {} }
 }
 /// Botões da tela `menu` (pixels, centralizados; grade lógica 320x240 × escala). Posições seguem o vanilla; slots sem função não existem.
 pub fn buttons(menu: u8, st: &Settings, w: u32, h: u32) -> Vec<Btn> {
@@ -45,7 +46,7 @@ pub fn buttons(menu: u8, st: &Settings, w: u32, h: u32) -> Vec<Btn> {
     match menu {
         PAUSE => vec![b(0, 60.0, 72.0, 200.0).named("Back to Game"), b(1, 60.0, 144.0, 98.0).named("Options..."), b(3, 60.0, 168.0, 200.0).named("Quit Game")],
         OPTIONS => vec![b(1, l, 36.0, 150.0), b(GFX, l, 108.0, 150.0), b(CTRL, r, 108.0, 150.0), done],
-        GRAPHICS => vec![b(0, l, 36.0, 150.0), b(3, r, 36.0, 150.0), b(4, l, 60.0, 150.0), b(5, r, 60.0, 150.0), b(6, l, 84.0, 150.0), b(7, r, 84.0, 150.0), b(8, l, 108.0, 150.0), b(9, r, 108.0, 150.0), b(10, l, 132.0, 150.0), b(11, r, 132.0, 150.0), done],
+        GRAPHICS => vec![b(0, l, 36.0, 150.0), b(3, r, 36.0, 150.0), b(4, l, 60.0, 150.0), b(5, r, 60.0, 150.0), b(6, l, 84.0, 150.0), b(7, r, 84.0, 150.0), b(8, l, 108.0, 150.0), b(9, r, 108.0, 150.0), b(10, l, 132.0, 150.0), b(11, r, 132.0, 150.0), b(12, l, 156.0, 150.0), done],
         _ => vec![b(2, l, 36.0, 150.0), done],
     }
 }
@@ -91,7 +92,7 @@ pub fn draw(menu: u8, st: &Settings, w: u32, h: u32, cur: (f32, f32)) -> Batch {
     let oy = (h as f32 - 240.0 * s) / 2.0;
     let (t, y) = match menu { PAUSE => ("Game Menu", 40.0), OPTIONS => ("Options", 15.0), GRAPHICS => ("Video Settings", 15.0), _ => ("Controls", 15.0) };
     center(&mut b, w as f32, oy + y * s, s, t, 0xFFFFFFFF);
-    if menu == GRAPHICS { center(&mut b, w as f32, oy + 166.0 * s, s, "* applies after restart", 0xA0A0A0FF) }
+    if menu == GRAPHICS { center(&mut b, w as f32, oy + 180.0 * s, s, "* applies after restart", 0xA0A0A0FF) }
     quad(&mut b, cur.0 - 3.0 * s, cur.1 - s / 2.0, cur.0 + 3.0 * s, cur.1 + s / 2.0, 0xFFFFFFFF); quad(&mut b, cur.0 - s / 2.0, cur.1 - 3.0 * s, cur.0 + s / 2.0, cur.1 + 3.0 * s, 0xFFFFFFFF);
     b
 }

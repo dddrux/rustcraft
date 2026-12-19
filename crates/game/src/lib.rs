@@ -1,5 +1,6 @@
 //! Loop principal: lógica a 20 TPS fixo (acumulador), render desbloqueado.
 pub mod anim;
+mod gov;
 pub mod hand;
 pub mod hud;
 pub mod inv;
@@ -18,7 +19,9 @@ use rc_platform::{Event, Platform};
 use rc_world::World;
 use std::time::Duration;
 
-pub struct Game { pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32,
+/// Chave do HUD em cache: tamanho, slot, itens, quantidades e modo dos ícones (o HUD só é refeito quando algo disso muda).
+type HudKey = (u32, u32, usize, [u16; 9], [u8; 9], bool);
+pub struct Game { pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
     pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, fs: bool,
     drag: Option<usize>, gen: rc_world::Gen, mesher: mesher::Mesher, inflight: std::collections::HashSet<ChunkPos>, redo: std::collections::HashSet<ChunkPos> }
 const SEED: u32 = 1337;
@@ -35,7 +38,7 @@ impl Game {
         player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
-        Self { ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false,
+        Self { ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), dead: vec![], hudc: None, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false,
             drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), redo: Default::default() }
     }
     pub fn block_count(&self) -> usize { self.blocks.len() }
@@ -141,7 +144,7 @@ impl Game {
         }
         for cp in self.world.drop_far(c, self.vr + 2) {
             self.pending.retain(|&k| k != cp); self.redo.remove(&cp);
-            if let Some(i) = self.mk.iter().position(|&k| k == cp) { self.mk.swap_remove(i); self.meshes.swap_remove(i); }
+            if let Some(i) = self.mk.iter().position(|&k| k == cp) { self.mk.swap_remove(i); self.dead.push(self.meshes.swap_remove(i).id); }
         }
         self.player.tick_move(&self.world, &self.blocks, if self.inv_open || self.menu != 0 { &[false; 256] } else { &self.keys });
         let hit = self.attack && self.grab && self.player.target(&self.world).is_some();
@@ -169,7 +172,7 @@ impl Game {
     /// Refaz a malha dos chunks alterados e desenha mundo + HUD.
     fn put_mesh(&mut self, cp: ChunkPos, mut b: Batch) {
         b.id = Batch::fresh_id();
-        match self.mk.iter().position(|&k| k == cp) { Some(i) => self.meshes[i] = b, None => { self.mk.push(cp); self.meshes.push(b) } }
+        match self.mk.iter().position(|&k| k == cp) { Some(i) => { self.dead.push(self.meshes[i].id); self.meshes[i] = b } None => { self.mk.push(cp); self.meshes.push(b) } }
     }
     pub fn frame(&mut self, gfx: &mut dyn rc_gfx::Backend) {
         self.player.set_cam(self.alpha);
@@ -202,11 +205,13 @@ impl Game {
         // frustum de verdade (4 lados + atrás da câmera) contra a caixa de cada chunk; visíveis em ordem frente→trás (menos overdraw)
         let add = |a: [f32; 4], b: [f32; 4], k: f32| std::array::from_fn::<f32, 4, _>(|j| a[j] + k * b[j]);
         let pl = [add(vp[3], vp[0], 1.0), add(vp[3], vp[0], -1.0), add(vp[3], vp[1], 1.0), add(vp[3], vp[1], -1.0), vp[3]];
+        let lvl = rc_core::settings::perf() as usize;
+        let lim = if lvl == 0 { f32::MAX } else { let r = ((self.vr + 2) as f32 * 16.0 + 8.0) * gov::FRAC[lvl]; r * r };   // governador: corta os chunks mais distantes
         let mut ord: Vec<(f32, usize)> = vec![];
         for (i, cp) in self.mk.iter().enumerate() {
             let (x0, z0, y1) = (cp.x as f32 * 16.0, cp.z as f32 * 16.0, self.world.chunk_top(*cp) as f32);
             let out = pl.iter().any(|p| p[0] * if p[0] > 0.0 { x0 + 16.0 } else { x0 } + p[1] * if p[1] > 0.0 { y1 } else { 0.0 } + p[2] * if p[2] > 0.0 { z0 + 16.0 } else { z0 } + p[3] < 0.0);
-            if !out { let (dx, dz) = (x0 + 8.0 - e[0], z0 + 8.0 - e[2]); ord.push((dx * dx + dz * dz, i)) }
+            if !out { let (dx, dz) = (x0 + 8.0 - e[0], z0 + 8.0 - e[2]); let d = dx * dx + dz * dz; if d <= lim { ord.push((d, i)) } }
         }
         ord.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
         let (mut vis, mut bs) = (vec![], vec![]);
@@ -214,9 +219,17 @@ impl Game {
         let nworld = bs.len();
         if self.view == 0 { bs.push(hand::hand(&self.player, &an, self.anim.shown, &self.blocks)) }
         else { bs.push(model::player_with(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks)) }
-        bs.push(hud::hud(self.size.0, self.size.1, self.player.hotbar.sel, &self.player.hotbar.slots, &self.blocks));
-        bs.push(hud::counts(self.size.0, self.size.1, &self.player.hotbar.counts()));
         let st = rc_core::settings::get();
+        let key: HudKey = (self.size.0, self.size.1, self.player.hotbar.sel, self.player.hotbar.slots, self.player.hotbar.counts(), st.icons3d);
+        let (hk, hb, cb) = match self.hudc.take() {   // HUD em cache: só refaz (e reenvia à GPU) quando a chave muda
+            Some(x) if x.0 == key => x,
+            old => {
+                if let Some((_, a, b)) = old { self.dead.extend([a.id, b.id]) }
+                let (mut a, mut b) = (hud::hud(key.0, key.1, key.2, &key.3, &self.blocks), hud::counts(key.0, key.1, &key.4));
+                a.id = Batch::fresh_id(); b.id = Batch::fresh_id(); (key, a, b)
+            }
+        };
+        bs.push(hb); bs.push(cb);
         if self.inv_open { bs.push(inv::gui(self.size.0, self.size.1, &self.player.hotbar.inv, self.cur, &self.blocks)) }
         if self.menu != 0 { bs.push(menu::draw(self.menu, &st, self.size.0, self.size.1, self.cur)) }
         if self.debug {
@@ -224,13 +237,18 @@ impl Game {
             let look = self.player.target(&self.world).map_or("-".to_string(), |h| format!("{} {} {} ID: {}", h.pos.x, h.pos.y, h.pos.z, self.world.get(h.pos)));
             let l = [format!("FPS: {:.0}", self.fps), format!("XYZ: {:.2} / {:.2} / {:.2}", p[0], p[1], p[2]), format!("CHUNK: {} {}", c[0], c[2]),
                 format!("YAW: {:.1} PITCH: {:.1}", self.player.yaw.to_degrees().rem_euclid(360.0), self.player.pitch.to_degrees()), format!("LOOK: {look}"),
-                format!("TRIS: {} CHUNKS: {}/{}", self.tris, vis.len(), self.mk.len()), format!("GROUND: {} FLY: {}", self.player.ground as u8, self.player.flying as u8), format!("TICKS: {}", self.ticks), format!("ATK: {} GRAB: {} DIG: {}", self.attack as u8, self.grab as u8, self.player.dig().map_or("-".to_string(), |n| n.to_string()))];
+                format!("TRIS: {} CHUNKS: {}/{}", self.tris, vis.len(), self.mk.len()), format!("GROUND: {} FLY: {}", self.player.ground as u8, self.player.flying as u8), format!("TICKS: {} PERF: {}", self.ticks, lvl), format!("ATK: {} GRAB: {} DIG: {}", self.attack as u8, self.grab as u8, self.player.dig().map_or("-".to_string(), |n| n.to_string()))];
             bs.push(hud::debug(self.size.1, &l));
         }
         let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs };
         self.tris = gfx.render(&list);
-        list.batches.truncate(nworld);
-        for (i, b) in vis.into_iter().zip(list.batches) { self.meshes[i] = b }
+        let mut rest = list.batches.split_off(nworld);   // [mão, HUD, contagens, ...]: HUD volta pro cache, o resto morre
+        if rest.len() >= 3 { let c = rest.swap_remove(2); let h = rest.swap_remove(1); self.hudc = Some((hk, h, c)) }
+        // malhas que já estão na GPU não precisam da cópia na RAM: solta (o id fica; o backend desenha pelo buffer)
+        let gone = |b: &mut Batch| if b.id != 0 && !b.vertices.is_empty() && gfx.resident(b.id) { b.vertices = Vec::new(); b.indices = Vec::new() };
+        if let Some((_, h, c)) = &mut self.hudc { gone(h); gone(c) }
+        for (i, mut b) in vis.into_iter().zip(list.batches) { gone(&mut b); self.meshes[i] = b }
+        if !self.dead.is_empty() { gfx.forget(&self.dead); self.dead.clear() }
     }
 
     pub fn run(&mut self, p: &mut dyn Platform, gfx: &mut dyn rc_gfx::Backend) {
@@ -268,7 +286,12 @@ impl Game {
             while acc >= TICK_SECS { if self.menu == 0 { self.tick() } acc -= TICK_SECS }   // menu pausa o jogo
             self.alpha = (acc / TICK_SECS) as f32;
             self.frame(gfx);
-            fr.1 += 1; if now - fr.0 >= 0.5 { self.fps = fr.1 as f32 / (now - fr.0) as f32; fr = (now, 0) }
+            fr.1 += 1; if now - fr.0 >= 0.5 {
+                self.fps = fr.1 as f32 / (now - fr.0) as f32; fr = (now, 0);
+                let s = rc_core::settings::get();
+                let lvl = if s.auto && self.grab && self.menu == 0 && self.ticks > 100 { self.gov.update(self.fps, if s.fps == 0 { 60.0 } else { (s.fps as f32).min(60.0) }, now) } else { self.gov.lvl };
+                rc_core::settings::set_perf(if s.auto { lvl } else { 0 });
+            }
             if let Some((w, h, px)) = gfx.framebuffer() {
                 if sc == 1 { p.blit(w, h, px) }
                 else {   // amplia por repetição de pixel: monta 1 linha e copia as outras sc-1

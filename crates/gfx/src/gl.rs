@@ -46,16 +46,16 @@ pub fn sources(es: bool, ui: bool, atlas: (usize, usize)) -> (String, String) {
     let v = format!("{head}attribute vec3 p; attribute vec2 uv; attribute vec4 c; attribute float t;\nvarying highp vec2 vuv; varying vec4 vc; varying float vt;\n{pos} vuv = uv/256.0; vc = c.wzyx; vt = t; }}\n");
     let prec = if es { "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n" } else { "" };
     let dx = "#ifdef GL_OES_standard_derivatives\n#extension GL_OES_standard_derivatives : enable\n#endif\n";
-    let lod = "#if defined(GL_OES_standard_derivatives) || !defined(GL_ES)\n  vec2 t = vuv * 16.0; float d = max(dot(dFdx(t), dFdx(t)), dot(dFdy(t), dFdy(t))); float l = clamp(0.5 * log2(max(d, 1e-8)) - 0.35, 0.0, 4.0) * mip;\n#else\n  float l = 0.0;\n#endif\n";
+    let lod = "  float l = 0.0;\n#if defined(GL_OES_standard_derivatives) || !defined(GL_ES)\n  if (mip > 0.5) { vec2 t = vuv * 16.0; float d = max(dot(dFdx(t), dFdx(t)), dot(dFdy(t), dFdy(t))); l = clamp(0.5 * log2(max(d, 1e-8)) - 0.35, 0.0, 4.0); }\n#endif\n";
     let f = format!("{head}{dx}{prec}uniform sampler2D tex; uniform float tx; uniform float cut; uniform float mip;\nvarying highp vec2 vuv; varying vec4 vc; varying float vt;\n\
-        vec4 S(float m, float i){{ float row = floor(i / {cols:.1}); float col = i - row * {cols:.1}; float s = 16.0 / exp2(m);\n  vec2 q = clamp(fract(vuv) * s, 0.001, s - 0.001);\n  return texture2D(tex, (vec2({aw:.1} * 2.0 * (1.0 - exp2(-m)) + col * s, row * s) + q) / vec2({w:.1}, {h:.1})); }}\n\
-        void main(){{ vec4 o = vc;\n{lod}  if (tx > 0.5 && vt > 0.5) {{\n    float i = floor(vt + 0.5) - 1.0; float m0 = floor(l);\n    o = mix(S(m0, i), S(min(m0 + 1.0, 4.0), i), l - m0);\n    if (cut > 0.5 && S(0.0, i).a < 0.5) discard; }}\n  gl_FragColor = o; }}\n", cols = COLS as f32, aw = (COLS * 16) as f32, w = atlas.0 as f32, h = atlas.1 as f32);
+        vec4 S(float m, float i){{ float row = floor(i / {cols:.1}); float col = i - row * {cols:.1}; float e = exp2(-m); float s = 16.0 * e;\n  vec2 q = clamp(fract(vuv) * s, 0.001, s - 0.001);\n  return texture2D(tex, (vec2({aw:.1} * 2.0 * (1.0 - e) + col * s, row * s) + q) / vec2({w:.1}, {h:.1})); }}\n\
+        void main(){{ vec4 o = vc;\n{lod}  if (tx > 0.5 && vt > 0.5) {{\n    float i = floor(vt + 0.5) - 1.0; float m0 = floor(l);\n    float fr = l - m0; o = S(m0, i); if (fr > 0.02) o = mix(o, S(min(m0 + 1.0, 4.0), i), fr);\n    if (cut > 0.5 && S(0.0, i).a < 0.5) discard; }}\n  gl_FragColor = o; }}\n", cols = COLS as f32, aw = (COLS * 16) as f32, w = atlas.0 as f32, h = atlas.1 as f32);
     (v, f)
 }
 
 struct Prog { id: u32, m: i32, vp: i32, tx: i32, cut: i32, mip: i32 }
 
-pub struct Gl { f: F, w: u32, h: u32, world: Prog, ui: Prog, vbo: u32, ibo: u32, tex: u32, u32_idx: bool, idx: Vec<u16>, cache: std::collections::HashMap<u64, (u32, u32, u64)>, frame: u64, pub info: String }
+pub struct Gl { f: F, w: u32, h: u32, world: Prog, ui: Prog, vbo: u32, ibo: u32, tex: u32, u32_idx: bool, idx: Vec<u16>, cache: std::collections::HashMap<u64, (u32, u32, u64, i32, bool)>, frame: u64, pub info: String }
 
 impl Gl {
     /// Cria o backend no contexto GL já corrente. Erro = o chamador cai no `Soft`.
@@ -116,42 +116,46 @@ impl Gl {
 impl Backend for Gl {
     fn name(&self) -> &'static str { "gl" }
     fn native_present(&self) -> bool { true }
+    fn resident(&self, id: u64) -> bool { id != 0 && self.cache.contains_key(&id) }
+    fn forget(&mut self, ids: &[u64]) { for id in ids { if let Some((v, i, ..)) = self.cache.remove(id) { unsafe { (self.f.del_buffers)(1, &v); (self.f.del_buffers)(1, &i) } } } }
     fn resize(&mut self, w: u32, h: u32) { self.w = w.max(1); self.h = h.max(1) }
     fn render(&mut self, l: &DrawList) -> usize {
         self.frame += 1;
-        if self.frame % 300 == 0 {   // libera buffers de chunks que não aparecem há ~10 s
-            let old: Vec<u64> = self.cache.iter().filter(|(_, e)| e.2 + 600 < self.frame).map(|(k, _)| *k).collect();
-            for k in old { if let Some((v, i, _)) = self.cache.remove(&k) { unsafe { (self.f.del_buffers)(1, &v); (self.f.del_buffers)(1, &i) } } }
-        }
-        let (g, mut tris, st) = (&self.f, 0, rc_core::settings::get());
+        let (g, mut tris, st, perf) = (&self.f, 0, rc_core::settings::get(), rc_core::settings::perf());
+        let mipv = (st.mips && perf < 3) as u8 as f32;   // governador: nível 3 tira o mipmap, 4 tira o MSAA
         unsafe {
             (g.viewport)(0, 0, self.w as i32, self.h as i32);
-            if st.aa > 0 { (g.enable)(0x809D) } else { (g.disable)(0x809D) }   // MSAA liga/desliga na hora (mais amostras só após reiniciar)
+            if st.aa > 0 && perf < 4 { (g.enable)(0x809D) } else { (g.disable)(0x809D) }   // MSAA liga/desliga na hora (mais amostras só após reiniciar)
             (g.depth_mask)(1); (g.clear)(0x4100);   // COLOR | DEPTH
             (g.bind_buffer)(0x8892, self.vbo); (g.bind_buffer)(0x8893, self.ibo); (g.bind_texture)(0x0DE1, self.tex);
             for a in 0..4 { (g.enable_attrib)(a) }
             let mut cur = None;
+            let mut last: Option<Pipeline> = None;
             for b in &l.batches {
-                if b.vertices.is_empty() || b.indices.len() < 3 { continue }
-                let ui = b.pipeline == Pipeline::Ui;
-                if cur != Some(ui) {   // troca de programa só entre mundo e UI
-                    cur = Some(ui); let p = if ui { &self.ui } else { &self.world };
-                    (g.use_program)(p.id); (g.uniform_1i)((g.uniform_loc)(p.id, b"tex\0".as_ptr() as *const c_char), 0);
-                    if ui { (g.uniform_2f)(p.vp, self.w as f32, self.h as f32) }
-                }
-                let p = if ui { &self.ui } else { &self.world };
-                // estados por pipeline (iguais ao soft): Opaque/Cutout/Hand = z-test+z-write+cull · Translucent = z-test, sem z-write, blend · Ui = só blend
-                let (blend, ztest) = (matches!(b.pipeline, Pipeline::Ui | Pipeline::Translucent), !ui);
-                for (cap, on) in [(0x0BE2, blend), (0x0B71, ztest), (0x0B44, !blend)] { if on { (g.enable)(cap) } else { (g.disable)(cap) } }
-                (g.depth_mask)((!blend) as u8);
-                if !ui {
-                    let m = colmajor(if b.pipeline == Pipeline::Hand { &l.hand_proj } else { &l.view_proj });
-                    (g.uniform_m4)(p.m, 1, 0, m.as_ptr());
-                    (g.uniform_1f)(p.tx, (b.pipeline != Pipeline::Translucent) as u8 as f32);   // soft: translucente nunca usa textura
-                    (g.uniform_1f)(p.cut, (b.pipeline == Pipeline::Cutout) as u8 as f32); (g.uniform_1f)(p.mip, st.mips as u8 as f32);
-                } else { (g.uniform_1f)(p.tx, 0.0); (g.uniform_1f)(p.cut, 0.0) }
-                let (n, short) = (b.indices.len() / 3 * 3, b.vertices.len() <= 65535);
+                let hit = b.id != 0 && self.cache.contains_key(&b.id);
+                if !hit && (b.vertices.is_empty() || b.indices.len() < 3) { continue }
+                let (n, short) = match self.cache.get(&b.id).filter(|_| hit) { Some(e) => (e.3 as usize, e.4), None => (b.indices.len() / 3 * 3, b.vertices.len() <= 65535) };
                 if !short && !self.u32_idx { continue }
+                if last != Some(b.pipeline) {   // estado e uniforms só mudam quando o pipeline muda (centenas de chunks seguidos = zero troca)
+                    last = Some(b.pipeline);
+                    let ui = b.pipeline == Pipeline::Ui;
+                    if cur != Some(ui) {   // troca de programa só entre mundo e UI
+                        cur = Some(ui); let p = if ui { &self.ui } else { &self.world };
+                        (g.use_program)(p.id); (g.uniform_1i)((g.uniform_loc)(p.id, b"tex\0".as_ptr() as *const c_char), 0);
+                        if ui { (g.uniform_2f)(p.vp, self.w as f32, self.h as f32) }
+                    }
+                    let p = if ui { &self.ui } else { &self.world };
+                    // estados por pipeline (iguais ao soft): Opaque/Cutout/Hand = z-test+z-write+cull · Translucent = z-test, sem z-write, blend · Ui = só blend
+                    let (blend, ztest) = (matches!(b.pipeline, Pipeline::Ui | Pipeline::Translucent), !ui);
+                    for (cap, on) in [(0x0BE2, blend), (0x0B71, ztest), (0x0B44, !blend)] { if on { (g.enable)(cap) } else { (g.disable)(cap) } }
+                    (g.depth_mask)((!blend) as u8);
+                    if !ui {
+                        let m = colmajor(if b.pipeline == Pipeline::Hand { &l.hand_proj } else { &l.view_proj });
+                        (g.uniform_m4)(p.m, 1, 0, m.as_ptr());
+                        (g.uniform_1f)(p.tx, (b.pipeline != Pipeline::Translucent) as u8 as f32);   // soft: translucente nunca usa textura
+                        (g.uniform_1f)(p.cut, (b.pipeline == Pipeline::Cutout) as u8 as f32); (g.uniform_1f)(p.mip, mipv);
+                    } else { (g.uniform_1f)(p.tx, 0.0); (g.uniform_1f)(p.cut, 0.0) }
+                }
                 let (vlen, ty) = ((b.vertices.len() * 24) as isize, if short { 0x1403 } else { 0x1405 });
                 let up_idx = |s: &mut Vec<u16>, mode: u32| if short {   // índices u16 (GLES2 puro não garante u32)
                     s.clear(); s.extend(b.indices[..n].iter().map(|&i| i as u16));
@@ -160,20 +164,20 @@ impl Backend for Gl {
                 let cached = b.id != 0;
                 let (vb, ib) = if !cached { (self.vbo, self.ibo) }
                     else if let Some(e) = self.cache.get_mut(&b.id) { e.2 = self.frame; (e.0, e.1) }
-                    else {   // malha estática: sobe 1 vez (STATIC_DRAW) e fica na GPU
+                    else {   // malha estática: sobe 1 vez (STATIC_DRAW) e fica na GPU; o jogo então solta a cópia da CPU (`resident`)
                         let (mut v, mut i) = (0u32, 0u32);
                         (g.gen_buffers)(1, &mut v); (g.gen_buffers)(1, &mut i);
                         (g.bind_buffer)(0x8892, v); (g.buffer_data)(0x8892, vlen, b.vertices.as_ptr() as *const c_void, 0x88E4);
                         (g.bind_buffer)(0x8893, i); up_idx(&mut self.idx, 0x88E4);
-                        self.cache.insert(b.id, (v, i, self.frame)); (v, i)
+                        self.cache.insert(b.id, (v, i, self.frame, n as i32, short)); (v, i)
                     };
                 (g.bind_buffer)(0x8892, vb); (g.bind_buffer)(0x8893, ib);
                 if !cached { (g.buffer_data)(0x8892, vlen, b.vertices.as_ptr() as *const c_void, 0x88E0) }
-                let (st, o) = (VERTEX_LAYOUT.0 as i32, VERTEX_LAYOUT.1);
-                (g.attrib_ptr)(0, 3, 0x1406, 0, st, o[0] as *const c_void);   // FLOAT
-                (g.attrib_ptr)(1, 2, 0x1403, 0, st, o[1] as *const c_void);   // UNSIGNED_SHORT (1/16 texel)
-                (g.attrib_ptr)(2, 4, 0x1401, 1, st, o[2] as *const c_void);   // UNSIGNED_BYTE normalizado
-                (g.attrib_ptr)(3, 1, 0x1403, 0, st, o[3] as *const c_void);
+                let (stride, o) = (VERTEX_LAYOUT.0 as i32, VERTEX_LAYOUT.1);
+                (g.attrib_ptr)(0, 3, 0x1406, 0, stride, o[0] as *const c_void);   // FLOAT
+                (g.attrib_ptr)(1, 2, 0x1403, 0, stride, o[1] as *const c_void);   // UNSIGNED_SHORT (1/16 texel)
+                (g.attrib_ptr)(2, 4, 0x1401, 1, stride, o[2] as *const c_void);   // UNSIGNED_BYTE normalizado
+                (g.attrib_ptr)(3, 1, 0x1403, 0, stride, o[3] as *const c_void);
                 if !cached { up_idx(&mut self.idx, 0x88E0) }
                 (g.draw_elements)(4, n as i32, ty, std::ptr::null());
                 tris += n / 3;
