@@ -6,29 +6,29 @@ use rc_gfx::Batch;
 use rc_world::{Blocks, World};
 use std::sync::{mpsc, Arc, Mutex};
 
-pub struct Mesher { tx: Option<mpsc::Sender<(ChunkPos, World, bool)>>, rx: mpsc::Receiver<(ChunkPos, Batch, bool)>, th: Vec<std::thread::JoinHandle<()>> }
+pub struct Mesher { tx: Option<mpsc::Sender<(ChunkPos, World, u8)>>, rx: mpsc::Receiver<(ChunkPos, Batch, u8)>, th: Vec<std::thread::JoinHandle<()>> }
 
 impl Mesher {
     pub fn new(blocks: &Blocks, n: usize) -> Self {
-        let (tx, jrx) = mpsc::channel::<(ChunkPos, World, bool)>();
-        let (rtx, rx) = mpsc::channel::<(ChunkPos, Batch, bool)>();
+        let (tx, jrx) = mpsc::channel::<(ChunkPos, World, u8)>();
+        let (rtx, rx) = mpsc::channel::<(ChunkPos, Batch, u8)>();
         let (jrx, bl) = (Arc::new(Mutex::new(jrx)), Arc::new(blocks.clone()));
         let th = (0..n.max(1)).map(|_| {
             let (jrx, rtx, bl) = (jrx.clone(), rtx.clone(), bl.clone());
             std::thread::spawn(move || loop {
                 let job = jrx.lock().unwrap().recv();   // o lock só segura enquanto espera trabalho
                 let Ok((cp, w, lo)) = job else { break };
-                let b = if lo { lod::chunk(&w, &bl, cp) } else { mesh::chunk(&w, &bl, cp) };
+                let b = if lo > 0 { lod::chunk(&w, &bl, cp, lo) } else { mesh::chunk(&w, &bl, cp) };
                 if rtx.send((cp, b, lo)).is_err() { break }
             })
         }).collect();
         Self { tx: Some(tx), rx, th }
     }
     /// Enfileira a malha de `cp` a partir de uma cópia do mundo (`World::snapshot`).
-    pub fn submit(&self, cp: ChunkPos, snap: World, lod: bool) { if let Some(t) = &self.tx { let _ = t.send((cp, snap, lod)); } }
+    pub fn submit(&self, cp: ChunkPos, snap: World, lod: u8) { if let Some(t) = &self.tx { let _ = t.send((cp, snap, lod)); } }
     pub fn workers(&self) -> usize { self.th.len() }
     /// Próxima malha pronta, sem bloquear.
-    pub fn try_recv(&self) -> Option<(ChunkPos, Batch, bool)> { self.rx.try_recv().ok() }
+    pub fn try_recv(&self) -> Option<(ChunkPos, Batch, u8)> { self.rx.try_recv().ok() }
 }
 
 impl Drop for Mesher { fn drop(&mut self) { self.tx = None; for t in self.th.drain(..) { let _ = t.join(); } } }

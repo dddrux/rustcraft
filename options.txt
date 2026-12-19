@@ -11,3 +11,4 @@ aa:0
 mips:false
 icons3d:true
 auto:true
+lod:true

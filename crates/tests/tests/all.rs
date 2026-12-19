@@ -450,7 +450,8 @@ use std::path::Path;
     // o LOD cobre o mesmo terreno com muito menos geometria, índices válidos e normais coerentes (topo para cima)
     let (bl, w) = (rc_world::block::vanilla(), rc_world::World::terrain(2, 7));
     let cp = rc_core::ChunkPos { x: 0, z: 0 };
-    let (full, lo) = (rc_game::mesh::chunk(&w, &bl, cp), rc_game::lod::chunk(&w, &bl, cp));
+    let (full, lo) = (rc_game::mesh::chunk(&w, &bl, cp), rc_game::lod::chunk(&w, &bl, cp, 2));
+    assert!(rc_game::lod::chunk(&w, &bl, cp, 1).vertices.len() < full.vertices.len() && rc_game::lod::chunk(&w, &bl, cp, 3).vertices.len() <= lo.vertices.len());   // mais longe = menos geometria
     assert!(!lo.indices.is_empty() && lo.vertices.len() * 5 < full.vertices.len(), "lod {} vs full {}", lo.vertices.len(), full.vertices.len());
     assert!(lo.indices.iter().all(|&i| (i as usize) < lo.vertices.len()) && lo.indices.len() % 3 == 0);
     let (mut up, mut axis) = (0, 0);

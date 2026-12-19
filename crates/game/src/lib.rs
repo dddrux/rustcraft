@@ -22,7 +22,7 @@ use std::time::Duration;
 
 /// Chave do HUD em cache: tamanho, slot, itens, quantidades e modo dos ícones (o HUD só é refeito quando algo disso muda).
 type HudKey = (u32, u32, usize, [u16; 9], [u8; 9], bool);
-pub struct Game { pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, Batch>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
+pub struct Game { pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
     pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, fs: bool,
     drag: Option<usize>, gen: rc_world::Gen, mesher: mesher::Mesher, inflight: std::collections::HashSet<ChunkPos>, redo: std::collections::HashSet<ChunkPos> }
 const SEED: u32 = 1337;
@@ -149,7 +149,7 @@ impl Game {
             if self.lodp.remove(&cp).is_some() { self.regdirty.insert((cp.x.div_euclid(4), cp.z.div_euclid(4))); }
         }
         if self.ticks % 10 == 0 && self.loaded {   // chunks que cruzaram a borda do LOD (ida ou volta) são malhados de novo
-            let ch: Vec<ChunkPos> = self.mk.iter().copied().chain(self.lodp.keys().copied()).filter(|&k| self.want_lod(k) != self.lodp.contains_key(&k)).collect();
+            let ch: Vec<ChunkPos> = self.mk.iter().copied().chain(self.lodp.keys().copied()).filter(|&k| self.want_lod(k) != self.lodp.get(&k).map_or(0, |x| x.0)).collect();
             for cp in ch { if !self.pending.contains(&cp) { self.pending.push(cp) } }
         }
         self.player.tick_move(&self.world, &self.blocks, if self.inv_open || self.menu != 0 { &[false; 256] } else { &self.keys });
@@ -176,23 +176,26 @@ impl Game {
     }
 
     /// Refaz a malha dos chunks alterados e desenha mundo + HUD.
-    fn put_mesh(&mut self, cp: ChunkPos, mut b: Batch, lod: bool) {
+    fn put_mesh(&mut self, cp: ChunkPos, mut b: Batch, lod: u8) {
         let rk = (cp.x.div_euclid(4), cp.z.div_euclid(4));   // região 4x4 chunks: as malhas LOD de uma região viram 1 desenho só
         let i = self.mk.iter().position(|&k| k == cp);
-        if lod {
+        if lod > 0 {
             if let Some(i) = i { self.mk.swap_remove(i); self.dead.push(self.meshes.swap_remove(i).id) }
-            self.lodp.insert(cp, b); self.regdirty.insert(rk); return
+            self.lodp.insert(cp, (lod, b)); self.regdirty.insert(rk); return
         }
         if self.lodp.remove(&cp).is_some() { self.regdirty.insert(rk); }
         b.id = Batch::fresh_id();
         match i { Some(i) => { self.dead.push(self.meshes[i].id); self.meshes[i] = b } None => { self.mk.push(cp); self.meshes.push(b) } }
     }
-    /// Este chunk deve usar a malha LOD? (histerese de 1 chunk para não ficar alternando na borda)
-    fn want_lod(&self, cp: ChunkPos) -> bool {
-        if !rc_core::settings::get().lod { return false }
+    /// Nível de detalhe do chunk: 0 = completo, 1..=3 = LOD (histerese de 1 chunk em cada limiar para não alternar na borda).
+    fn want_lod(&self, cp: ChunkPos) -> u8 {
+        if !rc_core::settings::get().lod { return 0 }
         let (px, pz) = ((self.player.pos[0] / 16.0).floor() as i32, (self.player.pos[2] / 16.0).floor() as i32);
-        let r = if self.lodp.contains_key(&cp) { lod::START } else { lod::START + 1 };
-        (cp.x - px).pow(2) + (cp.z - pz).pow(2) > r * r
+        let d2 = (cp.x - px).pow(2) + (cp.z - pz).pow(2);
+        let cur = self.lodp.get(&cp).map_or(0, |x| x.0) as usize;
+        let mut lvl = 0;
+        for (k, &s) in lod::START.iter().enumerate() { let r = if cur > k { s } else { s + 1 }; if d2 > r * r { lvl = k as u8 + 1 } }
+        lvl
     }
     pub fn frame(&mut self, gfx: &mut dyn rc_gfx::Backend) {
         self.player.set_cam(self.alpha);
@@ -203,7 +206,7 @@ impl Game {
         self.pending.sort_unstable_by(|a, b| dist(b).total_cmp(&dist(a)));
         if !self.loaded {   // carga inicial síncrona: o mundo aparece completo no primeiro quadro
             let all = std::mem::take(&mut self.pending);
-            for (cp, b) in mesher::batch_par(&self.world, &self.blocks, all) { self.put_mesh(cp, b, false) }
+            for (cp, b) in mesher::batch_par(&self.world, &self.blocks, all) { self.put_mesh(cp, b, 0) }
         } else {   // depois: threads de CPU malham em paralelo; aqui só instalamos o que ficou pronto e enviamos poucos chunks por quadro
             while let Some((cp, b, lo)) = self.mesher.try_recv() {
                 self.inflight.remove(&cp); if !self.world.has(cp) { continue }   // descarregado enquanto era malhado
@@ -231,7 +234,7 @@ impl Game {
         for k in std::mem::take(&mut self.regdirty) {   // regiões LOD alteradas: junta as malhas dos chunks numa só (menos chamadas de desenho)
             if let Some(old) = self.reg.remove(&k) { self.dead.push(old.id) }
             let (mut vs, mut is) = (vec![], vec![]);
-            for dx in 0..4 { for dz in 0..4 { if let Some(p) = self.lodp.get(&ChunkPos { x: k.0 * 4 + dx, z: k.1 * 4 + dz }) { let base = vs.len() as u32; vs.extend_from_slice(&p.vertices); is.extend(p.indices.iter().map(|i| i + base)) } } }
+            for dx in 0..4 { for dz in 0..4 { if let Some(p) = self.lodp.get(&ChunkPos { x: k.0 * 4 + dx, z: k.1 * 4 + dz }).map(|x| &x.1) { let base = vs.len() as u32; vs.extend_from_slice(&p.vertices); is.extend(p.indices.iter().map(|i| i + base)) } } }
             if !vs.is_empty() { self.reg.insert(k, Batch { pipeline: rc_gfx::Pipeline::Opaque, vertices: vs, indices: is, id: Batch::fresh_id() }); }
         }
         let mut ord: Vec<(f32, usize)> = vec![];
