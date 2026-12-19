@@ -7,8 +7,9 @@ use rc_core::{BlockPos, ChunkPos};
 use rc_gfx::{atlas, Batch, Pipeline, Vertex};
 use rc_world::{Blocks, World};
 
-/// Distâncias (em chunks) onde começam os níveis 1, 2 e 3; a volta tem 1 chunk de histerese. Células: 2, 4 e 8 blocos.
-pub const START: [i32; 3] = [12, 22, 36];
+/// A cada 8 chunks a resolução cai pela metade: 0-8 completo (16 por chunk), 8-16 células de 2 blocos (8 por chunk),
+/// 16-24 de 4 (4 por chunk), 24+ de 8 (2 por chunk). A volta tem 1 chunk de histerese.
+pub const START: [i32; 3] = [8, 16, 24];
 const STEP: [usize; 3] = [2, 4, 8];
 
 /// Quadrilátero no plano do eixo `a` (convenção do mesher completo: eixos u,v, ordem dos vértices e UV em blocos × 256).

@@ -3,7 +3,7 @@ vsync:false
 scale:1
 threads:8
 fps:0
-view:64
+view:32
 fov:70
 sens:50
 fullscreen:true
@@ -11,4 +11,4 @@ aa:0
 mips:false
 icons3d:true
 auto:true
-lod:true
+lod:false

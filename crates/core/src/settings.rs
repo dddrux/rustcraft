@@ -17,6 +17,7 @@ pub struct Settings {
     pub fov: u8,         // 50..110
     pub sens: u8,        // sensibilidade do mouse em % (25..200)
     pub fullscreen: bool,
+    pub fog: bool,       // névoa de distância escondendo a borda do mundo carregado (GL), na hora
     pub lod: bool,       // LOD de chunks distantes (malha simplificada), na hora
     pub auto: bool,      // governador de desempenho: reduz distância/efeitos sozinho se o FPS cair, e devolve quando sobra
     pub mips: bool,      // mipmap trilinear das texturas (GL), na hora
@@ -24,7 +25,7 @@ pub struct Settings {
     pub aa: u8,          // * MSAA do GL: 0 (off), 2, 4 ou 8 amostras (cai para o maior suportado)
 }
 impl Default for Settings {
-    fn default() -> Self { Self { gfx: Gfx::Auto, vsync: false, scale: 1, threads: 0, fps: 0, view: 6, fov: 70, sens: 100, fullscreen: false, aa: 4, lod: true, auto: true, mips: true, icons3d: true } }
+    fn default() -> Self { Self { gfx: Gfx::Auto, vsync: false, scale: 1, threads: 0, fps: 0, view: 6, fov: 70, sens: 100, fullscreen: false, aa: 4, fog: true, lod: true, auto: true, mips: true, icons3d: true } }
 }
 
 pub const FPS_STEPS: [u16; 6] = [0, 30, 60, 120, 144, 240];
@@ -42,6 +43,7 @@ impl Settings {
             "scale" => if let Some(n) = n() { self.scale = n.clamp(1, 4) as u8 },
             "threads" => if let Some(n) = n() { self.threads = n.clamp(0, 16) as u8 },
             "fps" => if let Some(n) = n() { self.fps = n.clamp(0, 1000) as u16 },
+            "fog" => self.fog = v.trim() == "true" || v.trim() == "1",
             "lod" => self.lod = v.trim() == "true" || v.trim() == "1",
             "auto" => self.auto = v.trim() == "true" || v.trim() == "1",
             "mips" => self.mips = v.trim() == "true" || v.trim() == "1",
@@ -56,11 +58,11 @@ impl Settings {
     pub fn parse(text: &str) -> Self { let mut s = Self::default(); for l in text.lines() { if let Some((k, v)) = l.split_once(':') { s.set_kv(k, v) } } s }
     pub fn to_text(&self) -> String {
         let g = GFX.iter().find(|g| g.1 == self.gfx).unwrap().0;
-        format!("gfx:{g}\nvsync:{}\nscale:{}\nthreads:{}\nfps:{}\nview:{}\nfov:{}\nsens:{}\nfullscreen:{}\naa:{}\nmips:{}\nicons3d:{}\nauto:{}\nlod:{}\n", self.vsync, self.scale, self.threads, self.fps, self.view, self.fov, self.sens, self.fullscreen, self.aa, self.mips, self.icons3d, self.auto, self.lod)
+        format!("gfx:{g}\nvsync:{}\nscale:{}\nthreads:{}\nfps:{}\nview:{}\nfov:{}\nsens:{}\nfullscreen:{}\naa:{}\nmips:{}\nicons3d:{}\nauto:{}\nlod:{}\nfog:{}\n", self.vsync, self.scale, self.threads, self.fps, self.view, self.fov, self.sens, self.fullscreen, self.aa, self.mips, self.icons3d, self.auto, self.lod, self.fog)
     }
     /// Sobrescritas `RC_*` (só nesta sessão).
     fn env(&mut self) {
-        for (e, k) in [("RC_GFX", "gfx"), ("RC_VSYNC", "vsync"), ("RC_SCALE", "scale"), ("RC_THREADS", "threads"), ("RC_FPS", "fps"), ("RC_VIEW", "view"), ("RC_AA", "aa"), ("RC_MIPS", "mips"), ("RC_ICONS3D", "icons3d"), ("RC_AUTO", "auto"), ("RC_LOD", "lod")] {
+        for (e, k) in [("RC_GFX", "gfx"), ("RC_VSYNC", "vsync"), ("RC_SCALE", "scale"), ("RC_THREADS", "threads"), ("RC_FPS", "fps"), ("RC_VIEW", "view"), ("RC_AA", "aa"), ("RC_MIPS", "mips"), ("RC_ICONS3D", "icons3d"), ("RC_AUTO", "auto"), ("RC_LOD", "lod"), ("RC_FOG", "fog")] {
             if let Ok(v) = std::env::var(e) { self.set_kv(k, &v) }
         }
         if std::env::var_os("RC_FULLSCREEN").is_some() { self.fullscreen = true }
@@ -83,6 +85,7 @@ impl Settings {
             11 => self.icons3d = !self.icons3d,
             12 => self.auto = !self.auto,
             13 => self.lod = !self.lod,
+            14 => self.fog = !self.fog,
             _ => {}
         }
     }
@@ -107,7 +110,7 @@ pub fn set(s: Settings) { *cell().lock().unwrap() = s; let _ = std::fs::write(FI
 
 #[cfg(test)] mod t { use super::*;
     #[test] fn texto_ida_e_volta() {
-        let mut s = Settings::default(); for i in 0..14 { s.step(i, 1); s.step(i, 1) }
+        let mut s = Settings::default(); for i in 0..15 { s.step(i, 1); s.step(i, 1) }
         assert_eq!(Settings::parse(&s.to_text()), s);
         assert_eq!(Settings::parse("view:99\nfov:1\nlixo\nsens:abc").view, 64);
         let mut d = Settings::default(); d.step(7, 1); assert_eq!(d.scale, 2); d.step(7, -1); d.step(7, -1); assert_eq!(d.scale, 4);

@@ -275,7 +275,9 @@ impl Game {
                 format!("TRIS: {} CHUNKS: {}/{}", self.tris, vis.len(), self.mk.len()), format!("GROUND: {} FLY: {}", self.player.ground as u8, self.player.flying as u8), format!("TICKS: {} PERF: {}", self.ticks, lvl), format!("ATK: {} GRAB: {} DIG: {}", self.attack as u8, self.grab as u8, self.player.dig().map_or("-".to_string(), |n| n.to_string()))];
             bs.push(hud::debug(self.size.1, &l));
         }
-        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs };
+        let fend = (self.vr as f32 * 16.0 * gov::FRAC[lvl]).max(32.0);   // névoa acompanha a distância de desenho (inclusive a do governador)
+        let fog = if st.fog { [fend * 0.7, fend] } else { [0.0, 0.0] };
+        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog };
         self.tris = gfx.render(&list);
         let mut rest = list.batches.split_off(nworld);   // [mão, HUD, contagens, ...]: HUD volta pro cache, o resto morre
         if rest.len() >= 3 { let c = rest.swap_remove(2); let h = rest.swap_remove(1); self.hudc = Some((hk, h, c)) }
