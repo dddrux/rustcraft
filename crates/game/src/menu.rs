@@ -23,6 +23,7 @@ pub fn label(i: usize, s: &Settings) -> String {
         6 => format!("Graphics*: {}", match s.gfx { Gfx::Auto => "Auto", Gfx::Gl => "OpenGL", Gfx::Soft => "Software", Gfx::Vulkan => "Vulkan" }),
         7 => format!("Render Scale*: {}x", s.scale), 8 => if s.threads == 0 { "CPU Threads*: Auto".into() } else { format!("CPU Threads*: {}", s.threads) },
         9 => if s.aa == 0 { "Anti-Aliasing*: OFF".into() } else { format!("Anti-Aliasing*: {}x", s.aa) },
+        13 => format!("Far LOD: {}", on(s.lod)),
         12 => format!("Auto Performance: {}", on(s.auto)),
         10 => format!("Mipmaps: {}", on(s.mips)), 11 => format!("3D Block Icons: {}", on(s.icons3d)),
         GFX => "Video Settings...".into(), CTRL => "Controls...".into(), DONE => "Done".into(),
@@ -46,7 +47,7 @@ pub fn buttons(menu: u8, st: &Settings, w: u32, h: u32) -> Vec<Btn> {
     match menu {
         PAUSE => vec![b(0, 60.0, 72.0, 200.0).named("Back to Game"), b(1, 60.0, 144.0, 98.0).named("Options..."), b(3, 60.0, 168.0, 200.0).named("Quit Game")],
         OPTIONS => vec![b(1, l, 36.0, 150.0), b(GFX, l, 108.0, 150.0), b(CTRL, r, 108.0, 150.0), done],
-        GRAPHICS => vec![b(0, l, 36.0, 150.0), b(3, r, 36.0, 150.0), b(4, l, 60.0, 150.0), b(5, r, 60.0, 150.0), b(6, l, 84.0, 150.0), b(7, r, 84.0, 150.0), b(8, l, 108.0, 150.0), b(9, r, 108.0, 150.0), b(10, l, 132.0, 150.0), b(11, r, 132.0, 150.0), b(12, l, 156.0, 150.0), done],
+        GRAPHICS => vec![b(0, l, 36.0, 150.0), b(3, r, 36.0, 150.0), b(4, l, 60.0, 150.0), b(5, r, 60.0, 150.0), b(6, l, 84.0, 150.0), b(7, r, 84.0, 150.0), b(8, l, 108.0, 150.0), b(9, r, 108.0, 150.0), b(10, l, 132.0, 150.0), b(11, r, 132.0, 150.0), b(12, l, 156.0, 150.0), b(13, r, 156.0, 150.0), done],
         _ => vec![b(2, l, 36.0, 150.0), done],
     }
 }

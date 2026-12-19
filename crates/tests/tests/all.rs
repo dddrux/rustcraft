@@ -411,7 +411,7 @@ use std::path::Path;
     let st = Settings::default();
     for m in [PAUSE, OPTIONS, GRAPHICS, CONTROLS] { for b in buttons(m, &st, 854, 480) { assert_eq!(hit(m, &st, 854, 480, b.x + b.w / 2.0, b.y + b.h / 2.0), Some(b.id), "{m} {}", b.label); } }
     assert!(buttons(PAUSE, &st, 854, 480).iter().all(|b| b.frac.is_none()));
-    assert_eq!((buttons(PAUSE, &st, 854, 480).len(), buttons(OPTIONS, &st, 854, 480).len(), buttons(GRAPHICS, &st, 854, 480).len()), (3, 4, 12));
+    assert_eq!((buttons(PAUSE, &st, 854, 480).len(), buttons(OPTIONS, &st, 854, 480).len(), buttons(GRAPHICS, &st, 854, 480).len()), (3, 4, 13));
     let mut t = Settings::default(); slide(1, &mut t, 1.0); slide(0, &mut t, 0.0); slide(2, &mut t, 0.5); assert_eq!((t.fov, t.view, t.sens), (110, 2, 125));
     let d = draw(OPTIONS, &st, 854, 480, (10.0, 10.0));
     assert!(d.indices.len() > 500 && d.indices.iter().all(|&i| (i as usize) < d.vertices.len()));
@@ -444,4 +444,23 @@ use std::path::Path;
     assert!(mx(&mk("iiii")) < mx(&mk("mmmm")) && mx(&mk("11x")) == mx(&mk("88x")));   // dígitos fixos, letras proporcionais
     for t in ["Ação áéíóú ãõ çñ ÁÉÍÓÚ ÃÕ Ç gjpqy, f(t)=1+2!?'", " ", ""] { let b = mk(t); assert!(b.indices.iter().all(|&i| (i as usize) < b.vertices.len())); }
     assert!(mk("é").vertices.len() > mk("e").vertices.len() && mk("ç").vertices.len() > mk("c").vertices.len());
+}
+
+#[test] fn lod_malha_simplificada() {
+    // o LOD cobre o mesmo terreno com muito menos geometria, índices válidos e normais coerentes (topo para cima)
+    let (bl, w) = (rc_world::block::vanilla(), rc_world::World::terrain(2, 7));
+    let cp = rc_core::ChunkPos { x: 0, z: 0 };
+    let (full, lo) = (rc_game::mesh::chunk(&w, &bl, cp), rc_game::lod::chunk(&w, &bl, cp));
+    assert!(!lo.indices.is_empty() && lo.vertices.len() * 5 < full.vertices.len(), "lod {} vs full {}", lo.vertices.len(), full.vertices.len());
+    assert!(lo.indices.iter().all(|&i| (i as usize) < lo.vertices.len()) && lo.indices.len() % 3 == 0);
+    let (mut up, mut axis) = (0, 0);
+    for t in lo.indices.chunks(3) {
+        let (a, b, c) = (lo.vertices[t[0] as usize].pos, lo.vertices[t[1] as usize].pos, lo.vertices[t[2] as usize].pos);
+        let (u, v) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
+        let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        if n[1] > 0.0 && n[0] == 0.0 && n[2] == 0.0 { up += 1 }
+        if n.iter().filter(|x| **x != 0.0).count() == 1 { axis += 1 }
+    }
+    assert_eq!(axis, lo.indices.len() / 3);   // toda face é alinhada a um eixo
+    assert!(up >= 16, "faces de topo para cima: {up}");   // 16 células x 2 triângulos = 32 (>= 16 por segurança)
 }
