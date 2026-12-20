@@ -11,7 +11,7 @@ struct St { q: Vec<ChunkPos>, busy: HashSet<ChunkPos>, quit: bool }
 pub struct Gen { st: Arc<(Mutex<St>, Condvar)>, rx: mpsc::Receiver<(ChunkPos, Chunk)>, th: Vec<std::thread::JoinHandle<()>> }
 
 /// Nº de threads de trabalho: todos os núcleos menos o da thread principal (mínimo 2).
-pub fn workers() -> usize { std::thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(1).max(2)) }
+pub fn workers() -> usize { if rc_core::single_cpu() { 1 } else { std::thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(1).max(2)) } }
 
 impl Gen {
     pub fn new(seed: u32, n: usize) -> Self {
@@ -27,7 +27,9 @@ impl Gen {
                     if g.quit { return }
                     let cp = g.q.pop().unwrap(); g.busy.insert(cp); cp
                 };
+                let t0 = std::time::Instant::now();
                 if tx.send((cp, World::gen_chunk(seed, cp))).is_err() { return }
+                rc_core::background_pause(t0);
             } })
         }).collect();
         Self { st, rx, th }

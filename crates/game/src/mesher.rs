@@ -18,8 +18,10 @@ impl Mesher {
             std::thread::spawn(move || { rc_core::background_thread(); loop {
                 let job = jrx.lock().unwrap().recv();   // o lock só segura enquanto espera trabalho
                 let Ok((cp, w, lo)) = job else { break };
+                let t0 = std::time::Instant::now();
                 let b = if lo > 0 { lod::chunk(&w, &bl, cp, lo) } else { mesh::chunk(&w, &bl, cp) };
                 if rtx.send((cp, b, lo)).is_err() { break }
+                rc_core::background_pause(t0);
             } })
         }).collect();
         Self { tx: Some(tx), rx, th }
