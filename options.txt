@@ -3,7 +3,7 @@ vsync:false
 scale:1
 threads:8
 fps:0
-view:16
+view:64
 fov:70
 sens:50
 fullscreen:true
