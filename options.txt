@@ -7,8 +7,8 @@ view:12
 fov:70
 sens:50
 fullscreen:true
-aa:0
-mips:false
+aa:4
+mips:true
 icons3d:true
 auto:true
 lod:false
