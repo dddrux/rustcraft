@@ -30,70 +30,117 @@ fn tone(p: &[u32], v: f32) -> u32 { p[((v.clamp(0.0, 0.999)) * p.len() as f32) a
 /// Nível de tom = manchas grandes + granulado por pixel.
 fn lvl(x: i32, y: i32, s: u32, cell: i32, grain: f32) -> f32 { blot(x, y, s, cell) * (1.0 - grain) + (hh(x, y, s ^ 0x55) & 255) as f32 / 255.0 * grain }
 
-const DIRT: [u32; 5] = [0x4A3322, 0x593D29, 0x6B4A32, 0x7C5A3C, 0x8B6B48];
-const GRASS: [u32; 5] = [0x3F7A25, 0x4C8A2B, 0x5A9E34, 0x68B03F, 0x7BC24D];
+// Estilo vanilla 1.12.2 (desenhos originais): paletas curtas, relevo com luz no alto/esquerda e tudo emenda nas bordas.
+/// Valor pseudoaleatório 0..1 por pixel.
+fn rnd(x: i32, y: i32, s: u32) -> f32 { (hh(x, y, s) & 1023) as f32 / 1023.0 }
+/// Ruído esticado na horizontal: riscos de `len` px, deslocados a cada linha.
+fn streak(x: i32, y: i32, s: u32, len: i32) -> f32 { let o = (hh(0, y, s ^ 7) % 16) as i32; rnd((x + o).rem_euclid(16) / len, y, s) }
+/// Célula de Voronoi (com repetição) que contém o pixel. Sementes numa grade `n`×`n` com desvio.
+fn cell(x: i32, y: i32, n: i32, k: u32) -> i32 {
+    let step = 16 / n;
+    (0..n * n).min_by_key(|&i| {
+        let (cx, cy) = (i % n, i / n);
+        let sx = cx * step + (cy % 2) * step / 2 + (hh(i, 1, k) % step as u32) as i32;
+        let sy = cy * step + (hh(i, 2, k) % step as u32) as i32;
+        let w = |d: i32| d.rem_euclid(16).min((-d).rem_euclid(16));
+        let (dx, dy) = (w(x - sx), w(y - sy));
+        dx * dx + dy * dy
+    }).unwrap()
+}
+/// Relevo da célula: +1 borda iluminada, -1 borda na sombra, 0 miolo.
+fn bevel(x: i32, y: i32, n: i32, k: u32) -> i32 {
+    let c = cell(x, y, n, k);
+    let diff = |dx: i32, dy: i32| cell((x + dx).rem_euclid(16), (y + dy).rem_euclid(16), n, k) != c;
+    if diff(1, 0) || diff(0, 1) { -1 } else if diff(-1, 0) || diff(0, -1) { 1 } else { 0 }
+}
+
+const DIRT: [u32; 5] = [0x593D29, 0x79553A, 0x866043, 0x966C4A, 0xB9855C];
+const GRASS: [u32; 6] = [0x527C32, 0x62933B, 0x6EA342, 0x79B048, 0x86BD51, 0x95CA5E];
+const STONE: [u32; 4] = [0x686868, 0x747474, 0x7F7F7F, 0x8F8F8F];
+const WOOD: [u32; 4] = [0x8F7441, 0x9F844D, 0xAF8F55, 0xBC9862];
 
 fn dirt(x: i32, y: i32) -> u32 {
-    let v = lvl(x, y, 11, 4, 0.45);
-    if hh(x, y, 12) % 23 == 0 { 0xFF9A7A55 } else if hh(x, y, 13) % 19 == 0 { 0xFF3B2819 } else { tone(&DIRT, v) }
+    let r = rnd(x, y, 12);
+    if r < 0.04 { return 0xFF6C6C6C } // pedrinhas cinzas
+    let v = lvl(x, y, 11, 2, 0.75);
+    tone(&DIRT, if r > 0.93 { 0.9 } else if r > 0.82 { 0.05 } else { 0.2 + v * 0.55 })
 }
-fn grass_top(x: i32, y: i32) -> u32 { tone(&GRASS, lvl(x, y, 21, 4, 0.5)) }
+fn grass_top(x: i32, y: i32) -> u32 { tone(&GRASS, (lvl(x, y, 21, 2, 0.8) - 0.5) * 1.35 + 0.5) }
 fn grass_side(x: i32, y: i32) -> u32 {
-    let edge = 3 + (hh(x, 0, 31) % 3) as i32;   // borda irregular da grama: 3 a 5 linhas
-    if y < edge { let g = tone(&GRASS, lvl(x, y, 21, 4, 0.5)); if y == edge - 1 { shade(g, 0.8) } else { g } } else { dirt(x, y) }
+    let drop = |x: i32| { let r = hh(x.rem_euclid(16), 0, 31) % 10; 2 + (r > 2) as i32 + (r > 6) as i32 + 2 * (r > 8) as i32 };
+    if y < drop(x) { if y == drop(x) - 1 { shade(grass_top(x, y), 0.82) } else { grass_top(x, y) } }
+    else if y == drop(x) { shade(dirt(x, y), 0.72) } // sombra da grama sobre a terra
+    else { dirt(x, y) }
 }
-fn stone(x: i32, y: i32) -> u32 {
-    let v = lvl(x, y, 41, 4, 0.4);
-    if hh(x, y, 42) % 29 == 0 { 0xFF5C5C5C } else { tone(&[0x6A6A6A, 0x777777, 0x848484, 0x909090, 0x9C9C9C], v) }
-}
+fn stone(x: i32, y: i32) -> u32 { tone(&STONE, streak(x, y, 41, 4) * 0.7 + blot(x, y, 42, 4) * 0.3) }
 fn bedrock(x: i32, y: i32) -> u32 {
-    let v = lvl(x, y, 51, 2, 0.6);
-    tone(&[0x151515, 0x262626, 0x383838, 0x4B4B4B, 0x606060, 0x777777], v)
+    tone(&[0x222222, 0x333333, 0x555555, 0x636363, 0x979797], streak(x, y, 51, 2) * 0.55 + blot(x, y, 52, 4) * 0.6 - 0.08)
 }
-/// Pedras irregulares: células de Voronoi (com repetição) separadas por argamassa escura.
 fn cobble(x: i32, y: i32) -> u32 {
-    let seeds: [(i32, i32); 10] = std::array::from_fn(|i| ((hh(i as i32, 1, 61) % 16) as i32, (hh(i as i32, 2, 61) % 16) as i32));
-    let d = |s: (i32, i32)| { let (dx, dy) = ((x - s.0).rem_euclid(16).min((s.0 - x).rem_euclid(16)), (y - s.1).rem_euclid(16).min((s.1 - y).rem_euclid(16))); dx * dx + dy * dy };
-    let mut ds: Vec<(i32, usize)> = seeds.iter().enumerate().map(|(i, &s)| (d(s), i)).collect();
-    ds.sort();
-    if ds[1].0 - ds[0].0 < 5 { return 0xFF4A4A4A }
-    let c = ds[0].1 as u32;
-    tone(&[0x6B6B6B, 0x777777, 0x838383, 0x8F8F8F], ((hh(c as i32, 3, 62) & 255) as f32 / 255.0 * 0.7) + (hh(x, y, 63) & 255) as f32 / 255.0 * 0.3)
+    let (b, g) = (bevel(x, y, 3, 61), rnd(x, y, 63));
+    let base = [0x747474, 0x7F7F7F, 0x8B8B8B][(hh(cell(x, y, 3, 61), 3, 62) % 3) as usize];
+    let k = match b { -1 => 0.64, 1 => 1.24, _ => 0.94 + g * 0.14 };
+    shade(base, k)
 }
-/// Tábuas de 4 px de altura com veios horizontais, emendas deslocadas e linha escura entre tábuas.
 fn planks(x: i32, y: i32) -> u32 {
-    let b = y / 4;
-    if y % 4 == 3 { return 0xFF6B5232 }
-    if x == (b * 7 + 3) % 16 { return 0xFF7A5E3A }
-    let v = (hh(b, 0, 71) & 255) as f32 / 255.0 * 0.35 + blot(x * 3, y, 72, 4) * 0.3 + (hh(x / 2, y, 73) & 255) as f32 / 255.0 * 0.35;
-    tone(&[0x8F7347, 0x9C7F4E, 0xA88A55, 0xB4955E], v)
+    let (b, row) = (y / 4, y % 4);
+    if row == 3 { return tone(&[0x5F4A2B, 0x6B5433, 0x7A6039], rnd(x / 3, y, 74)) }
+    let joint = [11, 3, 14, 7][b as usize];
+    if x == joint { return 0xFF6B5433 }
+    if (x == (joint + 2) % 16 || x == (joint + 14) % 16) && row == 1 { return 0xFF4F3E23 } // pregos
+    let v = streak(x, y, 72, 5) * 0.75 + rnd(x, y, 73) * 0.25;
+    tone(&WOOD, if row == 0 { v + 0.18 } else if row == 2 { v - 0.15 } else { v })
 }
-
-fn sand(x: i32, y: i32) -> u32 { tone(&[0xC9B97A, 0xD6C685, 0xDBCB8E, 0xE3D59B, 0xEBDFA9], lvl(x, y, 81, 4, 0.5)) }
-fn gravel(x: i32, y: i32) -> u32 { tone(&[0x5E5A57, 0x6F6B67, 0x807B77, 0x918C87, 0xA39E98], lvl(x, y, 91, 2, 0.7)) }
-fn log_side(x: i32, y: i32) -> u32 { tone(&[0x3B2A14, 0x4A3719, 0x5A4421, 0x6B522A], (hh(x, 0, 101) & 255) as f32 / 255.0 * 0.6 + blot(x * 2, y, 102, 4) * 0.4) }
-/// Topo do tronco: anéis quadrados e casca na borda.
+fn sand(x: i32, y: i32) -> u32 { tone(&[0xD1BA8A, 0xD9CE9F, 0xDBD3A0, 0xE3DBB0, 0xEEE4B9], (lvl(x, y, 81, 2, 0.8) - 0.5) * 1.3 + 0.5) }
+fn gravel(x: i32, y: i32) -> u32 {
+    let c = cell(x, y, 5, 91);
+    let base = [0x8A8482, 0x77706D, 0x9B9492, 0x857268, 0x6E6864][(hh(c, 4, 92) % 5) as usize];
+    shade(base, match bevel(x, y, 5, 91) { -1 => 0.72, 1 => 1.14, _ => 0.93 + rnd(x, y, 93) * 0.14 })
+}
+fn log_side(x: i32, y: i32) -> u32 {
+    // sulcos verticais que serpenteiam a cada trecho de 5-6 px
+    let xx = (x + (hh(x / 4, y * 3 / 16, 101) % 2) as i32).rem_euclid(16);
+    let ridge = [3, 2, 1, 0, 2, 3, 0, 2, 1, 0, 3, 1, 0, 2, 3, 0][xx as usize];
+    let v = ridge as f32 * 0.25 + rnd(x, y / 2, 102) * 0.3 - 0.05;
+    tone(&[0x342816, 0x4C3D26, 0x5F4A2B, 0x695333, 0x7A6140], v)
+}
 fn log_top(x: i32, y: i32) -> u32 {
-    let d = (2 * x - 15).abs().max((2 * y - 15).abs()) / 2;
+    let (ax, ay) = ((2 * x - 15).abs() / 2, (2 * y - 15).abs() / 2);
+    let d = ax.max(ay);
     if d >= 7 { return log_side(x, y) }
-    tone(&[0x8F7347, 0x9C7F4E, 0xA88A55, 0xB4955E], if d % 2 == 0 { 0.2 + (hh(x, y, 103) & 63) as f32 / 255.0 } else { 0.7 + (hh(x, y, 104) & 63) as f32 / 255.0 })
+    let ring = if ax == ay && d > 0 { d - 1 } else { d }; // cantos arredondados
+    let v = rnd(x, y, 103) * 0.24;
+    tone(&WOOD, match ring { 6 => 0.8, 0 => 0.1, r if r % 2 == 0 => 0.05 + v, _ => 0.65 + v })
 }
-fn leaves(x: i32, y: i32) -> u32 { tone(&[0x1F4D12, 0x2B6618, 0x377F1F, 0x449A27, 0x52B02F], lvl(x, y, 111, 2, 0.6)) }
-/// Tijolos 8x4 com argamassa; fileiras alternadas deslocadas.
+fn leaves(x: i32, y: i32) -> u32 {
+    if blot(x, y, 112, 2) * 0.5 + rnd(x, y, 113) * 0.5 < 0.3 { return 0xFF17300C } // vãos entre as folhas
+    let lit = rnd((x + 1) % 16, (y + 1) % 16, 111) - rnd(x, y, 111);
+    tone(&[0x244A12, 0x2F5F17, 0x3A741C, 0x478A23, 0x58A32D], 0.5 + lit * 0.4 + (rnd(x, y, 114) - 0.5) * 0.5)
+}
 fn brick(x: i32, y: i32) -> u32 {
-    let (b, xo) = (y / 4, (x + (y / 4 % 2) * 4) % 16);
-    if y % 4 == 3 || xo % 8 == 7 { return 0xFFB0A89C }
-    tone(&[0x8E3B2E, 0x9C4535, 0xA84F3B, 0xB35A42], (hh(b, xo / 8, 121) & 255) as f32 / 255.0 * 0.7 + (hh(x, y, 122) & 255) as f32 / 255.0 * 0.3)
+    let (row, xo) = (y % 4, (x + (y / 4 % 2) * 4) % 16);
+    if row == 3 || xo % 8 == 7 { return tone(&[0x8A827C, 0x9E948C, 0xB4A99F], rnd(x, y, 123)) }
+    let c = tone(&[0x85402F, 0x964A37, 0xA2533E, 0xB0604A], rnd(x, y, 122) * 0.6 + rnd(xo / 8, y / 4, 121) * 0.4);
+    if row == 0 || xo % 8 == 0 { shade(c, 1.14) } else if row == 2 { shade(c, 0.82) } else { c }
 }
-/// Pedra com manchas de minério (`p` = paleta das manchas, `k` = semente).
-fn ore(x: i32, y: i32, k: u32, p: &[u32]) -> u32 {
-    let n = blot(x, y, k, 4);
-    if n > 0.72 || (n > 0.58 && hh(x, y, k + 1) % 5 == 0) { tone(p, (hh(x, y, k + 2) & 255) as f32 / 255.0) } else { stone(x, y) }
+/// Pepitas de minério: `a` brilho, `b` cor, `c` sombra, `.` pedra.
+const ORE: [&[u8; 16]; 16] = [
+    b"................", b"..........ab....", b"...ab....abbc...", b"..abbc....cc....",
+    b"...bcc..........", b"...........a....", b".......ab.abbc..", b"......abbc.bcc..",
+    b".......ccc......", b"..ab............", b".abbc...........", b"..bcc.....ab....",
+    b".........abbbc..", b".....ab...bccc..", b"....abcc........", b"................"];
+/// Pedra + pepitas (`p` = [brilho, cor, sombra]); `flip` espelha o desenho para cada minério diferir.
+fn ore(x: i32, y: i32, flip: u8, p: [u32; 3]) -> u32 {
+    let m = |x: i32, y: i32| ORE[(if flip & 2 != 0 { 15 - y } else { y }) as usize][(if flip & 1 != 0 { 15 - x } else { x }) as usize];
+    match m(x, y) {
+        b'.' => if x > 0 && y > 0 && m(x - 1, y - 1) != b'.' { shade(stone(x, y), 0.78) } else { stone(x, y) },
+        c => 0xFF00_0000 | p[(c - b'a') as usize],
+    }
 }
-fn coal_ore(x: i32, y: i32) -> u32 { ore(x, y, 131, &[0x101010, 0x1C1C1C, 0x2A2A2A]) }
-fn iron_ore(x: i32, y: i32) -> u32 { ore(x, y, 141, &[0xA97E5F, 0xC49A7C, 0xD8AF93]) }
-fn gold_ore(x: i32, y: i32) -> u32 { ore(x, y, 151, &[0xC9A12B, 0xE6C93A, 0xFCEE4B]) }
-fn diamond_ore(x: i32, y: i32) -> u32 { ore(x, y, 161, &[0x2AA3B0, 0x3CC8D4, 0x5DECF5]) }
+fn coal_ore(x: i32, y: i32) -> u32 { ore(x, y, 0, [0x4A4A4A, 0x2E2E2E, 0x151515]) }
+fn iron_ore(x: i32, y: i32) -> u32 { ore(x, y, 1, [0xE2C0AA, 0xD8AF93, 0xA9795C]) }
+fn gold_ore(x: i32, y: i32) -> u32 { ore(x, y, 2, [0xFFFFB5, 0xFCEE4B, 0xC9961E]) }
+fn diamond_ore(x: i32, y: i32) -> u32 { ore(x, y, 3, [0xD5FFF6, 0x5DECF5, 0x1E97A5]) }
 
 /// Textura base (mip 0) por nome: 256 pixels 0xAARRGGBB.
 pub fn base(name: &str) -> Option<[u32; 256]> {
