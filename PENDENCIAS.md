@@ -1,5 +1,6 @@
 # PENDÊNCIAS (fonte da verdade — atualizar a cada patch; histórico em patches/INDEX.md)
 ## Próximo
+- gfx: DRI_PRIME=1 (Radeon R5 M330/HD 8670M) rende menos que a iGPU: comparar a linha `GPU:` e o FPS com/sem; ver `power_dpm_force_performance_level` e `radeontop` (VIS)
 - build: cross precisa de linkers instalados (mingw-w64, gcc-aarch64-linux-gnu, gcc-arm-linux-gnueabihf, gcc-multilib, Android NDK via ANDROID_NDK_HOME); APK ainda via cargo-apk (VIS)
 - gfx: GL feito p/ Linux (GLX) e Windows (WGL, não compilado no Windows: VIS) com cache de malha na GPU e mipmap por shader; falta EGL/Android, LOD de geometria distante, render de quadro N
 - plataforma: Win32 existe mas nunca foi compilado aqui (VIS no Windows)
@@ -18,7 +19,7 @@
 - game: ícones da hotbar com a textura do bloco (hoje quadrado de cor)
 - gfx: carregar resource pack externo (precisa de inflate/PNG decoder em Rust puro)
 - game/ui: fonte proporcional feita (30); faltam telas Skin, Music & Sounds, Language, Chat, Resource Packs, Accessibility, Advancements, Statistics, Open to LAN (slots vazios no layout)
-- save (33) feito: falta salvar inventário/hotbar, seed por mundo, vários mundos, formato Anvil, gravar fora da thread principal; Android: `world.rcw` usa o diretório atual, que pode não ser gravável (VIS)
+- save (33) feito: falta salvar inventário/hotbar, seed por mundo, vários mundos, gravar fora da thread principal; Android: `world/` usa o diretório atual, que pode não ser gravável (VIS)
 ## Fila (INDEX)
 - 05 luz · 06 geração · 07 save Anvil · 08 mobs · 11 mods WASM · 12 rede (protocolo 340)
 ## Física (vanilla 1.12.2) — falta

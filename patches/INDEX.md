@@ -35,3 +35,4 @@
 
 | 32 | gfx | cache de malhas no Vulkan: chunks (`Batch::id`) sobem 1 vez em blocos de 32 MB com alocador de faixas livres e liberação adiada por quadros em voo; `resident`/`forget` implementados; exemplo `vkmesh` (lavapipe: quadro 1 == quadro 4, 49 malhas) | aplicado (mipmap Vulkan pendente) |
 | 33 | world/game/tools | save dos chunks editados + posição do jogador (`world.rcw`, RLE, gravação atômica, a cada 30 s e ao sair; save ilegível vira `.bak`); `scripts/mkepe.py` reescrito em Rust (`tools/mkepe`), o que corrige o teste `rust_only` | aplicado (testado; jogo real: VIS) |
+| 34 | gfx/game | identificação da GPU: `Backend::info()` (GL = renderer \| versão), log `GPU: ...` na criação, aviso se for renderização por software (llvmpipe), linha `GPU:` no F3; teste `gfx_gpu_info` | aplicado (testado; DRI_PRIME na GPU real: VIS) |

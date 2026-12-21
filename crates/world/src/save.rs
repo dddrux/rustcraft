@@ -1,80 +1,176 @@
-//! Save dos chunks editados (formato próprio, não é Anvil): `RCW1`, seed, jogador, chunks com seções em RLE.
+//! Save no formato Anvil do Minecraft Java 1.12.2 (DataVersion 1343): `<mundo>/level.dat` (NBT + gzip) e
+//! `<mundo>/region/r.X.Z.mca` (32x32 chunks, setores de 4 KiB, NBT + zlib). Abre no Minecraft 1.12.2 e em editores Anvil.
+//! Blocos são traduzidos entre os ids internos e os ids vanilla (`VANILLA`); ids desconhecidos viram ar ao carregar.
+use crate::flate::{gzip_compress, gzip_decompress, zlib_compress, zlib_decompress};
+use crate::nbt::{compound, Tag};
 use crate::{Chunk, World};
 use rc_core::ChunkPos;
-use std::{io, path::Path};
+use std::{collections::HashMap, io, path::Path};
+
+const DATA_VERSION: i32 = 1343;
+const MAX_CHUNK: usize = 16 << 20;
 
 /// Posição do jogador gravada junto do mundo.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct SavedPlayer { pub pos: [f32; 3], pub yaw: f32, pub pitch: f32, pub flying: bool }
 
-fn bad(m: &str) -> io::Error { io::Error::new(io::ErrorKind::InvalidData, m) }
-fn take<'a>(b: &mut &'a [u8], n: usize) -> io::Result<&'a [u8]> {
-    if b.len() < n { return Err(bad("arquivo truncado")) }
-    let (a, r) = b.split_at(n); *b = r; Ok(a)
+/// id interno -> (id vanilla, data), na ordem de `block::vanilla()`.
+const VANILLA: [(u8, u8); 16] = [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0), (7, 0), (12, 0), (13, 0), (17, 0), (18, 0), (45, 0), (16, 0), (15, 0), (14, 0), (56, 0)];
+fn from_vanilla(id: u16) -> u16 { VANILLA.iter().position(|v| v.0 as u16 == id).unwrap_or(0) as u16 }   // variantes (data) viram o bloco base
+
+fn bad(m: &str) -> io::Error { io::Error::new(io::ErrorKind::InvalidData, m.to_string()) }
+
+// ---------- chunk <-> NBT ----------
+fn nibbles(v: impl Fn(usize) -> u8) -> Vec<u8> { (0..2048).map(|i| v(2 * i) & 15 | (v(2 * i + 1) & 15) << 4).collect() }
+
+fn chunk_bytes(c: &Chunk, k: ChunkPos, seed: u32, now: i64) -> Vec<u8> {
+    let mut secs = vec![];
+    let mut heights = vec![0i32; 256];
+    for (y, s) in c.sections.iter().enumerate() {
+        let Some(s) = s else { continue };
+        if s.iter().all(|&b| b == 0) { continue }
+        for (i, &b) in s.iter().enumerate() { if b != 0 { let h = &mut heights[i & 255]; *h = (*h).max((y * 16 + (i >> 8)) as i32 + 1) } }
+        secs.push(compound([("Y", Tag::Byte(y as i8)),
+            ("Blocks", Tag::Bytes(s.iter().map(|&b| VANILLA.get(b as usize).map_or(0, |v| v.0)).collect())),
+            ("Data", Tag::Bytes(nibbles(|i| VANILLA.get(s[i] as usize).map_or(0, |v| v.1)))),
+            ("BlockLight", Tag::Bytes(vec![0; 2048])), ("SkyLight", Tag::Bytes(vec![0xFF; 2048]))]));
+    }
+    let biomes = (0..256).map(|i| match World::biome(seed, k.x * 16 + (i & 15), k.z * 16 + (i >> 4)) {
+        crate::Biome::Plains => 1, crate::Biome::Desert => 2, crate::Biome::Mountains => 3, crate::Biome::Forest => 4 }).collect();
+    let level = compound([("xPos", Tag::Int(k.x)), ("zPos", Tag::Int(k.z)), ("LastUpdate", Tag::Long(0)), ("LightPopulated", Tag::Byte(0)),
+        ("TerrainPopulated", Tag::Byte(1)), ("V", Tag::Byte(1)), ("InhabitedTime", Tag::Long(0)), ("Biomes", Tag::Bytes(biomes)),
+        ("HeightMap", Tag::Ints(heights)), ("Sections", Tag::List(10, secs)), ("Entities", Tag::List(10, vec![])), ("TileEntities", Tag::List(10, vec![]))]);
+    let _ = now;
+    let mut p = vec![2u8];   // 2 = zlib
+    p.extend(zlib_compress(&compound([("DataVersion", Tag::Int(DATA_VERSION)), ("Level", level)]).to_bytes("")));
+    p
 }
-fn u16_(b: &mut &[u8]) -> io::Result<u16> { Ok(u16::from_le_bytes(take(b, 2)?.try_into().unwrap())) }
-fn u32_(b: &mut &[u8]) -> io::Result<u32> { Ok(u32::from_le_bytes(take(b, 4)?.try_into().unwrap())) }
-fn f32_(b: &mut &[u8]) -> io::Result<f32> { let v = f32::from_bits(u32_(b)?); if v.is_finite() { Ok(v) } else { Err(bad("número inválido")) } }
+
+fn decode_chunk(payload: &[u8]) -> io::Result<(Option<(i32, i32)>, Chunk)> {
+    let (&kind, data) = payload.split_first().ok_or_else(|| bad("chunk vazio"))?;
+    let raw = match kind { 1 => gzip_decompress(data, MAX_CHUNK)?, 2 => zlib_decompress(data, MAX_CHUNK)?, _ => return Err(bad("compressão de chunk desconhecida")) };
+    let (_, root) = Tag::from_bytes(&raw)?;
+    let lv = root.get("Level").ok_or_else(|| bad("chunk sem Level"))?;
+    let pos = lv.get("xPos").and_then(Tag::int).zip(lv.get("zPos").and_then(Tag::int)).map(|(x, z)| (x as i32, z as i32));
+    let mut c = Chunk::default();
+    for s in lv.get("Sections").map_or(&[][..], Tag::list) {
+        let y = s.get("Y").and_then(Tag::int).ok_or_else(|| bad("seção sem Y"))?;
+        if !(0..16).contains(&y) { continue }
+        let blocks = s.get("Blocks").and_then(Tag::bytes).filter(|b| b.len() == 4096).ok_or_else(|| bad("Blocks inválido"))?;
+        let add = s.get("Add").and_then(Tag::bytes).filter(|b| b.len() == 2048);
+        let mut sec = Box::new([0u16; 4096]);
+        for i in 0..4096 {
+            let hi = add.map_or(0, |a| (a[i / 2] >> (4 * (i & 1)) & 15) as u16);
+            sec[i] = from_vanilla(blocks[i] as u16 | hi << 8);
+        }
+        if sec.iter().any(|&b| b != 0) { c.sections[y as usize] = Some(sec) }
+    }
+    Ok((pos, c))
+}
+
+// ---------- arquivo de região (.mca) ----------
+/// 1024 entradas (tipo de compressão + dados). Arquivo inconsistente é erro, para nunca regravar por cima e perder chunks.
+fn read_region(path: &Path) -> io::Result<Vec<Option<Vec<u8>>>> {
+    let mut slots = vec![None; 1024];
+    let f = match std::fs::read(path) { Ok(f) => f, Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(slots), Err(e) => return Err(e) };
+    if f.len() < 8192 { return Err(bad("região truncada")) }
+    for (i, slot) in slots.iter_mut().enumerate() {
+        let loc = u32::from_be_bytes(f[i * 4..i * 4 + 4].try_into().unwrap());
+        if loc == 0 { continue }
+        let st = (loc >> 8) as usize * 4096;
+        let n = u32::from_be_bytes(f.get(st..st + 4).ok_or_else(|| bad("região truncada"))?.try_into().unwrap()) as usize;
+        if n == 0 || n > (loc as usize & 255) * 4096 { return Err(bad("entrada de região inválida")) }
+        *slot = Some(f.get(st + 4..st + 4 + n).ok_or_else(|| bad("região truncada"))?.to_vec());
+    }
+    Ok(slots)
+}
+fn write_region(path: &Path, slots: &[Option<Vec<u8>>], ts: u32) -> io::Result<()> {
+    let mut o = vec![0u8; 8192];
+    for (i, s) in slots.iter().enumerate() {
+        let Some(p) = s else { continue };
+        let sectors = (4 + p.len()).div_ceil(4096);
+        let loc = (((o.len() / 4096) as u32) << 8 | sectors as u32).to_be_bytes();
+        o[i * 4..i * 4 + 4].copy_from_slice(&loc);
+        o[4096 + i * 4..4096 + i * 4 + 4].copy_from_slice(&ts.to_be_bytes());
+        o.extend((p.len() as u32).to_be_bytes()); o.extend(p);
+        o.resize((o.len() + 4095) / 4096 * 4096, 0);
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, o)?;
+    std::fs::rename(&tmp, path)
+}
 
 impl World {
-    /// Grava os chunks editados em `path` (via arquivo temporário + rename: queda no meio não corrompe).
-    pub fn save(&mut self, path: &Path, seed: u32, p: &SavedPlayer) -> io::Result<()> {
-        let mut o = b"RCW1".to_vec();
-        o.extend(seed.to_le_bytes());
-        for v in [p.pos[0], p.pos[1], p.pos[2], p.yaw, p.pitch] { o.extend(v.to_le_bytes()) }
-        o.push(p.flying as u8);
-        let list: Vec<(ChunkPos, &Chunk)> = self.edited_chunks().collect();
-        o.extend((list.len() as u32).to_le_bytes());
-        for (k, c) in list { o.extend(k.x.to_le_bytes()); o.extend(k.z.to_le_bytes()); c.encode(&mut o) }
-        let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, o)?;
-        std::fs::rename(&tmp, path)?;
+    /// Grava o mundo em `dir` (pasta de save 1.12.2). Escreve só chunks novos ou editados desde o último save;
+    /// os demais ficam como estão nas regiões. Arquivos via temporário + rename: queda no meio não corrompe.
+    pub fn save(&mut self, dir: &Path, seed: u32, p: &SavedPlayer) -> io::Result<()> {
+        let reg = dir.join("region");
+        std::fs::create_dir_all(&reg)?;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+        let mut by: HashMap<(i32, i32), Vec<(ChunkPos, &Chunk)>> = HashMap::new();
+        for (k, c) in self.all_chunks() { by.entry((k.x >> 5, k.z >> 5)).or_default().push((k, c)) }
+        for ((rx, rz), list) in by {
+            let path = reg.join(format!("r.{rx}.{rz}.mca"));
+            let mut slots = read_region(&path)?;
+            let mut changed = false;
+            for (k, c) in list {
+                let i = (k.x & 31) as usize + (k.z & 31) as usize * 32;
+                if slots[i].is_none() || self.saveq.contains(&k) { slots[i] = Some(chunk_bytes(c, k, seed, now)); changed = true }
+            }
+            if changed { write_region(&path, &slots, (now / 1000) as u32)? }
+        }
+        let [x, y, z] = p.pos.map(|v| v as f64);
+        let player = compound([("Dimension", Tag::Int(0)), ("Pos", Tag::List(6, vec![Tag::Double(x), Tag::Double(y), Tag::Double(z)])),
+            ("Rotation", Tag::List(5, vec![Tag::Float(p.yaw.to_degrees()), Tag::Float(p.pitch.to_degrees())])),
+            ("Motion", Tag::List(6, vec![Tag::Double(0.0); 3])), ("OnGround", Tag::Byte(0)), ("Health", Tag::Float(20.0)), ("foodLevel", Tag::Int(20)),
+            ("Inventory", Tag::List(10, vec![])), ("playerGameType", Tag::Int(0)),
+            ("abilities", compound([("flying", Tag::Byte(p.flying as i8)), ("mayfly", Tag::Byte(1)), ("invulnerable", Tag::Byte(0)),
+                ("instabuild", Tag::Byte(0)), ("mayBuild", Tag::Byte(1)), ("flySpeed", Tag::Float(0.05)), ("walkSpeed", Tag::Float(0.1))]))]);
+        let data = compound([("version", Tag::Int(19133)), ("initialized", Tag::Byte(1)), ("DataVersion", Tag::Int(DATA_VERSION)),
+            ("LevelName", Tag::Str("Rustcraft".into())), ("generatorName", Tag::Str("default".into())), ("generatorVersion", Tag::Int(1)),
+            ("generatorOptions", Tag::Str(String::new())), ("RandomSeed", Tag::Long(seed as i64)), ("MapFeatures", Tag::Byte(1)),
+            ("GameType", Tag::Int(0)), ("hardcore", Tag::Byte(0)), ("allowCommands", Tag::Byte(0)), ("Difficulty", Tag::Byte(2)),
+            ("SpawnX", Tag::Int(x.floor() as i32)), ("SpawnY", Tag::Int(y.floor() as i32)), ("SpawnZ", Tag::Int(z.floor() as i32)),
+            ("Time", Tag::Long(0)), ("DayTime", Tag::Long(0)), ("LastPlayed", Tag::Long(now)), ("SizeOnDisk", Tag::Long(0)),
+            ("raining", Tag::Byte(0)), ("rainTime", Tag::Int(0)), ("thundering", Tag::Byte(0)), ("thunderTime", Tag::Int(0)), ("clearWeatherTime", Tag::Int(0)),
+            ("GameRules", compound([])), ("Player", player),
+            ("Version", compound([("Id", Tag::Int(DATA_VERSION)), ("Name", Tag::Str("1.12.2".into())), ("Snapshot", Tag::Byte(0))]))]);
+        let tmp = dir.join("level.tmp");
+        std::fs::write(&tmp, gzip_compress(&compound([("Data", data)]).to_bytes("")))?;
+        std::fs::rename(&tmp, dir.join("level.dat"))?;
+        self.saveq.clear();
         self.unsaved = false;
         Ok(())
     }
-    /// Carrega um save por cima do mundo. Em erro (corrompido, outra seed) o mundo não muda.
-    pub fn load(&mut self, path: &Path, seed: u32) -> io::Result<SavedPlayer> {
-        let data = std::fs::read(path)?;
-        let b = &mut &data[..];
-        if take(b, 4)? != b"RCW1" { return Err(bad("formato desconhecido")) }
-        if u32_(b)? != seed { return Err(bad("save de outra seed")) }
-        let p = SavedPlayer { pos: [f32_(b)?, f32_(b)?, f32_(b)?], yaw: f32_(b)?, pitch: f32_(b)?, flying: take(b, 1)?[0] != 0 };
+
+    /// Carrega o save de `dir` por cima do mundo. Em erro (corrompido, outra seed) o mundo não muda.
+    /// `NotFound` = não há level.dat (mundo novo).
+    pub fn load(&mut self, dir: &Path, seed: u32) -> io::Result<SavedPlayer> {
+        let raw = gzip_decompress(&std::fs::read(dir.join("level.dat"))?, 1 << 24)?;
+        let (_, root) = Tag::from_bytes(&raw)?;
+        let d = root.get("Data").ok_or_else(|| bad("level.dat sem Data"))?;
+        if d.get("RandomSeed").and_then(Tag::int) != Some(seed as i64) { return Err(bad("save de outra seed")) }
+        let pl = d.get("Player");
+        let pos = pl.and_then(|p| p.get("Pos")).map_or(&[][..], Tag::list);
+        let rot = pl.and_then(|p| p.get("Rotation")).map_or(&[][..], Tag::list);
+        let f = |l: &[Tag], i: usize| l.get(i).and_then(Tag::num).filter(|v| v.is_finite()).ok_or_else(|| bad("jogador inválido"));
+        let sp = SavedPlayer { pos: [f(pos, 0)? as f32, f(pos, 1)? as f32, f(pos, 2)? as f32], yaw: (f(rot, 0)? as f32).to_radians(), pitch: (f(rot, 1)? as f32).to_radians(),
+            flying: pl.and_then(|p| p.get("abilities")).and_then(|a| a.get("flying")).and_then(Tag::int) == Some(1) };
         let mut chunks = vec![];
-        for _ in 0..u32_(b)? {
-            let k = ChunkPos { x: u32_(b)? as i32, z: u32_(b)? as i32 };
-            chunks.push((k, Chunk::decode(b).ok_or_else(|| bad("chunk inválido"))?));
+        if let Ok(rd) = std::fs::read_dir(dir.join("region")) {
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                let mut it = name.strip_prefix("r.").and_then(|n| n.strip_suffix(".mca")).into_iter().flat_map(|n| n.split('.'));
+                let (Some(Ok(rx)), Some(Ok(rz))) = (it.next().map(str::parse::<i32>), it.next().map(str::parse::<i32>)) else { continue };
+                for (i, s) in read_region(&e.path())?.into_iter().enumerate() {
+                    let Some(s) = s else { continue };
+                    let (pos, c) = decode_chunk(&s)?;
+                    let (cx, cz) = pos.unwrap_or((rx * 32 + (i & 31) as i32, rz * 32 + (i >> 5) as i32));
+                    chunks.push((ChunkPos { x: cx, z: cz }, c));
+                }
+            }
         }
         for (k, c) in chunks { self.restore_chunk(k, c) }
-        Ok(p)
-    }
-}
-
-impl Chunk {
-    /// Máscara de seções + pares (quantidade, id) por seção.
-    fn encode(&self, o: &mut Vec<u8>) {
-        let mask = self.sections.iter().enumerate().fold(0u16, |m, (i, s)| m | (s.is_some() as u16) << i);
-        o.extend(mask.to_le_bytes());
-        for s in self.sections.iter().flatten() {
-            let mut i = 0;
-            while i < s.len() {
-                let n = s[i..].iter().take_while(|&&v| v == s[i]).count();
-                o.extend((n as u16).to_le_bytes()); o.extend(s[i].to_le_bytes()); i += n;
-            }
-        }
-    }
-    fn decode(b: &mut &[u8]) -> Option<Chunk> {
-        let mask = u16_(b).ok()?;
-        let mut c = Chunk::default();
-        for (y, slot) in c.sections.iter_mut().enumerate() {
-            if mask & (1 << y) == 0 { continue }
-            let (mut s, mut i) = (Box::new([0u16; 4096]), 0);
-            while i < 4096 {
-                let (n, id) = (u16_(b).ok()? as usize, u16_(b).ok()?);
-                if n == 0 || i + n > 4096 { return None }
-                s[i..i + n].fill(id); i += n;
-            }
-            *slot = Some(s);
-        }
-        Some(c)
+        Ok(sp)
     }
 }

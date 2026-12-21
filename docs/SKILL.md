@@ -33,14 +33,14 @@ GL (`gl.rs`, padrão Linux/Windows) e Soft (`soft.rs`, portátil e referência) 
 | mundo, geração (`biome`,`height`,`column`,`tree`,`ore`,`cave`), streaming, raycast | `world/src/world.rs` |
 | loop, ticks, câmera, culling | `game/src/lib.rs` |
 | jogador, física, hotbar | `game/src/player.rs` |
-| save do mundo | `world/src/save.rs`, `Game::open_save`/`save` |
+| save do mundo | `world/src/save.rs` (+`nbt.rs`, `flate.rs`), `Game::open_save`/`save` |
 | empacotador `.epe` | `tools/mkepe` |
 | mods / mobs / som | `modapi` / `entity` / `audio` |
 
 ## 6. Fatos
 - 20 TPS fixo, render livre, câmera interpolada. Constantes vanilla 1.12.2 (andar 4.317, correr 5.612, pulo 1.25, degrau 0.6).
 - Terreno infinito: `gen_chunk(seed,pos)` é puro (sem vizinhos); `tick` gera 2 chunks/tick no raio `vr` e descarrega além de `vr+2`, exceto chunks editados.
-- Save (`world/src/save.rs`, `RCW1` próprio): chunks editados + jogador. Só o cliente liga (`Game::open_save`); testes e exemplos não gravam. Guarda ids numéricos: mudar a ordem de registro de blocos/mods quebra saves antigos.
+- Save (`world/src/save.rs`): formato Anvil 1.12.2 (DataVersion 1343) em pasta; grava chunks novos/editados + jogador; ids internos↔vanilla na tabela `VANILLA`. Só o cliente liga (`Game::open_save`); testes e exemplos não gravam. A tabela `VANILLA` segue a ordem de registro: novos blocos entram no fim e ganham seu id vanilla lá.
 - `Vertex{pos,uv,rgba,tile}` 24 B: `tile`≠0 = atlas (`atlas::tile(nome,nível)`), uv 1/16 texel (256 = 1 bloco). `rgba`=0xRRGGBBAA. Atlas pré-sombreado em 4 níveis.
 - Pipelines: Opaque/Cutout/Hand = z-test+write+cull trás (CCW=frente); Translucent = sem z-write, sem textura; Ui = pixels (y p/ baixo). Matrizes em linhas; GL sobe com `gl::colmajor`. Vulkan: y invertido, z 0..1.
 - Inventário (`game/src/inv.rs`): E abre; `Hotbar.inv` é a verdade, `Hotbar.slots` só espelho (`sync()`); receitas = tabela `RECIPES`.

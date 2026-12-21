@@ -30,6 +30,8 @@ pub struct DrawList { pub view_proj: [[f32; 4]; 4], pub hand_proj: [[f32; 4]; 4]
 
 pub trait Backend {
     fn name(&self) -> &'static str;
+    /// Texto da GPU em uso (GL: renderer | versão). Outros backends: o nome.
+    fn info(&self) -> String { self.name().to_string() }
     fn resize(&mut self, w: u32, h: u32);
     /// Envia a lista; retorna nº de triângulos desenhados (útil p/ métricas e testes).
     fn render(&mut self, list: &DrawList) -> usize;
@@ -43,12 +45,22 @@ pub trait Backend {
     fn framebuffer(&self) -> Option<(u32, u32, &[u32])> { None }
 }
 
+/// true = o renderizador GL é por software na CPU (llvmpipe/softpipe/swrast): o driver da GPU não carregou (ou `DRI_PRIME` apontou p/ uma GPU sem driver).
+pub fn is_software(renderer: &str) -> bool { let r = renderer.to_ascii_lowercase(); ["llvmpipe", "softpipe", "swrast", "software", "lavapipe"].iter().any(|k| r.contains(k)) }
+/// Texto curto e só ASCII (a fonte do F3 não tem todos os símbolos), com no máximo `n` caracteres.
+pub fn short(s: &str, n: usize) -> String { s.chars().map(|c| if c.is_ascii_alphanumeric() || " .-/:|+,_".contains(c) { c } else { ' ' }).take(n).collect() }
+
 /// Escolhe backend em runtime: GL (se o `Platform` entregou contexto e a opção Graphics não é Software) > Soft (portátil, sempre disponível).
 /// `RC_GFX=soft|gl` força. GL que falhar ao iniciar cai no Soft com aviso.
 pub fn create(w: u32, h: u32, gl: Option<&dyn Fn(&str) -> *const std::ffi::c_void>) -> Box<dyn Backend> {
     #[cfg(feature = "gl")]
     if let (Some(l), true) = (gl, rc_core::settings::get().gfx != rc_core::settings::Gfx::Soft) {
-        match gl::Gl::new(w, h, l) { Ok(g) => return Box::new(g), Err(e) => eprintln!("GL indisponível ({e}); usando soft") }
+        match gl::Gl::new(w, h, l) { Ok(g) => {
+            let i = g.info();   // sempre mostra qual GPU o driver entregou (confira com DRI_PRIME=0/1)
+            eprintln!("GPU: {i}");
+            if is_software(&i) { eprintln!("AVISO: renderização por software (CPU); o driver da GPU não foi carregado. Rode `glxinfo -B` com a mesma variável DRI_PRIME.") }
+            return Box::new(g) }
+            Err(e) => eprintln!("GL indisponível ({e}); usando soft") }
     }
     let _ = gl;
     Box::new(soft::Soft::new(w, h))

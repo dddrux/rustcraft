@@ -115,6 +115,7 @@ impl Gl {
 
 impl Backend for Gl {
     fn name(&self) -> &'static str { "gl" }
+    fn info(&self) -> String { self.info.clone() }
     fn native_present(&self) -> bool { true }
     fn resident(&self, id: u64) -> bool { id != 0 && self.cache.contains_key(&id) }
     fn forget(&mut self, ids: &[u64]) { for id in ids { if let Some((v, i, ..)) = self.cache.remove(id) { unsafe { (self.f.del_buffers)(1, &v); (self.f.del_buffers)(1, &i) } } } }

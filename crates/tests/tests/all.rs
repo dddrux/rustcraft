@@ -317,6 +317,12 @@ use std::path::Path;
 }
 
 /// gfx/gl: layout de `Vertex` = offsets dos atributos GL; matriz sobe em ordem de coluna; GLSL gerado em Rust p/ desktop (1.20) e ES (1.00).
+#[test] fn gfx_gpu_info() {
+    assert!(rc_gfx::is_software("llvmpipe (LLVM 15.0.7, 256 bits) | 4.5 (Compatibility Profile) Mesa 23.2"));
+    assert!(!rc_gfx::is_software("AMD OLAND (LLVM 15.0.7, DRM 2.50.0) | 4.5 (Compatibility Profile) Mesa 23.2"));
+    assert_eq!(rc_gfx::short("AMD MARS (LLVM 15, DRM 2.50) | 4.5", 40), "AMD MARS  LLVM 15, DRM 2.50  | 4.5");   // () viram espaço
+    assert_eq!(rc_gfx::short("abcdef", 3), "abc");
+}
 #[test] fn gfx_gl_layout() {
     use rc_gfx::{gl, Vertex};
     let (v, o) = (Vertex::default(), |p: usize, b: usize| p - b);
@@ -469,7 +475,7 @@ use std::path::Path;
 /// save: ida e volta dos chunks editados + jogador; seed errada ou arquivo cortado não mexem no mundo.
 #[test] fn world_save() {
     use rc_world::{block::*, SavedPlayer, World};
-    let f = std::env::temp_dir().join(format!("rc-save-{}.rcw", std::process::id()));
+    let f = std::env::temp_dir().join(format!("rc-save-{}", std::process::id()));
     let (a, b) = (BlockPos::new(-17, 70, 33), BlockPos::new(3, 0, 3));
     let mut w = World::default(); w.set(a, DIRT); w.set(b, GRASS);
     let p = SavedPlayer { pos: [1.5, 70.0, -3.5], yaw: 1.0, pitch: -0.5, flying: true };
@@ -478,19 +484,23 @@ use std::path::Path;
     assert!(r.load(&f, 8).is_err()); assert_eq!(r.get(a), AIR);
     assert_eq!(r.load(&f, 7).unwrap(), p); assert_eq!((r.get(a), r.get(b)), (DIRT, GRASS));
     r.drop_far(rc_core::ChunkPos { x: 100, z: 100 }, 1); assert_eq!(r.get(a), DIRT);
-    let d = std::fs::read(&f).unwrap(); std::fs::write(&f, &d[..d.len() - 3]).unwrap();
+    // formato Anvil 1.12.2: level.dat + region/r.X.Z.mca com cabeçalho de 8 KiB e setores de 4 KiB
+    let m = std::fs::read(f.join("region/r.-1.0.mca")).unwrap(); assert!(m.len() % 4096 == 0 && m.len() > 8192);
+    let m = std::fs::read(f.join("region/r.0.0.mca")).unwrap(); assert!(m.len() % 4096 == 0);
+    let d = std::fs::read(f.join("level.dat")).unwrap(); assert_eq!(d[..2], [0x1f, 0x8b]);
+    std::fs::write(f.join("level.dat"), &d[..d.len() - 3]).unwrap();
     let mut c = World::default(); assert!(c.load(&f, 7).is_err()); assert_eq!(c.get(a), AIR);
-    let _ = std::fs::remove_file(&f);
+    let _ = std::fs::remove_dir_all(&f);
 }
 
 /// o jogo grava ao sair e volta na mesma posição.
 #[test] fn game_save() {
-    let f = std::env::temp_dir().join(format!("rc-game-{}.rcw", std::process::id()));
+    let f = std::env::temp_dir().join(format!("rc-game-{}", std::process::id()));
     let mut g = rc_game::Game::new(&[]);
     g.open_save(f.clone()); g.player.pos = [200.5, 120.0, -90.5]; g.player.flying = true; g.save();
     let mut h = rc_game::Game::new(&[]);
     h.open_save(f.clone());
     assert_eq!((h.player.pos, h.player.flying), ([200.5, 120.0, -90.5], true));
     assert!(h.world.get(rc_core::BlockPos::new(200, 0, -91)) != 0, "chão carregado no destino");
-    let _ = std::fs::remove_file(&f);
+    let _ = std::fs::remove_dir_all(&f);
 }
