@@ -42,3 +42,4 @@
 | 38 | gfx | correção do 37: cascalho e pedregulho saíam com alfa 0 (buracos); teste: só folhas têm vão | aplicado (testes headless; jogo real: VIS) |
 | 39 | platform | glFinish após glXSwapBuffers: sem fila de quadros no driver (menos atraso de entrada) | aplicado (testes headless; jogo real: VIS) |
 | 40 | game | malha espera os 4 vizinhos: menos remalhagem durante a geração | aplicado (testes headless; ganho no jogo: VIS) |
+| 41 | gfx/game | tronco: casca e anéis novos; skin pintada pixel a pixel (rosto, gola, cinto, sapatos), também no braço | aplicado (testes headless; visual: VIS) |

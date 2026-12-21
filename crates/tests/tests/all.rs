@@ -243,7 +243,7 @@ use std::path::Path;
         assert!(b.vertices.iter().all(|v| v.pos.iter().all(|c| c.is_finite())), "{nome}: NaN");
         assert_eq!(b.pipeline == Pipeline::Hand, nome == "braço" || nome == "bloco", "{nome}");
     }
-    assert!(model::player(&p, &a, false).indices.len() / 3 < 300);
+    assert!(model::player(&p, &a, false).indices.len() / 3 < 1500);
 }
 
 /// gfx: lote Hand sempre à frente do mundo, mesmo colado numa parede (profundidade espremida), e some atrás do plano near.

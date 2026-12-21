@@ -41,10 +41,61 @@ pub fn cuboid(b: &mut Batch, min: V3, max: V3, tf: &dyn Fn(V3) -> V3, face: &dyn
     } }
 }
 
-const SKIN: u32 = 0xC69470FF; const HAIR: u32 = 0x3B2A1AFF; const SHIRT: u32 = 0x1FA3A3FF; const PANTS: u32 = 0x3C4399FF; const SHOE: u32 = 0x6B6B6BFF;
-/// Rosto 8×8 (H cabelo, S pele, W branco do olho, E íris, N nariz, B barba, M boca).
-const FACE: [&str; 8] = ["HHHHHHHH", "HHHHHHHH", "HSSSSSSH", "SWESSEWS", "SSSNNSSS", "SSBBBBSS", "SSBMMBSS", "SSSSSSSS"];
-fn face_col(c: u8) -> u32 { match c { b'H' => HAIR, b'W' => 0xFFFFFFFF, b'E' => 0x4B3C8CFF, b'N' => 0xB07F5FFF, b'B' => 0x6B4630FF, b'M' => 0x8E5B45FF, _ => SKIN } }
+const SKIN: u32 = 0xC99672FF; const SKIN2: u32 = 0xB58160FF; const HAIR: u32 = 0x3B2715FF; const HAIR2: u32 = 0x513820FF;
+const SHIRT: u32 = 0x18A8A8FF; const SHIRT2: u32 = 0x118787FF; const PANTS: u32 = 0x3D47A6FF; const PANTS2: u32 = 0x303880FF;
+const SHOE: u32 = 0x6E6E74FF; const SOLE: u32 = 0x3A3A40FF; const BELT: u32 = 0x4A3420FF;
+/// Rosto 8×8 (H/h cabelo, S/s pele, W olho, E íris, B barba, M boca).
+const FACE: [&str; 8] = ["HHhHHHhH", "HhHHhHHH", "HhSSSShH", "ShhSShhS", "SWESSEWS", "SSSssSSS", "SSBMMBSS", "SsBBBBsS"];
+fn face_col(c: u8) -> u32 { match c { b'H' => HAIR, b'h' => HAIR2, b'W' => 0xFFFFFFFF, b'E' => 0x3F55A8FF, b's' => SKIN2, b'B' => 0x6B432BFF, b'M' => 0x9A584AFF, _ => SKIN } }
+fn hair(p: V3) -> u32 { if (p[0].floor() as i32 * 3 + p[1].floor() as i32 + p[2].floor() as i32 * 5).rem_euclid(5) < 2 { HAIR2 } else { HAIR } }
+
+/// Cabeça (y -8..0, frente = face 4).
+fn head_px(i: usize, p: V3) -> u32 {
+    let row = (p[1] + 8.0) as usize;
+    match i {
+        4 => face_col(FACE[row.min(7)].as_bytes()[((p[0] + 4.0) as usize).min(7)]),
+        2 | 5 => if i == 5 && row == 7 { SKIN2 } else { hair(p) },
+        3 => SKIN2,
+        _ if row < 3 || (row < 6 && p[2] > 0.0) => hair(p),
+        _ if row == 4 && p[2] > -1.0 && p[2] < 0.0 => SKIN2,   // orelha
+        _ => SKIN,
+    }
+}
+fn torso_px(i: usize, p: V3) -> u32 {
+    let (x, y) = (p[0].abs(), p[1]);
+    if i == 4 && y < 2.0 && x < 2.0 - y.floor() { SKIN }   // gola em V
+    else if y > 11.0 { BELT } else if y > 10.0 || x > 3.0 || (i == 4 && y < 3.0 && x < 3.0 - y.floor()) { SHIRT2 } else { SHIRT }
+}
+/// Braço: `y` de 0 (ombro) a 12 (mão).
+pub(crate) fn arm_px(y: f32) -> u32 { if y < 3.0 { SHIRT } else if y < 4.0 { SHIRT2 } else if y > 11.0 { SKIN2 } else { SKIN } }
+fn leg_px(i: usize, p: V3) -> u32 {
+    let y = p[1];
+    if y > 11.0 { SOLE } else if y > 9.0 { SHOE } else if i < 2 || (y > 6.0 && y < 7.0) || y < 1.0 { PANTS2 } else { PANTS }
+}
+
+/// Caixa pintada pixel a pixel (1 px do modelo), fundindo vizinhos da mesma cor. `col(face, centro)`.
+pub(crate) fn paint(b: &mut Batch, min: V3, max: V3, tf: &dyn Fn(V3) -> V3, lit: &dyn Fn(V3) -> f32, col: &dyn Fn(usize, V3) -> u32) {
+    let c = tf([0, 1, 2].map(|i| (min[i] + max[i]) * 0.5));
+    for a in 0..3usize { for s in 0..2usize {
+        let (u, v, i) = ((a + 1) % 3, (a + 2) % 3, a * 2 + s);
+        let (nu, nv) = ((max[u] - min[u]).round() as usize, (max[v] - min[v]).round() as usize);
+        let pt = |x: f32, y: f32| { let mut p = [0.0; 3]; p[a] = if s == 1 { max[a] } else { min[a] }; p[u] = min[u] + x; p[v] = min[v] + y; p };
+        let mid = tf(pt(nu as f32 * 0.5, nv as f32 * 0.5));
+        let out = sub(mid, c);
+        let k = lit(out);
+        for y in 0..nv {
+            let at = |x: usize| col(i, pt(x as f32 + 0.5, y as f32 + 0.5));
+            let mut x = 0;
+            while x < nu {
+                let cl = at(x);
+                let mut e = x + 1; while e < nu && at(e) == cl { e += 1 }
+                let (x0, x1, y0, y1) = (x as f32, e as f32, y as f32, y as f32 + 1.0);
+                quad(b, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| tf(pt(x, y))), [[0; 2]; 4], 0, shade(cl, k), out);
+                x = e;
+            }
+        }
+    } }
+}
 
 /// Brilho por orientação da face no mundo (mesmos níveis do atlas: topo 1, leste/oeste .8, norte/sul .65, base .5).
 fn level(n: V3) -> f32 {
@@ -75,13 +126,12 @@ pub fn player_with(p: &Player, s: &Snap, sneak: bool, item: u16, bl: &Blocks) ->
 fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batch {
     let mut b = Batch { pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0 };
     let c = Ctx { feet: p.cam, sy: s.body.sin(), cy: s.body.cos(), drop: if sneak { 0.125 } else { 0.0 } };
-    let flat = |col: u32| move |_: usize, n: V3| Some((shade(col, level(n)), 0u16));
     let (ph, amt, sp) = (s.limb * 0.6662, s.amt, s.swing);
     let head_rx = p.pitch;
     // tronco (com torção do golpe e inclinação ao agachar)
     let by = if sp > 0.0 { (sp.sqrt() * 2.0 * PI).sin() * 0.2 } else { 0.0 };
     let brot = [if sneak { 0.5 } else { 0.0 }, by, 0.0];
-    cuboid(&mut b, [-4.0, 0.0, -2.0], [4.0, 12.0, 2.0], &|q| world(&c, [0.0; 3], brot, q), &flat(SHIRT));
+    paint(&mut b, [-4.0, 0.0, -2.0], [4.0, 12.0, 2.0], &|q| world(&c, [0.0; 3], brot, q), &level, &torso_px);
     // braços
     let (mut rp, mut lp) = ([-5.0, 2.0, 0.0], [5.0, 2.0, 0.0]);
     let (mut ra, mut la) = ([(ph + PI).cos() * amt, 0.0, 0.0], [ph.cos() * amt, 0.0, 0.0]);
@@ -96,33 +146,18 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batc
     let (iz, ix) = ((s.age * 0.09).cos() * 0.05 + 0.05, (s.age * 0.067).sin() * 0.05);
     ra[2] += iz; ra[0] += ix; la[2] -= iz; la[0] -= ix;
     for (piv, rot, x0) in [(rp, ra, -3.0), (lp, la, -1.0)] {
-        cuboid(&mut b, [x0, -2.0, -2.0], [x0 + 4.0, 2.0, 2.0], &|q| world(&c, piv, rot, q), &flat(SHIRT));
-        cuboid(&mut b, [x0, 2.0, -2.0], [x0 + 4.0, 10.0, 2.0], &|q| world(&c, piv, rot, q), &flat(SKIN));
+        paint(&mut b, [x0, -2.0, -2.0], [x0 + 4.0, 10.0, 2.0], &|q| world(&c, piv, rot, q), &level, &|_, p| arm_px(p[1] + 2.0));
     }
     // pernas
     let (ly, lz) = if sneak { (9.0, 4.0) } else { (12.0, 0.1) };
     for (x, rx) in [(-1.9, ph.cos() * 1.4 * amt), (1.9, (ph + PI).cos() * 1.4 * amt)] {
         let (piv, rot) = ([x, ly, lz], [rx, 0.0, 0.0]);
-        cuboid(&mut b, [-2.0, 0.0, -2.0], [2.0, 10.0, 2.0], &|q| world(&c, piv, rot, q), &flat(PANTS));
-        cuboid(&mut b, [-2.0, 10.0, -2.0], [2.0, 12.0, 2.0], &|q| world(&c, piv, rot, q), &flat(SHOE));
+        paint(&mut b, [-2.0, 0.0, -2.0], [2.0, 12.0, 2.0], &|q| world(&c, piv, rot, q), &level, &leg_px);
     }
     // cabeça: segue yaw/pitch do olhar (relativo ao corpo)
     let (piv, rot) = ([0.0, if sneak { 1.0 } else { 0.0 }, 0.0], [head_rx, wrap(p.yaw - s.body), 0.0]);
     let tf = |q: V3| world(&c, piv, rot, q);
-    cuboid(&mut b, [-4.0, -8.0, -4.0], [4.0, -5.0, 4.0], &tf, &|i, n| if i == 4 { None } else { Some((shade(HAIR, level(n)), 0)) });
-    cuboid(&mut b, [-4.0, -5.0, -4.0], [4.0, 0.0, 4.0], &tf, &|i, n| match i { 4 => None, 5 => Some((shade(HAIR, level(n)), 0)), _ => Some((shade(SKIN, level(n)), 0)) });
-    let (cen, fro) = (tf([0.0, -4.0, 0.0]), tf([0.0, -4.0, -4.0]));
-    for (r, row) in FACE.iter().enumerate() {
-        let row = row.as_bytes();
-        let mut i = 0;
-        while i < 8 {   // funde pixels vizinhos da mesma cor
-            let mut j = i + 1; while j < 8 && row[j] == row[i] { j += 1 }
-            let (x0, x1, y0, y1) = (-4.0 + i as f32, -4.0 + j as f32, -8.0 + r as f32, -7.0 + r as f32);
-            let pts = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| tf([x, y, -4.0]));
-            quad(&mut b, pts, [[0; 2]; 4], 0, shade(face_col(row[i]), level(sub(fro, cen))), sub(fro, cen));
-            i = j;
-        }
-    }
+    paint(&mut b, [-4.0, -8.0, -4.0], [4.0, 0.0, 4.0], &tf, &level, &head_px);
     if let Some((item, bl)) = held.filter(|h| h.0 != 0) {
         // LayerHeldItem: gira -90° em X e 180° em Y, vai à mão (1/16, 0.125, -0.625) e aplica o "thirdperson_righthand" do bloco
         // (translação y 2.5/16, rot X 75 e Y 45, escala 0.375); tudo no espaço do braço direito, então segue o balanço/golpe.

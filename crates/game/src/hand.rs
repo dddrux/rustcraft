@@ -2,7 +2,7 @@
 //! mão vazia = braço do Steve; com bloco = o bloco na mão (sem braço). Golpe, troca de item (equip), atraso da câmera (sway) e balanço ao andar.
 //! A cadeia de matrizes é a do vanilla (espaço da câmera: x direita, y cima, -z frente); no fim vira coordenada de mundo e
 //! vai num lote `Pipeline::Hand` (profundidade espremida: nunca atravessa paredes).
-use crate::{anim::Snap, hud::PAL, mesh::shade, model::{cuboid, V3}, player::Player};
+use crate::{anim::Snap, hud::PAL, mesh::shade, model::{arm_px, cuboid, paint, V3}, player::Player};
 use rc_gfx::{atlas, Batch, Pipeline};
 use rc_world::Blocks;
 use std::f32::consts::PI;
@@ -23,7 +23,6 @@ pub(crate) fn ap(m: &M, p: V3) -> V3 { std::array::from_fn(|i| m[i][0] * p[0] + 
 /// Matriz do "shader" da mão: a mesma da câmera, com a profundidade comprimida em 0..0.01 (sempre à frente do mundo).
 pub fn hand_proj(vp: &[[f32; 4]; 4]) -> [[f32; 4]; 4] { let mut m = *vp; m[2] = m[2].map(|v| v * 0.01); m }
 
-const SKIN: u32 = 0xC69470FF; const SHIRT: u32 = 0x1FA3A3FF;
 
 /// `s` = animação interpolada; `item` = id do bloco na mão (0 = mão vazia).
 pub fn hand(p: &Player, s: &Snap, item: u16, bl: &Blocks) -> Batch {
@@ -49,9 +48,8 @@ pub fn hand(p: &Player, s: &Snap, item: u16, bl: &Blocks) -> Batch {
             0.45 + 0.55 * l.max(0.0)
         };
         let tf = |q: V3| to_world(ap(&m, q));
-        // braço: x -8..-4, y 0..12 (para baixo no espaço do modelo), z -2..2 px; manga 4 px, resto pele
-        cuboid(&mut b, [-8.0, 0.0, -2.0], [-4.0, 4.0, 2.0], &tf, &|_, n| Some((shade(SHIRT, light(n)), 0)));
-        cuboid(&mut b, [-8.0, 4.0, -2.0], [-4.0, 12.0, 2.0], &tf, &|_, n| Some((shade(SKIN, light(n)), 0)));
+        // braço: x -8..-4, y 0..12 (para baixo no espaço do modelo), z -2..2 px
+        paint(&mut b, [-8.0, 0.0, -2.0], [-4.0, 12.0, 2.0], &tf, &light, &|_, p| arm_px(p[1]));
     } else {
         // renderItemInFirstPerson (bloco) + transformação "firstperson_righthand" do modelo de bloco: rotY 45, escala 0.4
         let fs = (sp * sp * PI).sin(); let f2 = (f1 * PI).sin();

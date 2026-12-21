@@ -1,5 +1,5 @@
-# Patch 40 — mundo aparece mais rápido
-Mudou: crates/game/src/lib.rs, patches/INDEX.md
-Testado: ./teste.sh (compila e passa nos testes); ganho não medido
-Conferir (VIS): tempo p/ preencher o horizonte e ao andar/voar; buracos na borda
-AINDA FALTA: medir malha e envio à GPU
+# Patch 41 — tronco e skin novos
+Mudou: crates/gfx/src/atlas.rs, crates/game/src/{model.rs,hand.rs}, crates/tests/tests/all.rs, patches/INDEX.md
+Testado: ./teste.sh (compila e passa nos testes)
+Conferir (VIS): tronco (lado e topo), skin no F5 e braço em 1ª pessoa
+AINDA FALTA: 2ª camada (chapéu/manga)

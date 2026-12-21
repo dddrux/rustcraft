@@ -97,20 +97,25 @@ fn gravel(x: i32, y: i32) -> u32 {
     let base = [0x8A8482, 0x77706D, 0x9B9492, 0x857268, 0x6E6864][(hh(c, 4, 92) % 5) as usize];
     shade(base, match bevel(x, y, 5, 91) { -1 => 0.72, 1 => 1.14, _ => 0.93 + rnd(x, y, 93) * 0.14 })
 }
+/// Casca de carvalho: placas verticais com luz à esquerda, sulcos escuros e um nó (0 = sulco .. 5 = brilho).
+const BARK: [&[u8; 16]; 16] = [
+    b"2431024310243102", b"2431024310253102", b"2531014320253102", b"1520013420243103",
+    b"0420114320143203", b"1431024310043213", b"2431025310143102", b"2430025201243102",
+    b"2431015100243002", b"3421024310253102", b"3420024320243101", b"2430014320142112",
+    b"2531024310043012", b"2531024200143102", b"2421013100243102", b"2431024310243102"];
 fn log_side(x: i32, y: i32) -> u32 {
-    // sulcos verticais que serpenteiam a cada trecho de 5-6 px
-    let xx = (x + (hh(x / 4, y * 3 / 16, 101) % 2) as i32).rem_euclid(16);
-    let ridge = [3, 2, 1, 0, 2, 3, 0, 2, 1, 0, 3, 1, 0, 2, 3, 0][xx as usize];
-    let v = ridge as f32 * 0.25 + rnd(x, y / 2, 102) * 0.3 - 0.05;
-    tone(&[0x342816, 0x4C3D26, 0x5F4A2B, 0x695333, 0x7A6140], v)
+    let v = BARK[y.rem_euclid(16) as usize][x.rem_euclid(16) as usize] - b'0';
+    let c = [0x2E2112, 0x46341D, 0x5A4426, 0x6C5330, 0x80643A, 0x957747][v as usize];
+    shade(c, 0.95 + rnd(x, y, 102) * 0.1)
 }
+/// Topo do tronco: moldura de casca, anéis bem marcados e miolo.
 fn log_top(x: i32, y: i32) -> u32 {
     let (ax, ay) = ((2 * x - 15).abs() / 2, (2 * y - 15).abs() / 2);
     let d = ax.max(ay);
     if d >= 7 { return log_side(x, y) }
     let ring = if ax == ay && d > 0 { d - 1 } else { d }; // cantos arredondados
-    let v = rnd(x, y, 103) * 0.24;
-    tone(&WOOD, match ring { 6 => 0.8, 0 => 0.1, r if r % 2 == 0 => 0.05 + v, _ => 0.65 + v })
+    let c = match ring { 6 => 0xC29D62, 5 => 0xB08B52, 4 => 0x8A6A3B, 3 => 0xB8945A, 2 => 0x8A6A3B, 1 => 0xB08B52, _ => 0x6E522C };
+    shade(c, 0.95 + rnd(x, y, 103) * 0.1)
 }
 fn leaves(x: i32, y: i32) -> u32 {
     if blot(x, y, 112, 2) * 0.5 + rnd(x, y, 113) * 0.5 < 0.36 { return 0x0017300C } // vãos transparentes (alfa 0; cor escura vale nos mips)
