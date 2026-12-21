@@ -151,7 +151,7 @@ pub fn base(name: &str) -> Option<[u32; 256]> {
     Some(std::array::from_fn(|i| f((i % 16) as i32, (i / 16) as i32)))
 }
 
-fn shade(c: u32, k: f32) -> u32 { let f = |s: u32| (((c >> s) & 255) as f32 * k) as u32; c & 0xFF00_0000 | f(16) << 16 | f(8) << 8 | f(0) }
+fn shade(c: u32, k: f32) -> u32 { let f = |s: u32| (((c >> s) & 255) as f32 * k) as u32; 0xFF00_0000 | f(16) << 16 | f(8) << 8 | f(0) }
 fn avg(p: [u32; 4]) -> u32 { let f = |s: u32| p.iter().map(|c| (c >> s) & 255).sum::<u32>() / 4; 0xFF00_0000 | f(16) << 16 | f(8) << 8 | f(0) }
 
 /// Atlas completo: `STRIDE` pixels por (textura × nível). Construído uma vez.
@@ -160,7 +160,7 @@ pub fn pixels() -> &'static [u32] {
     A.get_or_init(|| {
         let mut o = Vec::with_capacity(NAMES.len() * 4 * STRIDE);
         for n in NAMES { let b = base(n).unwrap(); for k in LEVELS {
-            let mut m: Vec<u32> = b.iter().map(|&c| shade(c, k)).collect();
+            let mut m: Vec<u32> = b.iter().map(|&c| if c >> 24 == 0 { shade(c, k) & 0x00FF_FFFF } else { shade(c, k) }).collect(); // vão continua com alfa 0
             let mut s: usize = 16;
             while s >= 1 {
                 o.extend(&m);

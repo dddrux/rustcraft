@@ -1,7 +1,7 @@
 gfx:gl
 vsync:false
 scale:1
-threads:8
+threads:1
 fps:0
 view:12
 fov:70

@@ -522,5 +522,9 @@ fn folhas_transparentes() {
     let t = rc_gfx::atlas::base("leaves_oak").unwrap();
     let vaos = t.iter().filter(|&&c| c >> 24 == 0).count();
     assert!(vaos > 20 && vaos < 128, "vãos: {vaos}");
-    assert!(rc_gfx::atlas::pixels().iter().any(|&c| c >> 24 == 0));
+    use rc_gfx::atlas::{pixels, NAMES, STRIDE};
+    for (i, p) in pixels().chunks(STRIDE).enumerate() {
+        let n = NAMES[i / 4];
+        assert_eq!(p[..256].iter().any(|&c| c >> 24 == 0), n == "leaves_oak", "alfa em {n}");
+    }
 }
