@@ -46,3 +46,4 @@
 | 42 | game | menus translúcidos; chunks carregam na pausa; boneco não treme pausado (alpha congelado) | aplicado (testes headless; visual: VIS) |
 | 43 | world/game | chunks do save/editados também são descarregados (dados em `stash`); raio de descarte vr+2 -> vr+1 | aplicado (testes headless; jogo real: VIS) |
 | 44 | game | limites de carregamento maiores (geração, instalação, malha) | aplicado (testes headless; jogo real: VIS) |
+| 45 | game/world | menu principal (um jogador / multiplayer), mundos abertos via ZeroTier (UDP) e sincronia de blocos/jogadores (TCP), porta de 5 dígitos | testes locais; 2 PCs no ZeroTier: VIS |

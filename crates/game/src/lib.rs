@@ -6,6 +6,8 @@ pub mod hand;
 pub mod hud;
 pub mod inv;
 pub mod menu;
+mod multi;
+pub mod net;
 pub mod mesh;
 mod font;
 mod mesher;
@@ -22,7 +24,7 @@ use std::time::Duration;
 
 /// Chave do HUD em cache: tamanho, slot, itens, quantidades e modo dos ícones (o HUD só é refeito quando algo disso muda).
 type HudKey = (u32, u32, usize, [u16; 9], [u8; 9], bool);
-pub struct Game { saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
+pub struct Game { pub world_path: Option<std::path::PathBuf>, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32)>, sent_at: u64, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
     save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, fs: bool,
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
     named: (usize, u16, u64),
@@ -41,7 +43,7 @@ impl Game {
         player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
-        Self { saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false, named: (0, 0, 0),
+        Self { world_path: None, net: None, finder: None, others: Default::default(), sent_at: 0, saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false, named: (0, 0, 0),
             save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), redo: Default::default() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
@@ -127,12 +129,19 @@ impl Game {
     }
     fn handle_menu(&mut self, e: Event) -> bool {
         let mut st = rc_core::settings::get();
+        if let (menu::MULTIPLAYER, Event::Key { code, down: true }) = (self.menu, e) {
+            let mut ui = net::UI.lock().unwrap();
+            let c = code as u32;
+            if (48..=57).contains(&c) && ui.port.len() < 5 { ui.port.push(c as u8 as char) }
+            if c == 8 { ui.port.pop(); }
+        }
         match e {
             Event::Quit => return true,
             Event::MouseMove { dx, dy } => { self.cur = ((self.cur.0 + dx).clamp(0.0, self.size.0 as f32), (self.cur.1 + dy).clamp(0.0, self.size.1 as f32)); self.drag_to() }
             Event::Resize { w, h } => self.size = (w, h),
             Event::Button { down: false, .. } => self.drag = None,
             Event::Button { btn: b @ 0..=1, down: true } => match (self.menu, menu::hit(self.menu, &st, self.size.0, self.size.1, self.cur.0, self.cur.1)) {
+                (menu::MAIN | menu::MULTIPLAYER, Some(i)) => return self.menu_click(i),
                 (menu::PAUSE, Some(0)) => self.menu = 0,
                 (menu::PAUSE, Some(1)) => self.menu = menu::OPTIONS,
                 (menu::PAUSE, Some(3)) => return true,
@@ -164,6 +173,8 @@ impl Game {
     /// ESC: volta um nível (Options → pausa → jogo; inventário → jogo); no jogo abre a pausa.
     pub fn esc(&mut self) {
         match (self.menu, self.inv_open) {
+            (menu::MAIN, _) => {}
+            (menu::MULTIPLAYER, _) => { self.menu = menu::MAIN; self.finder = None }
             (menu::OPTIONS, _) => self.menu = menu::PAUSE,
             (menu::GRAPHICS | menu::CONTROLS, _) => self.menu = menu::OPTIONS,
             (menu::PAUSE, _) => self.menu = 0,
@@ -310,6 +321,10 @@ impl Game {
         rv.sort_unstable_by(|a, b| a.1.total_cmp(&b.1));
         let rkeys: Vec<(i32, i32)> = rv.into_iter().map(|r| r.0).collect();
         for k in &rkeys { bs.push(self.reg.remove(k).unwrap()) }
+        for &(pos, yaw) in self.others.values() {
+            let mut o = Player::default(); o.pos = pos; o.prev = pos; o.cam = pos; o.yaw = yaw;
+            bs.push(model::player(&o, &Anim::new(&o).at(1.0), false));
+        }
         let nworld = bs.len();
         if self.view == 0 { bs.push(hand::hand(&self.player, &an, self.anim.shown, &self.blocks)) }
         else { bs.push(model::player_with(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks)) }
@@ -355,6 +370,7 @@ impl Game {
 
     pub fn run(&mut self, p: &mut dyn Platform, gfx: &mut dyn rc_gfx::Backend) {
         self.grab = true; p.grab(true);
+        self.menu = menu::MAIN; self.cur = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0);
         if rc_core::settings::get().fullscreen { self.fs = true; p.fullscreen(true) }   // começa em tela cheia (Options)
         let (mut last, mut acc) = (p.now(), 0.0);
         let mut fr = (p.now(), 0u32);
@@ -388,6 +404,7 @@ impl Game {
             let step = if err.abs() > 0.1 || raw > 4.0 * smooth { vt = now; raw } else { vt += smooth + err * 0.08; smooth + err * 0.08 };   // trava no relógio real: hitch grande = ressincroniza
             acc += step.clamp(0.0, 0.25);
             while acc >= TICK_SECS { if self.menu == 0 { self.tick() } else { self.stream() } acc -= TICK_SECS }   // menu pausa o jogo, não o carregamento
+            self.net_tick();
             if self.menu == 0 { self.alpha = (acc / TICK_SECS) as f32 }   // pausado: interpolação congelada (senão o boneco treme)
             self.frame(gfx);
             if now - saved_at >= 30.0 { saved_at = now; self.autosave() }

@@ -16,11 +16,31 @@ pub struct World { pub(crate) chunks: HashMap<ChunkPos, Arc<Chunk>>, dirty: Hash
     pub(crate) saveq: HashSet<ChunkPos>, /// há edições ainda não gravadas
     pub unsaved: bool,
     /// editados fora do alcance: ficam só os dados (sem malha) até o jogador voltar
-    stash: HashMap<ChunkPos, Arc<Chunk>> }
+    stash: HashMap<ChunkPos, Arc<Chunk>>, /// edições locais ainda não enviadas pela rede
+    pub log: Vec<(BlockPos, u16)> }
 
 impl World {
     pub fn get(&self, p: BlockPos) -> u16 { self.chunks.get(&p.chunk()).map_or(AIR, |c| c.get(p)) }
-    pub fn set(&mut self, p: BlockPos, id: u16) {
+    pub fn set(&mut self, p: BlockPos, id: u16) { self.log.push((p, id)); if self.log.len() > 4096 { self.log.remove(0); } self.put(p, id) }
+    /// Edição vinda da rede (não volta para o `log`); chunk não carregado vai para o `stash`.
+    pub fn set_remote(&mut self, p: BlockPos, id: u16, seed: u32) {
+        let c = p.chunk();
+        if self.chunks.contains_key(&c) { return self.put(p, id) }
+        Arc::make_mut(self.stash.entry(c).or_insert_with(|| Arc::new(Self::gen_chunk(seed, c)))).set(p, id);
+    }
+    /// Blocos que diferem do terreno gerado (enviados a quem entra).
+    pub fn diffs(&self, seed: u32) -> Vec<(BlockPos, u16)> {
+        let mut out = vec![];
+        for (k, ch) in self.all_chunks().filter(|(k, _)| self.edited.contains(k)) {
+            let g = Self::gen_chunk(seed, k);
+            for x in 0..16 { for z in 0..16 { for y in 0..256 {
+                let p = BlockPos::new(k.x * 16 + x, y, k.z * 16 + z);
+                if ch.get(p) != g.get(p) { out.push((p, ch.get(p))) }
+            } } }
+        }
+        out
+    }
+    fn put(&mut self, p: BlockPos, id: u16) {
         let c = p.chunk();
         Arc::make_mut(self.chunks.entry(c).or_default()).set(p, id);   // Arc: snapshot é barato, cópia só se alguém ainda lê
         self.dirty.insert(c); self.edited.insert(c); self.saveq.insert(c); self.unsaved = true;

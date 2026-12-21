@@ -1,0 +1,95 @@
+//! Multiplayer LAN/ZeroTier: UDP descobre mundos, TCP (mesma porta) sincroniza blocos e posições.
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::sync::Mutex;
+
+/// Estado que o menu mostra: porta digitada, mundos achados e aviso.
+pub struct Ui { pub port: String, pub found: Vec<(String, SocketAddr)>, pub msg: String }
+pub static UI: Mutex<Ui> = Mutex::new(Ui { port: String::new(), found: Vec::new(), msg: String::new() });
+
+/// Porta de 5 dígitos (10000..=65535); vazio = 25565.
+pub fn port() -> Option<u16> {
+    let p = &UI.lock().unwrap().port;
+    if p.is_empty() { Some(25565) } else { p.parse().ok().filter(|&n| n >= 10000) }
+}
+/// Broadcast das interfaces ZeroTier (`zt*`, via `ip`) + broadcast geral.
+fn broadcasts() -> Vec<String> {
+    let out = std::process::Command::new("ip").args(["-4", "-o", "addr"]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let mut v: Vec<String> = out.lines().filter(|l| l.split_whitespace().nth(1).is_some_and(|n| n.starts_with("zt")))
+        .filter_map(|l| l.split_whitespace().skip_while(|&w| w != "brd").nth(1).map(String::from)).collect();
+    v.push("255.255.255.255".into()); v
+}
+pub struct Finder(UdpSocket);
+impl Finder {
+    pub fn new(port: u16) -> std::io::Result<Self> {
+        let s = UdpSocket::bind("0.0.0.0:0")?; s.set_broadcast(true)?; s.set_nonblocking(true)?;
+        for a in broadcasts() { let _ = s.send_to(b"RC?", (a.as_str(), port)); }
+        Ok(Self(s))
+    }
+    pub fn poll(&self) {
+        let mut b = [0u8; 64];
+        while let Ok((n, a)) = self.0.recv_from(&mut b) {
+            if n < 3 || &b[..3] != b"RC!" { continue }
+            let name: String = String::from_utf8_lossy(&b[3..n]).chars().filter(|c| !c.is_control()).take(16).collect();
+            let mut ui = UI.lock().unwrap();
+            if ui.found.len() < 4 && !ui.found.iter().any(|f| f.1 == a) { ui.found.push((name, a)) }
+        }
+    }
+}
+pub struct Peer { pub id: u32, s: TcpStream, rx: Vec<u8>, tx: Vec<u8>, pub dead: bool }
+impl Peer {
+    fn new(id: u32, s: TcpStream) -> std::io::Result<Self> { s.set_nonblocking(true)?; s.set_nodelay(true)?; Ok(Self { id, s, rx: vec![], tx: vec![], dead: false }) }
+    pub fn send(&mut self, line: &str) {
+        self.tx.extend_from_slice(line.as_bytes()); self.tx.push(b'\n');
+        if self.tx.len() > 4 << 20 { self.dead = true }
+    }
+    fn pump(&mut self, out: &mut Vec<(u32, String)>) {
+        while !self.tx.is_empty() {
+            match self.s.write(&self.tx) { Ok(n) if n > 0 => { self.tx.drain(..n); } Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break, _ => { self.dead = true; break } }
+        }
+        let mut b = [0u8; 4096];
+        for _ in 0..64 {
+            match self.s.read(&mut b) { Ok(n) if n > 0 => self.rx.extend_from_slice(&b[..n]), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break, _ => { self.dead = true; break } }
+        }
+        while let Some(i) = self.rx.iter().position(|&c| c == b'\n') {
+            let l: Vec<u8> = self.rx.drain(..=i).collect();
+            out.push((self.id, String::from_utf8_lossy(&l[..i]).into_owned()));
+        }
+        if self.rx.len() > 256 { self.dead = true }
+    }
+}
+pub struct Net { host: Option<(TcpListener, UdpSocket)>, pub peers: Vec<Peer>, next: u32 }
+impl Net {
+    pub fn host(port: u16) -> std::io::Result<Self> {
+        let (t, u) = (TcpListener::bind(("0.0.0.0", port))?, UdpSocket::bind(("0.0.0.0", port))?);
+        t.set_nonblocking(true)?; u.set_nonblocking(true)?;
+        Ok(Self { host: Some((t, u)), peers: vec![], next: 1 })
+    }
+    pub fn join(a: SocketAddr) -> std::io::Result<Self> {
+        let s = TcpStream::connect_timeout(&a, std::time::Duration::from_secs(3))?;
+        Ok(Self { host: None, peers: vec![Peer::new(0, s)?], next: 1 })
+    }
+    pub fn is_host(&self) -> bool { self.host.is_some() }
+    /// Responde descoberta e aceita conexões (até 8); devolve os ids novos.
+    pub fn accept(&mut self) -> Vec<u32> {
+        let mut new = vec![];
+        let Some((t, u)) = &self.host else { return new };
+        let mut b = [0u8; 8];
+        let name = std::env::var("USER").unwrap_or_else(|_| "Mundo".into());
+        while let Ok((n, a)) = u.recv_from(&mut b) { if &b[..n] == b"RC?" { let _ = u.send_to(format!("RC!{name}").as_bytes(), a); } }
+        while let Ok((s, _)) = t.accept() {
+            if self.peers.len() >= 8 { continue }
+            if let Ok(p) = Peer::new(self.next, s) { new.push(p.id); self.peers.push(p); self.next += 1 }
+        }
+        new
+    }
+    pub fn send(&mut self, line: &str, except: Option<u32>) { for p in &mut self.peers { if Some(p.id) != except { p.send(line) } } }
+    /// Envia/recebe; devolve (linhas, ids que caíram).
+    pub fn pump(&mut self) -> (Vec<(u32, String)>, Vec<u32>) {
+        let mut out = vec![];
+        for p in &mut self.peers { p.pump(&mut out) }
+        let gone = self.peers.iter().filter(|p| p.dead).map(|p| p.id).collect();
+        self.peers.retain(|p| !p.dead);
+        (out, gone)
+    }
+}
