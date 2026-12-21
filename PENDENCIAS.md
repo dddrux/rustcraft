@@ -1,6 +1,7 @@
 # PENDÊNCIAS (fonte da verdade — atualizar a cada patch; histórico em patches/INDEX.md)
 ## Próximo
-- gfx: DRI_PRIME=1 (Radeon R5 M330/HD 8670M) rende menos que a iGPU: comparar a linha `GPU:` e o FPS com/sem; ver `power_dpm_force_performance_level` e `radeontop` (VIS)
+- gfx: DRI_PRIME=1 (HD 8600M) rende menos que a iGPU: patch 35 tirou `discard` do programa opaco; comparar FPS com RC_FPS=1 (VIS)
+- gfx: soft.rs:150 estoura índice no `glcheck.sh` (854x480)
 - build: cross precisa de linkers instalados (mingw-w64, gcc-aarch64-linux-gnu, gcc-arm-linux-gnueabihf, gcc-multilib, Android NDK via ANDROID_NDK_HOME); APK ainda via cargo-apk (VIS)
 - gfx: GL feito p/ Linux (GLX) e Windows (WGL, não compilado no Windows: VIS) com cache de malha na GPU e mipmap por shader; falta EGL/Android, LOD de geometria distante, render de quadro N
 - plataforma: Win32 existe mas nunca foi compilado aqui (VIS no Windows)

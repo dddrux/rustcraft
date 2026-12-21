@@ -101,6 +101,15 @@ fn write_region(path: &Path, slots: &[Option<Vec<u8>>], ts: u32) -> io::Result<(
 }
 
 impl World {
+    /// Cópia barata (os chunks são `Arc`) do que há para gravar, para o save rodar em outra thread. Limpa as pendências daqui.
+    pub fn take_save(&mut self) -> World {
+        let mut j = World::default();
+        (j.chunks, j.saveq) = (self.chunks.clone(), std::mem::take(&mut self.saveq));
+        self.unsaved = false;
+        j
+    }
+    /// A gravação de `job` falhou: devolve as pendências para a próxima tentativa.
+    pub fn retry_save(&mut self, job: World) { self.saveq.extend(job.saveq); self.unsaved = true; }
     /// Grava o mundo em `dir` (pasta de save 1.12.2). Escreve só chunks novos ou editados desde o último save;
     /// os demais ficam como estão nas regiões. Arquivos via temporário + rename: queda no meio não corrompe.
     pub fn save(&mut self, dir: &Path, seed: u32, p: &SavedPlayer) -> io::Result<()> {

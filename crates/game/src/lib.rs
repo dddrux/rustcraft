@@ -22,7 +22,7 @@ use std::time::Duration;
 
 /// Chave do HUD em cache: tamanho, slot, itens, quantidades e modo dos ícones (o HUD só é refeito quando algo disso muda).
 type HudKey = (u32, u32, usize, [u16; 9], [u8; 9], bool);
-pub struct Game { pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
+pub struct Game { saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
     save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, fs: bool,
     drag: Option<usize>, gen: rc_world::Gen, mesher: mesher::Mesher, inflight: std::collections::HashSet<ChunkPos>, redo: std::collections::HashSet<ChunkPos> }
 const SEED: u32 = 1337;
@@ -39,7 +39,7 @@ impl Game {
         player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
-        Self { ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false,
+        Self { saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false,
             save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), redo: Default::default() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
@@ -62,7 +62,23 @@ impl Game {
         self.save_path = Some(path);
     }
     /// Grava o mundo agora (sem efeito se `open_save` não foi chamado).
+    /// Espera o autosave em andamento (se houver).
+    fn join_save(&mut self) {
+        if let Some(Ok((job, Err(e)))) = self.saver.take().map(|t| t.join()) { eprintln!("falha ao salvar o mundo: {e}"); self.world.retry_save(job) }
+    }
+    /// Autosave numa thread de fundo: o quadro não espera o disco.
+    fn autosave(&mut self) {
+        if self.saver.as_ref().is_some_and(|t| !t.is_finished()) { return }
+        self.join_save();
+        if !self.world.unsaved { return }
+        let Some(path) = self.save_path.clone() else { return };
+        let p = &self.player;
+        let s = rc_world::SavedPlayer { pos: p.pos, yaw: p.yaw, pitch: p.pitch, flying: p.flying };
+        let mut job = self.world.take_save();
+        self.saver = Some(std::thread::spawn(move || { rc_core::background_thread(); let r = job.save(&path, SEED, &s); (job, r) }));
+    }
     pub fn save(&mut self) {
+        self.join_save();
         let Some(path) = &self.save_path else { return };
         let p = &self.player;
         let s = rc_world::SavedPlayer { pos: p.pos, yaw: p.yaw, pitch: p.pitch, flying: p.flying };
@@ -332,6 +348,7 @@ impl Game {
         let mut up: Vec<u32> = vec![];
         // suavização de tempo de quadro (estilo "Smooth FPS"): relógio virtual avança pela média aparada dos últimos quadros,
         // então tick/interpolação andam em ritmo constante mesmo com tempo de render irregular (janela grande/tela cheia)
+        let (mut tcpu, mut tswap) = (0.0f64, 0.0f64);
         let (mut hist, mut hi, mut vt) = ([0.0f64; 16], 0usize, p.now());
         let mut saved_at = p.now();
         'main: loop {
@@ -358,9 +375,11 @@ impl Game {
             while acc >= TICK_SECS { if self.menu == 0 { self.tick() } acc -= TICK_SECS }   // menu pausa o jogo
             self.alpha = (acc / TICK_SECS) as f32;
             self.frame(gfx);
-            if now - saved_at >= 30.0 { saved_at = now; if self.world.unsaved { self.save() } }
+            if now - saved_at >= 30.0 { saved_at = now; self.autosave() }
             fr.1 += 1; if now - fr.0 >= 0.5 {
                 self.fps = fr.1 as f32 / (now - fr.0) as f32; fr = (now, 0);
+                if std::env::var_os("RC_FPS").is_some() { let n = 1000.0 / (self.fps as f64 * 0.5).max(1.0); println!("FPS: {:.0} | CPU: {:.1} ms | SWAP: {:.1} ms | TRIS: {}", self.fps, tcpu * n, tswap * n, self.tris) }
+                (tcpu, tswap) = (0.0, 0.0);
                 let s = rc_core::settings::get();
                 let lvl = if s.auto && self.grab && self.menu == 0 && self.ticks > 100 { self.gov.update(self.fps, if s.fps == 0 { 60.0 } else { (s.fps as f32).min(60.0) }, now) } else { self.gov.lvl };
                 rc_core::settings::set_perf(if s.auto { lvl } else { 0 });
@@ -377,7 +396,9 @@ impl Game {
                     p.blit(w * sc, h * sc, &up)
                 }
             }
+            let t = p.now(); tcpu += t - now;
             p.present();
+            tswap += p.now() - t;
             if !self.grab { std::thread::sleep(Duration::from_millis(16)) }   // pausado (ESC): ~60 FPS, sem gastar CPU à toa
             if let Some(c) = Some(rc_core::settings::get().fps as f64).filter(|&c| c > 0.0) { let el = p.now() - now; if el < 1.0 / c { std::thread::sleep(std::time::Duration::from_secs_f64(1.0 / c - el)) } }
         }

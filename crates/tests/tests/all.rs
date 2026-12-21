@@ -504,3 +504,15 @@ use std::path::Path;
     assert!(h.world.get(rc_core::BlockPos::new(200, 0, -91)) != 0, "chão carregado no destino");
     let _ = std::fs::remove_dir_all(&f);
 }
+
+#[test] fn autosave_copia_pendencias() {
+    let mut w = rc_world::World::default();
+    w.unsaved = true;
+    let mut job = w.take_save();
+    assert!(!w.unsaved);
+    let d = std::env::temp_dir().join(format!("rc_job_{}", std::process::id()));
+    job.save(&d, 1, &rc_world::SavedPlayer { pos: [0.0; 3], yaw: 0.0, pitch: 0.0, flying: false }).unwrap();
+    w.retry_save(job);
+    assert!(w.unsaved);
+    let _ = std::fs::remove_dir_all(d);
+}

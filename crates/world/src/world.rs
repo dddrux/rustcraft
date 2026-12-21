@@ -12,7 +12,7 @@ pub enum Biome { Plains, Forest, Desert, Mountains }
 pub struct Hit { pub pos: BlockPos, pub prev: BlockPos }
 
 #[derive(Default)]
-pub struct World { chunks: HashMap<ChunkPos, Arc<Chunk>>, dirty: HashSet<ChunkPos>, edited: HashSet<ChunkPos>, /// chunks a regravar no próximo save
+pub struct World { pub(crate) chunks: HashMap<ChunkPos, Arc<Chunk>>, dirty: HashSet<ChunkPos>, edited: HashSet<ChunkPos>, /// chunks a regravar no próximo save
     pub(crate) saveq: HashSet<ChunkPos>, /// há edições ainda não gravadas
     pub unsaved: bool }
 

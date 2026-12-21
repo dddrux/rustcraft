@@ -49,13 +49,15 @@ pub fn sources(es: bool, ui: bool, atlas: (usize, usize)) -> (String, String) {
     let lod = "  float l = 0.0;\n#if defined(GL_OES_standard_derivatives) || !defined(GL_ES)\n  if (mip > 0.5) { vec2 t = vuv * 16.0; float d = max(dot(dFdx(t), dFdx(t)), dot(dFdy(t), dFdy(t))); l = clamp(0.5 * log2(max(d, 1e-8)) - 0.35, 0.0, 4.0); }\n#endif\n";
     let f = format!("{head}{dx}{prec}uniform sampler2D tex; uniform float tx; uniform float cut; uniform float mip; uniform vec2 fog;\nvarying highp vec2 vuv; varying vec4 vc; varying float vt; varying float vd;\n\
         vec4 S(float m, float i){{ float row = floor(i / {cols:.1}); float col = i - row * {cols:.1}; float e = exp2(-m); float s = 16.0 * e;\n  vec2 q = clamp(fract(vuv) * s, 0.001, s - 0.001);\n  return texture2D(tex, (vec2({aw:.1} * 2.0 * (1.0 - e) + col * s, row * s) + q) / vec2({w:.1}, {h:.1})); }}\n\
-        void main(){{ vec4 o = vc;\n{lod}  if (tx > 0.5 && vt > 0.5) {{\n    float i = floor(vt + 0.5) - 1.0; float m0 = floor(l);\n    float fr = l - m0; o = S(m0, i); if (fr > 0.02) o = mix(o, S(min(m0 + 1.0, 4.0), i), fr);\n    if (cut > 0.5 && S(0.0, i).a < 0.5) discard; }}\n  if (fog.y > 0.0) {{ o.rgb = mix(o.rgb, vec3(0.4706, 0.6549, 1.0), clamp((vd - fog.x) / (fog.y - fog.x), 0.0, 1.0)); }}\n  gl_FragColor = o; }}\n", cols = COLS as f32, aw = (COLS * 16) as f32, w = atlas.0 as f32, h = atlas.1 as f32);
+        void main(){{ vec4 o = vc;\n{lod}  if (tx > 0.5 && vt > 0.5) {{\n    float i = floor(vt + 0.5) - 1.0; float m0 = floor(l);\n    float fr = l - m0; o = S(m0, i); if (fr > 0.02) o = mix(o, S(min(m0 + 1.0, 4.0), i), fr);\n    {DISCARD} }}\n  if (fog.y > 0.0) {{ o.rgb = mix(o.rgb, vec3(0.4706, 0.6549, 1.0), clamp((vd - fog.x) / (fog.y - fog.x), 0.0, 1.0)); }}\n  gl_FragColor = o; }}\n", DISCARD = DISCARD, cols = COLS as f32, aw = (COLS * 16) as f32, w = atlas.0 as f32, h = atlas.1 as f32);
     (v, f)
 }
 
+const DISCARD: &str = "if (cut > 0.5 && S(0.0, i).a < 0.5) discard;";
+
 struct Prog { id: u32, m: i32, vp: i32, tx: i32, cut: i32, mip: i32, fog: i32 }
 
-pub struct Gl { f: F, w: u32, h: u32, world: Prog, ui: Prog, vbo: u32, ibo: u32, tex: u32, u32_idx: bool, idx: Vec<u16>, cache: std::collections::HashMap<u64, (u32, u32, u64, i32, bool)>, frame: u64, pub info: String }
+pub struct Gl { f: F, w: u32, h: u32, world: Prog, cutout: Prog, ui: Prog, vbo: u32, ibo: u32, tex: u32, u32_idx: bool, idx: Vec<u16>, cache: std::collections::HashMap<u64, (u32, u32, u64, i32, bool)>, frame: u64, pub info: String }
 
 impl Gl {
     /// Cria o backend no contexto GL já corrente. Erro = o chamador cai no `Soft`.
@@ -67,10 +69,12 @@ impl Gl {
         let major: u32 = ver.trim_start_matches("OpenGL ES ").chars().next().and_then(|c| c.to_digit(10)).unwrap_or(0);
         if major < 2 { return Err(format!("OpenGL {ver}: precisa de 2.0+ / ES 2.0+")) }
         let (aw, ah, img) = crate::atlas::grid_mips();
-        let mut gl = Gl { w, h, world: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1, mip: -1, fog: -1 }, ui: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1, mip: -1, fog: -1 },
+        let mut gl = Gl { w, h, world: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1, mip: -1, fog: -1 }, cutout: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1, mip: -1, fog: -1 }, ui: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1, mip: -1, fog: -1 },
             vbo: 0, ibo: 0, tex: 0, u32_idx: !es || ext.contains("GL_OES_element_index_uint"), idx: vec![], cache: Default::default(), frame: 0, info: format!("{} | {}", s(0x1F01), ver), f };
         unsafe {
-            gl.world = gl.program(sources(es, false, (aw, ah)))?; gl.ui = gl.program(sources(es, true, (aw, ah)))?;
+            // `discard` no shader desliga o early-Z (caro em GCN antiga): só o programa de recorte o mantém
+            let (v, fs) = sources(es, false, (aw, ah));
+            gl.world = gl.program((v.clone(), fs.replace(DISCARD, "")))?; gl.cutout = gl.program((v, fs))?; gl.ui = gl.program(sources(es, true, (aw, ah)))?;
             let g = &gl.f;
             (g.enable)(0x809D);   // GL_MULTISAMPLE (vale só se o visual do GLX tem amostras)
             (g.gen_buffers)(1, &mut gl.vbo); (g.gen_buffers)(1, &mut gl.ibo); (g.gen_textures)(1, &mut gl.tex);
@@ -140,12 +144,12 @@ impl Backend for Gl {
                 if last != Some(b.pipeline) {   // estado e uniforms só mudam quando o pipeline muda (centenas de chunks seguidos = zero troca)
                     last = Some(b.pipeline);
                     let ui = b.pipeline == Pipeline::Ui;
-                    if cur != Some(ui) {   // troca de programa só entre mundo e UI
-                        cur = Some(ui); let p = if ui { &self.ui } else { &self.world };
+                    let p = match b.pipeline { Pipeline::Ui => &self.ui, Pipeline::Cutout => &self.cutout, _ => &self.world };
+                    if cur != Some(p.id) {   // troca de programa só quando muda (mundo, recorte, UI)
+                        cur = Some(p.id);
                         (g.use_program)(p.id); (g.uniform_1i)((g.uniform_loc)(p.id, b"tex\0".as_ptr() as *const c_char), 0);
                         if ui { (g.uniform_2f)(p.vp, self.w as f32, self.h as f32) }
                     }
-                    let p = if ui { &self.ui } else { &self.world };
                     // estados por pipeline (iguais ao soft): Opaque/Cutout/Hand = z-test+z-write+cull · Translucent = z-test, sem z-write, blend · Ui = só blend
                     let (blend, ztest) = (matches!(b.pipeline, Pipeline::Ui | Pipeline::Translucent), !ui);
                     for (cap, on) in [(0x0BE2, blend), (0x0B71, ztest), (0x0B44, !blend)] { if on { (g.enable)(cap) } else { (g.disable)(cap) } }
