@@ -112,3 +112,37 @@ pub fn counts(w: u32, h: u32, n: &[u8; 9]) -> Batch {
     for (i, &k) in n.iter().enumerate() { if k > 1 { let t = k.to_string(); put_text(&mut b, x0 + s * (3.0 + 20.0 * i as f32 + 17.0 - crate::font::width(&t) - 1.0), y0 + 11.0 * s, s, &t, 0xFFFFFFFF) } }
     b
 }
+
+/// Nome exibido do item (en_us do 1.12.2); "" para vazio.
+pub fn item_name(id: u16) -> &'static str {
+    ["", "Stone", "Grass Block", "Dirt", "Cobblestone", "Oak Wood Planks", "Bedrock", "Sand", "Gravel", "Oak Wood", "Oak Leaves",
+        "Bricks", "Coal Ore", "Iron Ore", "Gold Ore", "Diamond Ore"].get(id as usize).copied().unwrap_or("")
+}
+
+/// Nome do item selecionado, centralizado acima da hotbar (como no vanilla): 40 ticks, sumindo nos últimos 10.
+/// `age` = ticks desde a troca. None quando não há o que mostrar.
+pub fn selected_name(w: u32, h: u32, id: u16, age: u64) -> Option<Batch> {
+    let t = item_name(id);
+    if t.is_empty() || age >= 40 { return None }
+    let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
+    let (s, _, _) = bar(w, h);
+    put_text(&mut b, ((w as f32 - crate::font::width(t) * s) / 2.0).round(), h as f32 - 36.0 * s, s, t, 0xFFFFFFFF);
+    let a = (40 - age).min(10) as u32;
+    for v in &mut b.vertices { v.rgba = v.rgba & 0xFFFF_FF00 | (v.rgba & 255) * a / 10 }
+    Some(b)
+}
+
+/// Caixa de tooltip vanilla (fundo escuro, borda roxa) ao lado do cursor, sem sair da tela de largura `w`.
+pub(crate) fn tooltip(b: &mut Batch, w: f32, s: f32, cur: (f32, f32), t: &str) {
+    if t.is_empty() { return }
+    let tw = crate::font::width(t) * s;
+    let mut x = (cur.0 + 12.0 * s).round();
+    if x + tw + 4.0 * s > w { x = (cur.0 - 16.0 * s - tw).round() }
+    let (x, y) = (x.max(4.0 * s), (cur.1 - 12.0 * s).round().max(4.0 * s));
+    let (x0, y0, x1, y1) = (x - 3.0 * s, y - 3.0 * s, x + tw + 3.0 * s, y + 11.0 * s);
+    quad(b, x0, y0 - s, x1, y1 + s, 0x100010F0);
+    quad(b, x0 - s, y0, x0, y1, 0x100010F0);
+    quad(b, x1, y0, x1 + s, y1, 0x100010F0);
+    ring(b, x0, y0, x1 - x0, y1 - y0, s, 0x50 << 24 | 0xFF << 8 | 0x50);
+    put_text(b, x, y, s, t, 0xFFFFFFFF);
+}
