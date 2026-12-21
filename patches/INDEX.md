@@ -41,3 +41,4 @@
 | 37 | gfx/game | folhas com vãos transparentes (alfa 0), sem esconder faces vizinhas; chunk com folha usa recorte | aplicado (testes headless; jogo real: VIS) |
 | 38 | gfx | correção do 37: cascalho e pedregulho saíam com alfa 0 (buracos); teste: só folhas têm vão | aplicado (testes headless; jogo real: VIS) |
 | 39 | platform | glFinish após glXSwapBuffers: sem fila de quadros no driver (menos atraso de entrada) | aplicado (testes headless; jogo real: VIS) |
+| 40 | game | malha espera os 4 vizinhos: menos remalhagem durante a geração | aplicado (testes headless; ganho no jogo: VIS) |

@@ -261,11 +261,17 @@ impl Game {
                 if got >= 24 || t0.elapsed().as_secs_f32() > 0.002 { break }   // orçamento por quadro: o resto fica na fila p/ o próximo (sem pico de upload)
             }
             let cap = self.mesher.workers() * 3;   // trabalhos simultâneos: enche todos os núcleos sem inundar a fila
+            // espera os 4 vizinhos que ainda vão ser gerados: senão cada chunk é malhado até 5 vezes
+            let c = ChunkPos { x: (self.player.pos[0] / 16.0).floor() as i32, z: (self.player.pos[2] / 16.0).floor() as i32 };
+            let mut hold = vec![];
             while self.inflight.len() < cap {
                 let Some(cp) = self.pending.pop() else { break };
+                let waits = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|&(dx, dz)| { let k = ChunkPos { x: cp.x + dx, z: cp.z + dz }; !self.world.has(k) && (k.x - c.x).pow(2) + (k.z - c.z).pow(2) <= self.vr.pow(2) });
+                if waits { hold.push(cp); continue }
                 if self.inflight.contains(&cp) { self.redo.insert(cp); continue }
                 let lo = self.want_lod(cp); self.mesher.submit(cp, self.world.snapshot(cp), lo); self.inflight.insert(cp);
             }
+            self.pending.extend(hold);
         }
         self.loaded = true;
         let aspect = self.size.0 as f32 / self.size.1.max(1) as f32;
