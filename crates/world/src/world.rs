@@ -12,14 +12,15 @@ pub enum Biome { Plains, Forest, Desert, Mountains }
 pub struct Hit { pub pos: BlockPos, pub prev: BlockPos }
 
 #[derive(Default)]
-pub struct World { chunks: HashMap<ChunkPos, Arc<Chunk>>, dirty: HashSet<ChunkPos>, edited: HashSet<ChunkPos> }
+pub struct World { chunks: HashMap<ChunkPos, Arc<Chunk>>, dirty: HashSet<ChunkPos>, edited: HashSet<ChunkPos>, /// há edições ainda não gravadas
+    pub unsaved: bool }
 
 impl World {
     pub fn get(&self, p: BlockPos) -> u16 { self.chunks.get(&p.chunk()).map_or(AIR, |c| c.get(p)) }
     pub fn set(&mut self, p: BlockPos, id: u16) {
         let c = p.chunk();
         Arc::make_mut(self.chunks.entry(c).or_default()).set(p, id);   // Arc: snapshot é barato, cópia só se alguém ainda lê
-        self.dirty.insert(c); self.edited.insert(c);
+        self.dirty.insert(c); self.edited.insert(c); self.unsaved = true;
         let (x, _, z) = p.local();
         if x == 0 { self.dirty.insert(ChunkPos { x: c.x - 1, z: c.z }); }
         if x == 15 { self.dirty.insert(ChunkPos { x: c.x + 1, z: c.z }); }
@@ -111,6 +112,9 @@ impl World {
         self.chunks.insert(c, Arc::new(ch));
         for (dx, dz) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] { self.dirty.insert(ChunkPos { x: c.x + dx, z: c.z + dz }); }
     }
+    /// Chunks alterados pelo jogador (os que vão para o save).
+    pub(crate) fn edited_chunks(&self) -> impl Iterator<Item = (ChunkPos, &Chunk)> { self.edited.iter().filter_map(|k| self.chunks.get(k).map(|c| (*k, &**c))) }
+    pub(crate) fn restore_chunk(&mut self, k: ChunkPos, c: Chunk) { self.insert_chunk(k, c); self.edited.insert(k); }
     /// Gera 1 chunk só a partir de (seed, posição): sem depender de vizinhos, logo o terreno é infinito e determinístico
     /// (árvores de chunks vizinhos são recalculadas aqui e só a parte interna é escrita).
     /// Camadas: bedrock irregular (0-4), pedra com minérios e cavernas, 3 de subsolo, topo por bioma; depois árvores.

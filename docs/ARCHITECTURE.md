@@ -6,7 +6,7 @@ crates/core          tipos base, registry (sem deps)
 crates/platform      ÚNICA camada dependente de SO  -> portar = implementar trait Platform
 crates/gfx           DrawList + trait Backend       -> soft(TinyGL-like) | gl | vulkan
 crates/audio         síntese procedural de sons
-crates/world         blocos, chunks, luz, geração, save Anvil
+crates/world         blocos, chunks, luz, geração, save próprio (`save.rs`; Anvil é futuro)
 crates/entity        IA por goals (modelo vanilla) com LOD
 crates/modapi        mods por dados + trait Mod (WASM no futuro)
 crates/game          loop 20 TPS fixo + render livre

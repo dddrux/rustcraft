@@ -465,3 +465,32 @@ use std::path::Path;
     assert_eq!(axis, lo.indices.len() / 3);   // toda face é alinhada a um eixo
     assert!(up >= 16, "faces de topo para cima: {up}");   // 16 células x 2 triângulos = 32 (>= 16 por segurança)
 }
+
+/// save: ida e volta dos chunks editados + jogador; seed errada ou arquivo cortado não mexem no mundo.
+#[test] fn world_save() {
+    use rc_world::{block::*, SavedPlayer, World};
+    let f = std::env::temp_dir().join(format!("rc-save-{}.rcw", std::process::id()));
+    let (a, b) = (BlockPos::new(-17, 70, 33), BlockPos::new(3, 0, 3));
+    let mut w = World::default(); w.set(a, DIRT); w.set(b, GRASS);
+    let p = SavedPlayer { pos: [1.5, 70.0, -3.5], yaw: 1.0, pitch: -0.5, flying: true };
+    w.save(&f, 7, &p).unwrap(); assert!(!w.unsaved);
+    let mut r = World::default();
+    assert!(r.load(&f, 8).is_err()); assert_eq!(r.get(a), AIR);
+    assert_eq!(r.load(&f, 7).unwrap(), p); assert_eq!((r.get(a), r.get(b)), (DIRT, GRASS));
+    r.drop_far(rc_core::ChunkPos { x: 100, z: 100 }, 1); assert_eq!(r.get(a), DIRT);
+    let d = std::fs::read(&f).unwrap(); std::fs::write(&f, &d[..d.len() - 3]).unwrap();
+    let mut c = World::default(); assert!(c.load(&f, 7).is_err()); assert_eq!(c.get(a), AIR);
+    let _ = std::fs::remove_file(&f);
+}
+
+/// o jogo grava ao sair e volta na mesma posição.
+#[test] fn game_save() {
+    let f = std::env::temp_dir().join(format!("rc-game-{}.rcw", std::process::id()));
+    let mut g = rc_game::Game::new(&[]);
+    g.open_save(f.clone()); g.player.pos = [200.5, 120.0, -90.5]; g.player.flying = true; g.save();
+    let mut h = rc_game::Game::new(&[]);
+    h.open_save(f.clone());
+    assert_eq!((h.player.pos, h.player.flying), ([200.5, 120.0, -90.5], true));
+    assert!(h.world.get(rc_core::BlockPos::new(200, 0, -91)) != 0, "chão carregado no destino");
+    let _ = std::fs::remove_file(&f);
+}

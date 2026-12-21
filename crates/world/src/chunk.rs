@@ -3,7 +3,7 @@ use rc_core::BlockPos;
 const H: usize = 256;
 /// Chunk com 16 seções 16³ alocadas sob demanda: céu vazio custa 0 bytes.
 #[derive(Clone)]
-pub struct Chunk { sections: [Option<Box<[u16; 4096]>>; 16] }
+pub struct Chunk { pub(crate) sections: [Option<Box<[u16; 4096]>>; 16] }
 
 impl Default for Chunk { fn default() -> Self { Self { sections: Default::default() } } }
 

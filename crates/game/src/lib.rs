@@ -23,7 +23,7 @@ use std::time::Duration;
 /// Chave do HUD em cache: tamanho, slot, itens, quantidades e modo dos ícones (o HUD só é refeito quando algo disso muda).
 type HudKey = (u32, u32, usize, [u16; 9], [u8; 9], bool);
 pub struct Game { pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
-    pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, fs: bool,
+    save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, fs: bool,
     drag: Option<usize>, gen: rc_world::Gen, mesher: mesher::Mesher, inflight: std::collections::HashSet<ChunkPos>, redo: std::collections::HashSet<ChunkPos> }
 const SEED: u32 = 1337;
 
@@ -40,7 +40,33 @@ impl Game {
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
         Self { ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false,
-            drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), redo: Default::default() }
+            save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), redo: Default::default() }
+    }
+    /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
+    /// Save ilegível é renomeado para `.bak`, para nunca ser sobrescrito.
+    pub fn open_save(&mut self, path: std::path::PathBuf) {
+        match self.world.load(&path, SEED) {
+            Ok(s) => {
+                let p = &mut self.player;
+                p.pos = s.pos; p.prev = s.pos; p.cam = s.pos; p.yaw = s.yaw; p.pitch = s.pitch; p.flying = s.flying;
+                let c = rc_core::ChunkPos { x: (s.pos[0] / 16.0).floor() as i32, z: (s.pos[2] / 16.0).floor() as i32 };
+                self.world.stream(SEED, c, 3, 64);   // chão pronto antes do primeiro tick (senão o jogador cai)
+                self.anim = Anim::new(&self.player);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                eprintln!("save ignorado ({e}); movido para .bak");
+                if std::fs::rename(&path, path.with_extension("bak")).is_err() { return }
+            }
+        }
+        self.save_path = Some(path);
+    }
+    /// Grava o mundo agora (sem efeito se `open_save` não foi chamado).
+    pub fn save(&mut self) {
+        let Some(path) = &self.save_path else { return };
+        let p = &self.player;
+        let s = rc_world::SavedPlayer { pos: p.pos, yaw: p.yaw, pitch: p.pitch, flying: p.flying };
+        if let Err(e) = self.world.save(path, SEED, &s) { eprintln!("falha ao salvar o mundo: {e}") }
     }
     pub fn block_count(&self) -> usize { self.blocks.len() }
 
@@ -306,6 +332,7 @@ impl Game {
         // suavização de tempo de quadro (estilo "Smooth FPS"): relógio virtual avança pela média aparada dos últimos quadros,
         // então tick/interpolação andam em ritmo constante mesmo com tempo de render irregular (janela grande/tela cheia)
         let (mut hist, mut hi, mut vt) = ([0.0f64; 16], 0usize, p.now());
+        let mut saved_at = p.now();
         'main: loop {
             for e in p.poll() {
                 let e = if let Event::Resize { w, h } = e { Event::Resize { w: (w / sc).max(1), h: (h / sc).max(1) } } else { e };   // tamanho interno
@@ -330,6 +357,7 @@ impl Game {
             while acc >= TICK_SECS { if self.menu == 0 { self.tick() } acc -= TICK_SECS }   // menu pausa o jogo
             self.alpha = (acc / TICK_SECS) as f32;
             self.frame(gfx);
+            if now - saved_at >= 30.0 { saved_at = now; if self.world.unsaved { self.save() } }
             fr.1 += 1; if now - fr.0 >= 0.5 {
                 self.fps = fr.1 as f32 / (now - fr.0) as f32; fr = (now, 0);
                 let s = rc_core::settings::get();
@@ -352,5 +380,6 @@ impl Game {
             if !self.grab { std::thread::sleep(Duration::from_millis(16)) }   // pausado (ESC): ~60 FPS, sem gastar CPU à toa
             if let Some(c) = Some(rc_core::settings::get().fps as f64).filter(|&c| c > 0.0) { let el = p.now() - now; if el < 1.0 / c { std::thread::sleep(std::time::Duration::from_secs_f64(1.0 / c - el)) } }
         }
+        self.save();
     }
 }

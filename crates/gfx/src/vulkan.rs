@@ -111,6 +111,11 @@ vk_fns! { D,
 /// Mesma conversão do GL (linhas -> ordem de coluna); duplicada p/ o Vulkan não depender da feature `gl`.
 fn colmajor(m: &[[f32; 4]; 4]) -> [f32; 16] { std::array::from_fn(|i| m[i % 4][i / 4]) }
 struct Arena { buf: N, mem: N, ptr: *mut u8, cap: usize }
+/// Bloco grande de malhas estáticas (host-visible; poucas alocações p/ respeitar maxMemoryAllocationCount). `free` = faixas livres (off, len), ordenadas e fundidas.
+struct Block { buf: N, mem: N, ptr: *mut u8, free: Vec<(usize, usize)> }
+/// Malha de chunk residente: bloco, offset dos vértices, bytes de vértices, nº de índices (índices logo após os vértices).
+#[derive(Clone, Copy)] struct Mesh { blk: usize, off: usize, vlen: usize, n: usize }
+const BLOCK: usize = 32 << 20;
 
 const FRAMES: usize = 2;
 const SKY: [f32; 4] = [0x78 as f32 / 255.0, 0xA7 as f32 / 255.0, 1.0, 1.0];   // mesmo céu do soft/GL
@@ -125,6 +130,7 @@ pub struct Vk {
     lib: usize, i: I, d: D, inst: H, pd: H, dev: H, q: H, surf: N, mp: MemProps, fmt: u32, dfmt: u32, mode: u32,
     ext: (u32, u32), want: (u32, u32), dirty: bool, sc: N, imgs: Vec<N>, views: Vec<N>, fbs: Vec<N>, done: Vec<N>, rp: N, depth: [N; 3],
     pool: N, fr: Vec<Frame>, arena: Vec<Arena>, dsl: N, dpool: N, set: N, lay: N, pipes: [N; 3], sampler: N, tex: [N; 3], cur: usize, capture: bool, cap: (N, N, *mut u8), pub info: String,
+    blocks: Vec<Block>, meshes: std::collections::HashMap<u64, Mesh>, dead: Vec<(u64, Mesh)>, frame: u64,
 }
 
 impl Vk {
@@ -177,7 +183,7 @@ impl Vk {
         let vs = rc_core::settings::get().vsync;
         let mode = if vs { 2 } else if has(0) { 0 } else if has(1) { 1 } else { 2 };
         let mut v = Vk { lib, i, d, inst, pd, dev, q, surf, mp, fmt, dfmt, mode, ext: (0, 0), want: (w, h), dirty: false, sc: 0, imgs: vec![], views: vec![], fbs: vec![], done: vec![],
-            rp: 0, depth: [0; 3], pool: 0, fr: vec![], arena: vec![], dsl: 0, dpool: 0, set: 0, lay: 0, pipes: [0; 3], sampler: 0, tex: [0; 3], cur: 0, capture: false, cap: (0, 0, std::ptr::null_mut()), info: format!("{info} | Vulkan") };
+            rp: 0, depth: [0; 3], pool: 0, fr: vec![], arena: vec![], dsl: 0, dpool: 0, set: 0, lay: 0, pipes: [0; 3], sampler: 0, tex: [0; 3], cur: 0, capture: false, cap: (0, 0, std::ptr::null_mut()), info: format!("{info} | Vulkan"), blocks: vec![], meshes: Default::default(), dead: vec![], frame: 0 };
         v.make_pass()?; v.make_swap()?;
         let pi = PoolInfo { st: 39, next: std::ptr::null(), flags: 2, family: qf }; chk((v.d.create_pool)(dev, &pi, std::ptr::null(), &mut v.pool), "pool")?;
         for _ in 0..FRAMES {
@@ -197,6 +203,22 @@ impl Vk {
         let mut m = 0; chk((self.d.alloc)(self.dev, &MemAlloc { st: 5, next: std::ptr::null(), size: r.size, ty }, std::ptr::null(), &mut m), "vkAllocateMemory")?; Ok(m)
     }
 
+    /// Reserva `len` bytes (múltiplo de 4) num bloco; cria bloco novo se preciso.
+    unsafe fn balloc(&mut self, len: usize) -> Option<(usize, usize)> {
+        for (bi, b) in self.blocks.iter_mut().enumerate() {
+            if let Some(k) = b.free.iter().position(|f| f.1 >= len) { let o = b.free[k].0; if b.free[k].1 == len { b.free.remove(k); } else { b.free[k] = (o + len, b.free[k].1 - len) } return Some((bi, o)) }
+        }
+        let cap = BLOCK.max(len);
+        let (buf, mem, ptr) = self.mkbuf(cap as u64, 0x80 | 0x40, 2 | 4).ok()?;
+        self.blocks.push(Block { buf, mem, ptr, free: if cap > len { vec![(len, cap - len)] } else { vec![] } });
+        Some((self.blocks.len() - 1, 0))
+    }
+    fn bfree(&mut self, m: Mesh) {
+        let len = m.vlen + m.n * 4; let f = &mut self.blocks[m.blk].free;
+        let k = f.partition_point(|x| x.0 < m.off); f.insert(k, (m.off, len));
+        if k + 1 < f.len() && f[k].0 + f[k].1 == f[k + 1].0 { f[k].1 += f[k + 1].1; f.remove(k + 1); }
+        if k > 0 && f[k - 1].0 + f[k - 1].1 == f[k].0 { f[k - 1].1 += f[k].1; f.remove(k); }
+    }
     unsafe fn mkbuf(&self, size: u64, usage: u32, props: u32) -> Result<(N, N, *mut u8), String> {
         let (d, dev) = (&self.d, self.dev); let (mut b, mut r) = (0, std::mem::zeroed::<MemReq>());
         chk((d.create_buffer)(dev, &BufInfo { st: 12, next: std::ptr::null(), flags: 0, size, usage, share: 0, nqf: 0, qf: std::ptr::null() }, std::ptr::null(), &mut b), "vkCreateBuffer")?;
@@ -321,6 +343,8 @@ impl Vk {
     }
 
     /// O próximo `render` também copia o quadro p/ a CPU (leia com `read` depois). Só p/ testes/capturas.
+    /// Nº de malhas residentes na GPU (métrica/testes).
+    pub fn cached(&self) -> usize { self.meshes.len() }
     pub fn capture_next(&mut self) { self.capture = true }
     /// Quadro capturado: ARGB de cima p/ baixo, como `Soft::framebuffer`. Espera a GPU terminar.
     pub fn read(&mut self) -> (u32, u32, Vec<u32>) {
@@ -334,6 +358,8 @@ impl Vk {
 impl Backend for Vk {
     fn name(&self) -> &'static str { "vulkan" }
     fn native_present(&self) -> bool { true }
+    fn resident(&self, id: u64) -> bool { id != 0 && self.meshes.contains_key(&id) }
+    fn forget(&mut self, ids: &[u64]) { for id in ids { if let Some(m) = self.meshes.remove(id) { self.dead.push((self.frame, m)) } } }   // só libera quando nenhum quadro em voo pode usar
     fn resize(&mut self, w: u32, h: u32) { if (w, h) != self.want { self.want = (w.max(1), h.max(1)); self.dirty = true } }
     fn render(&mut self, l: &DrawList) -> usize { unsafe {
         let (d, dev) = (&*(&self.d as *const D), self.dev);
@@ -343,7 +369,19 @@ impl Backend for Vk {
         let mut idx = 0;
         let r = (d.acquire)(dev, self.sc, u64::MAX, f.avail, 0, &mut idx);
         if r == OUT_OF_DATE { self.dirty = true; return 0 } if r < 0 { return 0 }
-        let need: usize = l.batches.iter().map(|b| b.vertices.len() * 24 + b.indices.len() * 4 + 8).sum();
+        let fr = self.frame; let (dead, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut self.dead).into_iter().partition(|(s, _)| s + FRAMES as u64 <= fr);
+        self.dead = keep; for (_, m) in dead { self.bfree(m) }
+        for b in &l.batches {   // malhas estáticas (id != 0): sobem 1 vez e ficam na GPU
+            let n = b.indices.len() / 3 * 3;
+            if b.id == 0 || b.vertices.is_empty() || n == 0 || self.meshes.contains_key(&b.id) { continue }
+            let (vlen, len) = (b.vertices.len() * 24, b.vertices.len() * 24 + n * 4);
+            if let Some((blk, off)) = self.balloc(len) {
+                let p = self.blocks[blk].ptr.add(off);
+                std::ptr::copy_nonoverlapping(b.vertices.as_ptr() as *const u8, p, vlen); std::ptr::copy_nonoverlapping(b.indices.as_ptr() as *const u8, p.add(vlen), n * 4);
+                self.meshes.insert(b.id, Mesh { blk, off, vlen, n });
+            }
+        }
+        let need: usize = l.batches.iter().filter(|b| !self.meshes.contains_key(&b.id) || b.id == 0).map(|b| b.vertices.len() * 24 + b.indices.len() * 4 + 8).sum();
         if need > self.arena[self.cur].cap {   // cresce o arena deste quadro (a GPU já terminou de usá-lo: fence acima)
             let a = &self.arena[self.cur]; (d.destroy_buffer)(dev, a.buf, std::ptr::null()); (d.free_mem)(dev, a.mem, std::ptr::null());
             let cap = (need * 3 / 2).next_power_of_two();
@@ -360,19 +398,21 @@ impl Backend for Vk {
         let (ar, mut off, mut last) = (&self.arena[self.cur], 0usize, usize::MAX);
         let ident = colmajor(&[[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]);
         for b in &l.batches {
-            let n = b.indices.len() / 3 * 3; if b.vertices.is_empty() || n == 0 { continue }
+            let cm = if b.id != 0 { self.meshes.get(&b.id).copied() } else { None };
+            let n = cm.map_or(b.indices.len() / 3 * 3, |m| m.n); if (cm.is_none() && b.vertices.is_empty()) || n == 0 { continue }
             let k = match b.pipeline { Pipeline::Translucent => 1, Pipeline::Ui => 2, _ => 0 };
             if k != last { (d.cmd_bind_pipe)(f.cmd, 0, self.pipes[k]); last = k }
-            let (vb, vlen) = (off, b.vertices.len() * 24); let ib = vb + vlen;   // 24·n é múltiplo de 4: índices u32 alinhados
-            std::ptr::copy_nonoverlapping(b.vertices.as_ptr() as *const u8, ar.ptr.add(vb), vlen);
-            std::ptr::copy_nonoverlapping(b.indices.as_ptr() as *const u8, ar.ptr.add(ib), n * 4); off = ib + n * 4;
+            let (buf, vb, ib) = if let Some(m) = cm { (self.blocks[m.blk].buf, m.off, m.off + m.vlen) } else {
+                let (vb, vlen) = (off, b.vertices.len() * 24); let ib = vb + vlen;   // 24·n é múltiplo de 4: índices u32 alinhados
+                std::ptr::copy_nonoverlapping(b.vertices.as_ptr() as *const u8, ar.ptr.add(vb), vlen);
+                std::ptr::copy_nonoverlapping(b.indices.as_ptr() as *const u8, ar.ptr.add(ib), n * 4); off = ib + n * 4; (ar.buf, vb, ib) };
             // push constants: m (y invertido: NDC do Vulkan é y p/ baixo) · vp · ui · tx (textura; translúcido/UI não usam) · cut (recorte alfa)
             let mut pc = [0f32; 21];
             if k == 2 { pc[..16].copy_from_slice(&ident) } else {
                 let mut m = *(if b.pipeline == Pipeline::Hand { &l.hand_proj } else { &l.view_proj }); m[1] = m[1].map(|v| -v); pc[..16].copy_from_slice(&colmajor(&m)) }
             pc[16] = w as f32; pc[17] = h as f32; pc[18] = (k == 2) as u8 as f32; pc[19] = (k == 0) as u8 as f32; pc[20] = (b.pipeline == Pipeline::Cutout) as u8 as f32;
             (d.cmd_push)(f.cmd, self.lay, 0x11, 0, 84, pc.as_ptr() as *const c_void);
-            (d.cmd_bind_vb)(f.cmd, 0, 1, &ar.buf, &(vb as u64)); (d.cmd_bind_ib)(f.cmd, ar.buf, ib as u64, 1);
+            (d.cmd_bind_vb)(f.cmd, 0, 1, &buf, &(vb as u64)); (d.cmd_bind_ib)(f.cmd, buf, ib as u64, 1);
             (d.cmd_draw)(f.cmd, n as u32, 1, 0, 0, 0); tris += n / 3;
         }
         (d.cmd_end_rp)(f.cmd);
@@ -389,7 +429,7 @@ impl Backend for Vk {
         if (d.submit)(self.q, 1, &si, f.fence) < 0 { return 0 }
         let pi = PresentInfo { st: 1000001001, next: std::ptr::null(), nw: 1, wait: &done, ns: 1, sc: &self.sc, idx: &idx, res: std::ptr::null_mut() };
         let r = (d.present)(self.q, &pi); if r == OUT_OF_DATE || r == 1000001003 { self.dirty = true }
-        self.cur = (self.cur + 1) % FRAMES; tris
+        self.cur = (self.cur + 1) % FRAMES; self.frame += 1; tris
     } }
 }
 
@@ -397,6 +437,7 @@ impl Drop for Vk { fn drop(&mut self) { unsafe {
     (self.d.wait_idle)(self.dev); self.free_swap(true);
     for f in self.fr.drain(..) { (self.d.destroy_fence)(self.dev, f.fence, std::ptr::null()); (self.d.destroy_sem)(self.dev, f.avail, std::ptr::null()) }
     let (d, dev, n0) = (&self.d, self.dev, std::ptr::null());
+    for b in self.blocks.drain(..) { (self.d.destroy_buffer)(self.dev, b.buf, std::ptr::null()); (self.d.free_mem)(self.dev, b.mem, std::ptr::null()) }
     for a in self.arena.drain(..) { (d.destroy_buffer)(dev, a.buf, n0); (d.free_mem)(dev, a.mem, n0) }
     for p in self.pipes { if p != 0 { (d.destroy_pipe)(dev, p, n0) } }
     if self.lay != 0 { (d.destroy_layout)(dev, self.lay, n0) } if self.dpool != 0 { (d.destroy_dpool)(dev, self.dpool, n0) } if self.dsl != 0 { (d.destroy_dsl)(dev, self.dsl, n0) }
