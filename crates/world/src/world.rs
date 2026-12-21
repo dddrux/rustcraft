@@ -14,7 +14,9 @@ pub struct Hit { pub pos: BlockPos, pub prev: BlockPos }
 #[derive(Default)]
 pub struct World { pub(crate) chunks: HashMap<ChunkPos, Arc<Chunk>>, dirty: HashSet<ChunkPos>, edited: HashSet<ChunkPos>, /// chunks a regravar no próximo save
     pub(crate) saveq: HashSet<ChunkPos>, /// há edições ainda não gravadas
-    pub unsaved: bool }
+    pub unsaved: bool,
+    /// editados fora do alcance: ficam só os dados (sem malha) até o jogador voltar
+    stash: HashMap<ChunkPos, Arc<Chunk>> }
 
 impl World {
     pub fn get(&self, p: BlockPos) -> u16 { self.chunks.get(&p.chunk()).map_or(AIR, |c| c.get(p)) }
@@ -110,12 +112,13 @@ impl World {
     pub fn has(&self, c: ChunkPos) -> bool { self.chunks.contains_key(&c) }
     /// Instala um chunk gerado e marca ele e os 4 vizinhos p/ nova malha (bordas).
     pub fn insert_chunk(&mut self, c: ChunkPos, ch: Chunk) {
-        self.chunks.insert(c, Arc::new(ch));
+        let ch = self.stash.remove(&c).unwrap_or_else(|| Arc::new(ch));   // a versão editada vale mais que a gerada
+        self.chunks.insert(c, ch);
         for (dx, dz) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] { self.dirty.insert(ChunkPos { x: c.x + dx, z: c.z + dz }); }
     }
     /// Chunks alterados pelo jogador (os que vão para o save).
     /// Todos os chunks carregados (o save grava os que ainda não estão em disco).
-    pub(crate) fn all_chunks(&self) -> impl Iterator<Item = (ChunkPos, &Chunk)> { self.chunks.iter().map(|(k, c)| (*k, &**c)) }
+    pub(crate) fn all_chunks(&self) -> impl Iterator<Item = (ChunkPos, &Chunk)> { self.chunks.iter().chain(&self.stash).map(|(k, c)| (*k, &**c)) }
     pub(crate) fn restore_chunk(&mut self, k: ChunkPos, c: Chunk) { self.insert_chunk(k, c); self.edited.insert(k); }
     /// Gera 1 chunk só a partir de (seed, posição): sem depender de vizinhos, logo o terreno é infinito e determinístico
     /// (árvores de chunks vizinhos são recalculadas aqui e só a parte interna é escrita).
@@ -177,10 +180,13 @@ impl World {
     pub fn stream(&mut self, seed: u32, c: ChunkPos, r: i32, max: usize) {
         for k in self.missing(c, r, max) { self.insert_chunk(k, Self::gen_chunk(seed, k)) }
     }
-    /// Descarrega chunks além de `r` de `c` (menos os editados, que não têm save ainda). Devolve os removidos.
+    /// Descarrega chunks além de `r` de `c` e devolve os removidos. Os editados vão p/ `stash` e voltam quando entram no raio.
     pub fn drop_far(&mut self, c: ChunkPos, r: i32) -> Vec<ChunkPos> {
-        let far: Vec<ChunkPos> = self.chunks.keys().copied().filter(|k| (k.x - c.x).pow(2) + (k.z - c.z).pow(2) > r * r && !self.edited.contains(k)).collect();
-        for k in &far { self.chunks.remove(k); }
+        let out = |k: &ChunkPos| (k.x - c.x).pow(2) + (k.z - c.z).pow(2) > r * r;
+        let back: Vec<ChunkPos> = self.stash.keys().copied().filter(|k| !out(k)).collect();
+        for k in back { self.insert_chunk(k, Chunk::default()) }
+        let far: Vec<ChunkPos> = self.chunks.keys().copied().filter(out).collect();
+        for k in &far { if let Some(ch) = self.chunks.remove(k) { if self.edited.contains(k) { self.stash.insert(*k, ch); } } }
         far
     }
 

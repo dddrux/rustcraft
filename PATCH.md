@@ -1,5 +1,4 @@
-# Patch 42 — pausa e menus
-Mudou: crates/game/src/{lib.rs,menu.rs}, patches/INDEX.md
-Testado: ./teste.sh (compila e passa nos testes)
-Conferir (VIS): menus translúcidos, chunks carregando na pausa, boneco parado no F5
-AINDA FALTA: nada neste pedido
+# Patch 44 — chunks voltam mais rápido (sem cache)
+Mudou: crates/game/src/lib.rs, patches/INDEX.md
+Testado: ./teste.sh (compila e passa nos testes); ganho não medido
+Conferir (VIS): 64 -> 2 -> 64 e engasgos

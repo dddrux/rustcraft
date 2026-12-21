@@ -359,9 +359,10 @@ use std::path::Path;
     let mut w = World::default();
     w.stream(1, ChunkPos { x: 0, z: 0 }, 3, 1000);
     assert!(w.has(ChunkPos { x: 3, z: 0 }) && !w.has(ChunkPos { x: 3, z: 3 }));
-    w.set(BlockPos::new(0, 60, 0), STONE);   // chunk editado nunca é descarregado
+    w.set(BlockPos::new(0, 60, 0), STONE);   // chunk editado sai da malha, mas volta com a edição
     let gone = w.drop_far(ChunkPos { x: 40, z: 0 }, 2);
-    assert!(gone.len() > 20 && w.has(ChunkPos { x: 0, z: 0 }) && !w.has(ChunkPos { x: 1, z: 0 }));
+    assert!(gone.len() > 20 && !w.has(ChunkPos { x: 0, z: 0 }) && !w.has(ChunkPos { x: 1, z: 0 }));
+    w.drop_far(ChunkPos { x: 0, z: 0 }, 2); assert_eq!(w.get(BlockPos::new(0, 60, 0)), STONE);
     let (mut seen, mut air, mut sub, mut bio) = (std::collections::HashSet::new(), 0u32, 0u32, std::collections::HashSet::new());
     for cx in (-60..60).step_by(3) { for cz in (-60..60).step_by(7) {
         let c = World::gen_chunk(1337, ChunkPos { x: cx, z: cz });
@@ -483,7 +484,7 @@ use std::path::Path;
     let mut r = World::default();
     assert!(r.load(&f, 8).is_err()); assert_eq!(r.get(a), AIR);
     assert_eq!(r.load(&f, 7).unwrap(), p); assert_eq!((r.get(a), r.get(b)), (DIRT, GRASS));
-    r.drop_far(rc_core::ChunkPos { x: 100, z: 100 }, 1); assert_eq!(r.get(a), DIRT);
+    r.drop_far(rc_core::ChunkPos { x: 100, z: 100 }, 1); assert_eq!(r.get(a), AIR); r.drop_far(a.chunk(), 1); assert_eq!(r.get(a), DIRT);
     // formato Anvil 1.12.2: level.dat + region/r.X.Z.mca com cabeçalho de 8 KiB e setores de 4 KiB
     let m = std::fs::read(f.join("region/r.-1.0.mca")).unwrap(); assert!(m.len() % 4096 == 0 && m.len() > 8192);
     let m = std::fs::read(f.join("region/r.0.0.mca")).unwrap(); assert!(m.len() % 4096 == 0);

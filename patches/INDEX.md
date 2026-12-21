@@ -44,3 +44,5 @@
 | 40 | game | malha espera os 4 vizinhos: menos remalhagem durante a geração | aplicado (testes headless; ganho no jogo: VIS) |
 | 41 | gfx/game | tronco: casca e anéis novos; skin pintada pixel a pixel (rosto, gola, cinto, sapatos), também no braço | aplicado (testes headless; visual: VIS) |
 | 42 | game | menus translúcidos; chunks carregam na pausa; boneco não treme pausado (alpha congelado) | aplicado (testes headless; visual: VIS) |
+| 43 | world/game | chunks do save/editados também são descarregados (dados em `stash`); raio de descarte vr+2 -> vr+1 | aplicado (testes headless; jogo real: VIS) |
+| 44 | game | limites de carregamento maiores (geração, instalação, malha) | aplicado (testes headless; jogo real: VIS) |

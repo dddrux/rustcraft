@@ -194,12 +194,12 @@ impl Game {
         // terreno infinito: gera até 2 chunks/tick perto do jogador e descarrega (com malha) os distantes
         let c = ChunkPos { x: (self.player.pos[0] / 16.0).floor() as i32, z: (self.player.pos[2] / 16.0).floor() as i32 };
         // chunks novos: threads geram (mais próximos primeiro); aqui só instalamos o que ficou pronto
-        self.gen.request(&self.world.missing(c, self.vr, 128));
-        for _ in 0..32 {
+        self.gen.request(&self.world.missing(c, self.vr, 512));
+        for _ in 0..256 {
             let Some((cp, ch)) = self.gen.try_recv() else { break };
-            if (cp.x - c.x).pow(2) + (cp.z - c.z).pow(2) <= (self.vr + 2).pow(2) { self.world.insert_chunk(cp, ch) }   // jogador já se afastou: descarta
+            if (cp.x - c.x).pow(2) + (cp.z - c.z).pow(2) <= (self.vr + 1).pow(2) { self.world.insert_chunk(cp, ch) }   // jogador já se afastou: descarta
         }
-        for cp in self.world.drop_far(c, self.vr + 2) {
+        for cp in self.world.drop_far(c, self.vr + 1) {
             self.pending.retain(|&k| k != cp); self.redo.remove(&cp);
             if let Some(i) = self.mk.iter().position(|&k| k == cp) { self.mk.swap_remove(i); self.dead.push(self.meshes.swap_remove(i).id); }
             if self.lodp.remove(&cp).is_some() { self.regdirty.insert((cp.x.div_euclid(4), cp.z.div_euclid(4))); }
@@ -262,9 +262,9 @@ impl Game {
                 self.inflight.remove(&cp); if !self.world.has(cp) { continue }   // descarregado enquanto era malhado
                 self.put_mesh(cp, b, lo);
                 if self.redo.remove(&cp) && !self.pending.contains(&cp) { self.pending.push(cp) }   // mudou enquanto era malhado
-                if got >= 24 || t0.elapsed().as_secs_f32() > 0.002 { break }   // orçamento por quadro: o resto fica na fila p/ o próximo (sem pico de upload)
+                if got >= 96 || t0.elapsed().as_secs_f32() > 0.004 { break }   // orçamento por quadro: o resto fica na fila p/ o próximo (sem pico de upload)
             }
-            let cap = self.mesher.workers() * 3;   // trabalhos simultâneos: enche todos os núcleos sem inundar a fila
+            let cap = self.mesher.workers() * 8;   // trabalhos simultâneos: enche todos os núcleos sem inundar a fila
             // espera os 4 vizinhos que ainda vão ser gerados: senão cada chunk é malhado até 5 vezes
             let c = ChunkPos { x: (self.player.pos[0] / 16.0).floor() as i32, z: (self.player.pos[2] / 16.0).floor() as i32 };
             let mut hold = vec![];
