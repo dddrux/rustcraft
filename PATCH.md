@@ -1,5 +1,5 @@
-# Patch 41 — tronco e skin novos
-Mudou: crates/gfx/src/atlas.rs, crates/game/src/{model.rs,hand.rs}, crates/tests/tests/all.rs, patches/INDEX.md
+# Patch 42 — pausa e menus
+Mudou: crates/game/src/{lib.rs,menu.rs}, patches/INDEX.md
 Testado: ./teste.sh (compila e passa nos testes)
-Conferir (VIS): tronco (lado e topo), skin no F5 e braço em 1ª pessoa
-AINDA FALTA: 2ª camada (chapéu/manga)
+Conferir (VIS): menus translúcidos, chunks carregando na pausa, boneco parado no F5
+AINDA FALTA: nada neste pedido

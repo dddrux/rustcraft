@@ -179,6 +179,18 @@ impl Game {
     }
     pub fn tick(&mut self) {
         self.ticks += 1;
+        self.stream();
+        if self.ticks % 10 == 0 && self.loaded {   // chunks que cruzaram a borda do LOD (ida ou volta) são malhados de novo
+            let ch: Vec<ChunkPos> = self.mk.iter().copied().chain(self.lodp.keys().copied()).filter(|&k| self.want_lod(k) != self.lodp.get(&k).map_or(0, |x| x.0)).collect();
+            for cp in ch { if !self.pending.contains(&cp) { self.pending.push(cp) } }
+        }
+        self.player.tick_move(&self.world, &self.blocks, if self.inv_open || self.menu != 0 { &[false; 256] } else { &self.keys });
+        let hit = self.attack && self.grab && self.player.target(&self.world).is_some();
+        self.player.tick_break(&mut self.world, &self.blocks, self.attack);
+        self.anim.tick(&self.player, hit);
+    }
+    /// Gera, instala e descarta chunks (também roda com o jogo pausado).
+    pub fn stream(&mut self) {
         // terreno infinito: gera até 2 chunks/tick perto do jogador e descarrega (com malha) os distantes
         let c = ChunkPos { x: (self.player.pos[0] / 16.0).floor() as i32, z: (self.player.pos[2] / 16.0).floor() as i32 };
         // chunks novos: threads geram (mais próximos primeiro); aqui só instalamos o que ficou pronto
@@ -192,14 +204,6 @@ impl Game {
             if let Some(i) = self.mk.iter().position(|&k| k == cp) { self.mk.swap_remove(i); self.dead.push(self.meshes.swap_remove(i).id); }
             if self.lodp.remove(&cp).is_some() { self.regdirty.insert((cp.x.div_euclid(4), cp.z.div_euclid(4))); }
         }
-        if self.ticks % 10 == 0 && self.loaded {   // chunks que cruzaram a borda do LOD (ida ou volta) são malhados de novo
-            let ch: Vec<ChunkPos> = self.mk.iter().copied().chain(self.lodp.keys().copied()).filter(|&k| self.want_lod(k) != self.lodp.get(&k).map_or(0, |x| x.0)).collect();
-            for cp in ch { if !self.pending.contains(&cp) { self.pending.push(cp) } }
-        }
-        self.player.tick_move(&self.world, &self.blocks, if self.inv_open || self.menu != 0 { &[false; 256] } else { &self.keys });
-        let hit = self.attack && self.grab && self.player.target(&self.world).is_some();
-        self.player.tick_break(&mut self.world, &self.blocks, self.attack);
-        self.anim.tick(&self.player, hit);
     }
     fn sneaking(&self) -> bool { self.player.sneak }
 
@@ -383,8 +387,8 @@ impl Game {
             let err = now - vt;
             let step = if err.abs() > 0.1 || raw > 4.0 * smooth { vt = now; raw } else { vt += smooth + err * 0.08; smooth + err * 0.08 };   // trava no relógio real: hitch grande = ressincroniza
             acc += step.clamp(0.0, 0.25);
-            while acc >= TICK_SECS { if self.menu == 0 { self.tick() } acc -= TICK_SECS }   // menu pausa o jogo
-            self.alpha = (acc / TICK_SECS) as f32;
+            while acc >= TICK_SECS { if self.menu == 0 { self.tick() } else { self.stream() } acc -= TICK_SECS }   // menu pausa o jogo, não o carregamento
+            if self.menu == 0 { self.alpha = (acc / TICK_SECS) as f32 }   // pausado: interpolação congelada (senão o boneco treme)
             self.frame(gfx);
             if now - saved_at >= 30.0 { saved_at = now; self.autosave() }
             fr.1 += 1; if now - fr.0 >= 0.5 {

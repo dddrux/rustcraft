@@ -57,16 +57,6 @@ pub fn hit(menu: u8, st: &Settings, w: u32, h: u32, x: f32, y: f32) -> Option<us
     buttons(menu, st, w, h).iter().find(|b| x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h).map(|b| b.id)
 }
 fn center(b: &mut Batch, w: f32, y: f32, s: f32, t: &str, c: u32) { put_text(b, ((w - crate::font::width(t) * s) / 2.0).round(), y, s, t, c) }
-/// Fundo de terra escurecida (como o vanilla): base + manchas determinísticas.
-fn dirt(b: &mut Batch, w: u32, h: u32, s: f32) {
-    quad(b, 0.0, 0.0, w as f32, h as f32, 0x30251BFF);
-    let c = 4.0 * s;
-    for j in 0..(h as f32 / c).ceil() as u32 { for i in 0..(w as f32 / c).ceil() as u32 {
-        let n = (i.wrapping_mul(374761393) ^ j.wrapping_mul(668265263)).wrapping_mul(1274126177); let n = n ^ (n >> 15);
-        let col = match n % 5 { 0 => 0x3C2F23FF, 1 => 0x281E16FF, 2 => 0x38291DFF, _ => continue };
-        quad(b, i as f32 * c, j as f32 * c, (i + 1) as f32 * c, (j + 1) as f32 * c, col);
-    } }
-}
 fn button(b: &mut Batch, k: &Btn, hov: bool, s: f32) {
     let (x1, y1) = (k.x + k.w, k.y + k.h);
     quad(b, k.x, k.y, x1, y1, 0x000000FF);
@@ -87,8 +77,8 @@ fn button(b: &mut Batch, k: &Btn, hov: bool, s: f32) {
 pub fn draw(menu: u8, st: &Settings, w: u32, h: u32, cur: (f32, f32)) -> Batch {
     let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let s = scale(h);
-    if menu == PAUSE { for i in 0..8 { let (y0, y1) = (h as f32 * i as f32 / 8.0, h as f32 * (i + 1) as f32 / 8.0); quad(&mut b, 0.0, y0, w as f32, y1, 0x101010A0 + (i as u32 * 2)) } }   // pausa: mundo escurecido
-    else { dirt(&mut b, w, h, s) }
+    // fundo translúcido: o mundo aparece atrás (nas opções, mais claro p/ ver o efeito)
+    quad(&mut b, 0.0, 0.0, w as f32, h as f32, if menu == PAUSE { 0x101010A0 } else { 0x10101050 });
     let hov = hit(menu, st, w, h, cur.0, cur.1);
     for k in buttons(menu, st, w, h) { button(&mut b, &k, hov == Some(k.id), s) }
     let oy = (h as f32 - 240.0 * s) / 2.0;

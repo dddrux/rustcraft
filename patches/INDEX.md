@@ -43,3 +43,4 @@
 | 39 | platform | glFinish após glXSwapBuffers: sem fila de quadros no driver (menos atraso de entrada) | aplicado (testes headless; jogo real: VIS) |
 | 40 | game | malha espera os 4 vizinhos: menos remalhagem durante a geração | aplicado (testes headless; ganho no jogo: VIS) |
 | 41 | gfx/game | tronco: casca e anéis novos; skin pintada pixel a pixel (rosto, gola, cinto, sapatos), também no braço | aplicado (testes headless; visual: VIS) |
+| 42 | game | menus translúcidos; chunks carregam na pausa; boneco não treme pausado (alpha congelado) | aplicado (testes headless; visual: VIS) |
