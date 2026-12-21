@@ -170,7 +170,7 @@ fn tri(color: &mut [u32], depth: &mut [i32], w: i32, ylo: i32, yhi: i32, t: &T, 
                 let mut zi = zfix(z0 + dz * i as f32);
                 let tm = tex.len() - 1;
                 for (px, dp) in cr.iter_mut().zip(dr.iter_mut()) {
-                    if zi < *dp { *dp = zi; *px = tex[((((vf >> sh) & msk) << (4 - m)) + ((uf >> sh) & msk)) as usize & tm] }
+                    if zi < *dp { let c = tex[((((vf >> sh) & msk) << (4 - m)) + ((uf >> sh) & msk)) as usize & tm]; if c >> 24 != 0 { *dp = zi; *px = c } }
                     uf = uf.wrapping_add(duf); vf = vf.wrapping_add(dvf); zi += dzi;
                 }
                 i += n;

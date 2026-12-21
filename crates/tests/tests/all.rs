@@ -159,7 +159,7 @@ use std::path::Path;
             if w.get(p) == 0 { continue }
             for (dx, dy, dz) in [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)] {
                 let n = BlockPos::new(p.x + dx, p.y + dy, p.z + dz);
-                if !(n.y < 0 || bl.get(w.get(n)).opaque) { faces += 1 }
+                if !(n.y < 0 || (w.get(n) != rc_world::block::LEAVES && bl.get(w.get(n)).opaque)) { faces += 1 }
             }
         } } }
         assert_eq!(area as usize, faces, "chunk {cx},{cz}");
@@ -515,4 +515,12 @@ use std::path::Path;
     w.retry_save(job);
     assert!(w.unsaved);
     let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn folhas_transparentes() {
+    let t = rc_gfx::atlas::base("leaves_oak").unwrap();
+    let vaos = t.iter().filter(|&&c| c >> 24 == 0).count();
+    assert!(vaos > 20 && vaos < 128, "vãos: {vaos}");
+    assert!(rc_gfx::atlas::pixels().iter().any(|&c| c >> 24 == 0));
 }

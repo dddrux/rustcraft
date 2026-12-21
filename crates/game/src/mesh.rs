@@ -3,7 +3,7 @@
 use crate::hud::PAL;
 use rc_core::{BlockPos, ChunkPos};
 use rc_gfx::{atlas, Batch, Pipeline, Vertex};
-use rc_world::{Blocks, World};
+use rc_world::{block::LEAVES, Blocks, World};
 
 pub(crate) fn shade(c: u32, k: f32) -> u32 { let f = |s: u32| (((c >> s) & 255) as f32 * k) as u32; f(24) << 24 | f(16) << 16 | f(8) << 8 | (c & 255) }
 
@@ -19,7 +19,7 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
         let i = at(x, y, z);
         if y == 0 { opq[i] = true; continue }
         let id = w.get(BlockPos::new(cp.x * 16 + x as i32 - 1, y as i32 - 1, cp.z * 16 + z as i32 - 1));
-        ids[i] = id; opq[i] = id != 0 && bl.get(id).opaque;
+        ids[i] = id; opq[i] = id != 0 && id != LEAVES && bl.get(id).opaque; // folha não esconde faces vizinhas
     } } }
     let dim = [16usize, top, 16];
     let mut mask: Vec<u16> = vec![];
@@ -35,7 +35,7 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                 let mut p = [0usize; 3];
                 p[a] = l + 1; p[u] = i + 1; p[v] = j + 1; let mut n = p; n[a] = (l as i32 + 1 + s) as usize;
                 let id = ids[at(p[0], p[1], p[2])];
-                if id != 0 && !opq[at(n[0], n[1], n[2])] { mask[j * nu + i] = id }
+                if id != 0 && !opq[at(n[0], n[1], n[2])] { mask[j * nu + i] = id; if id == LEAVES { b.pipeline = Pipeline::Cutout } }
             } }
             for j in 0..nv { let mut i = 0; while i < nu {
                 let id = mask[j * nu + i];

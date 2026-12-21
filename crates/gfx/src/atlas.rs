@@ -113,7 +113,7 @@ fn log_top(x: i32, y: i32) -> u32 {
     tone(&WOOD, match ring { 6 => 0.8, 0 => 0.1, r if r % 2 == 0 => 0.05 + v, _ => 0.65 + v })
 }
 fn leaves(x: i32, y: i32) -> u32 {
-    if blot(x, y, 112, 2) * 0.5 + rnd(x, y, 113) * 0.5 < 0.3 { return 0xFF17300C } // vãos entre as folhas
+    if blot(x, y, 112, 2) * 0.5 + rnd(x, y, 113) * 0.5 < 0.36 { return 0x0017300C } // vãos transparentes (alfa 0; cor escura vale nos mips)
     let lit = rnd((x + 1) % 16, (y + 1) % 16, 111) - rnd(x, y, 111);
     tone(&[0x244A12, 0x2F5F17, 0x3A741C, 0x478A23, 0x58A32D], 0.5 + lit * 0.4 + (rnd(x, y, 114) - 0.5) * 0.5)
 }
@@ -151,7 +151,7 @@ pub fn base(name: &str) -> Option<[u32; 256]> {
     Some(std::array::from_fn(|i| f((i % 16) as i32, (i / 16) as i32)))
 }
 
-fn shade(c: u32, k: f32) -> u32 { let f = |s: u32| (((c >> s) & 255) as f32 * k) as u32; 0xFF00_0000 | f(16) << 16 | f(8) << 8 | f(0) }
+fn shade(c: u32, k: f32) -> u32 { let f = |s: u32| (((c >> s) & 255) as f32 * k) as u32; c & 0xFF00_0000 | f(16) << 16 | f(8) << 8 | f(0) }
 fn avg(p: [u32; 4]) -> u32 { let f = |s: u32| p.iter().map(|c| (c >> s) & 255).sum::<u32>() / 4; 0xFF00_0000 | f(16) << 16 | f(8) << 8 | f(0) }
 
 /// Atlas completo: `STRIDE` pixels por (textura × nível). Construído uma vez.

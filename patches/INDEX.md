@@ -38,3 +38,4 @@
 | 34 | gfx/game | identificação da GPU: `Backend::info()` (GL = renderer \| versão), log `GPU: ...` na criação, aviso se for renderização por software (llvmpipe), linha `GPU:` no F3; teste `gfx_gpu_info` | aplicado (testado; DRI_PRIME na GPU real: VIS) |
 | 35 | gfx/game | programa de mundo sem `discard` (early-Z) + programa separado de recorte; `RC_FPS=1` imprime FPS no terminal | aplicado (testes headless; FPS real: VIS) |
 | 36 | game/world | autosave em thread de fundo; `RC_FPS=1` mostra ms de CPU e de swap (espera da GPU) | aplicado (testes headless; jogo real: VIS) |
+| 37 | gfx/game | folhas com vãos transparentes (alfa 0), sem esconder faces vizinhas; chunk com folha usa recorte | aplicado (testes headless; jogo real: VIS) |
