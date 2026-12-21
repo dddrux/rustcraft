@@ -13,6 +13,7 @@ pub struct Glx {
     dpy: *mut c_void, ctx: *mut c_void, gl: *mut c_void,
     make: unsafe extern "C" fn(*mut c_void, c_ulong, *mut c_void) -> c_int, swap_: unsafe extern "C" fn(*mut c_void, c_ulong),
     getproc: unsafe extern "C" fn(*const u8) -> *const c_void, destroy: unsafe extern "C" fn(*mut c_void, *mut c_void), close: unsafe extern "C" fn(*mut c_void) -> c_int,
+    finish: unsafe extern "C" fn(),
     pub visual: u32, pub depth: u8, win: c_ulong,
 }
 
@@ -39,7 +40,7 @@ impl Glx {
         free(vi as *mut c_void);
         if ctx.is_null() { return None }
         Some(Glx { dpy, ctx, gl, make: sym(gl, "glXMakeCurrent")?, swap_: sym(gl, "glXSwapBuffers")?, getproc: sym(gl, "glXGetProcAddressARB")?,
-            destroy: sym(gl, "glXDestroyContext")?, close, visual, depth, win: 0 })
+            destroy: sym(gl, "glXDestroyContext")?, finish: sym(gl, "glFinish")?, close, visual, depth, win: 0 })
     } }
 
     /// Torna o contexto corrente na janela `win` (o servidor já precisa conhecê-la: chame após um round-trip do protocolo).
@@ -54,7 +55,8 @@ impl Glx {
     } }
     fn proc_(&self, n: &str) -> Option<*const c_void> { let c = CString::new(n).ok()?; let p = unsafe { (self.getproc)(c.as_ptr() as *const u8) }; if p.is_null() { None } else { Some(p) } }
     pub fn proc(&self, n: &str) -> *const c_void { self.proc_(n).unwrap_or_else(|| unsafe { sym::<*const c_void>(self.gl, n).unwrap_or(std::ptr::null()) }) }
-    pub fn swap(&self) { unsafe { (self.swap_)(self.dpy, self.win) } }
+    /// `glFinish` após a troca: o driver não enfileira quadros prontos (cada um na fila é atraso de entrada).
+    pub fn swap(&self) { unsafe { (self.swap_)(self.dpy, self.win); (self.finish)() } }
 }
 impl Drop for Glx { fn drop(&mut self) { unsafe {
     if let Some(m) = sym::<unsafe extern "C" fn(*mut c_void, c_ulong, *mut c_void) -> c_int>(self.gl, "glXMakeCurrent") { m(self.dpy, 0, std::ptr::null_mut()); }

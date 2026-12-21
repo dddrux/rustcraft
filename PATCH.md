@@ -1,5 +1,5 @@
-# Patch 38 — buracos no cascalho/pedregulho
-Mudou: crates/gfx/src/atlas.rs, crates/tests/tests/all.rs, patches/INDEX.md
+# Patch 39 — menos atraso de entrada (GL/Linux)
+Mudou: crates/platform/src/glx.rs, patches/INDEX.md
 Testado: ./teste.sh (compila e passa nos testes)
-Conferir (VIS): manchas azuis no chão sumiram
-AINDA FALTA: Vulkan não testado
+Conferir (VIS): mouse/teclado e FPS
+AINDA FALTA: Windows (WGL), Vulkan e Soft
