@@ -1,4 +1,4 @@
-# Patch 50
-Mudou: grama alta e flores
-Testado: ./teste.sh, Xvfb soft e GL
-Conferir (VIS): quebrar/colocar; Vulkan
+# Patch 51
+Mudou: laterais do tronco com degradê (meio mais claro)
+Testado: testes gfx_
+Conferir (VIS): tronco no jogo
