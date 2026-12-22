@@ -6,7 +6,7 @@ fps:0
 view:8
 fov:70
 sens:50
-fullscreen:false
+fullscreen:true
 aa:4
 mips:true
 icons3d:true
