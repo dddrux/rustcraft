@@ -9,7 +9,7 @@ pub(crate) fn quad(b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32, c: u32) {
 }
 
 /// Cor provisória por id de bloco (RGBA) até existir atlas de texturas.
-pub const PAL: [u32; 16] = [0, 0x808080FF, 0x5D9C3CFF, 0x866043FF, 0x7A7A7AFF, 0x9C7F4EFF, 0x333333FF, 0xDBCB8EFF, 0x7F7B77FF, 0x5A4421FF, 0x377F1FFF, 0xA84F3BFF, 0x3A3A3AFF, 0xC49A7CFF, 0xE6C93AFF, 0x3CC8D4FF];
+pub const PAL: [u32; 19] = [0, 0x808080FF, 0x5D9C3CFF, 0x866043FF, 0x7A7A7AFF, 0x9C7F4EFF, 0x333333FF, 0xDBCB8EFF, 0x7F7B77FF, 0x5A4421FF, 0x377F1FFF, 0xA84F3BFF, 0x3A3A3AFF, 0xC49A7CFF, 0xE6C93AFF, 0x3CC8D4FF, 0x5D9C3CFF, 0xF5D93AFF, 0xD33A2CFF];
 
 /// Quadrilátero qualquer (paralelogramo do cubo isométrico), cor RGBA.
 fn pq(b: &mut Batch, p: [(f32, f32); 4], c: u32) {
@@ -25,6 +25,14 @@ fn ring(b: &mut Batch, x: f32, y: f32, w: f32, h: f32, t: f32, c: u32) {
 /// (8x8 amostras por face) e brilho 1.0 / 0.8 / 0.65. `(x, y)` = canto da área 16x16 (em pixels), `s` = escala.
 pub fn icon(b: &mut Batch, x: f32, y: f32, s: f32, id: u16, bl: &Blocks) {
     if id == 0 { return }
+    if rc_world::block::is_plant(id) {   // item plano, como no vanilla
+        let (tile, px) = (atlas::tile(bl.get(id).tex, 0) as usize, atlas::pixels());
+        for j in 0..16 { for i in 0..16 {
+            let c = px[(tile - 1) * atlas::STRIDE + j * 16 + i];
+            if c >> 24 != 0 { let (qx, qy) = (x + i as f32 * s, y + j as f32 * s); quad(b, qx, qy, qx + s, qy + s, c << 8 | 255) }
+        } }
+        return;
+    }
     if !rc_core::settings::get().icons3d { quad(b, x + s, y + s, x + 15.0 * s, y + 15.0 * s, PAL[(id as usize).min(PAL.len() - 1)]); return }   // modo plano
     let name = bl.get(id).tex;
     let (top, side) = match name { "grass_top" => ("grass_top", "grass_side"), "log_oak" => ("log_oak_top", "log_oak"), n => (n, n) };
@@ -116,7 +124,7 @@ pub fn counts(w: u32, h: u32, n: &[u8; 9]) -> Batch {
 /// Nome exibido do item (en_us do 1.12.2); "" para vazio.
 pub fn item_name(id: u16) -> &'static str {
     ["", "Stone", "Grass Block", "Dirt", "Cobblestone", "Oak Wood Planks", "Bedrock", "Sand", "Gravel", "Oak Wood", "Oak Leaves",
-        "Bricks", "Coal Ore", "Iron Ore", "Gold Ore", "Diamond Ore"].get(id as usize).copied().unwrap_or("")
+        "Bricks", "Coal Ore", "Iron Ore", "Gold Ore", "Diamond Ore", "Grass", "Dandelion", "Poppy"].get(id as usize).copied().unwrap_or("")
 }
 
 /// Nome do item selecionado, centralizado acima da hotbar (como no vanilla): 40 ticks, sumindo nos últimos 10.

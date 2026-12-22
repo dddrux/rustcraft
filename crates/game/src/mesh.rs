@@ -3,7 +3,7 @@
 use crate::hud::PAL;
 use rc_core::{BlockPos, ChunkPos};
 use rc_gfx::{atlas, Batch, Pipeline, Vertex};
-use rc_world::{block::LEAVES, Blocks, World};
+use rc_world::{block::{is_plant, LEAVES}, Blocks, World};
 
 pub(crate) fn shade(c: u32, k: f32) -> u32 { let f = |s: u32| (((c >> s) & 255) as f32 * k) as u32; f(24) << 24 | f(16) << 16 | f(8) << 8 | (c & 255) }
 
@@ -35,7 +35,7 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                 let mut p = [0usize; 3];
                 p[a] = l + 1; p[u] = i + 1; p[v] = j + 1; let mut n = p; n[a] = (l as i32 + 1 + s) as usize;
                 let id = ids[at(p[0], p[1], p[2])];
-                if id != 0 && !opq[at(n[0], n[1], n[2])] { mask[j * nu + i] = id; if id == LEAVES { b.pipeline = Pipeline::Cutout } }
+                if id != 0 && !is_plant(id) && !opq[at(n[0], n[1], n[2])] { mask[j * nu + i] = id; if id == LEAVES { b.pipeline = Pipeline::Cutout } }
             } }
             for j in 0..nv { let mut i = 0; while i < nu {
                 let id = mask[j * nu + i];
@@ -63,5 +63,20 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
             } }
         }
     } }
+    // plantas: dois planos em diagonal, visíveis dos dois lados
+    for y in 1..dy - 1 { for z in 1..17 { for x in 1..17 {
+        let id = ids[at(x, y, z)];
+        if !is_plant(id) { continue }
+        b.pipeline = Pipeline::Cutout;
+        let tile = atlas::tile(bl.get(id).tex, 0);
+        let (ox, oy, oz) = ((cp.x * 16) as f32 + x as f32 - 1.0, y as f32 - 1.0, (cp.z * 16) as f32 + z as f32 - 1.0);
+        for (a, c) in [(0.15, 0.85), (0.85, 0.15)] {
+            let q = b.vertices.len() as u32;
+            for (px, py, pz, u, v) in [(0.15, 0.0, a, 0, 256), (0.85, 0.0, c, 256, 256), (0.85, 1.0, c, 256, 0), (0.15, 1.0, a, 0, 0)] {
+                b.vertices.push(Vertex { pos: [ox + px, oy + py, oz + pz], uv: [u, v], rgba: 0xFFFF_FFFF, tile });
+            }
+            b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2]);
+        }
+    } } }
     b
 }

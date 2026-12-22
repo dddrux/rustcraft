@@ -16,6 +16,7 @@ setup() {
   else git remote add origin "$URL"; fi
   [ -f .gitignore ] || printf 'target/\n*.zip\n*.ppm\n' > .gitignore
   grep -qxF 'world.*' .gitignore || echo 'world.*' >> .gitignore   # save local do jogador
+  grep -qxF 'saves/' .gitignore || echo 'saves/' >> .gitignore
 }
 once() {
   setup

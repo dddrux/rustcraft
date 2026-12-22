@@ -44,7 +44,7 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos, level: u8) -> Batch {
         let c = ChunkPos { x: wx.div_euclid(16), z: wz.div_euclid(16) };
         if !w.has(c) { continue }
         let top = w.chunk_top(c) as i32;
-        let hit = (0..top).rev().map(|y| (y, w.get(BlockPos::new(wx, y, wz)))).find(|&(_, id)| id != 0 && (trees || !matches!(bl.get(id).tex, "leaves_oak" | "log_oak")));
+        let hit = (0..top).rev().map(|y| (y, w.get(BlockPos::new(wx, y, wz)))).find(|&(_, id)| id != 0 && !rc_world::block::is_plant(id) && (trees || !matches!(bl.get(id).tex, "leaves_oak" | "log_oak")));
         hm[((z + 1) * 18 + x + 1) as usize] = Some(hit.map_or((0, 0), |(y, id)| (y + 1, id)));
     } }
     let col = |x: i32, z: i32| hm[((z + 1) * 18 + x + 1) as usize];

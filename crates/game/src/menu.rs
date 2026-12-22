@@ -7,7 +7,9 @@ use rc_gfx::{Batch, Pipeline};
 
 pub const PAUSE: u8 = 1; pub const OPTIONS: u8 = 2; pub const GRAPHICS: u8 = 3; pub const CONTROLS: u8 = 4;
 pub const MAIN: u8 = 5; pub const MULTIPLAYER: u8 = 6;
-pub const SINGLE: usize = 40; pub const MULTI: usize = 41; pub const PORT: usize = 42; pub const HOST: usize = 43; pub const REFRESH: usize = 44; pub const QUIT: usize = 45; pub const WORLD: usize = 50; pub const OPTS: usize = 46;
+pub const WORLDS: u8 = 7; pub const CREATE: u8 = 8; pub const DIRECT: u8 = 9; pub const DELETE: u8 = 10;
+pub const PLAY: usize = 30; pub const CREATE_NEW: usize = 31; pub const CREATE_OK: usize = 32; pub const DELETE_ASK: usize = 33; pub const DELETE_OK: usize = 34; pub const JOIN: usize = 35; pub const DIRECT_OPEN: usize = 36; pub const DIRECT_OK: usize = 37; pub const LAN: usize = 38; pub const FIELD: usize = 47;
+pub const SINGLE: usize = 40; pub const MULTI: usize = 41; pub const PORT: usize = 42; pub const REFRESH: usize = 44; pub const QUIT: usize = 45; pub const WORLD: usize = 100; pub const OPTS: usize = 46;
 pub const DONE: usize = 99; pub const GFX: usize = 20; pub const CTRL: usize = 21;
 /// Sliders (ids de `Settings::step`): distância, FOV, sensibilidade.
 pub fn slider(id: usize) -> bool { id < 3 }
@@ -30,8 +32,7 @@ pub fn label(i: usize, s: &Settings) -> String {
         12 => format!("Auto Performance: {}", on(s.auto)),
         10 => format!("Mipmaps: {}", on(s.mips)), 11 => format!("3D Block Icons: {}", on(s.icons3d)),
         GFX => "Video Settings...".into(), CTRL => "Controls...".into(), DONE => "Done".into(),
-        SINGLE => "Um jogador".into(), MULTI => "Multiplayer".into(), HOST => "Abrir mundo".into(), REFRESH => "Atualizar lista".into(), QUIT => "Sair".into(), OPTS => "Options...".into(),
-        PORT => { let p = &crate::net::UI.lock().unwrap().port; format!("Porta: {}", if p.is_empty() { "25565 (digite)" } else { p }) }
+        SINGLE => "Um jogador".into(), MULTI => "Multiplayer".into(), LAN => "Open to LAN".into(), QUIT => "Sair".into(), OPTS => "Options...".into(),
         _ => String::new(),
     }
 }
@@ -51,13 +52,8 @@ pub fn buttons(menu: u8, st: &Settings, w: u32, h: u32) -> Vec<Btn> {
     let (l, r, done) = (5.0, 165.0, b(DONE, 60.0, 198.0, 200.0));   // colunas largas (150) e "Done"
     match menu {
         MAIN => vec![b(SINGLE, 60.0, 90.0, 200.0), b(MULTI, 60.0, 114.0, 200.0), b(OPTS, 60.0, 150.0, 98.0), b(QUIT, 162.0, 150.0, 98.0)],
-        MULTIPLAYER => {
-            let mut v = vec![b(PORT, l, 30.0, 150.0), b(HOST, r, 30.0, 150.0), b(REFRESH, 60.0, 54.0, 200.0), b(DONE, 60.0, 198.0, 200.0).named("Voltar")];
-            let found = crate::net::UI.lock().unwrap().found.clone();
-            for (i, f) in found.iter().enumerate() { v.push(b(WORLD + i, 20.0, 90.0 + 24.0 * i as f32, 280.0).named(&format!("{} - {}", f.0, f.1.ip()))) }
-            v
-        }
-        PAUSE => vec![b(0, 60.0, 72.0, 200.0).named("Back to Game"), b(1, 60.0, 144.0, 98.0).named("Options..."), b(3, 60.0, 168.0, 200.0).named("Quit Game")],
+        WORLDS | MULTIPLAYER | CREATE | DIRECT | DELETE => crate::screens::buttons(menu, &|id, x, y, bw, l| Btn { id, x: ox + x * s, y: oy + y * s, w: bw * s, h: if id >= WORLD { 27.0 * s } else { 20.0 * s }, label: l, frac: None }),
+        PAUSE => vec![b(0, 60.0, 72.0, 200.0).named("Back to Game"), b(1, 60.0, 144.0, 98.0).named("Options..."), b(LAN, 162.0, 144.0, 98.0), b(3, 60.0, 168.0, 200.0).named("Quit Game")].into_iter().filter(|k| k.id != LAN || !crate::net::UI.lock().unwrap().lan).collect(),
         OPTIONS => vec![b(1, l, 36.0, 150.0), b(GFX, l, 108.0, 150.0), b(CTRL, r, 108.0, 150.0), done],
         GRAPHICS => vec![b(0, l, 36.0, 150.0), b(3, r, 36.0, 150.0), b(4, l, 60.0, 150.0), b(5, r, 60.0, 150.0), b(6, l, 84.0, 150.0), b(7, r, 84.0, 150.0), b(8, l, 108.0, 150.0), b(9, r, 108.0, 150.0), b(10, l, 132.0, 150.0), b(11, r, 132.0, 150.0), b(12, l, 156.0, 150.0), b(13, r, 156.0, 150.0), b(14, l, 180.0, 150.0), b(DONE, 60.0, 214.0, 200.0)],
         _ => vec![b(2, l, 36.0, 150.0), done],
@@ -102,14 +98,13 @@ pub fn draw(menu: u8, title: bool, st: &Settings, w: u32, h: u32, cur: (f32, f32
     if title || menu >= MAIN { dirt(&mut b, w as f32, h as f32, s) }
     else { quad(&mut b, 0.0, 0.0, w as f32, h as f32, if menu == PAUSE { 0x101010A0 } else { 0x10101050 }) }
     let hov = hit(menu, st, w, h, cur.0, cur.1);
-    for k in buttons(menu, st, w, h) { button(&mut b, &k, hov == Some(k.id), s) }
-    let oy = (h as f32 - 240.0 * s) / 2.0;
-    if menu == MULTIPLAYER {
-        let u = crate::net::UI.lock().unwrap();
-        let t = if !u.msg.is_empty() { u.msg.as_str() } else if u.found.is_empty() { "Nenhum mundo aberto" } else { "Mundos abertos:" };
-        center(&mut b, w as f32, oy + 79.0 * s, s, t, 0xA0A0A0FF);
+    for k in buttons(menu, st, w, h) {
+        if k.id >= WORLD { crate::screens::row(&mut b, &k, s) } else if crate::screens::disabled(k.id) { button(&mut b, &k, false, s); quad(&mut b, k.x, k.y, k.x + k.w, k.y + k.h, 0x00000090) } else { button(&mut b, &k, hov == Some(k.id), s) }
     }
-    let (t, y) = match menu { MAIN => ("", 0.0), MULTIPLAYER => ("Multiplayer", 12.0), PAUSE => ("Game Menu", 40.0), OPTIONS => ("Options", 15.0), GRAPHICS => ("Video Settings", 15.0), _ => ("Controls", 15.0) };
+    let oy = (h as f32 - 240.0 * s) / 2.0;
+    if menu >= MAIN && menu != MAIN { for (y, t) in crate::screens::texts(menu) { center(&mut b, w as f32, oy + y * s, s, &t, 0xA0A0A0FF) } }
+    if menu == PAUSE { let u = crate::net::UI.lock().unwrap(); if u.lan { center(&mut b, w as f32, oy + 192.0 * s, s, &u.msg, 0xA0A0A0FF) } }
+    let (t, y) = match menu { MAIN | WORLDS | CREATE | DIRECT | DELETE => ("", 0.0), MULTIPLAYER => ("Multiplayer", 12.0), PAUSE => ("Game Menu", 40.0), OPTIONS => ("Options", 15.0), GRAPHICS => ("Video Settings", 15.0), _ => ("Controls", 15.0) };
     center(&mut b, w as f32, oy + y * s, s, t, 0xFFFFFFFF);
     if menu == GRAPHICS { center(&mut b, w as f32, oy + 203.0 * s, s, "* applies after restart", 0xA0A0A0FF) }
     b

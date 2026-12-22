@@ -3,8 +3,8 @@
 use std::sync::OnceLock;
 
 /// Nomes = `Block::tex` (textures/blocks/<nome>.png). `grass_side` é escolhido pelo mesher nas laterais da grama.
-pub const NAMES: [&str; 17] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
-    "sand", "gravel", "log_oak", "log_oak_top", "leaves_oak", "brick", "coal_ore", "iron_ore", "gold_ore", "diamond_ore"];
+pub const NAMES: [&str; 20] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
+    "sand", "gravel", "log_oak", "log_oak_top", "leaves_oak", "brick", "coal_ore", "iron_ore", "gold_ore", "diamond_ore", "tallgrass", "flower_dandelion", "flower_rose"];
 /// Brilho por nível de face: 0 topo, 1 leste/oeste, 2 norte/sul, 3 base.
 pub const LEVELS: [f32; 4] = [1.0, 0.8, 0.65, 0.5];
 /// Pixels por (textura, nível): 256+64+16+4+1, e onde começa cada mip dentro dele.
@@ -147,17 +147,44 @@ fn iron_ore(x: i32, y: i32) -> u32 { ore(x, y, 1, [0xE2C0AA, 0xD8AF93, 0xA9795C]
 fn gold_ore(x: i32, y: i32) -> u32 { ore(x, y, 2, [0xFFFFB5, 0xFCEE4B, 0xC9961E]) }
 fn diamond_ore(x: i32, y: i32) -> u32 { ore(x, y, 3, [0xD5FFF6, 0x5DECF5, 0x1E97A5]) }
 
+/// Capim: lâminas de alturas variadas; fora delas, alfa 0.
+fn tall_grass(x: i32, y: i32) -> u32 {
+    let top = 3 + [5, 2, 7, 0, 4, 8, 1, 6, 3, 9, 2, 5, 0, 7, 3, 6][x as usize];
+    let lean = if y < 8 { (x / 5) % 3 - 1 } else { 0 };
+    if y < top || (x + lean) % 3 == 1 { return 0 }
+    if y > 11 { 0xFF3A741C } else if (x + y) % 4 == 0 { 0xFF6DB53E } else { 0xFF4F9129 }
+}
+/// Haste com folha; `head` pinta a flor nos 7 primeiros texels de altura.
+fn flower(x: i32, y: i32, head: [u32; 2]) -> u32 {
+    let (dx, dy) = ((2 * x - 15).abs(), (2 * y - 9).abs());
+    if dx + dy <= 8 { return head[(dx + dy <= 3) as usize] }
+    if y >= 7 && (x == 7 || x == 8 && y > 10) || y == 12 && (5..7).contains(&x) || y == 11 && x == 5 { 0xFF3A741C } else { 0 }
+}
+fn dandelion(x: i32, y: i32) -> u32 { flower(x, y, [0xFFF5D93A, 0xFFE0A818]) }
+fn poppy(x: i32, y: i32) -> u32 { flower(x, y, [0xFFD33A2C, 0xFF3A1410]) }
+
 /// Textura base (mip 0) por nome: 256 pixels 0xAARRGGBB.
 pub fn base(name: &str) -> Option<[u32; 256]> {
     let f: fn(i32, i32) -> u32 = match name {
         "stone" => stone, "dirt" => dirt, "grass_top" => grass_top, "grass_side" => grass_side,
         "cobblestone" => cobble, "planks_oak" => planks, "bedrock" => bedrock, "sand" => sand, "gravel" => gravel,
-        "log_oak" => log_side, "log_oak_top" => log_top, "leaves_oak" => leaves, "brick" => brick, "coal_ore" => coal_ore, "iron_ore" => iron_ore, "gold_ore" => gold_ore, "diamond_ore" => diamond_ore, _ => return None };
+        "log_oak" => log_side, "log_oak_top" => log_top, "leaves_oak" => leaves, "brick" => brick, "coal_ore" => coal_ore, "iron_ore" => iron_ore, "gold_ore" => gold_ore, "diamond_ore" => diamond_ore, "tallgrass" => tall_grass, "flower_dandelion" => dandelion, "flower_rose" => poppy, _ => return None };
     Some(std::array::from_fn(|i| f((i % 16) as i32, (i / 16) as i32)))
 }
 
 fn shade(c: u32, k: f32) -> u32 { let f = |s: u32| (((c >> s) & 255) as f32 * k) as u32; 0xFF00_0000 | f(16) << 16 | f(8) << 8 | f(0) }
 fn avg(p: [u32; 4]) -> u32 { let f = |s: u32| p.iter().map(|c| (c >> s) & 255).sum::<u32>() / 4; 0xFF00_0000 | f(16) << 16 | f(8) << 8 | f(0) }
+
+const PLANTS: usize = 17;   // índice da primeira planta em `NAMES`
+/// Mip de planta: texel visível só se 2+ dos 4 de origem eram, com a cor apenas deles (senão vira quadrado escuro ao longe).
+fn keep_holes(m: &mut [u32], up: &[u32], s: usize) {
+    for (i, t) in m.iter_mut().enumerate() {
+        let (x, y) = (i % s * 2, i / s * 2);
+        let v: Vec<u32> = [(0, 0), (1, 0), (0, 1), (1, 1)].iter().map(|&(dx, dy)| up[(y + dy) * s * 2 + x + dx]).filter(|c| c >> 24 != 0).collect();
+        let f = |sh: u32| v.iter().map(|c| (c >> sh) & 255).sum::<u32>() / v.len().max(1) as u32;
+        *t = if v.len() >= 2 { 0xFF00_0000 } else { 0 } | f(16) << 16 | f(8) << 8 | f(0);
+    }
+}
 
 /// Atlas completo: `STRIDE` pixels por (textura × nível). Construído uma vez.
 pub fn pixels() -> &'static [u32] {
@@ -172,6 +199,7 @@ pub fn pixels() -> &'static [u32] {
                 if s == 1 { break }
                 m = (0..s / 2).flat_map(|y| (0..s / 2).map(move |x| (x, y))).map(|(x, y)| { let i = |dx: usize, dy: usize| m[(y * 2 + dy) * s + x * 2 + dx]; avg([i(0, 0), i(1, 0), i(0, 1), i(1, 1)]) }).collect();
                 s /= 2;
+                if NAMES[PLANTS..].contains(&n) { keep_holes(&mut m, &o[o.len() - 4 * s * s..], s) }
             }
         } }
         o

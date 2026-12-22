@@ -49,3 +49,6 @@
 | 45 | game/world | menu principal (um jogador / multiplayer), mundos abertos via ZeroTier (UDP) e sincronia de blocos/jogadores (TCP), porta de 5 dígitos | testes locais; 2 PCs no ZeroTier: VIS |
 | 46 | platform/game | janela sem foco: 10 FPS, mouse e teclas soltos (X11, Win32, ffi); remove `scripts/mkepe.py`, sobra que quebrava o teste `rust_only` | aplicado (testes headless; jogo real: VIS) |
 | 47 | platform/game | mouse solto fora da câmera (menus/inventário, `MousePos`); menu inicial com fundo de terra e só botões reais, sem título | aplicado (testes headless; jogo real: VIS) |
+| 48 | build | `build.sh windows|linux|android` (menu numerado 1–5) seleciona a plataforma inteira, 32 e 64 bits | aplicado (só linux64 compilado aqui; cross: VIS) |
+| 49 | game/platform/world | lista de mundos (jogar, criar com semente, excluir), lista de servidores, conexão direta, Open to LAN na pausa, semente enviada ao convidado | aplicado (testes e Xvfb; 2 PCs: VIS) |
+| 50 | world/gfx/game | grama alta, dente-de-leão e papoula (planos em X, sem colisão, somem sem apoio), geradas por bioma; ids 16-18 | aplicado (testes e Xvfb soft/GL; Vulkan: VIS) |

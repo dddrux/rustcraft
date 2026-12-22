@@ -15,7 +15,7 @@ const MAX_CHUNK: usize = 16 << 20;
 pub struct SavedPlayer { pub pos: [f32; 3], pub yaw: f32, pub pitch: f32, pub flying: bool }
 
 /// id interno -> (id vanilla, data), na ordem de `block::vanilla()`.
-const VANILLA: [(u8, u8); 16] = [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0), (7, 0), (12, 0), (13, 0), (17, 0), (18, 0), (45, 0), (16, 0), (15, 0), (14, 0), (56, 0)];
+const VANILLA: [(u8, u8); 19] = [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0), (7, 0), (12, 0), (13, 0), (17, 0), (18, 0), (45, 0), (16, 0), (15, 0), (14, 0), (56, 0), (31, 1), (37, 0), (38, 0)];
 fn from_vanilla(id: u16) -> u16 { VANILLA.iter().position(|v| v.0 as u16 == id).unwrap_or(0) as u16 }   // variantes (data) viram o bloco base
 
 fn bad(m: &str) -> io::Error { io::Error::new(io::ErrorKind::InvalidData, m.to_string()) }
@@ -98,6 +98,13 @@ fn write_region(path: &Path, slots: &[Option<Vec<u8>>], ts: u32) -> io::Result<(
     let tmp = path.with_extension("tmp");
     std::fs::write(&tmp, o)?;
     std::fs::rename(&tmp, path)
+}
+
+/// Semente gravada no `level.dat` de `dir`.
+pub fn read_seed(dir: &Path) -> Option<u32> {
+    let raw = gzip_decompress(&std::fs::read(dir.join("level.dat")).ok()?, 1 << 24).ok()?;
+    let (_, root) = Tag::from_bytes(&raw).ok()?;
+    root.get("Data")?.get("RandomSeed")?.int().map(|v| v as u32)
 }
 
 impl World {

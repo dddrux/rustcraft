@@ -4,8 +4,8 @@ use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::sync::Mutex;
 
 /// Estado que o menu mostra: porta digitada, mundos achados e aviso.
-pub struct Ui { pub port: String, pub found: Vec<(String, SocketAddr)>, pub msg: String }
-pub static UI: Mutex<Ui> = Mutex::new(Ui { port: String::new(), found: Vec::new(), msg: String::new() });
+pub struct Ui { pub worlds: Vec<(String, std::path::PathBuf, u32)>, pub sel: Option<usize>, pub scroll: usize, pub field: [String; 3], pub focus: usize, pub lan: bool, pub port: String, pub found: Vec<(String, SocketAddr)>, pub msg: String }
+pub static UI: Mutex<Ui> = Mutex::new(Ui { worlds: Vec::new(), sel: None, scroll: 0, field: [String::new(), String::new(), String::new()], focus: 9, lan: false, port: String::new(), found: Vec::new(), msg: String::new() });
 
 /// Porta de 5 dígitos (10000..=65535); vazio = 25565.
 pub fn port() -> Option<u16> {
@@ -32,7 +32,7 @@ impl Finder {
             if n < 3 || &b[..3] != b"RC!" { continue }
             let name: String = String::from_utf8_lossy(&b[3..n]).chars().filter(|c| !c.is_control()).take(16).collect();
             let mut ui = UI.lock().unwrap();
-            if ui.found.len() < 4 && !ui.found.iter().any(|f| f.1 == a) { ui.found.push((name, a)) }
+            if ui.found.len() < 16 && !ui.found.iter().any(|f| f.1 == a) { ui.found.push((name, a)) }
         }
     }
 }

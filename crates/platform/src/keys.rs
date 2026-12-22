@@ -10,6 +10,7 @@ pub fn from_keysym(s: u32) -> u32 {
     match s {
         0x30..=0x39 | 0x41..=0x5a | 0x20 => s,                 // dígitos, A-Z, espaço
         0x61..=0x7a => s - 32,                                 // a-z -> A-Z
+        0x2c | 0x2e | 0xffac | 0xffae => 190,                  // ponto/vírgula (endereço IP)
         0xffb0..=0xffb9 => s - 0xffb0 + 0x30,                  // keypad 0-9
         0xff08 => BACKSPACE, 0xff09 => TAB, 0xff0d => ENTER, 0xff1b => ESC, 0xffff => DELETE,
         0xffe1 | 0xffe2 => SHIFT, 0xffe3 | 0xffe4 => CTRL, 0xffe9 | 0xffea => ALT,

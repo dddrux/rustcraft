@@ -48,7 +48,10 @@ impl Player {
         let n = match self.breaking { Some((p, n)) if p == h.pos => n + 1, _ => 1 };
         if n >= ((hard * 30.0).round() as u32).max(1) {
             if let Some(d) = crate::inv::drop_of(w.get(h.pos)) { self.hotbar.inv.give(d); self.hotbar.sync() }
-            w.set(h.pos, AIR); self.breaking = None; true }
+            w.set(h.pos, AIR); self.breaking = None;
+            let up = BlockPos { y: h.pos.y + 1, ..h.pos };
+            if is_plant(w.get(up)) { w.set(up, AIR) }   // sem apoio a planta some
+            true }
         else { self.breaking = Some((h.pos, n)); false }
     }
     /// Ticks já gastos quebrando o bloco mirado (diagnóstico F3).
@@ -56,12 +59,15 @@ impl Player {
     /// Botão direito: coloca o bloco da mão na face atingida (não dentro do próprio corpo).
     pub fn place(&mut self, w: &mut World) -> bool {
         let (Some(h), id) = (self.target(w), self.hotbar.held()) else { return false };
-        let (p, c) = (self.pos, h.prev);
+        // mirando na grama alta, o bloco entra no lugar dela; planta só assenta em grama ou terra
+        let c = if w.get(h.pos) == TALL_GRASS { h.pos } else { h.prev };
+        if is_plant(id) && !matches!(w.get(BlockPos { y: c.y - 1, ..c }), GRASS | DIRT) { return false }
+        let p = self.pos;
         let body = p[0] + 0.3 > c.x as f32 + 1e-4 && p[0] - 0.3 < c.x as f32 + 1.0 - 1e-4
             && p[1] + self.h > c.y as f32 + 1e-4 && p[1] < c.y as f32 + 1.0 - 1e-4
             && p[2] + 0.3 > c.z as f32 + 1e-4 && p[2] - 0.3 < c.z as f32 + 1.0 - 1e-4;
         if id == AIR || body { return false }
-        w.set(h.prev, id); self.hotbar.inv.take_one(self.hotbar.sel); self.hotbar.sync(); true
+        w.set(c, id); self.hotbar.inv.take_one(self.hotbar.sel); self.hotbar.sync(); true
     }
 }
 

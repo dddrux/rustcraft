@@ -7,6 +7,8 @@ pub mod hud;
 pub mod inv;
 pub mod menu;
 mod multi;
+mod screens;
+pub use screens::worlds;
 pub mod net;
 pub mod mesh;
 mod font;
@@ -26,7 +28,7 @@ use std::time::Duration;
 type HudKey = (u32, u32, usize, [u16; 9], [u8; 9], bool);
 /// FPS com a janela sem foco (os ticks seguem a 20 TPS; multiplayer não para).
 pub const UNFOCUSED_FPS: u32 = 10;
-pub struct Game { pub title: bool, os_cursor: bool, unfocused: bool, pub world_path: Option<std::path::PathBuf>, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32)>, sent_at: u64, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
+pub struct Game { pub title: bool, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32)>, sent_at: u64, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
     save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, fs: bool,
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
     named: (usize, u16, u64),
@@ -45,18 +47,18 @@ impl Game {
         player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
-        Self { title: false, os_cursor: false, unfocused: false, world_path: None, net: None, finder: None, others: Default::default(), sent_at: 0, saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false, named: (0, 0, 0),
+        Self { title: false, os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false, named: (0, 0, 0),
             save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), redo: Default::default() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
     /// Save ilegível é renomeado para `.bak`, para nunca ser sobrescrito.
     pub fn open_save(&mut self, path: std::path::PathBuf) {
-        match self.world.load(&path, SEED) {
+        match self.world.load(&path, self.seed) {
             Ok(s) => {
                 let p = &mut self.player;
                 p.pos = s.pos; p.prev = s.pos; p.cam = s.pos; p.yaw = s.yaw; p.pitch = s.pitch; p.flying = s.flying;
                 let c = rc_core::ChunkPos { x: (s.pos[0] / 16.0).floor() as i32, z: (s.pos[2] / 16.0).floor() as i32 };
-                self.world.stream(SEED, c, 3, 64);   // chão pronto antes do primeiro tick (senão o jogador cai)
+                self.world.stream(self.seed, c, 3, 64);   // chão pronto antes do primeiro tick (senão o jogador cai)
                 self.anim = Anim::new(&self.player);
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -80,15 +82,31 @@ impl Game {
         let Some(path) = self.save_path.clone() else { return };
         let p = &self.player;
         let s = rc_world::SavedPlayer { pos: p.pos, yaw: p.yaw, pitch: p.pitch, flying: p.flying };
+        let seed = self.seed;
         let mut job = self.world.take_save();
-        self.saver = Some(std::thread::spawn(move || { rc_core::background_thread(); let r = job.save(&path, SEED, &s); (job, r) }));
+        self.saver = Some(std::thread::spawn(move || { rc_core::background_thread(); let r = job.save(&path, seed, &s); (job, r) }));
     }
     pub fn save(&mut self) {
         self.join_save();
         let Some(path) = &self.save_path else { return };
         let p = &self.player;
         let s = rc_world::SavedPlayer { pos: p.pos, yaw: p.yaw, pitch: p.pitch, flying: p.flying };
-        if let Err(e) = self.world.save(path, SEED, &s) { eprintln!("falha ao salvar o mundo: {e}") }
+        if let Err(e) = self.world.save(path, self.seed, &s) { eprintln!("falha ao salvar o mundo: {e}") }
+    }
+    /// Descarta o mundo atual (e suas malhas) e gera o chão inicial de `seed`.
+    pub(crate) fn reset_world(&mut self, seed: u32) {
+        self.seed = seed;
+        self.world = World::terrain(4, seed);
+        self.gen = rc_world::Gen::new(seed, rc_world::gen::workers());
+        self.mesher = mesher::Mesher::new(&self.blocks, rc_world::gen::workers());
+        self.dead.extend(self.meshes.drain(..).map(|b| b.id)); self.dead.extend(self.reg.drain().map(|r| r.1.id));
+        self.mk.clear(); self.lodp.clear(); self.regdirty.clear(); self.pending.clear(); self.inflight.clear(); self.redo.clear(); self.others.clear();
+        self.loaded = false; self.save_path = None;
+        let top = (0..256).rev().find(|&y| self.world.get(rc_core::BlockPos::new(0, y, 0)) != 0).unwrap_or(40);
+        let (sens, fov) = (self.player.sens, self.player.fov_base);
+        self.player = Player::default(); self.player.sens = sens; self.player.fov_base = fov;
+        self.player.pos = [0.5, top as f32 + 1.0, 0.5]; self.player.prev = self.player.pos;
+        self.anim = Anim::new(&self.player);
     }
     fn camera_on(&self) -> bool { self.menu == 0 && !self.inv_open }
     pub fn block_count(&self) -> usize { self.blocks.len() }
@@ -143,12 +161,7 @@ impl Game {
     }
     fn handle_menu(&mut self, e: Event) -> bool {
         let mut st = rc_core::settings::get();
-        if let (menu::MULTIPLAYER, Event::Key { code, down: true }) = (self.menu, e) {
-            let mut ui = net::UI.lock().unwrap();
-            let c = code as u32;
-            if (48..=57).contains(&c) && ui.port.len() < 5 { ui.port.push(c as u8 as char) }
-            if c == 8 { ui.port.pop(); }
-        }
+        self.screen_input(e);
         match e {
             Event::Quit => return true,
             Event::MouseMove { dx, dy } => { self.cur = ((self.cur.0 + dx).clamp(0.0, self.size.0 as f32), (self.cur.1 + dy).clamp(0.0, self.size.1 as f32)); self.drag_to() }
@@ -156,7 +169,8 @@ impl Game {
             Event::Resize { w, h } => self.size = (w, h),
             Event::Button { down: false, .. } => self.drag = None,
             Event::Button { btn: b @ 0..=1, down: true } => match (self.menu, menu::hit(self.menu, &st, self.size.0, self.size.1, self.cur.0, self.cur.1)) {
-                (menu::MAIN | menu::MULTIPLAYER, Some(i)) => return self.menu_click(i),
+                (m, Some(i)) if m >= menu::MAIN => return self.menu_click(i),
+                (menu::PAUSE, Some(menu::LAN)) => return self.menu_click(menu::LAN),
                 (menu::PAUSE, Some(0)) => self.menu = 0,
                 (menu::PAUSE, Some(1)) => self.menu = menu::OPTIONS,
                 (menu::PAUSE, Some(3)) => return true,
@@ -190,7 +204,9 @@ impl Game {
     pub fn esc(&mut self) {
         match (self.menu, self.inv_open) {
             (menu::MAIN, _) => {}
-            (menu::MULTIPLAYER, _) => { self.menu = menu::MAIN; self.finder = None }
+            (menu::WORLDS | menu::MULTIPLAYER, _) => { self.menu = menu::MAIN; self.finder = None }
+            (menu::CREATE | menu::DELETE, _) => self.open_screen(menu::WORLDS),
+            (menu::DIRECT, _) => { self.menu_click(menu::MULTI); }
             (menu::OPTIONS, _) => self.menu = self.options_back(),
             (menu::GRAPHICS | menu::CONTROLS, _) => self.menu = menu::OPTIONS,
             (menu::PAUSE, _) => self.menu = 0,

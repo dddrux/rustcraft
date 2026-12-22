@@ -2,6 +2,7 @@
 # Uso: ./build.sh                  -> menu de seleção (marque vários alvos)
 #      ./build.sh <id|triple>...   -> direto, ex.: ./build.sh pi3-64 win64 android-arm64 x86_64-pc-windows-gnu
 #      ./build.sh --all | --list | --debug
+#      ./build.sh windows|linux|android|pi -> a plataforma inteira (32 e 64 bits); no menu: 1 a 5
 # Compila, gera assets, copia o resultado para dist/<id>/ e faz commit+push (autocommit.sh).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -31,7 +32,7 @@ for a in "$@"; do case $a in
   -h|--help) sed -n 2,5p "$0"; exit 0;;
   *) SEL+=("$a");; esac; done
 
-list() { local i id tr label fl; for i in "${!T[@]}"; do IFS='|' read -r id tr label fl <<<"${T[$i]}"; printf "  %2d) %-13s %s\n" $((i+1)) "$id" "$label"; done; }
+list() { local i id tr label fl; for i in "${!T[@]}"; do IFS='|' read -r id tr label fl <<<"${T[$i]}"; printf "  %-13s %s\n" "$id" "$label"; done; }
 add() { if [[ " ${IDX[*]-} " != *" $1 "* ]]; then IDX+=("$1"); fi; }
 find_idx() {   # id ou triple (triple só casa com a entrada genérica, não com a do Pi)
   local k=$1 i id tr fl
@@ -39,16 +40,25 @@ find_idx() {   # id ou triple (triple só casa com a entrada genérica, não com
     if [[ $k == "$id" ]] || [[ -n $tr && -z $fl && $k == "$tr" ]]; then echo "$i"; return 0; fi
   done; return 1
 }
-check() { if (( $1 < 0 || $1 >= ${#T[@]} )); then echo "número fora da lista: $(($1+1))" >&2; exit 2; fi; }
+group() {   # windows|linux|android|pi|all -> alvos 32 e 64 bits (pelo começo do id)
+  local pre j id; case $1 in windows) pre=win;; linux) pre=linux;; android) pre=android;; pi) pre=pi3;; all) pre="";; *) return 1;; esac
+  for j in "${!T[@]}"; do IFS='|' read -r id _ <<<"${T[$j]}"; if [[ $id == "$pre"* ]]; then add "$j"; fi; done
+}
 menu() {
-  echo "Alvos de build:"; list
-  echo "Digite números separados por espaço (ex.: 2 4 10), faixa (4-5), a = todos, Enter = nativo, q = sair."
-  local s k j; read -r -p "> " s || s=""
-  case $s in q|Q) exit 0;; "") add 0; return;; a|A) for j in "${!T[@]}"; do add "$j"; done; return;; esac
+  cat <<'M'
+O que compilar?
+  1) Windows       (32 e 64 bits)
+  2) Linux         (32 e 64 bits, x86 e ARM)
+  3) Android       (32 e 64 bits, ARM e x86)
+  4) Raspberry Pi  (32 e 64 bits)
+  5) Tudo
+Digite um ou mais números (ex.: 1 3), Enter = este computador, q = sair.
+M
+  local s k; read -r -p "> " s || s=""
+  case $s in q|Q) exit 0;; "") add 0; return;; esac
   for k in $s; do
-    if [[ $k =~ ^([0-9]+)-([0-9]+)$ ]]; then for ((j=BASH_REMATCH[1]; j<=BASH_REMATCH[2]; j++)); do check "$((j-1))"; add "$((j-1))"; done
-    elif [[ $k =~ ^[0-9]+$ ]]; then check "$((k-1))"; add "$((k-1))"
-    else echo "inválido: $k" >&2; exit 2; fi
+    case $k in 1) group windows;; 2) group linux;; 3) group android;; 4) group pi;; 5) group all;;
+      *) echo "opção inválida: $k (use 1 a 5)" >&2; exit 2;; esac
   done
 }
 
@@ -103,7 +113,7 @@ build_one() {   # $1 = índice em T; roda em subshell (não vaza env)
 if (( LIST )); then list; exit 0; fi
 if (( ALL )); then for j in "${!T[@]}"; do add "$j"; done
 elif (( ${#SEL[@]} )); then
-  for k in "${SEL[@]}"; do if i=$(find_idx "$k"); then add "$i"; else echo "alvo desconhecido: $k (veja ./build.sh --list)" >&2; exit 2; fi; done
+  for k in "${SEL[@]}"; do if group "$k"; then :; elif i=$(find_idx "$k"); then add "$i"; else echo "alvo desconhecido: $k (veja ./build.sh --list)" >&2; exit 2; fi; done
 elif [[ -t 0 ]]; then menu
 else add 0; fi
 

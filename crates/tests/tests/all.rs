@@ -62,7 +62,7 @@ use std::path::Path;
 /// mods + game: mod registra bloco; loop headless termina e roda ticks.
 #[test] fn game_and_mods() {
     let mut g = rc_game::Game::new(&[Box::new(rc_modapi::Example)]);
-    assert_eq!(g.block_count(), 17);
+    assert_eq!(g.block_count(), 20);
     let mut gfx = rc_gfx::create(16, 16, None);
     g.run(&mut rc_platform::headless::Headless::new(5), gfx.as_mut());
 }
@@ -152,18 +152,19 @@ use std::path::Path;
     for (cx, cz) in [(0, 0), (1, -1), (-2, 2)] {
         let cp = ChunkPos { x: cx, z: cz };
         let b = rc_game::mesh::chunk(&w, &bl, cp);
-        let area: f32 = b.vertices.chunks(4).map(|q| { let d: Vec<f32> = (0..3).map(|i| (q[2].pos[i] - q[0].pos[i]).abs()).filter(|&v| v > 0.0).collect(); d.iter().product::<f32>() }).sum();
+        let area: f32 = b.vertices.chunks(4).filter(|q| q[0].tile == 0 || (q[0].tile - 1) / 4 < 17).map(|q| { let d: Vec<f32> = (0..3).map(|i| (q[2].pos[i] - q[0].pos[i]).abs()).filter(|&v| v > 0.0).collect(); d.iter().product::<f32>() }).sum();
         let mut faces = 0;
         for y in 0..w.chunk_top(cp) { for z in 0..16 { for x in 0..16 {
             let p = BlockPos::new(cx * 16 + x, y, cz * 16 + z);
-            if w.get(p) == 0 { continue }
+            if w.get(p) == 0 || rc_world::block::is_plant(w.get(p)) { continue }
             for (dx, dy, dz) in [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)] {
                 let n = BlockPos::new(p.x + dx, p.y + dy, p.z + dz);
                 if !(n.y < 0 || (w.get(n) != rc_world::block::LEAVES && bl.get(w.get(n)).opaque)) { faces += 1 }
             }
         } } }
         assert_eq!(area as usize, faces, "chunk {cx},{cz}");
-        assert!(b.vertices.len() / 4 < faces * 2 / 5, "chunk {cx},{cz}: {} quadrados p/ {faces} faces", b.vertices.len() / 4);
+        let plants = b.vertices.iter().filter(|v| v.tile != 0 && (v.tile - 1) / 4 >= 17).count() / 4;
+        assert!(b.vertices.len() / 4 - plants < faces * 2 / 5, "chunk {cx},{cz}: {} quadrados p/ {faces} faces", b.vertices.len() / 4);
     }
 }
 
@@ -418,7 +419,7 @@ use std::path::Path;
     let st = Settings::default();
     for m in [PAUSE, OPTIONS, GRAPHICS, CONTROLS] { for b in buttons(m, &st, 854, 480) { assert_eq!(hit(m, &st, 854, 480, b.x + b.w / 2.0, b.y + b.h / 2.0), Some(b.id), "{m} {}", b.label); } }
     assert!(buttons(PAUSE, &st, 854, 480).iter().all(|b| b.frac.is_none()));
-    assert_eq!((buttons(PAUSE, &st, 854, 480).len(), buttons(OPTIONS, &st, 854, 480).len(), buttons(GRAPHICS, &st, 854, 480).len()), (3, 4, 14));
+    assert_eq!((buttons(PAUSE, &st, 854, 480).len(), buttons(OPTIONS, &st, 854, 480).len(), buttons(GRAPHICS, &st, 854, 480).len()), (4, 4, 14));
     let mut t = Settings::default(); slide(1, &mut t, 1.0); slide(0, &mut t, 0.0); slide(2, &mut t, 0.5); assert_eq!((t.fov, t.view, t.sens), (110, 2, 125));
     let d = draw(OPTIONS, false, &st, 854, 480, (10.0, 10.0));
     assert!(d.indices.len() > 500 && d.indices.iter().all(|&i| (i as usize) < d.vertices.len()));
@@ -526,7 +527,7 @@ fn folhas_transparentes() {
     use rc_gfx::atlas::{pixels, NAMES, STRIDE};
     for (i, p) in pixels().chunks(STRIDE).enumerate() {
         let n = NAMES[i / 4];
-        assert_eq!(p[..256].iter().any(|&c| c >> 24 == 0), n == "leaves_oak", "alfa em {n}");
+        assert_eq!(p[..256].iter().any(|&c| c >> 24 == 0), n == "leaves_oak" || i / 4 >= 17, "alfa em {n}");
     }
 }
 
@@ -553,4 +554,39 @@ fn folhas_transparentes() {
     assert_eq!(g.menu, OPTIONS);
     g.esc();
     assert_eq!(g.menu, MAIN);
+}
+
+/// telas: cria mundo com semente, ele aparece na lista, pode ser jogado e excluído.
+#[test] fn world_list_create_play_delete() {
+    use rc_game::menu::*; use rc_platform::Event;
+    let root = std::env::temp_dir().join(format!("rc-worlds-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let new = || { let mut g = rc_game::Game::new(&[]); g.root = Some(root.clone()); g.title = true; g.menu = MAIN; g };
+    let mut g = new();
+    g.menu_click(SINGLE); g.menu_click(CREATE_NEW);
+    g.menu_click(FIELD + 1);
+    for c in "42".bytes() { g.handle(Event::Key { code: c as u32, down: true }); }
+    g.menu_click(CREATE_OK);
+    assert_eq!((g.menu, g.seed, g.title), (0, 42, false));
+    let w = rc_game::worlds(&root);
+    assert_eq!((w.len(), w[0].2), (1, 42));
+    let mut g = new();
+    g.menu_click(SINGLE); g.menu_click(WORLD); g.menu_click(PLAY);
+    assert_eq!((g.menu, g.seed), (0, 42));
+    let mut g = new();
+    g.menu_click(SINGLE); g.menu_click(WORLD); g.menu_click(DELETE_ASK); g.menu_click(DELETE_OK);
+    assert!(rc_game::worlds(&root).is_empty());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// world: há grama e flores, sempre sobre grama, e elas sobrevivem ao save (ids vanilla).
+#[test] fn plants_on_grass() {
+    use rc_core::BlockPos; use rc_world::{block::*, World};
+    let w = World::terrain(6, 1337);
+    let mut seen = [0u32; 3];
+    for x in -96..96 { for z in -96..96 { for y in 40..130 {
+        let id = w.get(BlockPos::new(x, y, z));
+        if is_plant(id) { assert_eq!(w.get(BlockPos::new(x, y - 1, z)), GRASS); seen[(id - TALL_GRASS) as usize] += 1 }
+    } } }
+    assert!(seen[0] > 100 && seen[1] + seen[2] > 0, "{seen:?}");
 }

@@ -10,7 +10,7 @@ pub fn run(p: &mut dyn Platform) {
     let ld = |n: &str| p.gl_proc(n);
     let mut gfx = vk.unwrap_or_else(|| rc_gfx::create(854, 480, if p.gl_ready() { Some(&ld) } else { None }));   // GL (Linux/Windows) ou soft portátil
     let mut game = rc_game::Game::new(&[Box::new(rc_modapi::Example)]);
-    game.world_path = Some("world".into());
+    game.root = Some(".".into());
     println!("rustcraft client | gfx={} | blocos={}", gfx.name(), game.block_count());
     game.run(p, gfx.as_mut());
 }

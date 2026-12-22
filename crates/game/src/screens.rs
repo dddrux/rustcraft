@@ -1,0 +1,192 @@
+//! Telas de mundos e multiplayer no estilo vanilla: lista, criar, excluir, servidores, conexão direta.
+use crate::menu::{self, Btn};
+use crate::net::{self, Finder, Net, UI};
+use crate::{hud::put_text, hud::quad, Game, SEED};
+use rc_gfx::Batch;
+use std::net::ToSocketAddrs;
+use std::path::{Path, PathBuf};
+
+pub const ROWS: usize = 5;
+/// Mundos em `root`: a pasta antiga `world/` e `saves/<nome>/`, o mais recente primeiro.
+pub fn worlds(root: &Path) -> Vec<(String, PathBuf, u32)> {
+    let mut dirs = vec![root.join("world")];
+    if let Ok(rd) = std::fs::read_dir(root.join("saves")) { dirs.extend(rd.flatten().map(|e| e.path())) }
+    let mut v: Vec<_> = dirs.into_iter().filter_map(|d| {
+        let t = std::fs::metadata(d.join("level.dat")).ok()?.modified().ok()?;
+        Some((t, d.file_name()?.to_string_lossy().into_owned(), rc_world::save::read_seed(&d)?, d))
+    }).collect();
+    v.sort_by(|a, b| b.0.cmp(&a.0));
+    v.into_iter().map(|(_, n, s, d)| (n, d, s)).collect()
+}
+/// Semente digitada: número direto, texto vira hash, vazio = relógio.
+fn seed_of(t: &str) -> u32 {
+    let t = t.trim();
+    if t.is_empty() { return std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(SEED, |d| d.as_nanos() as u32) }
+    t.parse().unwrap_or_else(|_| t.bytes().fold(0u32, |h, c| h.wrapping_mul(31).wrapping_add(c as u32)))
+}
+
+/// Botões das telas deste arquivo; `b(id, x, y, largura, rótulo)` usa a grade lógica 320x240.
+pub(crate) fn buttons(m: u8, b: &dyn Fn(usize, f32, f32, f32, String) -> Btn) -> Vec<Btn> {
+    let u = UI.lock().unwrap();
+    let t = |id, x, y, w, l: &str| b(id, x, y, w, l.to_string());
+    let field = |id, y, i: usize, hint: &str| { let v = &u.field[i]; let l = if u.focus == i { format!("{v}_") } else if v.is_empty() { hint.into() } else { v.clone() }; b(id, 60.0, y, 200.0, l) };
+    let row = |i: usize, name: &str, sub: String| b(menu::WORLD + i, 30.0, 26.0 + 29.0 * (i - u.scroll) as f32, 260.0, format!("{name}\n{sub}"));
+    match m {
+        menu::WORLDS => {
+            let mut v = vec![t(menu::PLAY, 5.0, 184.0, 150.0, "Jogar mundo selecionado"), t(menu::CREATE_NEW, 165.0, 184.0, 150.0, "Criar novo mundo"),
+                t(menu::DELETE_ASK, 5.0, 208.0, 150.0, "Excluir"), t(menu::DONE, 165.0, 208.0, 150.0, "Cancelar")];
+            v.extend(u.worlds.iter().enumerate().skip(u.scroll).take(ROWS).map(|(i, w)| row(i, &w.0, format!("Semente {}", w.2))));
+            v
+        }
+        menu::MULTIPLAYER => {
+            let port = if u.focus == 3 { format!("Porta: {}_", u.port) } else if u.port.is_empty() { "Porta: 25565".into() } else { format!("Porta: {}", u.port) };
+            let mut v = vec![t(menu::JOIN, 5.0, 184.0, 150.0, "Entrar no servidor"), t(menu::DIRECT_OPEN, 165.0, 184.0, 150.0, "Conexão direta"),
+                b(menu::PORT, 5.0, 208.0, 100.0, port), t(menu::REFRESH, 110.0, 208.0, 100.0, "Atualizar"), t(menu::DONE, 215.0, 208.0, 100.0, "Cancelar")];
+            v.extend(u.found.iter().enumerate().skip(u.scroll).take(ROWS).map(|(i, f)| row(i, &f.0, f.1.to_string())));
+            v
+        }
+        menu::CREATE => vec![field(menu::FIELD, 70.0, 0, "Novo mundo"), field(menu::FIELD + 1, 120.0, 1, "(aleatória)"), t(menu::CREATE_OK, 5.0, 208.0, 150.0, "Criar novo mundo"), t(menu::DONE, 165.0, 208.0, 150.0, "Cancelar")],
+        menu::DIRECT => {
+            let port = if u.focus == 3 { format!("{}_", u.port) } else if u.port.is_empty() { "25565".into() } else { u.port.clone() };
+            vec![field(menu::FIELD + 2, 70.0, 2, ""), b(menu::PORT, 60.0, 120.0, 200.0, port), t(menu::DIRECT_OK, 5.0, 208.0, 150.0, "Entrar no servidor"), t(menu::DONE, 165.0, 208.0, 150.0, "Cancelar")]
+        }
+        _ => vec![t(menu::DELETE_OK, 5.0, 144.0, 150.0, "Excluir"), t(menu::DONE, 165.0, 144.0, 150.0, "Cancelar")],
+    }
+}
+/// Botões que só valem com um item selecionado aparecem apagados.
+pub(crate) fn disabled(id: usize) -> bool { matches!(id, menu::PLAY | menu::DELETE_ASK | menu::JOIN) && UI.lock().unwrap().sel.is_none() }
+/// Item de lista: nome e detalhe; o selecionado ganha moldura branca.
+pub(crate) fn row(b: &mut Batch, k: &Btn, s: f32) {
+    let sel = UI.lock().unwrap().sel == Some(k.id - menu::WORLD);
+    let (x1, y1) = (k.x + k.w, k.y + 27.0 * s);
+    quad(b, k.x, k.y, x1, y1, if sel { 0xC0C0C0FF } else { 0x00000080 });
+    if sel { quad(b, k.x + s, k.y + s, x1 - s, y1 - s, 0x000000FF) }
+    let (name, sub) = k.label.split_once('\n').unwrap_or((&k.label, ""));
+    put_text(b, k.x + 5.0 * s, k.y + 4.0 * s, s, name, 0xFFFFFFFF);
+    put_text(b, k.x + 5.0 * s, k.y + 16.0 * s, s, sub, 0x909090FF);
+}
+/// Textos soltos (rótulos de campo e avisos): (y lógico, texto).
+pub(crate) fn texts(m: u8) -> Vec<(f32, String)> {
+    let u = UI.lock().unwrap();
+    let msg = |y: f32, empty: &str, n: usize| if !u.msg.is_empty() { vec![(y, u.msg.clone())] } else if n == 0 { vec![(90.0, empty.into())] } else { vec![] };
+    match m {
+        menu::WORLDS => msg(172.0, "Nenhum mundo salvo", u.worlds.len()),
+        menu::MULTIPLAYER => msg(172.0, "Procurando mundos na rede...", u.found.len()),
+        menu::CREATE => vec![(58.0, "Nome do mundo".into()), (108.0, "Semente".into()), (170.0, u.msg.clone())],
+        menu::DIRECT => vec![(58.0, "Endereço do servidor".into()), (108.0, "Porta".into()), (170.0, u.msg.clone())],
+        _ => { let n = u.sel.and_then(|i| u.worlds.get(i)).map_or("", |w| w.0.as_str()); vec![(80.0, format!("Excluir o mundo '{n}'?")), (96.0, "Isso não pode ser desfeito.".into())] }
+    }
+}
+
+impl Game {
+    /// Troca de tela limpando seleção, rolagem e aviso.
+    pub(crate) fn open_screen(&mut self, m: u8) {
+        self.menu = m;
+        let list = if m == menu::WORLDS { self.root.as_deref().map(worlds) } else { None };
+        let mut u = UI.lock().unwrap();
+        if let Some(l) = list { u.worlds = l }
+        if m != menu::DELETE { u.sel = None; u.scroll = 0; u.msg.clear() }
+        u.focus = match m { menu::CREATE => 0, menu::DIRECT => 2, _ => 9 };
+        if m == menu::CREATE { u.field[0].clear(); u.field[1].clear() }
+    }
+    /// Teclado, roda do mouse e Enter nas telas de lista/texto.
+    pub(crate) fn screen_input(&mut self, e: rc_platform::Event) {
+        use rc_platform::Event;
+        let m = self.menu;
+        match e {
+            Event::Scroll(d) => { let mut u = UI.lock().unwrap(); let n = if m == menu::WORLDS { u.worlds.len() } else { u.found.len() }; u.scroll = (u.scroll as i32 - d).clamp(0, n.saturating_sub(ROWS) as i32) as usize }
+            Event::Key { code: 13, down: true } => { let id = match m { menu::WORLDS => menu::PLAY, menu::CREATE => menu::CREATE_OK, menu::DIRECT => menu::DIRECT_OK, menu::MULTIPLAYER => menu::JOIN, _ => return }; self.menu_click(id); }
+            Event::Key { code: 9, down: true } => { let mut u = UI.lock().unwrap(); u.focus = match (m, u.focus) { (menu::CREATE, 0) => 1, (menu::CREATE, _) => 0, (menu::DIRECT, 2) => 3, (menu::DIRECT, _) => 2, (_, f) => f } }
+            Event::Key { code, down: true } => {
+                let shift = self.keys[16];
+                let mut u = UI.lock().unwrap();
+                let f = u.focus;
+                if f > 3 { return }
+                let c = match code {
+                    48..=57 => Some(code as u8 as char),
+                    65..=90 if f != 3 => Some(if shift { code as u8 as char } else { (code as u8).to_ascii_lowercase() as char }),
+                    32 if f < 2 => Some(' '),
+                    110 | 188 | 190 if f == 2 => Some('.'),
+                    _ => None,
+                };
+                let max = [16, 20, 40, 5][f];
+                let t = if f == 3 { &mut u.port } else { &mut u.field[f] };
+                if code == 8 { t.pop(); } else if let Some(c) = c { if t.len() < max { t.push(c) } }
+            }
+            _ => {}
+        }
+    }
+    /// Clique nas telas do menu; devolve true para sair do jogo.
+    pub fn menu_click(&mut self, id: usize) -> bool {
+        match id {
+            menu::SINGLE => self.open_screen(menu::WORLDS),
+            menu::MULTI => { self.open_screen(menu::MULTIPLAYER); self.search() }
+            menu::OPTS => self.menu = menu::OPTIONS,
+            menu::QUIT => return true,
+            menu::DONE => self.esc(),
+            menu::REFRESH => { self.open_screen(menu::MULTIPLAYER); self.search() }
+            menu::CREATE_NEW => self.open_screen(menu::CREATE),
+            menu::DIRECT_OPEN => { self.finder = None; self.open_screen(menu::DIRECT) }
+            menu::PORT => UI.lock().unwrap().focus = 3,
+            i if (menu::FIELD..menu::FIELD + 3).contains(&i) => UI.lock().unwrap().focus = i - menu::FIELD,
+            menu::PLAY => {
+                let w = { let u = UI.lock().unwrap(); u.sel.and_then(|i| u.worlds.get(i).cloned()) };
+                if let Some((_, dir, seed)) = w { self.start_world(Some(dir), seed) }
+            }
+            menu::CREATE_OK => self.create_world(),
+            menu::DELETE_ASK => if UI.lock().unwrap().sel.is_some() { self.menu = menu::DELETE },
+            menu::DELETE_OK => {
+                let dir = { let u = UI.lock().unwrap(); u.sel.and_then(|i| u.worlds.get(i)).map(|w| w.1.clone()) };
+                let r = dir.map(std::fs::remove_dir_all);
+                self.open_screen(menu::WORLDS);
+                if let Some(Err(e)) = r { UI.lock().unwrap().msg = format!("falha ao excluir: {e}") }
+            }
+            menu::JOIN => { let a = { let u = UI.lock().unwrap(); u.sel.and_then(|i| u.found.get(i)).map(|f| f.1) }; if let Some(a) = a { self.join(Net::join(a)) } }
+            menu::DIRECT_OK => {
+                let host = UI.lock().unwrap().field[2].clone();
+                match net::port().and_then(|p| (host.as_str(), p).to_socket_addrs().ok()).and_then(|mut a| a.find(|a| a.is_ipv4())) {
+                    Some(a) if !host.is_empty() => self.join(Net::join(a)),
+                    _ => UI.lock().unwrap().msg = "endereço ou porta inválidos".into(),
+                }
+            }
+            menu::LAN => match net::port().ok_or_else(|| "porta inválida".to_string()).and_then(|p| Net::host(p).map(|n| (n, p)).map_err(|e| e.to_string())) {
+                Ok((n, p)) => { self.net = Some(n); let mut u = UI.lock().unwrap(); u.lan = true; u.msg = format!("Aberto na porta {p}") }
+                Err(e) => UI.lock().unwrap().msg = e,
+            },
+            i if i >= menu::WORLD => {
+                let i = i - menu::WORLD;
+                let again = { let mut u = UI.lock().unwrap(); let a = u.sel == Some(i); u.sel = Some(i); a };
+                if again { return self.menu_click(if self.menu == menu::WORLDS { menu::PLAY } else { menu::JOIN }) }   // 2º clique entra
+            }
+            _ => {}
+        }
+        false
+    }
+    fn create_world(&mut self) {
+        let Some(root) = self.root.clone() else { return };
+        let (name, seed) = { let u = UI.lock().unwrap(); (u.field[0].trim().to_string(), seed_of(&u.field[1])) };
+        let base = if name.is_empty() { "Novo mundo".to_string() } else { name };
+        let mut dir = root.join("saves").join(&base);
+        let mut n = 2;
+        while dir.exists() { dir = root.join("saves").join(format!("{base} {n}")); n += 1 }
+        if let Err(e) = std::fs::create_dir_all(&dir) { UI.lock().unwrap().msg = format!("falha ao criar: {e}"); return }
+        self.start_world(Some(dir), seed);
+        self.save();   // já aparece na lista mesmo sem edições
+    }
+    /// Sai do menu para um mundo novo em folha (`dir` = None: convidado, nunca grava).
+    fn start_world(&mut self, dir: Option<PathBuf>, seed: u32) {
+        self.reset_world(seed);
+        if let Some(d) = dir { self.open_save(d) }
+        self.finder = None; self.menu = 0; self.title = false;
+    }
+    fn join(&mut self, r: std::io::Result<Net>) {
+        match r {
+            Ok(n) => { self.start_world(None, SEED); self.net = Some(n); UI.lock().unwrap().lan = true }   // a semente do anfitrião chega em seguida
+            Err(e) => UI.lock().unwrap().msg = e.to_string(),
+        }
+    }
+    fn search(&mut self) {
+        UI.lock().unwrap().found.clear();
+        self.finder = net::port().and_then(|p| Finder::new(p).ok());
+    }
+}
