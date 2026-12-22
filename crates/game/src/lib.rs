@@ -14,6 +14,7 @@ mod clouds;
 mod sky;
 mod chat;
 mod sound;
+mod music;
 pub mod mesh;
 mod font;
 mod mesher;
@@ -32,7 +33,7 @@ use std::time::Duration;
 type HudKey = (u32, u32, usize, [u16; 9], [u8; 9], bool);
 /// FPS com a janela sem foco (os ticks seguem a 20 TPS; multiplayer não para).
 pub const UNFOCUSED_FPS: u32 = 10;
-pub struct Game { sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16)>, sent_at: u64, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
+pub struct Game { music: Option<music::Music>, sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16)>, sent_at: u64, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
     save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, fs: bool,
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
     named: (usize, u16, u64),
@@ -51,7 +52,7 @@ impl Game {
         player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
-        Self { sounds: None, chat: Default::default(), title: false, os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false, named: (0, 0, 0),
+        Self { music: None, sounds: None, chat: Default::default(), title: false, os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false, named: (0, 0, 0),
             save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), redo: Default::default() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
@@ -238,6 +239,7 @@ impl Game {
     }
     pub fn tick(&mut self) {
         self.ticks += 1;
+        self.world.time += 1;
         self.stream();
         if self.ticks % 10 == 0 && self.loaded {   // chunks que cruzaram a borda do LOD (ida ou volta) são malhados de novo
             let ch: Vec<ChunkPos> = self.mk.iter().copied().chain(self.lodp.keys().copied()).filter(|&k| self.want_lod(k) != self.lodp.get(&k).map_or(0, |x| x.0)).collect();
@@ -384,7 +386,10 @@ impl Game {
             let mut o = Player::default(); o.pos = pos; o.prev = pos; o.cam = pos; o.yaw = yaw;
             bs.push(model::player_with(&o, &Anim::new(&o).at(1.0), false, item, &self.blocks));
         }
-        bs.push(clouds::mesh(e, self.ticks as f32 + self.alpha));
+        let mut cl = clouds::mesh(e, self.ticks as f32 + self.alpha);
+        let k = sky::light((self.world.time % 24000) as f32);
+        for v in &mut cl.vertices { v.rgba = mesh::shade(v.rgba, k) }
+        bs.push(cl);
         let nworld = bs.len();
         if self.view == 0 { bs.push(hand::hand(&self.player, &an, self.anim.shown, &self.blocks)) }
         else { bs.push(model::player_with(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks)) }
@@ -416,8 +421,9 @@ impl Game {
             bs.push(hud::debug(self.size.1, &l));
         }
         let fog = if st.fog { [fend * 0.55, fend] } else { [0.0, 0.0] };
-        bs.insert(0, sky::mesh(e, self.ticks as f32 + self.alpha));   // o céu vem primeiro
-        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog };
+        let time = (self.world.time % 24000) as f32 + self.alpha;
+        bs.insert(0, sky::mesh(e, time));   // o céu vem primeiro
+        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog, day: sky::light(time) };
         self.tris = gfx.render(&list);
         list.batches.remove(0);   // céu: refeito a cada quadro
         let mut rest = list.batches.split_off(nworld);   // [mão, HUD, contagens, ...]: HUD volta pro cache, o resto morre
@@ -431,8 +437,18 @@ impl Game {
         if !self.dead.is_empty() { gfx.forget(&self.dead); self.dead.clear() }
     }
 
+    /// Escolhe o clima (menu, superfície, caverna = 3+ blocos de rocha/terra acima) e avança a música.
+    fn music_tick(&mut self) {
+        let p = self.player.pos;
+        let (x, y, z) = (p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32);
+        let roof = || (y + 2..y + 48).filter(|&h| !matches!(self.world.get(rc_core::BlockPos::new(x, h, z)), rc_world::block::AIR | rc_world::block::LEAVES | rc_world::block::LOG)).count() >= 3;
+        let mood = if self.title { music::Mood::Menu } else if roof() { music::Mood::Cave } else { music::Mood::Game };
+        if let Some(m) = &mut self.music { m.tick(mood, rc_core::settings::get().music) }
+    }
+
     pub fn run(&mut self, p: &mut dyn Platform, gfx: &mut dyn rc_gfx::Backend) {
         self.os_cursor = p.has_cursor(); self.title = true;
+        self.music = music::Music::open();
         self.sounds = sound::Sounds::open();   // só no jogo de verdade (testes ficam mudos)
         let mut lost = false;   // perdeu o foco com a câmera ligada: só volta a prender no clique
         self.menu = menu::MAIN; self.cur = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0);
@@ -475,7 +491,7 @@ impl Game {
             let err = now - vt;
             let step = if err.abs() > 0.1 || raw > 4.0 * smooth { vt = now; raw } else { vt += smooth + err * 0.08; smooth + err * 0.08 };   // trava no relógio real: hitch grande = ressincroniza
             acc += step.clamp(0.0, 0.25);
-            while acc >= TICK_SECS { if self.menu == 0 { self.tick() } else if !self.title { self.stream() } acc -= TICK_SECS }   // menu pausa o jogo, não o carregamento
+            while acc >= TICK_SECS { if self.menu == 0 { self.tick() } else if !self.title { self.stream() } self.music_tick(); acc -= TICK_SECS }   // menu pausa o jogo, não o carregamento
             self.net_tick();
             if self.menu == 0 { self.alpha = (acc / TICK_SECS) as f32 }   // pausado: interpolação congelada (senão o boneco treme)
             self.frame(gfx);

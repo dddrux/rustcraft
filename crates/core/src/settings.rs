@@ -22,10 +22,11 @@ pub struct Settings {
     pub auto: bool,      // governador de desempenho: reduz distância/efeitos sozinho se o FPS cair, e devolve quando sobra
     pub mips: bool,      // mipmap trilinear das texturas (GL), na hora
     pub icons3d: bool,   // ícones de bloco em 3D na hotbar/inventário, na hora
+    pub music: u8,       // volume da música em % (0 = desligada)
     pub aa: u8,          // * MSAA do GL: 0 (off), 2, 4 ou 8 amostras (cai para o maior suportado)
 }
 impl Default for Settings {
-    fn default() -> Self { Self { gfx: Gfx::Auto, vsync: false, scale: 1, threads: 0, fps: 0, view: 6, fov: 70, sens: 100, fullscreen: false, aa: 4, fog: true, lod: true, auto: true, mips: true, icons3d: true } }
+    fn default() -> Self { Self { gfx: Gfx::Auto, vsync: false, scale: 1, threads: 0, fps: 0, view: 6, fov: 70, sens: 100, music: 50, fullscreen: false, aa: 4, fog: true, lod: true, auto: true, mips: true, icons3d: true } }
 }
 
 pub const FPS_STEPS: [u16; 6] = [0, 30, 60, 120, 144, 240];
@@ -51,6 +52,7 @@ impl Settings {
             "aa" => if let Some(n) = n() { self.aa = [0, 2, 4, 8].into_iter().filter(|&a| a as i64 <= n.max(0)).max().unwrap_or(0) },
             "view" => if let Some(n) = n() { self.view = n.clamp(2, 64) as u8 },
             "fov" => if let Some(n) = n() { self.fov = n.clamp(50, 110) as u8 },
+            "music" => if let Some(n) = n() { self.music = n.clamp(0, 100) as u8 },
             "sens" => if let Some(n) = n() { self.sens = n.clamp(25, 200) as u8 },
             _ => {}
         }
@@ -58,7 +60,7 @@ impl Settings {
     pub fn parse(text: &str) -> Self { let mut s = Self::default(); for l in text.lines() { if let Some((k, v)) = l.split_once(':') { s.set_kv(k, v) } } s }
     pub fn to_text(&self) -> String {
         let g = GFX.iter().find(|g| g.1 == self.gfx).unwrap().0;
-        format!("gfx:{g}\nvsync:{}\nscale:{}\nthreads:{}\nfps:{}\nview:{}\nfov:{}\nsens:{}\nfullscreen:{}\naa:{}\nmips:{}\nicons3d:{}\nauto:{}\nlod:{}\nfog:{}\n", self.vsync, self.scale, self.threads, self.fps, self.view, self.fov, self.sens, self.fullscreen, self.aa, self.mips, self.icons3d, self.auto, self.lod, self.fog)
+        format!("gfx:{g}\nvsync:{}\nscale:{}\nthreads:{}\nfps:{}\nview:{}\nfov:{}\nsens:{}\nfullscreen:{}\naa:{}\nmips:{}\nicons3d:{}\nauto:{}\nlod:{}\nfog:{}\nmusic:{}\n", self.vsync, self.scale, self.threads, self.fps, self.view, self.fov, self.sens, self.fullscreen, self.aa, self.mips, self.icons3d, self.auto, self.lod, self.fog, self.music)
     }
     /// Sobrescritas `RC_*` (só nesta sessão).
     fn env(&mut self) {
@@ -86,6 +88,7 @@ impl Settings {
             12 => self.auto = !self.auto,
             13 => self.lod = !self.lod,
             14 => self.fog = !self.fog,
+            15 => self.music = (self.music as i32 + dir * 10).clamp(0, 100) as u8,
             _ => {}
         }
     }
@@ -110,7 +113,7 @@ pub fn set(s: Settings) { *cell().lock().unwrap() = s; let _ = std::fs::write(FI
 
 #[cfg(test)] mod t { use super::*;
     #[test] fn texto_ida_e_volta() {
-        let mut s = Settings::default(); for i in 0..15 { s.step(i, 1); s.step(i, 1) }
+        let mut s = Settings::default(); for i in 0..16 { s.step(i, 1); s.step(i, 1) }
         assert_eq!(Settings::parse(&s.to_text()), s);
         assert_eq!(Settings::parse("view:99\nfov:1\nlixo\nsens:abc").view, 64);
         let mut d = Settings::default(); d.step(7, 1); assert_eq!(d.scale, 2); d.step(7, -1); d.step(7, -1); assert_eq!(d.scale, 4);

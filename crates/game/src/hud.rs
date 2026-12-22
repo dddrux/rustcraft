@@ -78,20 +78,21 @@ pub fn hud(w: u32, h: u32, sel: usize, items: &[u16; 9], bl: &Blocks) -> Batch {
     let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
     quad(&mut b, cx - 4.0 * s, cy - s / 2.0, cx + 4.0 * s, cy + s / 2.0, 0xFFFFFFC0);   // mira: horizontal
     quad(&mut b, cx - s / 2.0, cy - 4.0 * s, cx + s / 2.0, cy + 4.0 * s, 0xFFFFFFC0);   // mira: vertical
-    quad(&mut b, x0, y0, x0 + 182.0 * s, y0 + 22.0 * s, 0x000000FF);                       // contorno preto
-    quad(&mut b, x0 + s, y0 + s, x0 + 181.0 * s, y0 + 21.0 * s, 0x6E6E6EFF);               // moldura
-    grain(&mut b, x0 + s, y0 + s, x0 + 181.0 * s, y0 + 21.0 * s, s, 0x38);
+    // barra 182x22 em pixels de GUI: contorno escuro, moldura de pedra translúcida e 9 poços de 16x16
+    ring(&mut b, x0, y0, 182.0 * s, 22.0 * s, s, 0x101010E0);
+    quad(&mut b, x0 + s, y0 + s, x0 + 181.0 * s, y0 + 21.0 * s, 0x8A8A8AB0);
+    grain(&mut b, x0 + s, y0 + s, x0 + 181.0 * s, y0 + 21.0 * s, s, 0x30);
     for i in 0..9 {
-        let (sx, sy) = (x0 + s * (1.0 + 20.0 * i as f32), y0 + s);
-        quad(&mut b, sx, sy, sx + 20.0 * s, sy + 20.0 * s, 0x373737FF);                    // sombra (cima/esquerda)
-        quad(&mut b, sx + s, sy + s, sx + 20.0 * s, sy + 20.0 * s, 0xFFFFFFFF);            // luz (baixo/direita)
-        quad(&mut b, sx + s, sy + s, sx + 19.0 * s, sy + 19.0 * s, 0x8B8B8BFF);            // fundo do slot
-        grain(&mut b, sx + s, sy + s, sx + 19.0 * s, sy + 19.0 * s, 2.0 * s, 0x16);
+        let (sx, sy) = (x0 + s * (3.0 + 20.0 * i as f32), y0 + 3.0 * s);
+        quad(&mut b, sx - s, sy - s, sx + 17.0 * s, sy + 17.0 * s, 0xC8C8C8A0);   // luz (baixo/direita)
+        quad(&mut b, sx - s, sy - s, sx + 16.0 * s, sy + 16.0 * s, 0x2A2A2AC0);   // sombra (cima/esquerda)
+        quad(&mut b, sx, sy, sx + 16.0 * s, sy + 16.0 * s, 0x50505090);
     }
-    let (a, c) = (x0 + s * (20.0 * sel as f32 - 1.0), y0 - s);   // seletor 24x24: preto / branco 2 px / preto
-    ring(&mut b, a, c, 24.0 * s, 24.0 * s, s, 0x000000FF);
-    ring(&mut b, a + s, c + s, 22.0 * s, 22.0 * s, 2.0 * s, 0xFFFFFFFF);
-    ring(&mut b, a + 3.0 * s, c + 3.0 * s, 18.0 * s, 18.0 * s, s, 0x000000FF);
+    let (a, c) = (x0 + s * (20.0 * sel as f32 - 1.0), y0 - s);   // seletor 24x24 em relevo
+    ring(&mut b, a, c, 24.0 * s, 24.0 * s, s, 0x101010FF);
+    ring(&mut b, a + s, c + s, 22.0 * s, 22.0 * s, s, 0xFFFFFFFF);
+    ring(&mut b, a + 2.0 * s, c + 2.0 * s, 20.0 * s, 20.0 * s, s, 0xB4B4B4FF);
+    ring(&mut b, a + 3.0 * s, c + 3.0 * s, 18.0 * s, 18.0 * s, s, 0x303030FF);
     for (i, &id) in items.iter().enumerate() { icon(&mut b, x0 + s * (3.0 + 20.0 * i as f32), y0 + 3.0 * s, s, id, bl) }
     b
 }

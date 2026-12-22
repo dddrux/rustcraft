@@ -12,7 +12,7 @@ pub const PLAY: usize = 30; pub const CREATE_NEW: usize = 31; pub const CREATE_O
 pub const SINGLE: usize = 40; pub const MULTI: usize = 41; pub const PORT: usize = 42; pub const REFRESH: usize = 44; pub const QUIT: usize = 45; pub const WORLD: usize = 100; pub const OPTS: usize = 46;
 pub const DONE: usize = 99; pub const GFX: usize = 20; pub const CTRL: usize = 21;
 /// Sliders (ids de `Settings::step`): distância, FOV, sensibilidade.
-pub fn slider(id: usize) -> bool { id < 3 }
+pub fn slider(id: usize) -> bool { id < 3 || id == 15 }
 /// `frac` = Some(0..1) nos sliders.
 pub struct Btn { pub id: usize, pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub label: String, pub frac: Option<f32> }
 
@@ -21,6 +21,7 @@ pub fn scale(h: u32) -> f32 { (h / 240).max(1) as f32 }
 pub fn label(i: usize, s: &Settings) -> String {
     let on = |b: bool| if b { "ON" } else { "OFF" };
     match i {
+        15 => if s.music == 0 { "Music: OFF".into() } else { format!("Music: {}%", s.music) },
         0 => format!("Render Distance: {} chunks", s.view), 1 => if s.fov == 70 { "FOV: Normal".into() } else { format!("FOV: {}", s.fov) }, 2 => format!("Mouse Sensitivity: {}%", s.sens),
         3 => if s.fps == 0 { "Max FPS: Unlimited".into() } else { format!("Max FPS: {}", s.fps) },
         4 => format!("Fullscreen: {}", on(s.fullscreen)), 5 => format!("VSync*: {}", on(s.vsync)),
@@ -37,12 +38,12 @@ pub fn label(i: usize, s: &Settings) -> String {
     }
 }
 fn frac(i: usize, s: &Settings) -> Option<f32> {
-    match i { 0 => Some((s.view as f32 - 2.0) / 62.0), 1 => Some((s.fov as f32 - 50.0) / 60.0), 2 => Some((s.sens as f32 - 25.0) / 175.0), _ => None }
+    match i { 0 => Some((s.view as f32 - 2.0) / 62.0), 1 => Some((s.fov as f32 - 50.0) / 60.0), 2 => Some((s.sens as f32 - 25.0) / 175.0), 15 => Some(s.music as f32 / 100.0), _ => None }
 }
 /// Move o slider `i` para a fração `f` (0..1), com os mesmos passos de `Settings::step`.
 pub fn slide(i: usize, s: &mut Settings, f: f32) {
     let f = f.clamp(0.0, 1.0);
-    match i { 0 => s.view = 2 + (f * 62.0).round() as u8, 1 => s.fov = 50 + 5 * (f * 12.0).round() as u8, 2 => s.sens = 25 + 25 * (f * 7.0).round() as u8, _ => {} }
+    match i { 0 => s.view = 2 + (f * 62.0).round() as u8, 1 => s.fov = 50 + 5 * (f * 12.0).round() as u8, 2 => s.sens = 25 + 25 * (f * 7.0).round() as u8, 15 => s.music = 10 * (f * 10.0).round() as u8, _ => {} }
 }
 /// Botões da tela `menu` (pixels, centralizados; grade lógica 320x240 × escala). Posições seguem o vanilla; slots sem função não existem.
 pub fn buttons(menu: u8, st: &Settings, w: u32, h: u32) -> Vec<Btn> {
@@ -54,7 +55,7 @@ pub fn buttons(menu: u8, st: &Settings, w: u32, h: u32) -> Vec<Btn> {
         MAIN => vec![b(SINGLE, 60.0, 90.0, 200.0), b(MULTI, 60.0, 114.0, 200.0), b(OPTS, 60.0, 150.0, 98.0), b(QUIT, 162.0, 150.0, 98.0)],
         WORLDS | MULTIPLAYER | CREATE | DIRECT | DELETE => crate::screens::buttons(menu, &|id, x, y, bw, l| Btn { id, x: ox + x * s, y: oy + y * s, w: bw * s, h: if id >= WORLD { 27.0 * s } else { 20.0 * s }, label: l, frac: None }),
         PAUSE => vec![b(0, 60.0, 72.0, 200.0).named("Back to Game"), b(1, 60.0, 144.0, 98.0).named("Options..."), b(LAN, 162.0, 144.0, 98.0), b(3, 60.0, 168.0, 200.0).named("Quit Game")].into_iter().filter(|k| k.id != LAN || !crate::net::UI.lock().unwrap().lan).collect(),
-        OPTIONS => vec![b(1, l, 36.0, 150.0), b(GFX, l, 108.0, 150.0), b(CTRL, r, 108.0, 150.0), done],
+        OPTIONS => vec![b(1, l, 36.0, 150.0), b(15, r, 36.0, 150.0), b(GFX, l, 108.0, 150.0), b(CTRL, r, 108.0, 150.0), done],
         GRAPHICS => vec![b(0, l, 36.0, 150.0), b(3, r, 36.0, 150.0), b(4, l, 60.0, 150.0), b(5, r, 60.0, 150.0), b(6, l, 84.0, 150.0), b(7, r, 84.0, 150.0), b(8, l, 108.0, 150.0), b(9, r, 108.0, 150.0), b(10, l, 132.0, 150.0), b(11, r, 132.0, 150.0), b(12, l, 156.0, 150.0), b(13, r, 156.0, 150.0), b(14, l, 180.0, 150.0), b(DONE, 60.0, 214.0, 200.0)],
         _ => vec![b(2, l, 36.0, 150.0), done],
     }
@@ -66,7 +67,7 @@ pub fn hit(menu: u8, st: &Settings, w: u32, h: u32, x: f32, y: f32) -> Option<us
 fn center(b: &mut Batch, w: f32, y: f32, s: f32, t: &str, c: u32) { put_text(b, ((w - crate::font::width(t) * s) / 2.0).round(), y, s, t, c) }
 /// Fundo de terra escurecida: textura `dirt` do atlas repetida (a UI não amostra textura, então 1 quad por texel).
 fn dirt(b: &mut Batch, w: f32, h: f32, s: f32) {
-    let (base, px, t) = ((rc_gfx::atlas::tile("dirt", 0) as usize - 1) * rc_gfx::atlas::STRIDE, rc_gfx::atlas::pixels(), 3.0 * s);
+    let (base, px, t) = ((rc_gfx::atlas::tile("dirt", 0) as usize - 1) * rc_gfx::atlas::STRIDE, rc_gfx::atlas::pixels(), 2.0 * s);
     for j in 0..(h / t).ceil() as usize { for i in 0..(w / t).ceil() as usize {
         let c = px[base + (j % 16) * 16 + i % 16];
         let k = |n: u32| ((c >> n) & 255) / 4;
@@ -79,14 +80,14 @@ fn button(b: &mut Batch, k: &Btn, hov: bool, s: f32) {
     quad(b, k.x, k.y, x1, y1, 0x000000FF);
     if let Some(f) = k.frac {   // slider: trilho escuro + cursor em forma de botão
         quad(b, k.x + s, k.y + s, x1 - s, y1 - s, 0x3A3A3AFF);
-        crate::hud::grain(b, k.x + s, k.y + s, x1 - s, y1 - s, 2.0 * s, 0x20);
+        crate::hud::grain(b, k.x + s, k.y + s, x1 - s, y1 - s, s, 0x1C);
         let hx = k.x + s + f * (k.w - 10.0 * s);
         let hc = if hov { 0x7D8BC9FF } else { 0x8B8B8BFF };
         quad(b, hx, k.y + s, hx + 8.0 * s, y1 - s, 0x000000FF); quad(b, hx + s, k.y + 2.0 * s, hx + 7.0 * s, y1 - 2.0 * s, hc);
         quad(b, hx + s, k.y + 2.0 * s, hx + 7.0 * s, k.y + 3.0 * s, 0xC0C0C0FF);
     } else {   // botão: preenchimento cinza, luz em cima/esquerda, sombra embaixo/direita
         quad(b, k.x + s, k.y + s, x1 - s, y1 - s, if hov { 0x7D8BC9FF } else { 0x747474FF });
-        crate::hud::grain(b, k.x + s, k.y + s, x1 - s, y1 - s, 2.0 * s, 0x28);
+        crate::hud::grain(b, k.x + s, k.y + s, x1 - s, y1 - s, s, 0x22);
         quad(b, k.x + s, k.y + s, x1 - s, k.y + 2.0 * s, 0xFFFFFF60); quad(b, k.x + s, k.y + s, k.x + 2.0 * s, y1 - s, 0xFFFFFF40);
         quad(b, k.x + s, y1 - 3.0 * s, x1 - s, y1 - s, 0x00000050); quad(b, x1 - 2.0 * s, k.y + s, x1 - s, y1 - s, 0x00000040);
     }

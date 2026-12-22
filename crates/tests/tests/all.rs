@@ -181,7 +181,7 @@ use std::path::Path;
     let v = |x: f32, y: f32, u: u16, w: u16| Vertex { pos: [x, y, 0.5], uv: [u, w], rgba: 0xFFFF_FFFF, tile: t };
     for idx in [[0, 1, 2, 0, 2, 3], [0, 2, 1, 0, 3, 2]] {   // um dos dois enrolamentos é a face da frente
         let mut g = create(16, 16, None);
-        let mut l = DrawList { view_proj: [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]], hand_proj: Default::default(), batches: vec![], fog: [0.0, 0.0] };
+        let mut l = DrawList { view_proj: [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]], hand_proj: Default::default(), batches: vec![], fog: [0.0, 0.0], day: 1.0 };
         l.batches.push(Batch { pipeline: Pipeline::Opaque, vertices: vec![v(-1., -1., 0, 256), v(1., -1., 256, 256), v(1., 1., 256, 0), v(-1., 1., 0, 0)], indices: idx.to_vec(), id: 0 });
         g.render(&l);
         let fb = g.framebuffer().unwrap().2;
@@ -255,7 +255,7 @@ use std::path::Path;
     // câmera na origem olhando +z, projeção simples: x/y/w = z, z_ndc = (z - 0.05) / z
     let vp = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., -0.05], [0., 0., 1., 0.]];
     let mut g = create(16, 16, None);
-    let mut l = DrawList { view_proj: vp, hand_proj: rc_game::hand::hand_proj(&vp), batches: vec![], fog: [0.0, 0.0] };
+    let mut l = DrawList { view_proj: vp, hand_proj: rc_game::hand::hand_proj(&vp), batches: vec![], fog: [0.0, 0.0], day: 1.0 };
     for (p, z, c) in [(Pipeline::Opaque, 0.2, 0xFF0000FFu32), (Pipeline::Hand, 0.5, 0x00FF00FF)] { l.batches.push(quad(p, z, c)) }
     for pass in 0..2 {   // a ordem dos lotes não importa
         if pass == 1 { l.batches.reverse() }
@@ -419,7 +419,7 @@ use std::path::Path;
     let st = Settings::default();
     for m in [PAUSE, OPTIONS, GRAPHICS, CONTROLS] { for b in buttons(m, &st, 854, 480) { assert_eq!(hit(m, &st, 854, 480, b.x + b.w / 2.0, b.y + b.h / 2.0), Some(b.id), "{m} {}", b.label); } }
     assert!(buttons(PAUSE, &st, 854, 480).iter().all(|b| b.frac.is_none()));
-    assert_eq!((buttons(PAUSE, &st, 854, 480).len(), buttons(OPTIONS, &st, 854, 480).len(), buttons(GRAPHICS, &st, 854, 480).len()), (4, 4, 14));
+    assert_eq!((buttons(PAUSE, &st, 854, 480).len(), buttons(OPTIONS, &st, 854, 480).len(), buttons(GRAPHICS, &st, 854, 480).len()), (4, 5, 14));
     let mut t = Settings::default(); slide(1, &mut t, 1.0); slide(0, &mut t, 0.0); slide(2, &mut t, 0.5); assert_eq!((t.fov, t.view, t.sens), (110, 2, 125));
     let d = draw(OPTIONS, false, &st, 854, 480, (10.0, 10.0));
     assert!(d.indices.len() > 500 && d.indices.iter().all(|&i| (i as usize) < d.vertices.len()));

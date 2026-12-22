@@ -42,9 +42,10 @@ pub fn colmajor(m: &[[f32; 4]; 4]) -> [f32; 16] { std::array::from_fn(|i| m[i % 
 pub fn sources(es: bool, ui: bool, atlas: (usize, usize)) -> (String, String) {
     let head = if es { "" } else { "#version 120\n#define highp\n#define mediump\n" };
     let pos = if ui { "uniform vec2 vp;\nvoid main(){ gl_Position = vec4(p.x/vp.x*2.0-1.0, 1.0-p.y/vp.y*2.0, 0.0, 1.0);" }
-              else { "uniform mat4 m;\nvoid main(){ gl_Position = m*vec4(p,1.0);" };
+              else { "uniform mat4 m; uniform float day;\nvoid main(){ gl_Position = m*vec4(p,1.0);" };
     let view = if ui { "vv = vec3(0.0);" } else { "vv = vec3(gl_Position.x / length(vec3(m[0][0], m[1][0], m[2][0])), gl_Position.y / length(vec3(m[0][1], m[1][1], m[2][1])), gl_Position.w);" };
-    let v = format!("{head}attribute vec3 p; attribute vec2 uv; attribute vec4 c; attribute float t;\nvarying highp vec2 vuv; varying vec4 vc; varying float vt; varying vec3 vv;\n{pos} vuv = uv/256.0; vc = c.wzyx; vt = t; {view} }}\n");
+    let dim = if ui { "" } else { " vc.rgb *= day;" };
+    let v = format!("{head}attribute vec3 p; attribute vec2 uv; attribute vec4 c; attribute float t;\nvarying highp vec2 vuv; varying vec4 vc; varying float vt; varying vec3 vv;\n{pos} vuv = uv/256.0; vc = c.wzyx; vt = t; {view}{dim} }}\n");
     let prec = if es { "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n" } else { "" };
     let dx = "#ifdef GL_OES_standard_derivatives\n#extension GL_OES_standard_derivatives : enable\n#endif\n";
     let lod = "  float l = 0.0;\n#if defined(GL_OES_standard_derivatives) || !defined(GL_ES)\n  if (mip > 0.5) { vec2 t = vuv * 16.0; float d = max(dot(dFdx(t), dFdx(t)), dot(dFdy(t), dFdy(t))); l = clamp(0.5 * log2(max(d, 1e-8)) - 0.35, 0.0, 4.0); }\n#endif\n";
@@ -56,7 +57,7 @@ pub fn sources(es: bool, ui: bool, atlas: (usize, usize)) -> (String, String) {
 
 const DISCARD: &str = "if (cut > 0.5 && S(0.0, i).a < 0.5) discard;";
 
-struct Prog { id: u32, m: i32, vp: i32, tx: i32, cut: i32, mip: i32, fog: i32 }
+struct Prog { id: u32, m: i32, vp: i32, tx: i32, cut: i32, mip: i32, fog: i32, day: i32 }
 
 pub struct Gl { f: F, w: u32, h: u32, world: Prog, cutout: Prog, ui: Prog, vbo: u32, ibo: u32, tex: u32, u32_idx: bool, idx: Vec<u16>, cache: std::collections::HashMap<u64, (u32, u32, u64, i32, bool)>, frame: u64, pub info: String }
 
@@ -70,7 +71,7 @@ impl Gl {
         let major: u32 = ver.trim_start_matches("OpenGL ES ").chars().next().and_then(|c| c.to_digit(10)).unwrap_or(0);
         if major < 2 { return Err(format!("OpenGL {ver}: precisa de 2.0+ / ES 2.0+")) }
         let (aw, ah, img) = crate::atlas::grid_mips();
-        let mut gl = Gl { w, h, world: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1, mip: -1, fog: -1 }, cutout: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1, mip: -1, fog: -1 }, ui: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1, mip: -1, fog: -1 },
+        let mut gl = Gl { w, h, world: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1, mip: -1, fog: -1, day: -1 }, cutout: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1, mip: -1, fog: -1, day: -1 }, ui: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1, mip: -1, fog: -1, day: -1 },
             vbo: 0, ibo: 0, tex: 0, u32_idx: !es || ext.contains("GL_OES_element_index_uint"), idx: vec![], cache: Default::default(), frame: 0, info: format!("{} | {}", s(0x1F01), ver), f };
         unsafe {
             // `discard` no shader desliga o early-Z (caro em GCN antiga): só o programa de recorte o mantém
@@ -104,7 +105,7 @@ impl Gl {
         let mut ok = 0; (g.get_programiv)(id, 0x8B82, &mut ok);
         if ok == 0 { let mut b = vec![0 as c_char; 1024]; (g.program_log)(id, 1024, std::ptr::null_mut(), b.as_mut_ptr()); return Err(format!("link: {}", std::ffi::CStr::from_ptr(b.as_ptr()).to_string_lossy())) }
         let u = |n: &str| { let c = CString::new(n).unwrap(); (g.uniform_loc)(id, c.as_ptr()) };
-        Ok(Prog { id, m: u("m"), vp: u("vp"), tx: u("tx"), cut: u("cut"), mip: u("mip"), fog: u("fog") })
+        Ok(Prog { id, m: u("m"), vp: u("vp"), tx: u("tx"), cut: u("cut"), mip: u("mip"), fog: u("fog"), day: u("day") })
     }
 
     /// Lê o quadro atual (só p/ testes/capturas): ARGB de cima p/ baixo, como `Soft::framebuffer`.
@@ -158,6 +159,7 @@ impl Backend for Gl {
                     if !ui {
                         let m = colmajor(if b.pipeline == Pipeline::Hand { &l.hand_proj } else { &l.view_proj });
                         (g.uniform_m4)(p.m, 1, 0, m.as_ptr());
+                        (g.uniform_1f)(p.day, if b.pipeline == Pipeline::Translucent { 1.0 } else { l.day });
                         (g.uniform_1f)(p.tx, (b.pipeline != Pipeline::Translucent) as u8 as f32);   // soft: translucente nunca usa textura
                         (g.uniform_1f)(p.cut, (b.pipeline == Pipeline::Cutout) as u8 as f32); (g.uniform_1f)(p.mip, mipv);
                         if b.pipeline == Pipeline::Hand { (g.uniform_2f)(p.fog, 0.0, 0.0) } else if b.pipeline == Pipeline::Translucent && l.fog[1] > 0.0 { (g.uniform_2f)(p.fog, 180.0, 300.0) }   // nuvens: névoa bem mais longe

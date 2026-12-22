@@ -34,9 +34,9 @@ fn threads() -> usize {
     if t > 0 { t.min(16) } else { std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1).max(1)).clamp(1, 16) }
 }
 
-fn clip(m: &[[f32; 4]; 4], v: &Vertex) -> CV {
+fn clip(m: &[[f32; 4]; 4], v: &Vertex, day: f32) -> CV {
     let p = [v.pos[0], v.pos[1], v.pos[2], 1.0];
-    let attr = if v.tile != 0 { [v.uv[0] as f32 / 16.0, v.uv[1] as f32 / 16.0, (v.rgba >> 24) as f32, 0.0] } else { rgba(v.rgba) };
+    let attr = if v.tile != 0 { [v.uv[0] as f32 / 16.0, v.uv[1] as f32 / 16.0, (v.rgba >> 24) as f32 * day, 0.0] } else { let c = rgba(v.rgba); [c[0] * day, c[1] * day, c[2] * day, c[3]] };
     (std::array::from_fn(|r| (0..4).map(|j| m[r][j] * p[j]).sum()), attr)
 }
 
@@ -82,12 +82,12 @@ fn culled(m: &[[f32; 4]; 4], b: &[f32; 6]) -> bool {
     out.iter().any(|&o| o)
 }
 
-fn collect(m: &[[f32; 4]; 4], hm: &[[f32; 4]; 4], b: &Batch, bb: Option<&[f32; 6]>, sz: (f32, f32), out: &mut Vec<T>) {
+fn collect(m: &[[f32; 4]; 4], hm: &[[f32; 4]; 4], b: &Batch, bb: Option<&[f32; 6]>, sz: (f32, f32), day: f32, out: &mut Vec<T>) {
     let m = if b.pipeline == Pipeline::Hand { hm } else { m };
     if let Some(bb) = bb { if b.pipeline != Pipeline::Hand && culled(m, bb) { return } }
     let ui = b.pipeline == Pipeline::Ui;
     let blend = matches!(b.pipeline, Pipeline::Ui | Pipeline::Translucent);
-    let cv: Vec<CV> = if ui { vec![] } else { b.vertices.iter().map(|v| clip(m, v)).collect() };   // 1 transformação por vértice
+    let cv: Vec<CV> = if ui { vec![] } else { b.vertices.iter().map(|v| clip(m, v, if b.pipeline == Pipeline::Translucent { 1.0 } else { day })).collect() };   // 1 transformação por vértice
     for t in b.indices.chunks_exact(3) {
         if ui {
             let g = |k: usize| b.vertices.get(t[k] as usize);
@@ -254,7 +254,7 @@ impl Backend for Soft {
         pool.run(&|| loop {
             let i = next.fetch_add(1, Relaxed);
             let Some(b) = l.batches.get(i) else { break };
-            let mut o = slots[i].lock().unwrap(); o.clear(); collect(&l.view_proj, &l.hand_proj, b, bbox.get(&b.id), sz, &mut o);
+            let mut o = slots[i].lock().unwrap(); o.clear(); collect(&l.view_proj, &l.hand_proj, b, bbox.get(&b.id), sz, l.day, &mut o);
         });
         let t1 = t0.elapsed();
         self.tris.clear();

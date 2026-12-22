@@ -8,8 +8,8 @@ use rc_platform::Event;
 pub struct Chat { pub open: bool, input: String, lines: Vec<(u64, u32, String)>, sent: Vec<String>, at: usize }
 
 const WHITE: u32 = 0xFFFF_FFFF; const RED: u32 = 0xFF55_55FF; const GRAY: u32 = 0xAAAA_AAFF;
-const CMDS: [(&str, &str); 9] = [("clear", "/clear [player]"), ("fill", "/fill <x1> <y1> <z1> <x2> <y2> <z2> <block>"), ("give", "/give <player> <item> [amount]"),
-    ("help", "/help [command]"), ("me", "/me <action ...>"), ("say", "/say <message ...>"), ("seed", "/seed"), ("setblock", "/setblock <x> <y> <z> <block>"), ("tp", "/tp [player] <x> <y> <z> [yaw] [pitch]")];
+const CMDS: [(&str, &str); 10] = [("clear", "/clear [player]"), ("fill", "/fill <x1> <y1> <z1> <x2> <y2> <z2> <block>"), ("give", "/give <player> <item> [amount]"),
+    ("help", "/help [command]"), ("me", "/me <action ...>"), ("say", "/say <message ...>"), ("seed", "/seed"), ("setblock", "/setblock <x> <y> <z> <block>"), ("tp", "/tp [player] <x> <y> <z> [yaw] [pitch]"), ("time", "/time <set|add> <day|noon|night|midnight|ticks>")];
 /// Nomes do 1.12.2, na ordem dos ids internos (0 = air).
 const NAMES: [&str; 19] = ["air", "stone", "grass", "dirt", "cobblestone", "planks", "bedrock", "sand", "gravel", "log", "leaves", "brick_block", "coal_ore", "iron_ore", "gold_ore", "diamond_ore", "tallgrass", "yellow_flower", "red_flower"];
 
@@ -81,6 +81,11 @@ impl Game {
             ("help" | "?", 1) => { let c = CMDS.iter().find(|c| c.0 == a[0]).ok_or("Unknown command. Try /help for a list of commands")?; self.print(WHITE, format!("Usage: {}", c.1)) }
             ("say", 1..) => self.broadcast(format!("[{}] {}", name(), a.join(" "))),
             ("me", 1..) => self.broadcast(format!("* {} {}", name(), a.join(" "))),
+            ("time", 2) => {
+                let n = match a[1] { "day" => 1000, "noon" => 6000, "night" => 13000, "midnight" => 18000, v => v.parse::<u64>().map_err(|_| usage())? };
+                self.world.time = match a[0] { "set" => n, "add" => self.world.time.saturating_add(n), _ => return Err(usage()) };
+                self.print(WHITE, format!("Set the time to {}", self.world.time));
+            }
             ("seed", 0) => self.print(WHITE, format!("Seed: {}", self.seed)),
             ("tp", 3..=6) => {
                 let a = if a.len() == 4 || a.len() == 6 { me(a[0])?; &a[1..] } else { a };

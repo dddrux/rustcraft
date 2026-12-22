@@ -111,6 +111,7 @@ impl World {
     /// Cópia barata (os chunks são `Arc`) do que há para gravar, para o save rodar em outra thread. Limpa as pendências daqui.
     pub fn take_save(&mut self) -> World {
         let mut j = World::default();
+        j.time = self.time;
         (j.chunks, j.saveq) = (self.chunks.clone(), std::mem::take(&mut self.saveq));
         self.unsaved = false;
         j
@@ -147,7 +148,7 @@ impl World {
             ("generatorOptions", Tag::Str(String::new())), ("RandomSeed", Tag::Long(seed as i64)), ("MapFeatures", Tag::Byte(1)),
             ("GameType", Tag::Int(0)), ("hardcore", Tag::Byte(0)), ("allowCommands", Tag::Byte(0)), ("Difficulty", Tag::Byte(2)),
             ("SpawnX", Tag::Int(x.floor() as i32)), ("SpawnY", Tag::Int(y.floor() as i32)), ("SpawnZ", Tag::Int(z.floor() as i32)),
-            ("Time", Tag::Long(0)), ("DayTime", Tag::Long(0)), ("LastPlayed", Tag::Long(now)), ("SizeOnDisk", Tag::Long(0)),
+            ("Time", Tag::Long(self.time as i64)), ("DayTime", Tag::Long(self.time as i64)), ("LastPlayed", Tag::Long(now)), ("SizeOnDisk", Tag::Long(0)),
             ("raining", Tag::Byte(0)), ("rainTime", Tag::Int(0)), ("thundering", Tag::Byte(0)), ("thunderTime", Tag::Int(0)), ("clearWeatherTime", Tag::Int(0)),
             ("GameRules", compound([])), ("Player", player),
             ("Version", compound([("Id", Tag::Int(DATA_VERSION)), ("Name", Tag::Str("1.12.2".into())), ("Snapshot", Tag::Byte(0))]))]);
@@ -165,6 +166,7 @@ impl World {
         let raw = gzip_decompress(&std::fs::read(dir.join("level.dat"))?, 1 << 24)?;
         let (_, root) = Tag::from_bytes(&raw)?;
         let d = root.get("Data").ok_or_else(|| bad("level.dat sem Data"))?;
+        self.time = match d.get("DayTime") { Some(&Tag::Long(v)) => v.max(0) as u64, _ => 0 };
         if d.get("RandomSeed").and_then(Tag::int) != Some(seed as i64) { return Err(bad("save de outra seed")) }
         let pl = d.get("Player");
         let pos = pl.and_then(|p| p.get("Pos")).map_or(&[][..], Tag::list);
