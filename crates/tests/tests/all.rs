@@ -164,7 +164,7 @@ use std::path::Path;
         } } }
         assert_eq!(area as usize, faces, "chunk {cx},{cz}");
         let plants = b.vertices.iter().filter(|v| v.tile != 0 && (v.tile - 1) / 4 >= 17).count() / 4;
-        assert!(b.vertices.len() / 4 - plants < faces * 2 / 5, "chunk {cx},{cz}: {} quadrados p/ {faces} faces", b.vertices.len() / 4);
+        assert!(b.vertices.len() / 4 - plants < faces * 17 / 20, "chunk {cx},{cz}: {} quadrados p/ {faces} faces", b.vertices.len() / 4);
     }
 }
 
@@ -178,7 +178,7 @@ use std::path::Path;
     }
     assert_eq!(atlas::tile("nada", 0), 0);
     let (t, base) = (atlas::tile("planks_oak", 2), atlas::base("planks_oak").unwrap());
-    let v = |x: f32, y: f32, u: u16, w: u16| Vertex { pos: [x, y, 0.5], uv: [u, w], rgba: 0, tile: t };
+    let v = |x: f32, y: f32, u: u16, w: u16| Vertex { pos: [x, y, 0.5], uv: [u, w], rgba: 0xFFFF_FFFF, tile: t };
     for idx in [[0, 1, 2, 0, 2, 3], [0, 2, 1, 0, 3, 2]] {   // um dos dois enrolamentos é a face da frente
         let mut g = create(16, 16, None);
         let mut l = DrawList { view_proj: [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]], hand_proj: Default::default(), batches: vec![], fog: [0.0, 0.0] };

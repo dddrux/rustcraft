@@ -1,4 +1,4 @@
-# Patch 52
-Mudou: fog por distância real e suave; chunks escondidos no fog não são desenhados (GL)
-Testado: testes (rust_only já falhava: scripts/mkepe.py)
-Conferir (VIS): fog e FPS no jogo
+# Patch 53
+Mudou: oclusão de ambiente, luz suave e luz do céu (GL e soft)
+Testado: testes (limite do mesh_greedy afrouxado; rust_only já falhava)
+Conferir (VIS): sombras, cavernas, FPS

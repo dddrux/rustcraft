@@ -36,7 +36,7 @@ fn threads() -> usize {
 
 fn clip(m: &[[f32; 4]; 4], v: &Vertex) -> CV {
     let p = [v.pos[0], v.pos[1], v.pos[2], 1.0];
-    let attr = if v.tile != 0 { [v.uv[0] as f32 / 16.0, v.uv[1] as f32 / 16.0, 0.0, 0.0] } else { rgba(v.rgba) };
+    let attr = if v.tile != 0 { [v.uv[0] as f32 / 16.0, v.uv[1] as f32 / 16.0, (v.rgba >> 24) as f32, 0.0] } else { rgba(v.rgba) };
     (std::array::from_fn(|r| (0..4).map(|j| m[r][j] * p[j]).sum()), attr)
 }
 
@@ -55,7 +55,7 @@ fn world_tri(t: [CV; 3], blend: bool, tile: u16, (sw, sh): (f32, f32), out: &mut
             }
         }
     }
-    let scr = |c: &CV| -> SV { let w = c.0[3]; let iw = 1.0 / w; ((c.0[0] * iw * 0.5 + 0.5) * sw, (1.0 - (c.0[1] * iw * 0.5 + 0.5)) * sh, c.0[2] * iw, if tile != 0 { [c.1[0] * iw, c.1[1] * iw, iw, 0.0] } else { c.1 }) };
+    let scr = |c: &CV| -> SV { let w = c.0[3]; let iw = 1.0 / w; ((c.0[0] * iw * 0.5 + 0.5) * sw, (1.0 - (c.0[1] * iw * 0.5 + 0.5)) * sh, c.0[2] * iw, if tile != 0 { [c.1[0] * iw, c.1[1] * iw, iw, c.1[2] * iw] } else { c.1 }) };
     for i in 2..n {
         let v = [scr(&o[0]), scr(&o[i - 1]), scr(&o[i])];
         let area = (v[1].0 - v[0].0) * (v[2].1 - v[0].1) - (v[1].1 - v[0].1) * (v[2].0 - v[0].0);
@@ -157,6 +157,9 @@ fn tri(color: &mut [u32], depth: &mut [i32], w: i32, ylo: i32, yhi: i32, t: &T, 
             while i <= hi {
                 let n = (hi - i + 1).min(span);
                 let e = i + n - 1;   // último pixel do trecho (sempre dentro do triângulo)
+                let lit = |i: i32| { let x = i as f32; let g = |j: usize| f0 * a.3[j] + f1 * b.3[j] + f2 * c.3[j] + (k0 * a.3[j] + k1 * b.3[j] + k2 * c.3[j]) * x; (g(3) / g(2)).clamp(0.0, 255.0) * (256.0 / 255.0) + 0.5 };
+                let (l0, l1) = (lit(i), lit(e));
+                let (mut lf, dl) = ((l0 * 65536.0) as i32, ((l1 - l0) / (e - i).max(1) as f32 * 65536.0) as i32);
                 let ((u0, v0), (u1, v1)) = (at(i), at(e));
                 let k = (e - i).max(1) as f32;
                 let (du, dv) = ((u1 - u0) / k, (v1 - v0) / k);
@@ -170,8 +173,8 @@ fn tri(color: &mut [u32], depth: &mut [i32], w: i32, ylo: i32, yhi: i32, t: &T, 
                 let mut zi = zfix(z0 + dz * i as f32);
                 let tm = tex.len() - 1;
                 for (px, dp) in cr.iter_mut().zip(dr.iter_mut()) {
-                    if zi < *dp { let c = tex[((((vf >> sh) & msk) << (4 - m)) + ((uf >> sh) & msk)) as usize & tm]; if c >> 24 != 0 { *dp = zi; *px = c } }
-                    uf = uf.wrapping_add(duf); vf = vf.wrapping_add(dvf); zi += dzi;
+                    if zi < *dp { let c = tex[((((vf >> sh) & msk) << (4 - m)) + ((uf >> sh) & msk)) as usize & tm]; if c >> 24 != 0 { *dp = zi; let l = (lf >> 16) as u32; *px = if l >= 256 { c } else { 0xFF00_0000 | (((c & 0x00FF_00FF) * l >> 8) & 0x00FF_00FF) | (((c & 0x0000_FF00) * l >> 8) & 0x0000_FF00) } } }
+                    uf = uf.wrapping_add(duf); vf = vf.wrapping_add(dvf); zi += dzi; lf += dl;
                 }
                 i += n;
             }
