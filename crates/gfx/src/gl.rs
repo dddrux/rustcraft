@@ -43,13 +43,14 @@ pub fn sources(es: bool, ui: bool, atlas: (usize, usize)) -> (String, String) {
     let head = if es { "" } else { "#version 120\n#define highp\n#define mediump\n" };
     let pos = if ui { "uniform vec2 vp;\nvoid main(){ gl_Position = vec4(p.x/vp.x*2.0-1.0, 1.0-p.y/vp.y*2.0, 0.0, 1.0);" }
               else { "uniform mat4 m;\nvoid main(){ gl_Position = m*vec4(p,1.0);" };
-    let v = format!("{head}attribute vec3 p; attribute vec2 uv; attribute vec4 c; attribute float t;\nvarying highp vec2 vuv; varying vec4 vc; varying float vt; varying float vd;\n{pos} vuv = uv/256.0; vc = c.wzyx; vt = t; vd = gl_Position.w; }}\n");
+    let view = if ui { "vv = vec3(0.0);" } else { "vv = vec3(gl_Position.x / length(vec3(m[0][0], m[1][0], m[2][0])), gl_Position.y / length(vec3(m[0][1], m[1][1], m[2][1])), gl_Position.w);" };
+    let v = format!("{head}attribute vec3 p; attribute vec2 uv; attribute vec4 c; attribute float t;\nvarying highp vec2 vuv; varying vec4 vc; varying float vt; varying vec3 vv;\n{pos} vuv = uv/256.0; vc = c.wzyx; vt = t; {view} }}\n");
     let prec = if es { "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n" } else { "" };
     let dx = "#ifdef GL_OES_standard_derivatives\n#extension GL_OES_standard_derivatives : enable\n#endif\n";
     let lod = "  float l = 0.0;\n#if defined(GL_OES_standard_derivatives) || !defined(GL_ES)\n  if (mip > 0.5) { vec2 t = vuv * 16.0; float d = max(dot(dFdx(t), dFdx(t)), dot(dFdy(t), dFdy(t))); l = clamp(0.5 * log2(max(d, 1e-8)) - 0.35, 0.0, 4.0); }\n#endif\n";
-    let f = format!("{head}{dx}{prec}uniform sampler2D tex; uniform float tx; uniform float cut; uniform float mip; uniform vec2 fog;\nvarying highp vec2 vuv; varying vec4 vc; varying float vt; varying float vd;\n\
+    let f = format!("{head}{dx}{prec}uniform sampler2D tex; uniform float tx; uniform float cut; uniform float mip; uniform vec2 fog;\nvarying highp vec2 vuv; varying vec4 vc; varying float vt; varying vec3 vv;\n\
         vec4 S(float m, float i){{ float row = floor(i / {cols:.1}); float col = i - row * {cols:.1}; float e = exp2(-m); float s = 16.0 * e;\n  vec2 q = clamp(fract(vuv) * s, 0.001, s - 0.001);\n  return texture2D(tex, (vec2({aw:.1} * 2.0 * (1.0 - e) + col * s, row * s) + q) / vec2({w:.1}, {h:.1})); }}\n\
-        void main(){{ vec4 o = vc;\n{lod}  if (tx > 0.5 && vt > 0.5) {{\n    float i = floor(vt + 0.5) - 1.0; float m0 = floor(l);\n    float fr = l - m0; o = S(m0, i); if (fr > 0.02) o = mix(o, S(min(m0 + 1.0, 4.0), i), fr);\n    {DISCARD} }}\n  if (fog.y > 0.0) {{ o.rgb = mix(o.rgb, vec3(0.4706, 0.6549, 1.0), clamp((vd - fog.x) / (fog.y - fog.x), 0.0, 1.0)); }}\n  gl_FragColor = o; }}\n", DISCARD = DISCARD, cols = COLS as f32, aw = (COLS * 16) as f32, w = atlas.0 as f32, h = atlas.1 as f32);
+        void main(){{ vec4 o = vc;\n{lod}  if (tx > 0.5 && vt > 0.5) {{\n    float i = floor(vt + 0.5) - 1.0; float m0 = floor(l);\n    float fr = l - m0; o = S(m0, i); if (fr > 0.02) o = mix(o, S(min(m0 + 1.0, 4.0), i), fr);\n    {DISCARD} }}\n  if (fog.y > 0.0) {{ o.rgb = mix(o.rgb, vec3(0.4706, 0.6549, 1.0), smoothstep(fog.x, fog.y, length(vv))); }}\n  gl_FragColor = o; }}\n", DISCARD = DISCARD, cols = COLS as f32, aw = (COLS * 16) as f32, w = atlas.0 as f32, h = atlas.1 as f32);
     (v, f)
 }
 

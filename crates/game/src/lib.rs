@@ -331,6 +331,10 @@ impl Game {
         let lvl = rc_core::settings::perf() as usize;
         let lim = if lvl == 0 { f32::MAX } else { let r = ((self.vr + 2) as f32 * 16.0 + 8.0) * gov::FRAC[lvl]; r * r };   // governador: corta os chunks mais distantes
         let culled = |x0: f32, z0: f32, sz: f32, y1: f32| pl.iter().any(|p| p[0] * if p[0] > 0.0 { x0 + sz } else { x0 } + p[1] * if p[1] > 0.0 { y1 } else { 0.0 } + p[2] * if p[2] > 0.0 { z0 + sz } else { z0 } + p[3] < 0.0);
+        let fend = (self.vr as f32 * 16.0 * gov::FRAC[lvl]).max(32.0);   // névoa acompanha a distância de desenho (inclusive a do governador)
+        // o que está todo dentro da névoa tem a cor do céu: não desenha (só o GL aplica névoa)
+        let far = if rc_core::settings::get().fog && gfx.name() == "gl" { fend * fend } else { f32::MAX };
+        let hidden = |x0: f32, z0: f32, sz: f32| { let (dx, dz) = ((x0 - e[0]).max(e[0] - x0 - sz).max(0.0), (z0 - e[2]).max(e[2] - z0 - sz).max(0.0)); dx * dx + dz * dz > far };
         let ks: Vec<(i32, i32)> = self.regdirty.iter().take(8).copied().collect();
         for k in ks {
             self.regdirty.remove(&k);   // regiões LOD alteradas: junta as malhas dos chunks numa só (menos chamadas de desenho)
@@ -342,14 +346,14 @@ impl Game {
         let mut ord: Vec<(f32, usize)> = vec![];
         for (i, cp) in self.mk.iter().enumerate() {
             let (x0, z0, y1) = (cp.x as f32 * 16.0, cp.z as f32 * 16.0, self.world.chunk_top(*cp) as f32);
-            let out = culled(x0, z0, 16.0, y1);
+            let out = culled(x0, z0, 16.0, y1) || hidden(x0, z0, 16.0);
             if !out { let (dx, dz) = (x0 + 8.0 - e[0], z0 + 8.0 - e[2]); let d = dx * dx + dz * dz; if d <= lim { ord.push((d, i)) } }
         }
         ord.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
         let (mut vis, mut bs) = (vec![], vec![]);
         for (_, i) in ord { vis.push(i); bs.push(std::mem::replace(&mut self.meshes[i], Batch { pipeline: rc_gfx::Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0 })) }
         let mut rv: Vec<((i32, i32), f32)> = self.reg.keys().filter_map(|&k| { let (x0, z0) = (k.0 as f32 * 64.0, k.1 as f32 * 64.0); let (dx, dz) = (x0 + 32.0 - e[0], z0 + 32.0 - e[2]); let d = dx * dx + dz * dz;
-            (d <= lim && !culled(x0, z0, 64.0, 256.0)).then_some((k, d)) }).collect();
+            (d <= lim && !culled(x0, z0, 64.0, 256.0) && !hidden(x0, z0, 64.0)).then_some((k, d)) }).collect();
         rv.sort_unstable_by(|a, b| a.1.total_cmp(&b.1));
         let rkeys: Vec<(i32, i32)> = rv.into_iter().map(|r| r.0).collect();
         for k in &rkeys { bs.push(self.reg.remove(k).unwrap()) }
@@ -386,8 +390,7 @@ impl Game {
             let mut l = l.to_vec(); l.push(format!("GPU: {}", rc_gfx::short(&gfx.info(), 46)));
             bs.push(hud::debug(self.size.1, &l));
         }
-        let fend = (self.vr as f32 * 16.0 * gov::FRAC[lvl]).max(32.0);   // névoa acompanha a distância de desenho (inclusive a do governador)
-        let fog = if st.fog { [fend * 0.7, fend] } else { [0.0, 0.0] };
+        let fog = if st.fog { [fend * 0.55, fend] } else { [0.0, 0.0] };
         let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog };
         self.tris = gfx.render(&list);
         let mut rest = list.batches.split_off(nworld);   // [mão, HUD, contagens, ...]: HUD volta pro cache, o resto morre
