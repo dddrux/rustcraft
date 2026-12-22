@@ -6,20 +6,50 @@ use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy)]
-pub enum Material { Stone, Grass, Wood, Sand }
+pub enum Material { Stone, Grass, Wood, Sand, Gravel }
 
-/// Ruído filtrado + um tom, com queda exponencial: cada material tem seu filtro, tom e duração.
-pub fn material(m: Material, seed: u32) -> Vec<i16> {
-    // (filtro passa-baixa 0..1, tom Hz, quanto é tom, queda s)
-    let (cut, freq, tone, decay) = match m { Material::Stone => (0.55, 180.0, 0.15, 0.025), Material::Grass => (0.25, 90.0, 0.05, 0.045), Material::Wood => (0.18, 210.0, 0.55, 0.035), Material::Sand => (0.8, 60.0, 0.0, 0.05) };
-    let (mut r, mut low) = (Noise::new(seed), 0.0f32);
-    let gain = 14000.0 / (cut as f32).sqrt();
-    (0..(RATE as f32 * decay * 5.0) as usize).map(|i| {
-        let t = i as f32 / RATE as f32;
-        low += cut * (r.next() - low);
-        let v = low * (1.0 - tone) + (t * freq * std::f32::consts::TAU).sin() * tone * cut.sqrt();
-        (v * gain * (-t / decay).exp() * (t * 400.0).min(1.0)).clamp(-32000.0, 32000.0) as i16
-    }).collect()
+/// Som de bloco por síntese granular: vários estalos curtos de ruído filtrado (o "crunch") + ressonância do material.
+/// `long` = quebrar/colocar (mais grãos e mais cauda); senão, passo/golpe. Cada `seed` é uma variação (tom incluso).
+pub fn material(m: Material, long: bool, seed: u32) -> Vec<i16> {
+    // (passa-baixa 0..1, passa-alta 0..1, grãos, queda do grão s, espalhamento s, tom Hz, peso do tom, queda do tom s)
+    let (lp, hp, grains, gd, spread, freq, tone, td): (f32, f32, u32, f32, f32, f32, f32, f32) = match m {
+        Material::Stone => (0.50, 0.08, 7, 0.009, 0.060, 150.0, 0.35, 0.022),
+        Material::Grass => (0.30, 0.12, 14, 0.008, 0.095, 90.0, 0.05, 0.030),
+        Material::Wood => (0.22, 0.03, 4, 0.010, 0.035, 185.0, 1.10, 0.038),
+        Material::Sand => (0.65, 0.30, 26, 0.006, 0.110, 70.0, 0.0, 0.020),
+        Material::Gravel => (0.42, 0.06, 13, 0.011, 0.115, 110.0, 0.12, 0.018),
+    };
+    let mut r = Noise::new(seed.wrapping_mul(2654435761));
+    let mut unit = Noise::new(seed.wrapping_add(977).wrapping_mul(40503));
+    let mut rnd = move || unit.next() * 0.5 + 0.5;   // 0..1
+    let pitch = 0.85 + rnd() * 0.3;
+    let (count, spread, gd) = if long { (grains * 2 + 4, spread * 1.9, gd * 1.5) } else { (grains, spread, gd) };
+    let rate = RATE as f32;
+    let mut out = vec![0.0f32; (rate * (spread + gd * 6.0 + td * 3.0)) as usize];
+    for g in 0..count {
+        // o primeiro grão é o ataque; os demais se concentram no começo e enfraquecem
+        let at = if g == 0 { 0.0 } else { rnd().powf(1.4) * spread };
+        let amp = if g == 0 { 1.0 } else { (0.25 + rnd() * 0.65) * (1.0 - at / spread * 0.6) };
+        let cut = (lp * pitch * (0.7 + rnd() * 0.6)).min(0.95);
+        let (mut low, mut slow) = (0.0f32, 0.0f32);
+        let start = (at * rate) as usize;
+        for (i, o) in out.iter_mut().skip(start).take((gd * 6.0 * rate) as usize).enumerate() {
+            let t = i as f32 / rate;
+            low += cut * (r.next() - low);
+            slow += hp * (low - slow);
+            *o += (low - slow) * amp * (-t / gd).exp() * (t * 900.0).min(1.0);
+        }
+    }
+    let peak = out.iter().fold(1e-6f32, |a, x| a.max(x.abs()));
+    let mut phase = 0.0f32;
+    for (i, o) in out.iter_mut().enumerate() {
+        let t = i as f32 / rate;
+        phase += std::f32::consts::TAU * freq * pitch * (1.0 - (t * 4.0).min(0.3)) / rate;   // tom cai um pouco: "toc"
+        *o = *o / peak + (phase.sin() + 0.35 * (phase * 2.7).sin()) * tone * (-t / td).exp() * (t * 600.0).min(1.0);
+    }
+    let peak = out.iter().fold(1e-6f32, |a, x| a.max(x.abs()));
+    let n = out.len();
+    out.iter().enumerate().map(|(i, x)| (x / peak * 14000.0 * ((n - i) as f32 / (n as f32 * 0.15)).min(1.0)) as i16).collect()
 }
 
 pub struct Output(mpsc::Sender<(Arc<Vec<i16>>, f32)>);
