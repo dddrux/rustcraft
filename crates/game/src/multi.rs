@@ -21,8 +21,10 @@ impl Game {
                     Err(e) => UI.lock().unwrap().msg = e.to_string(),
                 } }
             }
+            menu::OPTS => self.menu = menu::OPTIONS,
             _ => {}
         }
+        if self.menu == 0 { self.title = false }   // mundo escolhido
         false
     }
     fn load_world(&mut self) { if let Some(p) = self.world_path.take() { self.open_save(p) } }

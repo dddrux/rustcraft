@@ -12,9 +12,11 @@ pub mod keys;
 #[cfg(all(unix, not(any(target_os = "android", target_os = "macos", target_os = "ios"))))] pub mod x11;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Event { Quit, Key { code: u32, down: bool }, MouseMove { dx: f32, dy: f32 }, Button { btn: u8, down: bool }, Scroll(i32), Resize { w: u32, h: u32 } }
+pub enum Event { Quit, Key { code: u32, down: bool }, MouseMove { dx: f32, dy: f32 }, Button { btn: u8, down: bool }, Scroll(i32), Resize { w: u32, h: u32 }, Focus(bool), MousePos { x: f32, y: f32 } }
 
 /// Contrato único com o SO. `code` de `Key` segue `keys` (ASCII p/ letras/dígitos, resto = VK do Windows).
+/// `Focus(false)`: a janela perdeu o foco (o jogo reduz o uso de CPU/GPU).
+/// `MouseMove` = deltas (câmera); `MousePos` = posição do ponteiro solto, em pixels da janela.
 /// `Button`: 0 esquerdo, 1 direito, 2 meio. `Scroll`: +1 = roda para cima.
 pub trait Platform {
     /// Eventos pendentes (não bloqueia).
@@ -27,6 +29,8 @@ pub trait Platform {
     fn present(&mut self) {}
     /// Captura o mouse (cursor preso no centro; só deltas). Padrão: no-op.
     fn grab(&mut self, _on: bool) {}
+    /// O SO desenha o ponteiro e envia `MousePos` quando solto? Senão o jogo desenha o seu.
+    fn has_cursor(&self) -> bool { false }
     /// Liga/desliga tela cheia (F11). Padrão: no-op (Android já é tela cheia). O SO responde com `Event::Resize`.
     fn fullscreen(&mut self, _on: bool) {}
     /// Contexto OpenGL já corrente nesta janela? (criado em `open` quando `gl_wanted()`; o `present` faz o swap).

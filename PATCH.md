@@ -1,4 +1,4 @@
-# Patch 44 — chunks voltam mais rápido (sem cache)
-Mudou: crates/game/src/lib.rs, patches/INDEX.md
-Testado: ./teste.sh (compila e passa nos testes); ganho não medido
-Conferir (VIS): 64 -> 2 -> 64 e engasgos
+# Patch 47
+Mudou: crates/platform/src/{lib,x11,win32,ffi}.rs, crates/game/src/{lib,menu,multi,inv,hud}.rs, crates/tests/tests/all.rs, patches/INDEX.md
+Testado: ./teste.sh e Xvfb
+Conferir (VIS): mouse nos menus/inventário; Windows não compilado

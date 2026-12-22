@@ -100,7 +100,7 @@ pub fn fullscreen_req(root: u32, win: u32, state: u32, fs: u32, on: bool) -> Vec
 pub struct X11 {
     c: Conn, win: u32, gc: u32, depth: u8, msb: bool, max_req: usize,
     wm_delete: u32, root: u32, net: (u32, u32), min_kc: u8, keymap: Vec<u32>,
-    grab: bool, xi_major: u8, shm_major: u8, base: u32, seg_ptr: *mut u8, seg_len: usize, retry: bool, warping: u8, t0: Instant, last: Option<(i32, i32)>, size: (u32, u32), pending: Vec<Event>, early: Vec<[u8; 32]>,
+    grab: bool, focused: bool, xi_major: u8, shm_major: u8, base: u32, seg_ptr: *mut u8, seg_len: usize, retry: bool, warping: u8, t0: Instant, last: Option<(i32, i32)>, size: (u32, u32), pending: Vec<Event>, early: Vec<[u8; 32]>,
     gl: Option<super::glx::Glx>,
 }
 
@@ -139,10 +139,10 @@ impl X11 {
         let glx = if super::gl_wanted() { super::glx::Glx::probe().filter(|g| g.depth == depth) } else { None };   // sem GLX/GL: janela comum + soft
 
         let mut x = X11 { c, win, gc, depth, msb: order == 1, max_req, wm_delete: 0, root, net: (0, 0), min_kc, keymap: vec![],
-            grab: false, xi_major: 0, shm_major: 0, base, seg_ptr: std::ptr::null_mut(), seg_len: 0, retry: false, warping: 0, t0: Instant::now(), last: None, size: (w, h), pending: vec![Event::Resize { w, h }], early: vec![], gl: None };
+            grab: false, focused: true, xi_major: 0, shm_major: 0, base, seg_ptr: std::ptr::null_mut(), seg_len: 0, retry: false, warping: 0, t0: Instant::now(), last: None, size: (w, h), pending: vec![Event::Resize { w, h }], early: vec![], gl: None };
 
         // --- janela + GC ---
-        let ev_mask: u32 = 1 | 2 | 4 | 8 | 0x40 | 0x8000 | 0x20000;   // Key±, Button±, PointerMotion, Exposure, StructureNotify
+        let ev_mask: u32 = 1 | 2 | 4 | 8 | 0x40 | 0x8000 | 0x20000 | 0x200000;   // Key±, Button±, PointerMotion, Exposure, StructureNotify, FocusChange
         let mut b = vec![]; for v in [win, root] { b.extend(v.to_le_bytes()) }
         for v in [0i16, 0, w as i16, h as i16, 0, 1] { b.extend(v.to_le_bytes()) }   // x y w h borda classe=InputOutput
         if let Some(g) = &glx {   // visual do GLX: precisa de colormap e borda próprios (BackPixel, BorderPixel, EventMask, Colormap)
@@ -282,6 +282,7 @@ impl Platform for X11 {
                     if code != 0 { out.push(Event::Key { code, down: ty == 2 }) }
                 }
                 4 | 5 => {
+                    if ty == 4 && det < 4 && !self.grab { out.push(Event::MousePos { x: i16le(&e, 24) as f32, y: i16le(&e, 26) as f32 }) }
                     let down = ty == 4;
                     match det { 1 => out.push(Event::Button { btn: 0, down }), 3 => out.push(Event::Button { btn: 1, down }), 2 => out.push(Event::Button { btn: 2, down }),
                                 4 if down => out.push(Event::Scroll(1)), 5 if down => out.push(Event::Scroll(-1)), _ => {} }
@@ -292,7 +293,10 @@ impl Platform for X11 {
                         if p == self.center_i16() { self.warping = 0 }
                     } else if let Some(l) = self.last { if self.grab && self.xi_major == 0 { out.push(Event::MouseMove { dx: (p.0 - l.0) as f32, dy: (p.1 - l.1) as f32 }) } }
                     self.last = Some(p);
+                    if !self.grab { out.push(Event::MousePos { x: p.0 as f32, y: p.1 as f32 }) }
                 }
+                // FocusIn/FocusOut; ignora os gerados por grab/ungrab de teclado (modo 1/2) e os só de ponteiro (detalhe 5+)
+                9 | 10 if !matches!(e[8], 1 | 2) && det < 5 => { self.focused = ty == 9; out.push(Event::Focus(self.focused)) }
                 22 => {  // ConfigureNotify
                     let s = (u16le(&e, 20) as u32, u16le(&e, 22) as u32);
                     if s != self.size && s.0 > 0 && s.1 > 0 { self.size = s; out.push(Event::Resize { w: s.0, h: s.1 }) }
@@ -315,8 +319,13 @@ impl Platform for X11 {
         self.grab = on; self.last = None;
         let mut b = vec![]; for v in [self.win, 0x4000, if on { self.win_cursor() } else { 0 }] { b.extend(v.to_le_bytes()) }
         let _ = self.c.req(2, 0, &b);
-        if on { self.xgrab(); if self.xi_major == 0 { self.warp() } } else { let _ = self.c.req(27, 0, &[0u8; 4]); }
+        if on { self.xgrab(); if self.xi_major == 0 { self.warp() } } else {
+            let _ = self.c.req(27, 0, &[0u8; 4]);   // UngrabPointer
+            if self.focused { self.warp() }   // o ponteiro reaparece no centro, onde o menu espera
+            self.warping = 0;
+        }
     }
+    fn has_cursor(&self) -> bool { true }
     fn now(&self) -> f64 { self.t0.elapsed().as_secs_f64() }
 
     /// PutImage ZPixmap em tiras (o pedido tem tamanho máximo `max_req`).

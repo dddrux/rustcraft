@@ -46,7 +46,7 @@ fn wgl_init(hwnd: Hwnd) -> Option<(isize, isize, isize)> { unsafe {
 } }
 
 /// Fila de eventos preenchida pela WndProc (a janela vive numa só thread).
-#[derive(Default)] struct Q { ev: Vec<Event>, last: Option<(i32, i32)> }
+#[derive(Default)] struct Q { grab: bool, ev: Vec<Event>, last: Option<(i32, i32)> }
 thread_local! { static Q: RefCell<Q> = RefCell::new(Q::default()); }
 
 const STYLE: u32 = 0x00CF_0000 | 0x1000_0000; // WS_OVERLAPPEDWINDOW | WS_VISIBLE
@@ -56,9 +56,12 @@ fn hi(l: isize) -> i32 { ((l >> 16) & 0xffff) as u16 as i16 as i32 }
 
 unsafe extern "system" fn wndproc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
     let mut out = None;
+    if matches!(m, 0x0201 | 0x0204) { Q.with(|q| { let mut q = q.borrow_mut(); if !q.grab { q.ev.push(Event::MousePos { x: lo(l) as f32, y: hi(l) as f32 }) } }) }
     match m {
         0x0010 => out = Some(Event::Quit),                                                    // WM_CLOSE (destruímos no Drop)
         0x0005 if w != 1 && lo(l) > 0 && hi(l) > 0 => out = Some(Event::Resize { w: lo(l) as u32, h: hi(l) as u32 }), // WM_SIZE (1 = minimizada)
+        0x0007 => out = Some(Event::Focus(true)),                                             // WM_SETFOCUS
+        0x0008 => out = Some(Event::Focus(false)),                                            // WM_KILLFOCUS (também ao minimizar)
         0x0100 | 0x0104 if (l >> 30) & 1 == 0 => out = key(w, true),                          // KEYDOWN/SYSKEYDOWN (ignora auto-repeat)
         0x0101 | 0x0105 => out = key(w, false),
         0x0201 => out = Some(Event::Button { btn: 0, down: true }),  0x0202 => out = Some(Event::Button { btn: 0, down: false }),
@@ -66,7 +69,7 @@ unsafe extern "system" fn wndproc(h: Hwnd, m: u32, w: usize, l: isize) -> isize 
         0x0207 => out = Some(Event::Button { btn: 2, down: true }),  0x0208 => out = Some(Event::Button { btn: 2, down: false }),
         0x020A => out = Some(Event::Scroll(hi(w as isize) / 120)),                            // WM_MOUSEWHEEL (+ = para cima)
         0x0200 => Q.with(|q| { let mut q = q.borrow_mut(); let p = (lo(l), hi(l));            // WM_MOUSEMOVE: absoluto -> delta
-            if let Some(o) = q.last { q.ev.push(Event::MouseMove { dx: (p.0 - o.0) as f32, dy: (p.1 - o.1) as f32 }) } q.last = Some(p) }),
+            if !q.grab { q.ev.push(Event::MousePos { x: p.0 as f32, y: p.1 as f32 }) } else if let Some(o) = q.last { q.ev.push(Event::MouseMove { dx: (p.0 - o.0) as f32, dy: (p.1 - o.1) as f32 }) } q.last = Some(p) }),
         _ => {}
     }
     match out { Some(e) => { Q.with(|q| q.borrow_mut().ev.push(e)); 0 } None if m == 0x0200 => 0, None => DefWindowProcW(h, m, w, l) }
@@ -101,6 +104,8 @@ impl Platform for Win32 {
         unsafe { let mut m: Msg = std::mem::zeroed(); while PeekMessageW(&mut m, 0, 0, 0, 1) != 0 { TranslateMessage(&m); DispatchMessageW(&m); } }
         Q.with(|q| std::mem::take(&mut q.borrow_mut().ev))
     }
+    fn grab(&mut self, on: bool) { Q.with(|q| { let mut q = q.borrow_mut(); q.grab = on; q.last = None }) }
+    fn has_cursor(&self) -> bool { true }
     fn fullscreen(&mut self, on: bool) { unsafe {   // sem borda cobrindo o monitor / volta à janela 854×480
         if on { SetWindowLongW(self.hwnd, -16, 0x9000_0000u32 as i32); SetWindowPos(self.hwnd, 0, 0, 0, GetSystemMetrics(0), GetSystemMetrics(1), 0x60); }
         else { let mut r = Rect { l: 0, t: 0, r: 854, b: 480 }; AdjustWindowRect(&mut r, STYLE, 0); SetWindowLongW(self.hwnd, -16, STYLE as i32); SetWindowPos(self.hwnd, 0, 100, 100, r.r - r.l, r.b - r.t, 0x60); }

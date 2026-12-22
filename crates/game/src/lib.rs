@@ -24,7 +24,9 @@ use std::time::Duration;
 
 /// Chave do HUD em cache: tamanho, slot, itens, quantidades e modo dos ícones (o HUD só é refeito quando algo disso muda).
 type HudKey = (u32, u32, usize, [u16; 9], [u8; 9], bool);
-pub struct Game { pub world_path: Option<std::path::PathBuf>, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32)>, sent_at: u64, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
+/// FPS com a janela sem foco (os ticks seguem a 20 TPS; multiplayer não para).
+pub const UNFOCUSED_FPS: u32 = 10;
+pub struct Game { pub title: bool, os_cursor: bool, unfocused: bool, pub world_path: Option<std::path::PathBuf>, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32)>, sent_at: u64, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
     save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, fs: bool,
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
     named: (usize, u16, u64),
@@ -43,7 +45,7 @@ impl Game {
         player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
-        Self { world_path: None, net: None, finder: None, others: Default::default(), sent_at: 0, saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false, named: (0, 0, 0),
+        Self { title: false, os_cursor: false, unfocused: false, world_path: None, net: None, finder: None, others: Default::default(), sent_at: 0, saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false, named: (0, 0, 0),
             save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), redo: Default::default() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
@@ -88,17 +90,29 @@ impl Game {
         let s = rc_world::SavedPlayer { pos: p.pos, yaw: p.yaw, pitch: p.pitch, flying: p.flying };
         if let Err(e) = self.world.save(path, SEED, &s) { eprintln!("falha ao salvar o mundo: {e}") }
     }
+    fn camera_on(&self) -> bool { self.menu == 0 && !self.inv_open }
     pub fn block_count(&self) -> usize { self.blocks.len() }
+
+    /// Limite de FPS em vigor (0 = sem limite): sem foco cai para `UNFOCUSED_FPS`.
+    pub fn fps_cap(&self) -> u32 {
+        let user = rc_core::settings::get().fps as u32;
+        if !self.unfocused { user } else if user == 0 { UNFOCUSED_FPS } else { user.min(UNFOCUSED_FPS) }
+    }
 
     /// Traduz entrada em ações. Retorna true ao sair.
     pub fn handle(&mut self, e: Event) -> bool {
         if let Event::Key { code, down } = e { if code < 256 { self.keys[code as usize] = down } }
+        if let Event::Focus(f) = e {   // sem foco: solta tudo (o "soltar" da tecla vai para outra janela)
+            self.unfocused = !f; if !f { self.keys = [false; 256]; self.attack = false }
+            return false;
+        }
         if self.menu != 0 { return self.handle_menu(e) }
         if self.inv_open {   // inventário aberto: o mouse (deltas) move um cursor virtual; o jogo não recebe ataque/colocar
             let slot = || inv::slot_at(self.size.0, self.size.1, self.cur.0, self.cur.1);
             match e {
                 Event::Quit => return true,
                 Event::MouseMove { dx, dy } => self.cur = ((self.cur.0 + dx).clamp(0.0, self.size.0 as f32), (self.cur.1 + dy).clamp(0.0, self.size.1 as f32)),
+                Event::MousePos { x, y } => self.cur = (x, y),
                 Event::Button { btn: b @ 0..=1, down: true } => if let Some(i) = slot() {
                     let inv = &mut self.player.hotbar.inv;
                     if b == 0 && self.clk.0 == i && self.ticks - self.clk.1 <= 8 { inv.collect(); self.clk = (99, 0) }
@@ -138,6 +152,7 @@ impl Game {
         match e {
             Event::Quit => return true,
             Event::MouseMove { dx, dy } => { self.cur = ((self.cur.0 + dx).clamp(0.0, self.size.0 as f32), (self.cur.1 + dy).clamp(0.0, self.size.1 as f32)); self.drag_to() }
+            Event::MousePos { x, y } => { self.cur = (x, y); self.drag_to() }
             Event::Resize { w, h } => self.size = (w, h),
             Event::Button { down: false, .. } => self.drag = None,
             Event::Button { btn: b @ 0..=1, down: true } => match (self.menu, menu::hit(self.menu, &st, self.size.0, self.size.1, self.cur.0, self.cur.1)) {
@@ -147,7 +162,7 @@ impl Game {
                 (menu::PAUSE, Some(3)) => return true,
                 (menu::OPTIONS, Some(menu::GFX)) => self.menu = menu::GRAPHICS,
                 (menu::OPTIONS, Some(menu::CTRL)) => self.menu = menu::CONTROLS,
-                (menu::OPTIONS, Some(menu::DONE)) => self.menu = menu::PAUSE,
+                (menu::OPTIONS, Some(menu::DONE)) => self.menu = self.options_back(),
                 (menu::GRAPHICS | menu::CONTROLS, Some(menu::DONE)) => self.menu = menu::OPTIONS,
                 (_, Some(i)) if menu::slider(i) => { self.drag = Some(i); self.drag_to() }
                 (menu::OPTIONS | menu::GRAPHICS | menu::CONTROLS, Some(i)) => { st.step(i, if b == 1 { -1 } else { 1 }); rc_core::settings::set(st); self.apply(&st) }
@@ -170,12 +185,13 @@ impl Game {
         self.vr = s.view as i32; self.player.sens = s.sens as f32 / 100.0; self.player.fov_base = s.fov as f32;
         if s.fullscreen != self.fs { self.acts.0 = Some(s.fullscreen) }
     }
+    fn options_back(&self) -> u8 { if self.title { menu::MAIN } else { menu::PAUSE } }
     /// ESC: volta um nível (Options → pausa → jogo; inventário → jogo); no jogo abre a pausa.
     pub fn esc(&mut self) {
         match (self.menu, self.inv_open) {
             (menu::MAIN, _) => {}
             (menu::MULTIPLAYER, _) => { self.menu = menu::MAIN; self.finder = None }
-            (menu::OPTIONS, _) => self.menu = menu::PAUSE,
+            (menu::OPTIONS, _) => self.menu = self.options_back(),
             (menu::GRAPHICS | menu::CONTROLS, _) => self.menu = menu::OPTIONS,
             (menu::PAUSE, _) => self.menu = 0,
             (_, true) => self.set_inv(false),
@@ -343,7 +359,8 @@ impl Game {
         if (sel, held) != (self.named.0, self.named.1) { self.named = (sel, held, self.ticks) }
         if !self.inv_open && self.menu == 0 { bs.extend(hud::selected_name(self.size.0, self.size.1, held, self.ticks - self.named.2)) }
         if self.inv_open { bs.push(inv::gui(self.size.0, self.size.1, &self.player.hotbar.inv, self.cur, &self.blocks)) }
-        if self.menu != 0 { bs.push(menu::draw(self.menu, &st, self.size.0, self.size.1, self.cur)) }
+        if self.menu != 0 { bs.push(menu::draw(self.menu, self.title, &st, self.size.0, self.size.1, self.cur)) }
+        if !self.os_cursor && (self.menu != 0 || self.inv_open) { bs.push(hud::cursor(self.size.1, self.cur)) }
         if self.debug {
             let (p, c) = (self.player.pos, self.player.pos.map(|v| (v / 16.0).floor() as i32));
             let look = self.player.target(&self.world).map_or("-".to_string(), |h| format!("{} {} {} ID: {}", h.pos.x, h.pos.y, h.pos.z, self.world.get(h.pos)));
@@ -369,7 +386,8 @@ impl Game {
     }
 
     pub fn run(&mut self, p: &mut dyn Platform, gfx: &mut dyn rc_gfx::Backend) {
-        self.grab = true; p.grab(true);
+        self.os_cursor = p.has_cursor(); self.title = true;
+        let mut lost = false;   // perdeu o foco com a câmera ligada: só volta a prender no clique
         self.menu = menu::MAIN; self.cur = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0);
         if rc_core::settings::get().fullscreen { self.fs = true; p.fullscreen(true) }   // começa em tela cheia (Options)
         let (mut last, mut acc) = (p.now(), 0.0);
@@ -384,18 +402,25 @@ impl Game {
         let mut saved_at = p.now();
         'main: loop {
             for e in p.poll() {
-                let e = if let Event::Resize { w, h } = e { Event::Resize { w: (w / sc).max(1), h: (h / sc).max(1) } } else { e };   // tamanho interno
+                let e = match e {   // coordenadas internas (RC_SCALE)
+                    Event::Resize { w, h } => Event::Resize { w: (w / sc).max(1), h: (h / sc).max(1) },
+                    Event::MousePos { x, y } => Event::MousePos { x: x / sc as f32, y: y / sc as f32 },
+                    e => e,
+                };
                 if let Event::Resize { w, h } = e { if w > 0 && h > 0 { gfx.resize(w, h) } }
                 match e {   // F11 alterna tela cheia; ESC solta o mouse; clique esquerdo captura de novo
                     Event::Key { code: 122, down: true } => { self.fs = !self.fs; p.fullscreen(self.fs); let mut s = rc_core::settings::get(); s.fullscreen = self.fs; rc_core::settings::set(s); continue }
                     Event::Key { code: 27, down: true } => { self.esc(); continue }
-                    Event::Button { btn: 0, down: true } if !self.grab => { self.grab = true; p.grab(true); continue }
+                    Event::Button { down: true, .. } if lost => { lost = false; if self.camera_on() { continue } }
+                    Event::Focus(false) => lost = true,
+                    Event::Focus(true) => fr = (p.now(), 0),   // não mede FPS com os quadros lentos
                     _ => {}
                 }
                 if self.handle(e) { break 'main }
             }
             if let Some(f) = self.acts.0.take() { self.fs = f; p.fullscreen(f) }
-            if std::mem::take(&mut self.acts.1) { self.grab = false; p.grab(false) }   // "Release Mouse": clique esquerdo captura de novo
+            let want = self.camera_on() && !lost;   // mouse preso só com a câmera ligada
+            if want != self.grab { self.grab = want; p.grab(want) }
             let now = p.now(); let raw = (now - last).min(0.25); last = now;   // clamp evita "espiral da morte"
             hist[hi] = raw; hi = (hi + 1) % hist.len();
             let mut srt = hist; srt.sort_by(|a, b| a.total_cmp(b));
@@ -403,7 +428,7 @@ impl Game {
             let err = now - vt;
             let step = if err.abs() > 0.1 || raw > 4.0 * smooth { vt = now; raw } else { vt += smooth + err * 0.08; smooth + err * 0.08 };   // trava no relógio real: hitch grande = ressincroniza
             acc += step.clamp(0.0, 0.25);
-            while acc >= TICK_SECS { if self.menu == 0 { self.tick() } else { self.stream() } acc -= TICK_SECS }   // menu pausa o jogo, não o carregamento
+            while acc >= TICK_SECS { if self.menu == 0 { self.tick() } else if !self.title { self.stream() } acc -= TICK_SECS }   // menu pausa o jogo, não o carregamento
             self.net_tick();
             if self.menu == 0 { self.alpha = (acc / TICK_SECS) as f32 }   // pausado: interpolação congelada (senão o boneco treme)
             self.frame(gfx);
@@ -432,7 +457,7 @@ impl Game {
             p.present();
             tswap += p.now() - t;
             if !self.grab { std::thread::sleep(Duration::from_millis(16)) }   // pausado (ESC): ~60 FPS, sem gastar CPU à toa
-            if let Some(c) = Some(rc_core::settings::get().fps as f64).filter(|&c| c > 0.0) { let el = p.now() - now; if el < 1.0 / c { std::thread::sleep(std::time::Duration::from_secs_f64(1.0 / c - el)) } }
+            if let Some(c) = Some(self.fps_cap() as f64).filter(|&c| c > 0.0) { let el = p.now() - now; if el < 1.0 / c { std::thread::sleep(std::time::Duration::from_secs_f64(1.0 / c - el)) } }
         }
         self.save();
     }

@@ -7,7 +7,7 @@ use rc_gfx::{Batch, Pipeline};
 
 pub const PAUSE: u8 = 1; pub const OPTIONS: u8 = 2; pub const GRAPHICS: u8 = 3; pub const CONTROLS: u8 = 4;
 pub const MAIN: u8 = 5; pub const MULTIPLAYER: u8 = 6;
-pub const SINGLE: usize = 40; pub const MULTI: usize = 41; pub const PORT: usize = 42; pub const HOST: usize = 43; pub const REFRESH: usize = 44; pub const QUIT: usize = 45; pub const WORLD: usize = 50;
+pub const SINGLE: usize = 40; pub const MULTI: usize = 41; pub const PORT: usize = 42; pub const HOST: usize = 43; pub const REFRESH: usize = 44; pub const QUIT: usize = 45; pub const WORLD: usize = 50; pub const OPTS: usize = 46;
 pub const DONE: usize = 99; pub const GFX: usize = 20; pub const CTRL: usize = 21;
 /// Sliders (ids de `Settings::step`): distância, FOV, sensibilidade.
 pub fn slider(id: usize) -> bool { id < 3 }
@@ -30,7 +30,7 @@ pub fn label(i: usize, s: &Settings) -> String {
         12 => format!("Auto Performance: {}", on(s.auto)),
         10 => format!("Mipmaps: {}", on(s.mips)), 11 => format!("3D Block Icons: {}", on(s.icons3d)),
         GFX => "Video Settings...".into(), CTRL => "Controls...".into(), DONE => "Done".into(),
-        SINGLE => "Um jogador".into(), MULTI => "Multiplayer".into(), HOST => "Abrir mundo".into(), REFRESH => "Atualizar lista".into(), QUIT => "Sair".into(),
+        SINGLE => "Um jogador".into(), MULTI => "Multiplayer".into(), HOST => "Abrir mundo".into(), REFRESH => "Atualizar lista".into(), QUIT => "Sair".into(), OPTS => "Options...".into(),
         PORT => { let p = &crate::net::UI.lock().unwrap().port; format!("Porta: {}", if p.is_empty() { "25565 (digite)" } else { p }) }
         _ => String::new(),
     }
@@ -50,7 +50,7 @@ pub fn buttons(menu: u8, st: &Settings, w: u32, h: u32) -> Vec<Btn> {
     let b = |id: usize, x: f32, y: f32, bw: f32| Btn { id, x: ox + x * s, y: oy + y * s, w: bw * s, h: 20.0 * s, label: label(id, st), frac: if menu == PAUSE { None } else { frac(id, st) } };
     let (l, r, done) = (5.0, 165.0, b(DONE, 60.0, 198.0, 200.0));   // colunas largas (150) e "Done"
     match menu {
-        MAIN => vec![b(SINGLE, 60.0, 90.0, 200.0), b(MULTI, 60.0, 114.0, 200.0), b(QUIT, 60.0, 150.0, 200.0)],
+        MAIN => vec![b(SINGLE, 60.0, 90.0, 200.0), b(MULTI, 60.0, 114.0, 200.0), b(OPTS, 60.0, 150.0, 98.0), b(QUIT, 162.0, 150.0, 98.0)],
         MULTIPLAYER => {
             let mut v = vec![b(PORT, l, 30.0, 150.0), b(HOST, r, 30.0, 150.0), b(REFRESH, 60.0, 54.0, 200.0), b(DONE, 60.0, 198.0, 200.0).named("Voltar")];
             let found = crate::net::UI.lock().unwrap().found.clone();
@@ -68,6 +68,16 @@ pub fn hit(menu: u8, st: &Settings, w: u32, h: u32, x: f32, y: f32) -> Option<us
     buttons(menu, st, w, h).iter().find(|b| x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h).map(|b| b.id)
 }
 fn center(b: &mut Batch, w: f32, y: f32, s: f32, t: &str, c: u32) { put_text(b, ((w - crate::font::width(t) * s) / 2.0).round(), y, s, t, c) }
+/// Fundo de terra escurecida: textura `dirt` do atlas repetida (a UI não amostra textura, então 1 quad por texel).
+fn dirt(b: &mut Batch, w: f32, h: f32, s: f32) {
+    let (base, px, t) = ((rc_gfx::atlas::tile("dirt", 0) as usize - 1) * rc_gfx::atlas::STRIDE, rc_gfx::atlas::pixels(), 3.0 * s);
+    for j in 0..(h / t).ceil() as usize { for i in 0..(w / t).ceil() as usize {
+        let c = px[base + (j % 16) * 16 + i % 16];
+        let k = |n: u32| ((c >> n) & 255) / 4;
+        let (x, y) = (i as f32 * t, j as f32 * t);
+        quad(b, x, y, (x + t).min(w), (y + t).min(h), k(16) << 24 | k(8) << 16 | k(0) << 8 | 255);
+    } }
+}
 fn button(b: &mut Batch, k: &Btn, hov: bool, s: f32) {
     let (x1, y1) = (k.x + k.w, k.y + k.h);
     quad(b, k.x, k.y, x1, y1, 0x000000FF);
@@ -85,11 +95,12 @@ fn button(b: &mut Batch, k: &Btn, hov: bool, s: f32) {
     let col = if hov { 0xFFFFA0FF } else { 0xFFFFFFFF };
     put_text(b, (k.x + (k.w - crate::font::width(&k.label) * s) / 2.0).round(), (k.y + 6.0 * s).round(), s, &k.label, col);
 }
-pub fn draw(menu: u8, st: &Settings, w: u32, h: u32, cur: (f32, f32)) -> Batch {
+pub fn draw(menu: u8, title: bool, st: &Settings, w: u32, h: u32, cur: (f32, f32)) -> Batch {
     let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let s = scale(h);
-    // fundo translúcido: o mundo aparece atrás (nas opções, mais claro p/ ver o efeito)
-    quad(&mut b, 0.0, 0.0, w as f32, h as f32, if menu >= MAIN { 0x101010E0 } else if menu == PAUSE { 0x101010A0 } else { 0x10101050 });
+    // antes do mundo: terra como no vanilla; no jogo: fundo translúcido (o mundo aparece atrás)
+    if title || menu >= MAIN { dirt(&mut b, w as f32, h as f32, s) }
+    else { quad(&mut b, 0.0, 0.0, w as f32, h as f32, if menu == PAUSE { 0x101010A0 } else { 0x10101050 }) }
     let hov = hit(menu, st, w, h, cur.0, cur.1);
     for k in buttons(menu, st, w, h) { button(&mut b, &k, hov == Some(k.id), s) }
     let oy = (h as f32 - 240.0 * s) / 2.0;
@@ -98,9 +109,8 @@ pub fn draw(menu: u8, st: &Settings, w: u32, h: u32, cur: (f32, f32)) -> Batch {
         let t = if !u.msg.is_empty() { u.msg.as_str() } else if u.found.is_empty() { "Nenhum mundo aberto" } else { "Mundos abertos:" };
         center(&mut b, w as f32, oy + 79.0 * s, s, t, 0xA0A0A0FF);
     }
-    let (t, y) = match menu { MAIN => ("Rustcraft", 50.0), MULTIPLAYER => ("Multiplayer", 12.0), PAUSE => ("Game Menu", 40.0), OPTIONS => ("Options", 15.0), GRAPHICS => ("Video Settings", 15.0), _ => ("Controls", 15.0) };
+    let (t, y) = match menu { MAIN => ("", 0.0), MULTIPLAYER => ("Multiplayer", 12.0), PAUSE => ("Game Menu", 40.0), OPTIONS => ("Options", 15.0), GRAPHICS => ("Video Settings", 15.0), _ => ("Controls", 15.0) };
     center(&mut b, w as f32, oy + y * s, s, t, 0xFFFFFFFF);
     if menu == GRAPHICS { center(&mut b, w as f32, oy + 203.0 * s, s, "* applies after restart", 0xA0A0A0FF) }
-    quad(&mut b, cur.0 - 3.0 * s, cur.1 - s / 2.0, cur.0 + 3.0 * s, cur.1 + s / 2.0, 0xFFFFFFFF); quad(&mut b, cur.0 - s / 2.0, cur.1 - 3.0 * s, cur.0 + s / 2.0, cur.1 + 3.0 * s, 0xFFFFFFFF);
     b
 }

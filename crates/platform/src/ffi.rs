@@ -3,7 +3,7 @@
 use super::{Event, Platform};
 use std::ffi::c_void;
 
-/// Evento em formato C. `kind`: 1 Quit · 2 Key(a=code,b=down) · 3 Mouse(x=dx,y=dy) · 4 Button(a=btn,b=down) · 5 Scroll(a) · 6 Resize(a=w,b=h).
+/// Evento em formato C. `kind`: 1 Quit · 2 Key(a=code,b=down) · 3 Mouse(x=dx,y=dy) · 4 Button(a=btn,b=down) · 5 Scroll(a) · 6 Resize(a=w,b=h) · 7 Focus(a=0/1) · 8 MousePos(x,y).
 #[repr(C)] #[derive(Clone, Copy, Default, Debug)]
 pub struct RawEvent { pub kind: u32, pub a: i32, pub b: i32, pub x: f32, pub y: f32 }
 
@@ -29,6 +29,8 @@ impl RawEvent {
             3 => Event::MouseMove { dx: self.x, dy: self.y },
             4 => Event::Button { btn: self.a as u8, down: self.b != 0 },
             5 => Event::Scroll(self.a),
+            8 => Event::MousePos { x: self.x, y: self.y },
+            7 => Event::Focus(self.a != 0),
             6 => Event::Resize { w: self.a as u32, h: self.b as u32 },
             _ => return None,
         })

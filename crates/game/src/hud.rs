@@ -146,3 +146,10 @@ pub(crate) fn tooltip(b: &mut Batch, w: f32, s: f32, cur: (f32, f32), t: &str) {
     ring(b, x0, y0, x1 - x0, y1 - y0, s, 0x50 << 24 | 0xFF << 8 | 0x50);
     put_text(b, x, y, s, t, 0xFFFFFFFF);
 }
+
+/// Cruz usada onde o SO não desenha ponteiro (fbdev, Android, ffi).
+pub(crate) fn cursor(h: u32, c: (f32, f32)) -> Batch {
+    let (mut b, s) = (Batch { pipeline: rc_gfx::Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 }, crate::menu::scale(h));
+    quad(&mut b, c.0 - 3.0 * s, c.1 - s / 2.0, c.0 + 3.0 * s, c.1 + s / 2.0, 0xFFFFFFFF); quad(&mut b, c.0 - s / 2.0, c.1 - 3.0 * s, c.0 + s / 2.0, c.1 + 3.0 * s, 0xFFFFFFFF);
+    b
+}

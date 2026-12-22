@@ -162,7 +162,6 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
     for i in 0..N { let (x, y) = slot_xy(i); item(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, inv.s[i], bl) }
     if let Some(i) = slot_at(w, h, cur.0, cur.1) { let (x, y) = slot_xy(i); r(&mut b, x as f32 + 1.0, y as f32 + 1.0, x as f32 + 17.0, y as f32 + 17.0, 0xFFFFFF80) }
     item(&mut b, cur.0 - 9.0 * s, cur.1 - 9.0 * s, s, inv.cursor, bl);
-    quad(&mut b, cur.0 - 3.0 * s, cur.1 - s / 2.0, cur.0 + 3.0 * s, cur.1 + s / 2.0, 0xFFFFFFFF); quad(&mut b, cur.0 - s / 2.0, cur.1 - 3.0 * s, cur.0 + s / 2.0, cur.1 + 3.0 * s, 0xFFFFFFFF);
     if inv.cursor.is_empty() { if let Some(i) = slot_at(w, h, cur.0, cur.1) { if !inv.s[i].is_empty() { crate::hud::tooltip(&mut b, w as f32, s, cur, crate::hud::item_name(inv.s[i].id)) } } }
     b
 }

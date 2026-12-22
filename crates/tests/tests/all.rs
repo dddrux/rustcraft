@@ -420,7 +420,7 @@ use std::path::Path;
     assert!(buttons(PAUSE, &st, 854, 480).iter().all(|b| b.frac.is_none()));
     assert_eq!((buttons(PAUSE, &st, 854, 480).len(), buttons(OPTIONS, &st, 854, 480).len(), buttons(GRAPHICS, &st, 854, 480).len()), (3, 4, 14));
     let mut t = Settings::default(); slide(1, &mut t, 1.0); slide(0, &mut t, 0.0); slide(2, &mut t, 0.5); assert_eq!((t.fov, t.view, t.sens), (110, 2, 125));
-    let d = draw(OPTIONS, &st, 854, 480, (10.0, 10.0));
+    let d = draw(OPTIONS, false, &st, 854, 480, (10.0, 10.0));
     assert!(d.indices.len() > 500 && d.indices.iter().all(|&i| (i as usize) < d.vertices.len()));
     let mut s = Settings::default(); for _ in 0..40 { s.step(0, 1); s.step(2, -1) } assert_eq!((s.view, s.sens), (46, 25));
     s.step(3, 1); assert_eq!(label(3, &s), "Max FPS: 30"); s.step(6, 1); assert_eq!(label(6, &s), "Graphics*: OpenGL");
@@ -528,4 +528,29 @@ fn folhas_transparentes() {
         let n = NAMES[i / 4];
         assert_eq!(p[..256].iter().any(|&c| c >> 24 == 0), n == "leaves_oak", "alfa em {n}");
     }
+}
+
+/// sem foco: FPS limitado e teclas/ataque soltos; com foco volta ao limite do usuário.
+#[test] fn unfocused_saves_resources() {
+    use rc_platform::Event;
+    let mut g = rc_game::Game::new(&[]);
+    let normal = g.fps_cap();
+    g.handle(Event::Focus(false));
+    assert!(g.fps_cap() > 0 && g.fps_cap() <= rc_game::UNFOCUSED_FPS);
+    g.handle(Event::Focus(true));
+    assert_eq!(g.fps_cap(), normal);
+}
+
+/// menu inicial: Opções abre e volta ao menu (não à pausa); o ponteiro solto clica onde está.
+#[test] fn title_menu_free_mouse() {
+    use rc_game::menu::*; use rc_platform::Event;
+    let mut g = rc_game::Game::new(&[]);
+    g.title = true; g.menu = MAIN;
+    g.handle(Event::Resize { w: 854, h: 480 });
+    let b = buttons(MAIN, &rc_core::settings::get(), 854, 480).into_iter().find(|b| b.id == OPTS).unwrap();
+    g.handle(Event::MousePos { x: b.x + 2.0, y: b.y + 2.0 });
+    g.handle(Event::Button { btn: 0, down: true });
+    assert_eq!(g.menu, OPTIONS);
+    g.esc();
+    assert_eq!(g.menu, MAIN);
 }
