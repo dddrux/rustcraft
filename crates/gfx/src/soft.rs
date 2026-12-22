@@ -190,6 +190,17 @@ fn tri(color: &mut [u32], depth: &mut [i32], w: i32, ylo: i32, yhi: i32, t: &T, 
             }
             continue;
         }
+        // cor opaca no caminho translúcido (céu, sol): sem mistura; incrementa em vez de recalcular
+        if blend && a.3[3] == 255.0 && b.3[3] == 255.0 && c.3[3] == 255.0 && lo <= hi {
+            let span = &mut color[row + lo as usize..=row + hi as usize];
+            if a.3 == b.3 && b.3 == c.3 { span.fill(fc); continue }
+            let fx = lo as f32;
+            let (w0, w1) = (f0 + k0 * fx, f1 + k1 * fx);
+            let mut v = [0, 1, 2].map(|j| ((c.3[j] + w0 * (a.3[j] - c.3[j]) + w1 * (b.3[j] - c.3[j])) * 65536.0) as i32);
+            let d = [0, 1, 2].map(|j| ((k0 * (a.3[j] - c.3[j]) + k1 * (b.3[j] - c.3[j])) * 65536.0) as i32);
+            for px in span { let q = |x: i32| (x >> 16).clamp(0, 255) as u32; *px = 0xFF00_0000 | q(v[0]) << 16 | q(v[1]) << 8 | q(v[2]); for j in 0..3 { v[j] += d[j] } }
+            continue;
+        }
         for i in lo..=hi {
             let (idx, fi) = (row + i as usize, i as f32);
             let (w0, w1) = (f0 + k0 * fi, f1 + k1 * fi);
@@ -256,8 +267,11 @@ impl Backend for Soft {
             }
         }
         ord.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        // 1º lote translúcido = fundo (céu): vai antes de tudo
+        let back = l.batches.first().is_some_and(|b| b.pipeline == Pipeline::Translucent) as usize;
+        if back == 1 { self.tris.extend_from_slice(self.slots[0].get_mut().unwrap()) }
         for &(_, i) in &ord { self.tris.extend_from_slice(self.slots[i].get_mut().unwrap()) }
-        for (i, m) in self.slots.iter_mut().take(l.batches.len()).enumerate() {
+        for (i, m) in self.slots.iter_mut().take(l.batches.len()).enumerate().skip(back) {
             if !matches!(l.batches[i].pipeline, Pipeline::Opaque | Pipeline::Cutout) { self.tris.extend_from_slice(m.get_mut().unwrap()) }
         }
         // fase 2: separa os triângulos por faixa de linhas (cada faixa só vê os seus, na ordem de desenho)

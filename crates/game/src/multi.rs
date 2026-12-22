@@ -16,7 +16,7 @@ impl Game {
         if self.ticks != self.sent_at {
             self.sent_at = self.ticks;
             let p = &self.player;
-            n.send(&format!("P 0 {} {} {} {}", p.pos[0], p.pos[1], p.pos[2], p.yaw), None);
+            n.send(&format!("P 0 {} {} {} {} {}", p.pos[0], p.pos[1], p.pos[2], p.yaw, p.hotbar.held()), None);
         }
         let (lines, gone) = n.pump();
         for (from, l) in lines {
@@ -27,11 +27,11 @@ impl Game {
                     self.world.set_remote(BlockPos::new(x, y, z), v, self.seed);
                     if n.is_host() { n.send(&l, Some(from)) }
                 },
-                ["P", id, x, y, z, yaw] => if let (Ok(id), Ok(x), Ok(y), Ok(z), Ok(yaw)) = (id.parse::<u32>(), x.parse::<f32>(), y.parse::<f32>(), z.parse::<f32>(), yaw.parse::<f32>()) {
-                    if ![x, y, z, yaw].iter().all(|v| v.is_finite()) { continue }
+                ["P", id, x, y, z, yaw, item] => if let (Ok(id), Ok(x), Ok(y), Ok(z), Ok(yaw), Ok(item)) = (id.parse::<u32>(), x.parse::<f32>(), y.parse::<f32>(), z.parse::<f32>(), yaw.parse::<f32>(), item.parse::<u16>()) {
+                    if ![x, y, z, yaw].iter().all(|v| v.is_finite()) || item as usize >= self.blocks.len() { continue }
                     let id = if n.is_host() { from } else { id };
-                    self.others.insert(id, ([x, y, z], yaw));
-                    if n.is_host() { n.send(&format!("P {id} {x} {y} {z} {yaw}"), Some(from)) }
+                    self.others.insert(id, ([x, y, z], yaw, item));
+                    if n.is_host() { n.send(&format!("P {id} {x} {y} {z} {yaw} {item}"), Some(from)) }
                 },
                 ["S", seed] => if let (false, Ok(seed)) = (n.is_host(), seed.parse::<u32>()) { if seed != self.seed { self.reset_world(seed) } },
                 ["X", id] => if let Ok(id) = id.parse::<u32>() { self.others.remove(&id); },

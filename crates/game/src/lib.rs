@@ -11,6 +11,7 @@ mod screens;
 pub use screens::worlds;
 pub mod net;
 mod clouds;
+mod sky;
 pub mod mesh;
 mod font;
 mod mesher;
@@ -29,7 +30,7 @@ use std::time::Duration;
 type HudKey = (u32, u32, usize, [u16; 9], [u8; 9], bool);
 /// FPS com a janela sem foco (os ticks seguem a 20 TPS; multiplayer não para).
 pub const UNFOCUSED_FPS: u32 = 10;
-pub struct Game { pub title: bool, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32)>, sent_at: u64, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
+pub struct Game { pub title: bool, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16)>, sent_at: u64, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
     save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, fs: bool,
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
     named: (usize, u16, u64),
@@ -358,9 +359,9 @@ impl Game {
         rv.sort_unstable_by(|a, b| a.1.total_cmp(&b.1));
         let rkeys: Vec<(i32, i32)> = rv.into_iter().map(|r| r.0).collect();
         for k in &rkeys { bs.push(self.reg.remove(k).unwrap()) }
-        for &(pos, yaw) in self.others.values() {
+        for &(pos, yaw, item) in self.others.values() {
             let mut o = Player::default(); o.pos = pos; o.prev = pos; o.cam = pos; o.yaw = yaw;
-            bs.push(model::player(&o, &Anim::new(&o).at(1.0), false));
+            bs.push(model::player_with(&o, &Anim::new(&o).at(1.0), false, item, &self.blocks));
         }
         bs.push(clouds::mesh(e, self.ticks as f32 + self.alpha));
         let nworld = bs.len();
@@ -393,8 +394,10 @@ impl Game {
             bs.push(hud::debug(self.size.1, &l));
         }
         let fog = if st.fog { [fend * 0.55, fend] } else { [0.0, 0.0] };
+        bs.insert(0, sky::mesh(e, self.ticks as f32 + self.alpha));   // o céu vem primeiro
         let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog };
         self.tris = gfx.render(&list);
+        list.batches.remove(0);   // céu: refeito a cada quadro
         let mut rest = list.batches.split_off(nworld);   // [mão, HUD, contagens, ...]: HUD volta pro cache, o resto morre
         if rest.len() >= 3 { let c = rest.swap_remove(2); let h = rest.swap_remove(1); self.hudc = Some((hk, h, c)) }
         // malhas que já estão na GPU não precisam da cópia na RAM: solta (o id fica; o backend desenha pelo buffer)
