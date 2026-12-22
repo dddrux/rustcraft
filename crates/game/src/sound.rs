@@ -3,34 +3,63 @@ use rc_audio::{output::{material, Material, Output}, synth};
 use rc_world::block::*;
 use std::sync::Arc;
 
-pub struct Sounds { out: Output, mats: Vec<Arc<Vec<i16>>>, turn: std::cell::Cell<u32>, last: std::cell::Cell<u32>, click: Arc<Vec<i16>>, walked: f32 }
+pub struct Sounds { out: Output, mats: Vec<Vec<Arc<Vec<i16>>>>, turn: std::cell::Cell<u32>, last: std::cell::Cell<u32>, click: Arc<Vec<i16>>, walked: f32 }
 
-const VAR: u32 = 4;
+fn find_dir() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok();
+    let near = exe.iter().flat_map(|e| e.ancestors().skip(1));
+    std::iter::once(std::path::Path::new(".")).chain(near).map(|d| d.join("assets/sounds/blocks")).find(|d| d.is_dir())
+}
+
+/// Amostras de um WAV PCM16 mono 22050 Hz (outro formato = `None`).
+fn pcm(b: &[u8]) -> Option<Vec<i16>> {
+    if b.len() < 12 || &b[..4] != b"RIFF" || &b[8..12] != b"WAVE" { return None }
+    let (mut at, mut ok) = (12, false);
+    while at + 8 <= b.len() {
+        let len = u32::from_le_bytes(b[at + 4..at + 8].try_into().ok()?) as usize;
+        let body = b.get(at + 8..(at + 8).checked_add(len)?)?;
+        match &b[at..at + 4] {
+            b"fmt " => ok = body.len() >= 16 && body[..8] == [1, 0, 1, 0, 0x22, 0x56, 0, 0] && body[14] == 16,
+            b"data" if ok => return Some(body.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect()),
+            _ => {}
+        }
+        at += 8 + len + (len & 1);
+    }
+    None
+}
 
 #[derive(Clone, Copy)]
 pub enum Kind { Step, Dig, Break, Place }
 
 impl Sounds {
     pub fn open() -> Option<Self> {
-        // 5 materiais × (curto, longo) × VAR variações
+        // 7 materiais × (passo, golpe, quebrar, colocar): gravações de `assets/sounds/blocks`, ou síntese se faltarem
+        let dir = find_dir();
+        let load = |name: String| -> Vec<Arc<Vec<i16>>> { let n = name.as_str(); dir.iter().flat_map(|d| (1..10).map_while(move |i| std::fs::read(d.join(format!("{n}.{i}.wav"))).ok())).filter_map(|b| pcm(&b)).map(Arc::new).collect() };
         let mut mats = vec![];
-        for m in [Material::Stone, Material::Grass, Material::Wood, Material::Sand, Material::Gravel] {
-            for long in [false, true] { for v in 0..VAR { mats.push(Arc::new(material(m, long, 7 + v + m as u32 * 31 + long as u32 * 101))) } }
+        for (name, m) in [("stone", Material::Stone), ("grass", Material::Grass), ("wood", Material::Wood), ("sand", Material::Sand), ("gravel", Material::Gravel), ("dirt", Material::Gravel), ("leaves", Material::Grass)] {
+            for (k, kind) in ["step", "dig", "break", "place"].into_iter().enumerate() {
+                let mut v = load(format!("{name}_{kind}"));
+                if v.is_empty() { v = (0..4).map(|i| Arc::new(material(m, k >= 2, 7 + i + m as u32 * 31))).collect() }
+                mats.push(v);
+            }
         }
         // clique de menu: estalo curto e amadeirado
-        let click = synth::hit(1150.0, 0.12, 0.007, 3);
-        Some(Self { out: Output::open()?, mats, turn: Default::default(), last: Default::default(), click: Arc::new(click), walked: 0.0 })
+        let click = load("click".into()).pop().unwrap_or_else(|| Arc::new(synth::hit(1150.0, 0.12, 0.007, 3)));
+        Some(Self { out: Output::open()?, mats, turn: Default::default(), last: Default::default(), click, walked: 0.0 })
     }
     pub fn block(&self, id: u16, kind: Kind) {
         if id == AIR { return }
-        let m = match id { PLANKS | LOG => 2, SAND => 3, GRAVEL | DIRT => 4, GRASS | LEAVES => 1, i if is_plant(i) => 1, _ => 0 };
-        let (long, v) = match kind { Kind::Step => (false, 0.22), Kind::Dig => (false, 0.35), Kind::Break => (true, 0.85), Kind::Place => (true, 0.6) };
+        let m = match id { PLANKS | LOG => 2, SAND => 3, GRAVEL => 4, DIRT => 5, LEAVES => 6, GRASS => 1, i if is_plant(i) => 1, _ => 0 };
+        let (k, v) = match kind { Kind::Step => (0, 0.22), Kind::Dig => (1, 0.3), Kind::Break => (2, 0.75), Kind::Place => (3, 0.65) };
+        let set = &self.mats[m * 4 + k];
+        let n = set.len() as u32;
         // variação sorteada (nunca a mesma duas vezes seguidas)
         let t = self.turn.get().wrapping_mul(1664525).wrapping_add(1013904223);
         self.turn.set(t);
-        let pick = (self.last.get() + 1 + (t >> 16) % (VAR - 1)) % VAR;
+        let pick = if n > 1 { (self.last.get() + 1 + (t >> 16) % (n - 1)) % n } else { 0 };
         self.last.set(pick);
-        self.out.play(&self.mats[(m * 2 + long as usize) * VAR as usize + pick as usize], v);
+        self.out.play(&set[pick as usize], v);
     }
     /// Soma o que andou no chão; a cada 1,6 bloco é um passo.
     pub fn walk(&mut self, dist: f32) -> bool {
