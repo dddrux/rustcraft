@@ -1,0 +1,439 @@
+//! Loop principal: lógica a 20 TPS fixo (acumulador), render desbloqueado.
+pub mod anim;
+mod gov;
+pub mod lod;
+pub mod hand;
+pub mod hud;
+pub mod inv;
+pub mod menu;
+mod multi;
+pub mod net;
+pub mod mesh;
+mod font;
+mod mesher;
+pub mod model;
+pub mod player;
+use anim::Anim;
+use player::Player;
+use rc_core::{ChunkPos, TICK_SECS};
+use rc_gfx::{Batch, DrawList};
+use rc_modapi::{Mod, Registries};
+use rc_platform::{Event, Platform};
+use rc_world::World;
+use std::time::Duration;
+
+/// Chave do HUD em cache: tamanho, slot, itens, quantidades e modo dos ícones (o HUD só é refeito quando algo disso muda).
+type HudKey = (u32, u32, usize, [u16; 9], [u8; 9], bool);
+pub struct Game { pub world_path: Option<std::path::PathBuf>, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32)>, sent_at: u64, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
+    save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, fs: bool,
+    /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
+    named: (usize, u16, u64),
+    drag: Option<usize>, gen: rc_world::Gen, mesher: mesher::Mesher, inflight: std::collections::HashSet<ChunkPos>, redo: std::collections::HashSet<ChunkPos> }
+const SEED: u32 = 1337;
+
+impl Game {
+    /// Entrada: 9x9 chunks na carga inicial; o resto é gerado sob demanda em `tick` (raio = Options → Render Dist).
+    pub fn new(mods: &[Box<dyn Mod>]) -> Self {
+        let mut blocks = rc_world::block::vanilla();
+        for m in mods { m.init(&mut Registries { blocks: &mut blocks }) }
+        let mut player = Player::default();
+        let st = rc_core::settings::get(); player.sens = st.sens as f32 / 100.0; player.fov_base = st.fov as f32;
+        let world = World::terrain(4, SEED);
+        let top = (0..256).rev().find(|&y| world.get(rc_core::BlockPos::new(0, y, 0)) != 0).unwrap_or(40);   // topo real (árvore, se houver)
+        player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
+        let anim = Anim::new(&player);
+        let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
+        Self { world_path: None, net: None, finder: None, others: Default::default(), sent_at: 0, saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false, named: (0, 0, 0),
+            save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), redo: Default::default() }
+    }
+    /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
+    /// Save ilegível é renomeado para `.bak`, para nunca ser sobrescrito.
+    pub fn open_save(&mut self, path: std::path::PathBuf) {
+        match self.world.load(&path, SEED) {
+            Ok(s) => {
+                let p = &mut self.player;
+                p.pos = s.pos; p.prev = s.pos; p.cam = s.pos; p.yaw = s.yaw; p.pitch = s.pitch; p.flying = s.flying;
+                let c = rc_core::ChunkPos { x: (s.pos[0] / 16.0).floor() as i32, z: (s.pos[2] / 16.0).floor() as i32 };
+                self.world.stream(SEED, c, 3, 64);   // chão pronto antes do primeiro tick (senão o jogador cai)
+                self.anim = Anim::new(&self.player);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                eprintln!("save ignorado ({e}); movido para .bak");
+                if std::fs::rename(&path, path.with_extension("bak")).is_err() { return }
+            }
+        }
+        self.save_path = Some(path);
+    }
+    /// Grava o mundo agora (sem efeito se `open_save` não foi chamado).
+    /// Espera o autosave em andamento (se houver).
+    fn join_save(&mut self) {
+        if let Some(Ok((job, Err(e)))) = self.saver.take().map(|t| t.join()) { eprintln!("falha ao salvar o mundo: {e}"); self.world.retry_save(job) }
+    }
+    /// Autosave numa thread de fundo: o quadro não espera o disco.
+    fn autosave(&mut self) {
+        if self.saver.as_ref().is_some_and(|t| !t.is_finished()) { return }
+        self.join_save();
+        if !self.world.unsaved { return }
+        let Some(path) = self.save_path.clone() else { return };
+        let p = &self.player;
+        let s = rc_world::SavedPlayer { pos: p.pos, yaw: p.yaw, pitch: p.pitch, flying: p.flying };
+        let mut job = self.world.take_save();
+        self.saver = Some(std::thread::spawn(move || { rc_core::background_thread(); let r = job.save(&path, SEED, &s); (job, r) }));
+    }
+    pub fn save(&mut self) {
+        self.join_save();
+        let Some(path) = &self.save_path else { return };
+        let p = &self.player;
+        let s = rc_world::SavedPlayer { pos: p.pos, yaw: p.yaw, pitch: p.pitch, flying: p.flying };
+        if let Err(e) = self.world.save(path, SEED, &s) { eprintln!("falha ao salvar o mundo: {e}") }
+    }
+    pub fn block_count(&self) -> usize { self.blocks.len() }
+
+    /// Traduz entrada em ações. Retorna true ao sair.
+    pub fn handle(&mut self, e: Event) -> bool {
+        if let Event::Key { code, down } = e { if code < 256 { self.keys[code as usize] = down } }
+        if self.menu != 0 { return self.handle_menu(e) }
+        if self.inv_open {   // inventário aberto: o mouse (deltas) move um cursor virtual; o jogo não recebe ataque/colocar
+            let slot = || inv::slot_at(self.size.0, self.size.1, self.cur.0, self.cur.1);
+            match e {
+                Event::Quit => return true,
+                Event::MouseMove { dx, dy } => self.cur = ((self.cur.0 + dx).clamp(0.0, self.size.0 as f32), (self.cur.1 + dy).clamp(0.0, self.size.1 as f32)),
+                Event::Button { btn: b @ 0..=1, down: true } => if let Some(i) = slot() {
+                    let inv = &mut self.player.hotbar.inv;
+                    if b == 0 && self.clk.0 == i && self.ticks - self.clk.1 <= 8 { inv.collect(); self.clk = (99, 0) }
+                    else { inv.click(i, b == 1, self.keys[16]); if b == 0 { self.clk = (i, self.ticks) } }
+                    self.player.hotbar.sync();
+                },
+                Event::Key { code: c @ 49..=57, down: true } => if let Some(i) = slot() { self.player.hotbar.inv.swap_hotbar(i, (c - 49) as usize); self.player.hotbar.sync() },
+                Event::Key { code: 69, down: true } => self.set_inv(false),
+                Event::Resize { w, h } => self.size = (w, h),
+                _ => {}
+            }
+            return false
+        }
+        match e {
+            Event::Quit => return true,
+            Event::Key { code: 69, down: true } => self.set_inv(true),   // E
+            Event::Button { btn: 0, down } => { self.attack = down; if down && self.grab { self.anim.punch() } }
+            Event::Button { btn: 1, down: true } => if self.player.place(&mut self.world) { self.anim.punch() },
+            Event::Key { code: c @ 49..=57, down: true } => self.player.hotbar.select((c - 49) as usize),
+            Event::Key { code: 114, down: true } => self.debug = !self.debug,   // F3
+            Event::Key { code: 116, down: true } => self.view = (self.view + 1) % 3,   // F5: 1ª pessoa / 3ª atrás / 3ª frente
+            Event::Scroll(d) => self.player.hotbar.scroll(d),
+            Event::MouseMove { dx, dy } => if self.grab { self.player.look(dx, dy) },
+            Event::Resize { w, h } => self.size = (w, h),
+            _ => {}
+        }
+        false
+    }
+    fn handle_menu(&mut self, e: Event) -> bool {
+        let mut st = rc_core::settings::get();
+        if let (menu::MULTIPLAYER, Event::Key { code, down: true }) = (self.menu, e) {
+            let mut ui = net::UI.lock().unwrap();
+            let c = code as u32;
+            if (48..=57).contains(&c) && ui.port.len() < 5 { ui.port.push(c as u8 as char) }
+            if c == 8 { ui.port.pop(); }
+        }
+        match e {
+            Event::Quit => return true,
+            Event::MouseMove { dx, dy } => { self.cur = ((self.cur.0 + dx).clamp(0.0, self.size.0 as f32), (self.cur.1 + dy).clamp(0.0, self.size.1 as f32)); self.drag_to() }
+            Event::Resize { w, h } => self.size = (w, h),
+            Event::Button { down: false, .. } => self.drag = None,
+            Event::Button { btn: b @ 0..=1, down: true } => match (self.menu, menu::hit(self.menu, &st, self.size.0, self.size.1, self.cur.0, self.cur.1)) {
+                (menu::MAIN | menu::MULTIPLAYER, Some(i)) => return self.menu_click(i),
+                (menu::PAUSE, Some(0)) => self.menu = 0,
+                (menu::PAUSE, Some(1)) => self.menu = menu::OPTIONS,
+                (menu::PAUSE, Some(3)) => return true,
+                (menu::OPTIONS, Some(menu::GFX)) => self.menu = menu::GRAPHICS,
+                (menu::OPTIONS, Some(menu::CTRL)) => self.menu = menu::CONTROLS,
+                (menu::OPTIONS, Some(menu::DONE)) => self.menu = menu::PAUSE,
+                (menu::GRAPHICS | menu::CONTROLS, Some(menu::DONE)) => self.menu = menu::OPTIONS,
+                (_, Some(i)) if menu::slider(i) => { self.drag = Some(i); self.drag_to() }
+                (menu::OPTIONS | menu::GRAPHICS | menu::CONTROLS, Some(i)) => { st.step(i, if b == 1 { -1 } else { 1 }); rc_core::settings::set(st); self.apply(&st) }
+                _ => {}
+            },
+            _ => {}
+        }
+        false
+    }
+    /// Arrasta o slider pressionado até a posição do cursor.
+    fn drag_to(&mut self) {
+        let Some(i) = self.drag else { return };
+        let (mut st, sc) = (rc_core::settings::get(), menu::scale(self.size.1));
+        let Some(b) = menu::buttons(self.menu, &st, self.size.0, self.size.1).into_iter().find(|b| b.id == i) else { return };
+        let old = st; menu::slide(i, &mut st, (self.cur.0 - b.x - 5.0 * sc) / (b.w - 10.0 * sc));
+        if st != old { rc_core::settings::set(st); self.apply(&st) }
+    }
+    /// Aplica na hora o que não precisa reiniciar.
+    fn apply(&mut self, s: &rc_core::settings::Settings) {
+        self.vr = s.view as i32; self.player.sens = s.sens as f32 / 100.0; self.player.fov_base = s.fov as f32;
+        if s.fullscreen != self.fs { self.acts.0 = Some(s.fullscreen) }
+    }
+    /// ESC: volta um nível (Options → pausa → jogo; inventário → jogo); no jogo abre a pausa.
+    pub fn esc(&mut self) {
+        match (self.menu, self.inv_open) {
+            (menu::MAIN, _) => {}
+            (menu::MULTIPLAYER, _) => { self.menu = menu::MAIN; self.finder = None }
+            (menu::OPTIONS, _) => self.menu = menu::PAUSE,
+            (menu::GRAPHICS | menu::CONTROLS, _) => self.menu = menu::OPTIONS,
+            (menu::PAUSE, _) => self.menu = 0,
+            (_, true) => self.set_inv(false),
+            _ => { self.menu = menu::PAUSE; self.attack = false; self.cur = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0) }
+        }
+    }
+    /// Abre/fecha o inventário (fechar devolve grade e cursor ao inventário).
+    pub fn set_inv(&mut self, on: bool) {
+        if on == self.inv_open { return }
+        self.inv_open = on; self.attack = false; self.cur = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0);
+        if !on { self.player.hotbar.inv.close(); self.player.hotbar.sync() }
+    }
+    pub fn tick(&mut self) {
+        self.ticks += 1;
+        self.stream();
+        if self.ticks % 10 == 0 && self.loaded {   // chunks que cruzaram a borda do LOD (ida ou volta) são malhados de novo
+            let ch: Vec<ChunkPos> = self.mk.iter().copied().chain(self.lodp.keys().copied()).filter(|&k| self.want_lod(k) != self.lodp.get(&k).map_or(0, |x| x.0)).collect();
+            for cp in ch { if !self.pending.contains(&cp) { self.pending.push(cp) } }
+        }
+        self.player.tick_move(&self.world, &self.blocks, if self.inv_open || self.menu != 0 { &[false; 256] } else { &self.keys });
+        let hit = self.attack && self.grab && self.player.target(&self.world).is_some();
+        self.player.tick_break(&mut self.world, &self.blocks, self.attack);
+        self.anim.tick(&self.player, hit);
+    }
+    /// Gera, instala e descarta chunks (também roda com o jogo pausado).
+    pub fn stream(&mut self) {
+        // terreno infinito: gera até 2 chunks/tick perto do jogador e descarrega (com malha) os distantes
+        let c = ChunkPos { x: (self.player.pos[0] / 16.0).floor() as i32, z: (self.player.pos[2] / 16.0).floor() as i32 };
+        // chunks novos: threads geram (mais próximos primeiro); aqui só instalamos o que ficou pronto
+        self.gen.request(&self.world.missing(c, self.vr, 512));
+        for _ in 0..256 {
+            let Some((cp, ch)) = self.gen.try_recv() else { break };
+            if (cp.x - c.x).pow(2) + (cp.z - c.z).pow(2) <= (self.vr + 1).pow(2) { self.world.insert_chunk(cp, ch) }   // jogador já se afastou: descarta
+        }
+        for cp in self.world.drop_far(c, self.vr + 1) {
+            self.pending.retain(|&k| k != cp); self.redo.remove(&cp);
+            if let Some(i) = self.mk.iter().position(|&k| k == cp) { self.mk.swap_remove(i); self.dead.push(self.meshes.swap_remove(i).id); }
+            if self.lodp.remove(&cp).is_some() { self.regdirty.insert((cp.x.div_euclid(4), cp.z.div_euclid(4))); }
+        }
+    }
+    fn sneaking(&self) -> bool { self.player.sneak }
+
+    /// Câmera (olho, yaw, pitch): 1ª pessoa, ou 3ª pessoa a até 4 blocos, recuada se houver bloco no caminho.
+    fn camera(&self) -> ([f32; 3], f32, f32) {
+        let p = &self.player;
+        if self.view == 0 { return (p.eye(), p.yaw, p.pitch) }
+        let (e0, d, s) = (p.eye(), p.dir(), if self.view == 1 { -1.0 } else { 1.0 });
+        let at = |k: f32| [e0[0] + d[0] * s * k, e0[1] + d[1] * s * k, e0[2] + d[2] * s * k];
+        let mut t = 4.0;
+        let mut k = 0.2;
+        while k <= 4.0 {
+            let q = at(k);
+            if self.world.get(rc_core::BlockPos::new(q[0].floor() as i32, q[1].floor() as i32, q[2].floor() as i32)) != 0 { t = (k - 0.2).max(0.1); break }
+            k += 0.1;
+        }
+        (at(t), if self.view == 1 { p.yaw } else { p.yaw + std::f32::consts::PI }, if self.view == 1 { p.pitch } else { -p.pitch })
+    }
+
+    /// Refaz a malha dos chunks alterados e desenha mundo + HUD.
+    fn put_mesh(&mut self, cp: ChunkPos, mut b: Batch, lod: u8) {
+        let rk = (cp.x.div_euclid(4), cp.z.div_euclid(4));   // região 4x4 chunks: as malhas LOD de uma região viram 1 desenho só
+        let i = self.mk.iter().position(|&k| k == cp);
+        if lod > 0 {
+            if let Some(i) = i { self.mk.swap_remove(i); self.dead.push(self.meshes.swap_remove(i).id) }
+            self.lodp.insert(cp, (lod, b)); self.regdirty.insert(rk); return
+        }
+        if self.lodp.remove(&cp).is_some() { self.regdirty.insert(rk); }
+        b.id = Batch::fresh_id();
+        match i { Some(i) => { self.dead.push(self.meshes[i].id); self.meshes[i] = b } None => { self.mk.push(cp); self.meshes.push(b) } }
+    }
+    /// Nível de detalhe do chunk: 0 = completo, 1..=3 = LOD (histerese de 1 chunk em cada limiar para não alternar na borda).
+    fn want_lod(&self, cp: ChunkPos) -> u8 {
+        if !rc_core::settings::get().lod { return 0 }
+        let (px, pz) = ((self.player.pos[0] / 16.0).floor() as i32, (self.player.pos[2] / 16.0).floor() as i32);
+        let d2 = (cp.x - px).pow(2) + (cp.z - pz).pow(2);
+        let cur = self.lodp.get(&cp).map_or(0, |x| x.0) as usize;
+        let mut lvl = 0;
+        for (k, &s) in lod::START.iter().enumerate() { let r = if cur > k { s } else { s + 1 }; if d2 > r * r { lvl = k as u8 + 1 } }
+        lvl
+    }
+    pub fn frame(&mut self, gfx: &mut dyn rc_gfx::Backend) {
+        self.player.set_cam(self.alpha);
+        for cp in self.world.take_dirty() { if !self.pending.contains(&cp) { self.pending.push(cp) } }
+        let (e, yaw, pitch) = self.camera();
+        // mais próximos primeiro (pop pelo fim); carga inicial sem limite, depois no máximo MESH_BUDGET por quadro (pelo menos 1 chunk)
+        let dist = |c: &ChunkPos| { let (dx, dz) = (c.x as f32 * 16.0 + 8.0 - e[0], c.z as f32 * 16.0 + 8.0 - e[2]); dx * dx + dz * dz };
+        self.pending.sort_unstable_by(|a, b| dist(b).total_cmp(&dist(a)));
+        if !self.loaded {   // carga inicial síncrona: o mundo aparece completo no primeiro quadro
+            let all = std::mem::take(&mut self.pending);
+            for (cp, b) in mesher::batch_par(&self.world, &self.blocks, all) { self.put_mesh(cp, b, 0) }
+        } else {   // depois: threads de CPU malham em paralelo; aqui só instalamos o que ficou pronto e enviamos poucos chunks por quadro
+            let t0 = std::time::Instant::now(); let mut got = 0;
+            while let Some((cp, b, lo)) = self.mesher.try_recv() {
+                got += 1;
+                self.inflight.remove(&cp); if !self.world.has(cp) { continue }   // descarregado enquanto era malhado
+                self.put_mesh(cp, b, lo);
+                if self.redo.remove(&cp) && !self.pending.contains(&cp) { self.pending.push(cp) }   // mudou enquanto era malhado
+                if got >= 96 || t0.elapsed().as_secs_f32() > 0.004 { break }   // orçamento por quadro: o resto fica na fila p/ o próximo (sem pico de upload)
+            }
+            let cap = self.mesher.workers() * 8;   // trabalhos simultâneos: enche todos os núcleos sem inundar a fila
+            // espera os 4 vizinhos que ainda vão ser gerados: senão cada chunk é malhado até 5 vezes
+            let c = ChunkPos { x: (self.player.pos[0] / 16.0).floor() as i32, z: (self.player.pos[2] / 16.0).floor() as i32 };
+            let mut hold = vec![];
+            while self.inflight.len() < cap {
+                let Some(cp) = self.pending.pop() else { break };
+                let waits = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|&(dx, dz)| { let k = ChunkPos { x: cp.x + dx, z: cp.z + dz }; !self.world.has(k) && (k.x - c.x).pow(2) + (k.z - c.z).pow(2) <= self.vr.pow(2) });
+                if waits { hold.push(cp); continue }
+                if self.inflight.contains(&cp) { self.redo.insert(cp); continue }
+                let lo = self.want_lod(cp); self.mesher.submit(cp, self.world.snapshot(cp), lo); self.inflight.insert(cp);
+            }
+            self.pending.extend(hold);
+        }
+        self.loaded = true;
+        let aspect = self.size.0 as f32 / self.size.1.max(1) as f32;
+        let (an, fov) = (self.anim.at(self.alpha), self.player.fov(self.alpha));
+        let vp = Player::view_proj_ex(aspect, e, yaw, pitch, fov, [an.walk, an.bob, an.tilt]);   // mundo: balanço + FOV de corrida
+        let vph = Player::view_proj_ex(aspect, e, yaw, pitch, 70.0, [0.0; 3]);   // mão: FOV fixo 70, balanço já está na cadeia da mão
+        // frustum de verdade (4 lados + atrás da câmera) contra a caixa de cada chunk; visíveis em ordem frente→trás (menos overdraw)
+        let add = |a: [f32; 4], b: [f32; 4], k: f32| std::array::from_fn::<f32, 4, _>(|j| a[j] + k * b[j]);
+        let pl = [add(vp[3], vp[0], 1.0), add(vp[3], vp[0], -1.0), add(vp[3], vp[1], 1.0), add(vp[3], vp[1], -1.0), vp[3]];
+        let lvl = rc_core::settings::perf() as usize;
+        let lim = if lvl == 0 { f32::MAX } else { let r = ((self.vr + 2) as f32 * 16.0 + 8.0) * gov::FRAC[lvl]; r * r };   // governador: corta os chunks mais distantes
+        let culled = |x0: f32, z0: f32, sz: f32, y1: f32| pl.iter().any(|p| p[0] * if p[0] > 0.0 { x0 + sz } else { x0 } + p[1] * if p[1] > 0.0 { y1 } else { 0.0 } + p[2] * if p[2] > 0.0 { z0 + sz } else { z0 } + p[3] < 0.0);
+        let ks: Vec<(i32, i32)> = self.regdirty.iter().take(8).copied().collect();
+        for k in ks {
+            self.regdirty.remove(&k);   // regiões LOD alteradas: junta as malhas dos chunks numa só (menos chamadas de desenho)
+            if let Some(old) = self.reg.remove(&k) { self.dead.push(old.id) }
+            let (mut vs, mut is) = (vec![], vec![]);
+            for dx in 0..4 { for dz in 0..4 { if let Some(p) = self.lodp.get(&ChunkPos { x: k.0 * 4 + dx, z: k.1 * 4 + dz }).map(|x| &x.1) { let base = vs.len() as u32; vs.extend_from_slice(&p.vertices); is.extend(p.indices.iter().map(|i| i + base)) } } }
+            if !vs.is_empty() { self.reg.insert(k, Batch { pipeline: rc_gfx::Pipeline::Opaque, vertices: vs, indices: is, id: Batch::fresh_id() }); }
+        }
+        let mut ord: Vec<(f32, usize)> = vec![];
+        for (i, cp) in self.mk.iter().enumerate() {
+            let (x0, z0, y1) = (cp.x as f32 * 16.0, cp.z as f32 * 16.0, self.world.chunk_top(*cp) as f32);
+            let out = culled(x0, z0, 16.0, y1);
+            if !out { let (dx, dz) = (x0 + 8.0 - e[0], z0 + 8.0 - e[2]); let d = dx * dx + dz * dz; if d <= lim { ord.push((d, i)) } }
+        }
+        ord.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        let (mut vis, mut bs) = (vec![], vec![]);
+        for (_, i) in ord { vis.push(i); bs.push(std::mem::replace(&mut self.meshes[i], Batch { pipeline: rc_gfx::Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0 })) }
+        let mut rv: Vec<((i32, i32), f32)> = self.reg.keys().filter_map(|&k| { let (x0, z0) = (k.0 as f32 * 64.0, k.1 as f32 * 64.0); let (dx, dz) = (x0 + 32.0 - e[0], z0 + 32.0 - e[2]); let d = dx * dx + dz * dz;
+            (d <= lim && !culled(x0, z0, 64.0, 256.0)).then_some((k, d)) }).collect();
+        rv.sort_unstable_by(|a, b| a.1.total_cmp(&b.1));
+        let rkeys: Vec<(i32, i32)> = rv.into_iter().map(|r| r.0).collect();
+        for k in &rkeys { bs.push(self.reg.remove(k).unwrap()) }
+        for &(pos, yaw) in self.others.values() {
+            let mut o = Player::default(); o.pos = pos; o.prev = pos; o.cam = pos; o.yaw = yaw;
+            bs.push(model::player(&o, &Anim::new(&o).at(1.0), false));
+        }
+        let nworld = bs.len();
+        if self.view == 0 { bs.push(hand::hand(&self.player, &an, self.anim.shown, &self.blocks)) }
+        else { bs.push(model::player_with(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks)) }
+        let st = rc_core::settings::get();
+        let key: HudKey = (self.size.0, self.size.1, self.player.hotbar.sel, self.player.hotbar.slots, self.player.hotbar.counts(), st.icons3d);
+        let (hk, hb, cb) = match self.hudc.take() {   // HUD em cache: só refaz (e reenvia à GPU) quando a chave muda
+            Some(x) if x.0 == key => x,
+            old => {
+                if let Some((_, a, b)) = old { self.dead.extend([a.id, b.id]) }
+                let (mut a, mut b) = (hud::hud(key.0, key.1, key.2, &key.3, &self.blocks), hud::counts(key.0, key.1, &key.4));
+                a.id = Batch::fresh_id(); b.id = Batch::fresh_id(); (key, a, b)
+            }
+        };
+        bs.push(hb); bs.push(cb);
+        let (sel, held) = (self.player.hotbar.sel, self.player.hotbar.held());
+        if (sel, held) != (self.named.0, self.named.1) { self.named = (sel, held, self.ticks) }
+        if !self.inv_open && self.menu == 0 { bs.extend(hud::selected_name(self.size.0, self.size.1, held, self.ticks - self.named.2)) }
+        if self.inv_open { bs.push(inv::gui(self.size.0, self.size.1, &self.player.hotbar.inv, self.cur, &self.blocks)) }
+        if self.menu != 0 { bs.push(menu::draw(self.menu, &st, self.size.0, self.size.1, self.cur)) }
+        if self.debug {
+            let (p, c) = (self.player.pos, self.player.pos.map(|v| (v / 16.0).floor() as i32));
+            let look = self.player.target(&self.world).map_or("-".to_string(), |h| format!("{} {} {} ID: {}", h.pos.x, h.pos.y, h.pos.z, self.world.get(h.pos)));
+            let l = [format!("FPS: {:.0}", self.fps), format!("XYZ: {:.2} / {:.2} / {:.2}", p[0], p[1], p[2]), format!("CHUNK: {} {}", c[0], c[2]),
+                format!("YAW: {:.1} PITCH: {:.1}", self.player.yaw.to_degrees().rem_euclid(360.0), self.player.pitch.to_degrees()), format!("LOOK: {look}"),
+                format!("TRIS: {} CHUNKS: {}/{}", self.tris, vis.len(), self.mk.len()), format!("GROUND: {} FLY: {}", self.player.ground as u8, self.player.flying as u8), format!("TICKS: {} PERF: {}", self.ticks, lvl), format!("ATK: {} GRAB: {} DIG: {}", self.attack as u8, self.grab as u8, self.player.dig().map_or("-".to_string(), |n| n.to_string()))];
+            let mut l = l.to_vec(); l.push(format!("GPU: {}", rc_gfx::short(&gfx.info(), 46)));
+            bs.push(hud::debug(self.size.1, &l));
+        }
+        let fend = (self.vr as f32 * 16.0 * gov::FRAC[lvl]).max(32.0);   // névoa acompanha a distância de desenho (inclusive a do governador)
+        let fog = if st.fog { [fend * 0.7, fend] } else { [0.0, 0.0] };
+        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog };
+        self.tris = gfx.render(&list);
+        let mut rest = list.batches.split_off(nworld);   // [mão, HUD, contagens, ...]: HUD volta pro cache, o resto morre
+        if rest.len() >= 3 { let c = rest.swap_remove(2); let h = rest.swap_remove(1); self.hudc = Some((hk, h, c)) }
+        // malhas que já estão na GPU não precisam da cópia na RAM: solta (o id fica; o backend desenha pelo buffer)
+        let gone = |b: &mut Batch| if b.id != 0 && !b.vertices.is_empty() && gfx.resident(b.id) { b.vertices = Vec::new(); b.indices = Vec::new() };
+        if let Some((_, h, c)) = &mut self.hudc { gone(h); gone(c) }
+        let mut it = list.batches.into_iter();
+        for i in vis { let mut b = it.next().unwrap(); gone(&mut b); self.meshes[i] = b }
+        for k in rkeys { let mut b = it.next().unwrap(); gone(&mut b); self.reg.insert(k, b); }
+        if !self.dead.is_empty() { gfx.forget(&self.dead); self.dead.clear() }
+    }
+
+    pub fn run(&mut self, p: &mut dyn Platform, gfx: &mut dyn rc_gfx::Backend) {
+        self.grab = true; p.grab(true);
+        self.menu = menu::MAIN; self.cur = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0);
+        if rc_core::settings::get().fullscreen { self.fs = true; p.fullscreen(true) }   // começa em tela cheia (Options)
+        let (mut last, mut acc) = (p.now(), 0.0);
+        let mut fr = (p.now(), 0u32);
+        // RC_SCALE=N (1..4): renderiza em 1/N da janela e amplia (nearest) ao apresentar; padrão 1 = imagem idêntica
+        let sc: u32 = if gfx.native_present() { 1 } else { rc_core::settings::get().scale as u32 };
+        let mut up: Vec<u32> = vec![];
+        // suavização de tempo de quadro (estilo "Smooth FPS"): relógio virtual avança pela média aparada dos últimos quadros,
+        // então tick/interpolação andam em ritmo constante mesmo com tempo de render irregular (janela grande/tela cheia)
+        let (mut tcpu, mut tswap) = (0.0f64, 0.0f64);
+        let (mut hist, mut hi, mut vt) = ([0.0f64; 16], 0usize, p.now());
+        let mut saved_at = p.now();
+        'main: loop {
+            for e in p.poll() {
+                let e = if let Event::Resize { w, h } = e { Event::Resize { w: (w / sc).max(1), h: (h / sc).max(1) } } else { e };   // tamanho interno
+                if let Event::Resize { w, h } = e { if w > 0 && h > 0 { gfx.resize(w, h) } }
+                match e {   // F11 alterna tela cheia; ESC solta o mouse; clique esquerdo captura de novo
+                    Event::Key { code: 122, down: true } => { self.fs = !self.fs; p.fullscreen(self.fs); let mut s = rc_core::settings::get(); s.fullscreen = self.fs; rc_core::settings::set(s); continue }
+                    Event::Key { code: 27, down: true } => { self.esc(); continue }
+                    Event::Button { btn: 0, down: true } if !self.grab => { self.grab = true; p.grab(true); continue }
+                    _ => {}
+                }
+                if self.handle(e) { break 'main }
+            }
+            if let Some(f) = self.acts.0.take() { self.fs = f; p.fullscreen(f) }
+            if std::mem::take(&mut self.acts.1) { self.grab = false; p.grab(false) }   // "Release Mouse": clique esquerdo captura de novo
+            let now = p.now(); let raw = (now - last).min(0.25); last = now;   // clamp evita "espiral da morte"
+            hist[hi] = raw; hi = (hi + 1) % hist.len();
+            let mut srt = hist; srt.sort_by(|a, b| a.total_cmp(b));
+            let smooth = if srt[0] > 0.0 { srt[3..13].iter().sum::<f64>() / 10.0 } else { raw };   // média aparada (descarta 3 menores e 3 maiores)
+            let err = now - vt;
+            let step = if err.abs() > 0.1 || raw > 4.0 * smooth { vt = now; raw } else { vt += smooth + err * 0.08; smooth + err * 0.08 };   // trava no relógio real: hitch grande = ressincroniza
+            acc += step.clamp(0.0, 0.25);
+            while acc >= TICK_SECS { if self.menu == 0 { self.tick() } else { self.stream() } acc -= TICK_SECS }   // menu pausa o jogo, não o carregamento
+            self.net_tick();
+            if self.menu == 0 { self.alpha = (acc / TICK_SECS) as f32 }   // pausado: interpolação congelada (senão o boneco treme)
+            self.frame(gfx);
+            if now - saved_at >= 30.0 { saved_at = now; self.autosave() }
+            fr.1 += 1; if now - fr.0 >= 0.5 {
+                self.fps = fr.1 as f32 / (now - fr.0) as f32; fr = (now, 0);
+                if std::env::var_os("RC_FPS").is_some() { let n = 1000.0 / (self.fps as f64 * 0.5).max(1.0); println!("FPS: {:.0} | CPU: {:.1} ms | SWAP: {:.1} ms | TRIS: {}", self.fps, tcpu * n, tswap * n, self.tris) }
+                (tcpu, tswap) = (0.0, 0.0);
+                let s = rc_core::settings::get();
+                let lvl = if s.auto && self.grab && self.menu == 0 && self.ticks > 100 { self.gov.update(self.fps, if s.fps == 0 { 60.0 } else { (s.fps as f32).min(60.0) }, now) } else { self.gov.lvl };
+                rc_core::settings::set_perf(if s.auto { lvl } else { 0 });
+            }
+            if let Some((w, h, px)) = gfx.framebuffer() {
+                if sc == 1 { p.blit(w, h, px) }
+                else {   // amplia por repetição de pixel: monta 1 linha e copia as outras sc-1
+                    let (s, ow) = (sc as usize, (w * sc) as usize); up.resize(ow * (h * sc) as usize, 0);
+                    for y in 0..h as usize {
+                        let r0 = y * s * ow;
+                        for (x, &c) in px[y * w as usize..(y + 1) * w as usize].iter().enumerate() { up[r0 + x * s..r0 + x * s + s].fill(c) }
+                        for k in 1..s { up.copy_within(r0..r0 + ow, r0 + k * ow) }
+                    }
+                    p.blit(w * sc, h * sc, &up)
+                }
+            }
+            let t = p.now(); tcpu += t - now;
+            p.present();
+            tswap += p.now() - t;
+            if !self.grab { std::thread::sleep(Duration::from_millis(16)) }   // pausado (ESC): ~60 FPS, sem gastar CPU à toa
+            if let Some(c) = Some(rc_core::settings::get().fps as f64).filter(|&c| c > 0.0) { let el = p.now() - now; if el < 1.0 / c { std::thread::sleep(std::time::Duration::from_secs_f64(1.0 / c - el)) } }
+        }
+        self.save();
+    }
+}

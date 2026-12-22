@@ -1,0 +1,8 @@
+[package]
+name = "rc-entity"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rc-core = { path = "../core" }
+rc-world = { path = "../world" }

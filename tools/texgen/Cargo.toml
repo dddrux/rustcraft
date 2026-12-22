@@ -1,0 +1,7 @@
+[package]
+name = "rc-texgen"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rc-gfx = { path = "../../crates/gfx" }

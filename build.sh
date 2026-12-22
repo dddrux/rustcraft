@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# Uso: ./build.sh                  -> menu de seleção (marque vários alvos)
+#      ./build.sh <id|triple>...   -> direto, ex.: ./build.sh pi3-64 win64 android-arm64 x86_64-pc-windows-gnu
+#      ./build.sh --all | --list | --debug
+# Compila, gera assets, copia o resultado para dist/<id>/ e faz commit+push (autocommit.sh).
+set -euo pipefail
+cd "$(dirname "$0")"
+
+API=23   # min_sdk do Android (bins/client/Cargo.toml)
+# id | target triple (vazio = este computador) | rótulo | RUSTFLAGS extras
+T=(
+"native||Nativo (este computador)|"
+"pi3-64|aarch64-unknown-linux-gnu|Raspberry Pi 3B - 64 bits (Pi OS 64)|-C target-cpu=cortex-a53"
+"pi3-32|armv7-unknown-linux-gnueabihf|Raspberry Pi 3B - 32 bits (Pi OS 32)|-C target-cpu=cortex-a53"
+"win64|x86_64-pc-windows-gnu|Windows x64|"
+"win32|i686-pc-windows-gnu|Windows x86 (32 bits)|"
+"linux64|x86_64-unknown-linux-gnu|Linux x86_64|"
+"linux32|i686-unknown-linux-gnu|Linux x86 (32 bits)|"
+"linux-arm64|aarch64-unknown-linux-gnu|Linux ARM64 (aarch64)|"
+"linux-arm32|armv7-unknown-linux-gnueabihf|Linux ARM32 (armv7 hf)|"
+"android-arm64|aarch64-linux-android|Android ARM64 (arm64-v8a)|"
+"android-arm32|armv7-linux-androideabi|Android ARM32 (armeabi-v7a)|"
+"android-x64|x86_64-linux-android|Android x86_64|"
+"android-x86|i686-linux-android|Android x86 (32 bits)|"
+)
+
+HOST=$(rustc -vV | sed -n 's/^host: //p')
+P="--release"; D=release; ALL=0; LIST=0; SEL=(); IDX=()
+for a in "$@"; do case $a in
+  --debug) P=""; D=debug;; --all) ALL=1;; --list) LIST=1;;
+  -h|--help) sed -n 2,5p "$0"; exit 0;;
+  *) SEL+=("$a");; esac; done
+
+list() { local i id tr label fl; for i in "${!T[@]}"; do IFS='|' read -r id tr label fl <<<"${T[$i]}"; printf "  %2d) %-13s %s\n" $((i+1)) "$id" "$label"; done; }
+add() { if [[ " ${IDX[*]-} " != *" $1 "* ]]; then IDX+=("$1"); fi; }
+find_idx() {   # id ou triple (triple só casa com a entrada genérica, não com a do Pi)
+  local k=$1 i id tr fl
+  for i in "${!T[@]}"; do IFS='|' read -r id tr _ fl <<<"${T[$i]}"
+    if [[ $k == "$id" ]] || [[ -n $tr && -z $fl && $k == "$tr" ]]; then echo "$i"; return 0; fi
+  done; return 1
+}
+check() { if (( $1 < 0 || $1 >= ${#T[@]} )); then echo "número fora da lista: $(($1+1))" >&2; exit 2; fi; }
+menu() {
+  echo "Alvos de build:"; list
+  echo "Digite números separados por espaço (ex.: 2 4 10), faixa (4-5), a = todos, Enter = nativo, q = sair."
+  local s k j; read -r -p "> " s || s=""
+  case $s in q|Q) exit 0;; "") add 0; return;; a|A) for j in "${!T[@]}"; do add "$j"; done; return;; esac
+  for k in $s; do
+    if [[ $k =~ ^([0-9]+)-([0-9]+)$ ]]; then for ((j=BASH_REMATCH[1]; j<=BASH_REMATCH[2]; j++)); do check "$((j-1))"; add "$((j-1))"; done
+    elif [[ $k =~ ^[0-9]+$ ]]; then check "$((k-1))"; add "$((k-1))"
+    else echo "inválido: $k" >&2; exit 2; fi
+  done
+}
+
+# Linker/cross-compilador do alvo. Seta CARGO_TARGET_*_LINKER e LF; retorna 1 (com dica de instalação) se faltar algo.
+setup_toolchain() {
+  local t=$1 gcc="" pkg="" pre ndk var; LF=""
+  if [[ $t == "$HOST" ]]; then return 0; fi
+  case $t in
+    *android*)
+      ndk=${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}
+      if [[ -z $ndk && -n ${ANDROID_HOME:-} ]]; then ndk=$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -1 || true); fi
+      if [[ ! -d $ndk ]]; then echo "  falta o Android NDK: instale e defina ANDROID_NDK_HOME" >&2; return 1; fi
+      case $t in aarch64*) pre=aarch64-linux-android;; armv7*) pre=armv7a-linux-androideabi;; i686*) pre=i686-linux-android;; *) pre=x86_64-linux-android;; esac
+      gcc=$(ls "$ndk"/toolchains/llvm/prebuilt/*/bin/"$pre$API"-clang 2>/dev/null | head -1 || true)
+      if [[ ! -x $gcc ]]; then echo "  NDK sem $pre$API-clang (NDK r23+ recomendado)" >&2; return 1; fi;;
+    x86_64-pc-windows-gnu) gcc=x86_64-w64-mingw32-gcc; pkg=mingw-w64;;
+    i686-pc-windows-gnu) gcc=i686-w64-mingw32-gcc; pkg=mingw-w64;;
+    aarch64-unknown-linux-gnu) gcc=aarch64-linux-gnu-gcc; pkg=gcc-aarch64-linux-gnu;;
+    armv7-unknown-linux-gnueabihf) gcc=arm-linux-gnueabihf-gcc; pkg=gcc-arm-linux-gnueabihf;;
+    i686-unknown-linux-gnu) gcc=gcc; LF="-C link-arg=-m32"; pkg=gcc-multilib;;
+    x86_64-unknown-linux-gnu) gcc=gcc; pkg=gcc;;
+  esac
+  if [[ -n $gcc ]] && ! command -v "$gcc" >/dev/null 2>&1 && [[ ! -x $gcc ]]; then
+    echo "  falta o linker '$gcc'${pkg:+ (Debian/Ubuntu: sudo apt install $pkg)}" >&2; return 1
+  fi
+  if [[ -n $gcc ]]; then var="CARGO_TARGET_$(echo "$t" | tr 'a-z-' 'A-Z_')_LINKER"; export "$var=$gcc"; fi
+  return 0
+}
+
+build_one() {   # $1 = índice em T; roda em subshell (não vaza env)
+  local id tr label fl; IFS='|' read -r id tr label fl <<<"${T[$1]}"
+  local t=${tr:-$HOST} out=dist/$id dir f n=0 rf e=() tflag=() pk=(--workspace)
+  echo "==> $label [$t]"
+  if [[ $t != "$HOST" ]]; then
+    tflag=(--target "$t"); pk=(-p rc-client -p rc-server)
+    if command -v rustup >/dev/null 2>&1; then rustup target add "$t" >/dev/null 2>&1 || echo "  (rustup target add $t falhou; seguindo)" >&2; fi
+  elif [[ -n $fl ]]; then pk=(-p rc-client -p rc-server); fi
+  if [[ $t == *android* ]]; then pk=(-p rc-client --lib); fi   # Android: só a .so (cdylib)
+  setup_toolchain "$t" || return 1
+  rf="$fl $LF"; if [[ -n ${rf// /} ]]; then e=(RUSTFLAGS="$rf"); fi
+  env ${e[@]+"${e[@]}"} cargo build $P ${tflag[@]+"${tflag[@]}"} "${pk[@]}" || return 1
+  if (( ${#tflag[@]} )); then dir=target/$t/$D; else dir=target/$D; fi
+  rm -rf "$out"; mkdir -p "$out"
+  for f in rc-client rc-client.exe rc-server rc-server.exe librc_client.so; do
+    if [[ -f $dir/$f ]]; then cp "$dir/$f" "$out/"; n=$((n+1)); fi
+  done
+  if [[ -d assets ]]; then cp -r assets "$out/"; fi
+  if (( n == 0 )); then echo "  nada gerado em $dir" >&2; return 1; fi
+  echo "  ok -> $out/"
+}
+
+if (( LIST )); then list; exit 0; fi
+if (( ALL )); then for j in "${!T[@]}"; do add "$j"; done
+elif (( ${#SEL[@]} )); then
+  for k in "${SEL[@]}"; do if i=$(find_idx "$k"); then add "$i"; else echo "alvo desconhecido: $k (veja ./build.sh --list)" >&2; exit 2; fi; done
+elif [[ -t 0 ]]; then menu
+else add 0; fi
+
+cargo run -q $P -p rc-soundgen; cargo run -q $P -p rc-texgen   # assets procedurais (no host, antes de copiar)
+OK=(); FAIL=()
+for i in "${IDX[@]}"; do
+  IFS='|' read -r id _ _ _ <<<"${T[$i]}"
+  if ( build_one "$i" ); then OK+=("$id"); else FAIL+=("$id"); fi
+done
+echo; echo "Resumo: ok [${OK[*]-}]  falhou [${FAIL[*]-}]"
+./autocommit.sh "build $(date '+%F %T') [${OK[*]-}]" || true
+echo "ok: $(git log -1 --format=%h 2>/dev/null || true)"
+if (( ${#FAIL[@]} )); then exit 1; fi

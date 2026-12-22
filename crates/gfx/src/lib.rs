@@ -1,0 +1,67 @@
+//! Camada gráfica ÚNICA. O jogo só gera `DrawList`; backends só implementam `Backend`.
+//! Soft/GL/Vulkan compartilham: formato de vértice, lista de draw e o mesmo "shader" lógico (`Pipeline`).
+//! Assim nada é escrito 2x: a paridade é garantida pelo trait + testes de imagem em `backend_conformance`.
+pub mod atlas;
+pub mod pool;
+pub mod soft;
+#[cfg(feature = "vulkan")] mod dl;
+#[cfg(feature = "vulkan")] pub mod spirv;
+#[cfg(feature = "gl")] pub mod gl;
+#[cfg(feature = "vulkan")] pub mod vulkan;
+
+/// Vértice compacto: posição, uv (1/16 de texel; repete a cada 16 texels), cor empacotada e `tile` do atlas (`atlas::tile`; 0 = só cor).
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Vertex { pub pos: [f32; 3], pub uv: [u16; 2], pub rgba: u32, pub tile: u16 }
+
+/// Pipelines fixos: poucos estados = poucos trocas = rápido em GPUs fracas.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// `Hand`: mão/item em 1ª pessoa — usa `DrawList::hand_proj` (profundidade espremida: sempre na frente do mundo, sem atravessar paredes).
+pub enum Pipeline { Opaque, Cutout, Translucent, Ui, Hand }
+
+/// Um lote de triângulos já em espaço de mundo. Um lote por seção de chunk (16³).
+/// `id` != 0 = malha estática (chunk): o GL guarda na GPU e não reenvia; mudou a malha = id novo (`Batch::fresh_id`). 0 = reenviada todo quadro (HUD, mão).
+pub struct Batch { pub pipeline: Pipeline, pub vertices: Vec<Vertex>, pub indices: Vec<u32>, pub id: u64 }
+impl Batch { pub fn fresh_id() -> u64 { static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1); N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) } }
+
+#[derive(Default)]
+/// `fog` = [início, fim] da névoa de distância em blocos (fim <= 0 desliga); só o GL aplica.
+pub struct DrawList { pub view_proj: [[f32; 4]; 4], pub hand_proj: [[f32; 4]; 4], pub batches: Vec<Batch>, pub fog: [f32; 2] }
+
+pub trait Backend {
+    fn name(&self) -> &'static str;
+    /// Texto da GPU em uso (GL: renderer | versão). Outros backends: o nome.
+    fn info(&self) -> String { self.name().to_string() }
+    fn resize(&mut self, w: u32, h: u32);
+    /// Envia a lista; retorna nº de triângulos desenhados (útil p/ métricas e testes).
+    fn render(&mut self, list: &DrawList) -> usize;
+    /// Pixels 0xAARRGGBB prontos p/ `Platform::blit` (só backends por software; GL/Vulkan apresentam sozinhos).
+    /// true = o backend apresenta sozinho (GL/Vulkan): o jogo não usa `framebuffer`/`blit` nem `RC_SCALE`.
+    fn native_present(&self) -> bool { false }
+    /// true = a malha `id` já está na memória do backend (GPU): o jogo pode soltar a cópia da CPU.
+    fn resident(&self, _id: u64) -> bool { false }
+    /// Malhas `id` descartadas pelo jogo: libere os buffers.
+    fn forget(&mut self, _ids: &[u64]) {}
+    fn framebuffer(&self) -> Option<(u32, u32, &[u32])> { None }
+}
+
+/// true = o renderizador GL é por software na CPU (llvmpipe/softpipe/swrast): o driver da GPU não carregou (ou `DRI_PRIME` apontou p/ uma GPU sem driver).
+pub fn is_software(renderer: &str) -> bool { let r = renderer.to_ascii_lowercase(); ["llvmpipe", "softpipe", "swrast", "software", "lavapipe"].iter().any(|k| r.contains(k)) }
+/// Texto curto e só ASCII (a fonte do F3 não tem todos os símbolos), com no máximo `n` caracteres.
+pub fn short(s: &str, n: usize) -> String { s.chars().map(|c| if c.is_ascii_alphanumeric() || " .-/:|+,_".contains(c) { c } else { ' ' }).take(n).collect() }
+
+/// Escolhe backend em runtime: GL (se o `Platform` entregou contexto e a opção Graphics não é Software) > Soft (portátil, sempre disponível).
+/// `RC_GFX=soft|gl` força. GL que falhar ao iniciar cai no Soft com aviso.
+pub fn create(w: u32, h: u32, gl: Option<&dyn Fn(&str) -> *const std::ffi::c_void>) -> Box<dyn Backend> {
+    #[cfg(feature = "gl")]
+    if let (Some(l), true) = (gl, rc_core::settings::get().gfx != rc_core::settings::Gfx::Soft) {
+        match gl::Gl::new(w, h, l) { Ok(g) => {
+            let i = g.info();   // sempre mostra qual GPU o driver entregou (confira com DRI_PRIME=0/1)
+            eprintln!("GPU: {i}");
+            if is_software(&i) { eprintln!("AVISO: renderização por software (CPU); o driver da GPU não foi carregado. Rode `glxinfo -B` com a mesma variável DRI_PRIME.") }
+            return Box::new(g) }
+            Err(e) => eprintln!("GL indisponível ({e}); usando soft") }
+    }
+    let _ = gl;
+    Box::new(soft::Soft::new(w, h))
+}

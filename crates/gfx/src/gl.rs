@@ -1,0 +1,194 @@
+//! Backend OpenGL 2.1 / OpenGL ES 2.0 (desktop Linux/Windows e Android). Mesma entrada do `soft` (`DrawList`) e mesma
+//! semântica de `Pipeline`; funções GL vêm de um `Loader` (glXGetProcAddress/wglGetProcAddress/eglGetProcAddress), sem linkar libGL.
+//! O contexto é criado e apresentado (swap) pelo `Platform`; aqui só se desenha. Diferença conhecida p/ o soft: atlas NEAREST sem mipmap (TODO(patch)).
+use super::*;
+use std::ffi::{c_char, c_void, CString};
+
+/// Resolve o endereço de uma função GL pelo nome (nulo = ausente).
+pub type Loader<'a> = &'a dyn Fn(&str) -> *const c_void;
+
+macro_rules! gl_fns { ($($f:ident = $n:literal ($($t:ty),*) $(-> $r:ty)?;)*) => {
+    struct F { $($f: unsafe extern "system" fn($($t),*) $(-> $r)?),* }
+    impl F { fn load(l: Loader) -> Result<F, String> { Ok(F { $($f: {
+        let p = l($n); if p.is_null() { return Err(format!("OpenGL: função {} ausente", $n)) }
+        unsafe { std::mem::transmute::<*const c_void, unsafe extern "system" fn($($t),*) $(-> $r)?>(p) } }),* }) } }
+} }
+gl_fns! {
+    get_string = "glGetString"(u32) -> *const u8; viewport = "glViewport"(i32, i32, i32, i32); clear_color = "glClearColor"(f32, f32, f32, f32); clear = "glClear"(u32);
+    enable = "glEnable"(u32); disable = "glDisable"(u32); depth_mask = "glDepthMask"(u8); depth_func = "glDepthFunc"(u32); cull_face = "glCullFace"(u32);
+    front_face = "glFrontFace"(u32); blend_func = "glBlendFunc"(u32, u32); create_shader = "glCreateShader"(u32) -> u32;
+    shader_source = "glShaderSource"(u32, i32, *const *const c_char, *const i32); compile_shader = "glCompileShader"(u32);
+    get_shaderiv = "glGetShaderiv"(u32, u32, *mut i32); shader_log = "glGetShaderInfoLog"(u32, i32, *mut i32, *mut c_char);
+    create_program = "glCreateProgram"() -> u32; attach_shader = "glAttachShader"(u32, u32); bind_attrib = "glBindAttribLocation"(u32, u32, *const c_char);
+    link_program = "glLinkProgram"(u32); get_programiv = "glGetProgramiv"(u32, u32, *mut i32); program_log = "glGetProgramInfoLog"(u32, i32, *mut i32, *mut c_char);
+    use_program = "glUseProgram"(u32); uniform_loc = "glGetUniformLocation"(u32, *const c_char) -> i32;
+    uniform_m4 = "glUniformMatrix4fv"(i32, i32, u8, *const f32); uniform_2f = "glUniform2f"(i32, f32, f32); uniform_1f = "glUniform1f"(i32, f32); uniform_1i = "glUniform1i"(i32, i32);
+    gen_buffers = "glGenBuffers"(i32, *mut u32); del_buffers = "glDeleteBuffers"(i32, *const u32); bind_buffer = "glBindBuffer"(u32, u32); buffer_data = "glBufferData"(u32, isize, *const c_void, u32);
+    enable_attrib = "glEnableVertexAttribArray"(u32); attrib_ptr = "glVertexAttribPointer"(u32, i32, u32, u8, i32, *const c_void);
+    draw_elements = "glDrawElements"(u32, i32, u32, *const c_void); gen_textures = "glGenTextures"(i32, *mut u32); bind_texture = "glBindTexture"(u32, u32);
+    tex_image = "glTexImage2D"(u32, i32, i32, i32, i32, i32, u32, u32, *const c_void); tex_param = "glTexParameteri"(u32, u32, i32);
+    pixel_store = "glPixelStorei"(u32, i32); read_pixels = "glReadPixels"(i32, i32, i32, i32, u32, u32, *mut c_void);
+}
+
+/// Layout de `Vertex` (repr(C), 24 bytes): pos f32×3 @0 · uv u16×2 @12 · rgba u8×4 @16 · tile u16 @20. Conferido por teste.
+pub const VERTEX_LAYOUT: (usize, [usize; 4]) = (24, [0, 12, 16, 20]);
+use crate::atlas::COLS;
+
+/// Matriz do jogo (linhas, `clip[r] = Σ m[r][j]·p[j]`) -> 16 floats em ordem de coluna (glUniformMatrix4fv sem transpose, válido em GLES2).
+pub fn colmajor(m: &[[f32; 4]; 4]) -> [f32; 16] { std::array::from_fn(|i| m[i % 4][i / 4]) }
+
+/// Fonte GLSL gerada em Rust (regra RUST_ONLY: nada de shader escrito à mão em arquivo). `es` = GLSL ES 1.00; senão GLSL 1.20 (GL 2.1).
+/// `ui`: posição em pixels (y p/ baixo) em vez de matriz. Retorna (vértice, fragmento).
+pub fn sources(es: bool, ui: bool, atlas: (usize, usize)) -> (String, String) {
+    let head = if es { "" } else { "#version 120\n#define highp\n#define mediump\n" };
+    let pos = if ui { "uniform vec2 vp;\nvoid main(){ gl_Position = vec4(p.x/vp.x*2.0-1.0, 1.0-p.y/vp.y*2.0, 0.0, 1.0);" }
+              else { "uniform mat4 m;\nvoid main(){ gl_Position = m*vec4(p,1.0);" };
+    let v = format!("{head}attribute vec3 p; attribute vec2 uv; attribute vec4 c; attribute float t;\nvarying highp vec2 vuv; varying vec4 vc; varying float vt; varying float vd;\n{pos} vuv = uv/256.0; vc = c.wzyx; vt = t; vd = gl_Position.w; }}\n");
+    let prec = if es { "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n" } else { "" };
+    let dx = "#ifdef GL_OES_standard_derivatives\n#extension GL_OES_standard_derivatives : enable\n#endif\n";
+    let lod = "  float l = 0.0;\n#if defined(GL_OES_standard_derivatives) || !defined(GL_ES)\n  if (mip > 0.5) { vec2 t = vuv * 16.0; float d = max(dot(dFdx(t), dFdx(t)), dot(dFdy(t), dFdy(t))); l = clamp(0.5 * log2(max(d, 1e-8)) - 0.35, 0.0, 4.0); }\n#endif\n";
+    let f = format!("{head}{dx}{prec}uniform sampler2D tex; uniform float tx; uniform float cut; uniform float mip; uniform vec2 fog;\nvarying highp vec2 vuv; varying vec4 vc; varying float vt; varying float vd;\n\
+        vec4 S(float m, float i){{ float row = floor(i / {cols:.1}); float col = i - row * {cols:.1}; float e = exp2(-m); float s = 16.0 * e;\n  vec2 q = clamp(fract(vuv) * s, 0.001, s - 0.001);\n  return texture2D(tex, (vec2({aw:.1} * 2.0 * (1.0 - e) + col * s, row * s) + q) / vec2({w:.1}, {h:.1})); }}\n\
+        void main(){{ vec4 o = vc;\n{lod}  if (tx > 0.5 && vt > 0.5) {{\n    float i = floor(vt + 0.5) - 1.0; float m0 = floor(l);\n    float fr = l - m0; o = S(m0, i); if (fr > 0.02) o = mix(o, S(min(m0 + 1.0, 4.0), i), fr);\n    {DISCARD} }}\n  if (fog.y > 0.0) {{ o.rgb = mix(o.rgb, vec3(0.4706, 0.6549, 1.0), clamp((vd - fog.x) / (fog.y - fog.x), 0.0, 1.0)); }}\n  gl_FragColor = o; }}\n", DISCARD = DISCARD, cols = COLS as f32, aw = (COLS * 16) as f32, w = atlas.0 as f32, h = atlas.1 as f32);
+    (v, f)
+}
+
+const DISCARD: &str = "if (cut > 0.5 && S(0.0, i).a < 0.5) discard;";
+
+struct Prog { id: u32, m: i32, vp: i32, tx: i32, cut: i32, mip: i32, fog: i32 }
+
+pub struct Gl { f: F, w: u32, h: u32, world: Prog, cutout: Prog, ui: Prog, vbo: u32, ibo: u32, tex: u32, u32_idx: bool, idx: Vec<u16>, cache: std::collections::HashMap<u64, (u32, u32, u64, i32, bool)>, frame: u64, pub info: String }
+
+impl Gl {
+    /// Cria o backend no contexto GL já corrente. Erro = o chamador cai no `Soft`.
+    pub fn new(w: u32, h: u32, load: Loader) -> Result<Gl, String> {
+        let f = F::load(load)?;
+        let s = |e: u32| unsafe { let p = (f.get_string)(e); if p.is_null() { String::new() } else { std::ffi::CStr::from_ptr(p as *const c_char).to_string_lossy().into_owned() } };
+        let (ver, ext) = (s(0x1F02), s(0x1F03));
+        let es = ver.starts_with("OpenGL ES");
+        let major: u32 = ver.trim_start_matches("OpenGL ES ").chars().next().and_then(|c| c.to_digit(10)).unwrap_or(0);
+        if major < 2 { return Err(format!("OpenGL {ver}: precisa de 2.0+ / ES 2.0+")) }
+        let (aw, ah, img) = crate::atlas::grid_mips();
+        let mut gl = Gl { w, h, world: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1, mip: -1, fog: -1 }, cutout: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1, mip: -1, fog: -1 }, ui: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1, mip: -1, fog: -1 },
+            vbo: 0, ibo: 0, tex: 0, u32_idx: !es || ext.contains("GL_OES_element_index_uint"), idx: vec![], cache: Default::default(), frame: 0, info: format!("{} | {}", s(0x1F01), ver), f };
+        unsafe {
+            // `discard` no shader desliga o early-Z (caro em GCN antiga): só o programa de recorte o mantém
+            let (v, fs) = sources(es, false, (aw, ah));
+            gl.world = gl.program((v.clone(), fs.replace(DISCARD, "")))?; gl.cutout = gl.program((v, fs))?; gl.ui = gl.program(sources(es, true, (aw, ah)))?;
+            let g = &gl.f;
+            (g.enable)(0x809D);   // GL_MULTISAMPLE (vale só se o visual do GLX tem amostras)
+            (g.gen_buffers)(1, &mut gl.vbo); (g.gen_buffers)(1, &mut gl.ibo); (g.gen_textures)(1, &mut gl.tex);
+            (g.bind_texture)(0x0DE1, gl.tex); (g.pixel_store)(0x0CF5, 1);
+            for (k, v) in [(0x2800, 0x2600), (0x2801, 0x2600), (0x2802, 0x812F), (0x2803, 0x812F)] { (g.tex_param)(0x0DE1, k, v) }   // NEAREST, CLAMP_TO_EDGE
+            (g.tex_image)(0x0DE1, 0, 0x1908, aw as i32, ah as i32, 0, 0x1908, 0x1401, img.as_ptr() as *const c_void);
+            (g.clear_color)(0x78 as f32 / 255.0, 0xA7 as f32 / 255.0, 1.0, 1.0);   // mesmo céu do soft
+            (g.front_face)(0x0901); (g.cull_face)(0x0405); (g.depth_func)(0x0201); (g.blend_func)(0x0302, 0x0303);
+        }
+        Ok(gl)
+    }
+
+    unsafe fn program(&self, (v, fs): (String, String)) -> Result<Prog, String> {
+        let g = &self.f;
+        let sh = |ty: u32, src: &str| -> Result<u32, String> {
+            let id = (g.create_shader)(ty); let c = CString::new(src).unwrap();
+            (g.shader_source)(id, 1, &c.as_ptr(), std::ptr::null()); (g.compile_shader)(id);
+            let mut ok = 0; (g.get_shaderiv)(id, 0x8B81, &mut ok);
+            if ok == 0 { let mut b = vec![0 as c_char; 1024]; (g.shader_log)(id, 1024, std::ptr::null_mut(), b.as_mut_ptr()); return Err(format!("shader: {}", std::ffi::CStr::from_ptr(b.as_ptr()).to_string_lossy())) }
+            Ok(id)
+        };
+        let id = (g.create_program)();
+        for (ty, s) in [(0x8B31, &v), (0x8B30, &fs)] { (g.attach_shader)(id, sh(ty, s)?) }
+        for (i, n) in ["p", "uv", "c", "t"].iter().enumerate() { let c = CString::new(*n).unwrap(); (g.bind_attrib)(id, i as u32, c.as_ptr()) }
+        (g.link_program)(id);
+        let mut ok = 0; (g.get_programiv)(id, 0x8B82, &mut ok);
+        if ok == 0 { let mut b = vec![0 as c_char; 1024]; (g.program_log)(id, 1024, std::ptr::null_mut(), b.as_mut_ptr()); return Err(format!("link: {}", std::ffi::CStr::from_ptr(b.as_ptr()).to_string_lossy())) }
+        let u = |n: &str| { let c = CString::new(n).unwrap(); (g.uniform_loc)(id, c.as_ptr()) };
+        Ok(Prog { id, m: u("m"), vp: u("vp"), tx: u("tx"), cut: u("cut"), mip: u("mip"), fog: u("fog") })
+    }
+
+    /// Lê o quadro atual (só p/ testes/capturas): ARGB de cima p/ baixo, como `Soft::framebuffer`.
+    pub fn read(&self) -> (u32, u32, Vec<u32>) {
+        let (w, h) = (self.w as usize, self.h as usize);
+        let mut raw = vec![0u8; w * h * 4];
+        unsafe { (self.f.read_pixels)(0, 0, w as i32, h as i32, 0x1908, 0x1401, raw.as_mut_ptr() as *mut c_void) }
+        let mut out = vec![0u32; w * h];
+        for y in 0..h { for x in 0..w { let p = &raw[((h - 1 - y) * w + x) * 4..]; out[y * w + x] = 0xFF00_0000 | (p[0] as u32) << 16 | (p[1] as u32) << 8 | p[2] as u32 } }
+        (self.w, self.h, out)
+    }
+}
+
+impl Backend for Gl {
+    fn name(&self) -> &'static str { "gl" }
+    fn info(&self) -> String { self.info.clone() }
+    fn native_present(&self) -> bool { true }
+    fn resident(&self, id: u64) -> bool { id != 0 && self.cache.contains_key(&id) }
+    fn forget(&mut self, ids: &[u64]) { for id in ids { if let Some((v, i, ..)) = self.cache.remove(id) { unsafe { (self.f.del_buffers)(1, &v); (self.f.del_buffers)(1, &i) } } } }
+    fn resize(&mut self, w: u32, h: u32) { self.w = w.max(1); self.h = h.max(1) }
+    fn render(&mut self, l: &DrawList) -> usize {
+        self.frame += 1;
+        let (g, mut tris, st, perf) = (&self.f, 0, rc_core::settings::get(), rc_core::settings::perf());
+        let mipv = (st.mips && perf < 3) as u8 as f32;   // governador: nível 3 tira o mipmap, 4 tira o MSAA
+        unsafe {
+            (g.viewport)(0, 0, self.w as i32, self.h as i32);
+            if st.aa > 0 && perf < 4 { (g.enable)(0x809D) } else { (g.disable)(0x809D) }   // MSAA liga/desliga na hora (mais amostras só após reiniciar)
+            (g.depth_mask)(1); (g.clear)(0x4100);   // COLOR | DEPTH
+            (g.bind_buffer)(0x8892, self.vbo); (g.bind_buffer)(0x8893, self.ibo); (g.bind_texture)(0x0DE1, self.tex);
+            for a in 0..4 { (g.enable_attrib)(a) }
+            let mut cur = None;
+            let mut last: Option<Pipeline> = None;
+            for b in &l.batches {
+                let hit = b.id != 0 && self.cache.contains_key(&b.id);
+                if !hit && (b.vertices.is_empty() || b.indices.len() < 3) { continue }
+                let (n, short) = match self.cache.get(&b.id).filter(|_| hit) { Some(e) => (e.3 as usize, e.4), None => (b.indices.len() / 3 * 3, b.vertices.len() <= 65535) };
+                if !short && !self.u32_idx { continue }
+                if last != Some(b.pipeline) {   // estado e uniforms só mudam quando o pipeline muda (centenas de chunks seguidos = zero troca)
+                    last = Some(b.pipeline);
+                    let ui = b.pipeline == Pipeline::Ui;
+                    let p = match b.pipeline { Pipeline::Ui => &self.ui, Pipeline::Cutout => &self.cutout, _ => &self.world };
+                    if cur != Some(p.id) {   // troca de programa só quando muda (mundo, recorte, UI)
+                        cur = Some(p.id);
+                        (g.use_program)(p.id); (g.uniform_1i)((g.uniform_loc)(p.id, b"tex\0".as_ptr() as *const c_char), 0);
+                        if ui { (g.uniform_2f)(p.vp, self.w as f32, self.h as f32) }
+                    }
+                    // estados por pipeline (iguais ao soft): Opaque/Cutout/Hand = z-test+z-write+cull · Translucent = z-test, sem z-write, blend · Ui = só blend
+                    let (blend, ztest) = (matches!(b.pipeline, Pipeline::Ui | Pipeline::Translucent), !ui);
+                    for (cap, on) in [(0x0BE2, blend), (0x0B71, ztest), (0x0B44, !blend)] { if on { (g.enable)(cap) } else { (g.disable)(cap) } }
+                    (g.depth_mask)((!blend) as u8);
+                    if !ui {
+                        let m = colmajor(if b.pipeline == Pipeline::Hand { &l.hand_proj } else { &l.view_proj });
+                        (g.uniform_m4)(p.m, 1, 0, m.as_ptr());
+                        (g.uniform_1f)(p.tx, (b.pipeline != Pipeline::Translucent) as u8 as f32);   // soft: translucente nunca usa textura
+                        (g.uniform_1f)(p.cut, (b.pipeline == Pipeline::Cutout) as u8 as f32); (g.uniform_1f)(p.mip, mipv);
+                        if b.pipeline == Pipeline::Hand { (g.uniform_2f)(p.fog, 0.0, 0.0) } else { (g.uniform_2f)(p.fog, l.fog[0], l.fog[1]) }   // mão e UI sem névoa
+                    } else { (g.uniform_1f)(p.tx, 0.0); (g.uniform_1f)(p.cut, 0.0) }
+                }
+                let (vlen, ty) = ((b.vertices.len() * 24) as isize, if short { 0x1403 } else { 0x1405 });
+                let up_idx = |s: &mut Vec<u16>, mode: u32| if short {   // índices u16 (GLES2 puro não garante u32)
+                    s.clear(); s.extend(b.indices[..n].iter().map(|&i| i as u16));
+                    (g.buffer_data)(0x8893, (n * 2) as isize, s.as_ptr() as *const c_void, mode)
+                } else { (g.buffer_data)(0x8893, (n * 4) as isize, b.indices.as_ptr() as *const c_void, mode) };
+                let cached = b.id != 0;
+                let (vb, ib) = if !cached { (self.vbo, self.ibo) }
+                    else if let Some(e) = self.cache.get_mut(&b.id) { e.2 = self.frame; (e.0, e.1) }
+                    else {   // malha estática: sobe 1 vez (STATIC_DRAW) e fica na GPU; o jogo então solta a cópia da CPU (`resident`)
+                        let (mut v, mut i) = (0u32, 0u32);
+                        (g.gen_buffers)(1, &mut v); (g.gen_buffers)(1, &mut i);
+                        (g.bind_buffer)(0x8892, v); (g.buffer_data)(0x8892, vlen, b.vertices.as_ptr() as *const c_void, 0x88E4);
+                        (g.bind_buffer)(0x8893, i); up_idx(&mut self.idx, 0x88E4);
+                        self.cache.insert(b.id, (v, i, self.frame, n as i32, short)); (v, i)
+                    };
+                (g.bind_buffer)(0x8892, vb); (g.bind_buffer)(0x8893, ib);
+                if !cached { (g.buffer_data)(0x8892, vlen, b.vertices.as_ptr() as *const c_void, 0x88E0) }
+                let (stride, o) = (VERTEX_LAYOUT.0 as i32, VERTEX_LAYOUT.1);
+                (g.attrib_ptr)(0, 3, 0x1406, 0, stride, o[0] as *const c_void);   // FLOAT
+                (g.attrib_ptr)(1, 2, 0x1403, 0, stride, o[1] as *const c_void);   // UNSIGNED_SHORT (1/16 texel)
+                (g.attrib_ptr)(2, 4, 0x1401, 1, stride, o[2] as *const c_void);   // UNSIGNED_BYTE normalizado
+                (g.attrib_ptr)(3, 1, 0x1403, 0, stride, o[3] as *const c_void);
+                if !cached { up_idx(&mut self.idx, 0x88E0) }
+                (g.draw_elements)(4, n as i32, ty, std::ptr::null());
+                tris += n / 3;
+            }
+        }
+        tris
+    }
+}

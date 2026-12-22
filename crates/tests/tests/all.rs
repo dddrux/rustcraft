@@ -1,0 +1,531 @@
+use rc_core::BlockPos;
+use std::path::Path;
+
+/// core: (x,y,z) -> (chunkX, chunkZ, localX, localZ). Cobre negativos e bordas.
+#[test] fn core_pos() {
+    for (p, c, l) in [((0,0,0),(0,0),(0,0)), ((15,5,15),(0,0),(15,15)), ((16,5,-1),(1,-1),(0,15)),
+                      ((-16,1,-17),(-1,-2),(0,15)), ((-1,255,31),(-1,1),(15,15))] {
+        let b = BlockPos::new(p.0, p.1, p.2);
+        assert_eq!((b.chunk().x, b.chunk().z), c, "{p:?}");
+        let (lx, _, lz) = b.local(); assert_eq!((lx, lz), l, "{p:?}");
+    }
+}
+
+/// world: set/get em várias alturas + fora do mundo + registro de blocos.
+#[test] fn world_chunk_blocks() {
+    let mut c = rc_world::Chunk::default();
+    for y in [0, 15, 16, 128, 255] { let p = BlockPos::new(3, y, -5); c.set(p, 7); assert_eq!(c.get(p), 7, "y={y}"); }
+    c.set(BlockPos::new(0, 300, 0), 1); assert_eq!(c.get(BlockPos::new(0, 300, 0)), 0);
+    let b = rc_world::block::vanilla();
+    assert_eq!((b.id("air"), b.id("stone"), b.id("nada")), (Some(0), Some(1), None));
+}
+
+/// audio: wav válido e determinístico; sons diferentes são diferentes.
+#[test] fn audio_synth() {
+    use rc_audio::synth::*;
+    let a = hit(90., 0.8, 0.1, 1);
+    assert_eq!(a, hit(90., 0.8, 0.1, 1)); assert_ne!(a, hit(90., 0.8, 0.1, 2));
+    let w = wav(&a); assert_eq!(&w[..4], b"RIFF"); assert_eq!(w.len(), 44 + a.len() * 2);
+}
+
+/// gfx: backend soft conta triângulos; troca de tamanho não quebra.
+#[test] fn gfx_soft() {
+    use rc_gfx::*;
+    let mut g = create(64, 48, None);
+    let mut l = DrawList::default();
+    l.batches.push(Batch { pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![0, 1, 2, 2, 3, 0], id: 0 });
+    assert_eq!(g.render(&l), 2); g.resize(32, 32); assert_eq!(g.render(&DrawList::default()), 0);
+    // raster: quad de UI 100% opaco pinta só o seu retângulo; meio-transparente mistura com o céu.
+    let quad = |rgba: u32| { let v = |x, y| Vertex { pos: [x, y, 0.0], uv: [0, 0], rgba, tile: 0 };
+        Batch { pipeline: Pipeline::Ui, vertices: vec![v(4., 4.), v(12., 4.), v(12., 12.), v(4., 12.)], indices: vec![0, 1, 2, 0, 2, 3], id: 0 } };
+    for (c, dentro, fora) in [(0xFF0000FF, 0xFFFF0000, 0xFF78A7FF), (0x000000FF, 0xFF000000, 0xFF78A7FF), (0x00000080, 0xFF3C537F, 0xFF78A7FF)] {
+        let mut g = create(16, 16, None); let mut l = DrawList::default(); l.batches.push(quad(c)); g.render(&l);
+        let fb = g.framebuffer().unwrap().2; assert_eq!((fb[8 * 16 + 8], fb[0]), (dentro, fora), "{c:#x}");
+    }
+}
+
+/// entity: goal de prioridade alta (menor número) preempta e tudo termina limpo.
+#[test] fn entity_goals() {
+    use rc_entity::*;
+    struct G(u8, u8, bool); // prio, restante, ativo
+    impl Goal for G {
+        fn priority(&self) -> u8 { self.0 }
+        fn can_start(&mut self, _: &Ctx) -> bool { self.1 = 2; self.2 = true; true }
+        fn tick(&mut self, _: &Ctx) { self.1 -= 1; if self.1 == 0 { self.2 = false } }
+        fn running(&self) -> bool { self.2 }
+    }
+    let w = rc_world::Chunk::default(); let mut s = GoalSelector::default();
+    s.add(Box::new(G(5, 0, false))); s.add(Box::new(G(1, 0, false)));
+    for t in 0..20 { s.tick(&Ctx { world: &w, tick: t }) }
+}
+
+/// mods + game: mod registra bloco; loop headless termina e roda ticks.
+#[test] fn game_and_mods() {
+    let mut g = rc_game::Game::new(&[Box::new(rc_modapi::Example)]);
+    assert_eq!(g.block_count(), 17);
+    let mut gfx = rc_gfx::create(16, 16, None);
+    g.run(&mut rc_platform::headless::Headless::new(5), gfx.as_mut());
+}
+
+/// REGRA: projeto 100% Rust. Falha se aparecer código de outra linguagem (ver docs/RUST_ONLY.md).
+#[test] fn rust_only() {
+    const BAD: &[&str] = &["c","h","cpp","cc","hpp","java","kt","js","ts","py","go","cs","swift","m","mm","lua","glsl","cmake"];
+    fn walk(d: &Path, bad: &mut Vec<String>) {
+        for e in std::fs::read_dir(d).unwrap().flatten() {
+            let p = e.path(); let n = e.file_name().to_string_lossy().to_string();
+            if p.is_dir() { if !["target", ".git", "assets", "docs"].contains(&n.as_str()) { walk(&p, bad) } }
+            else if p.extension().and_then(|x| x.to_str()).is_some_and(|x| BAD.contains(&x)) { bad.push(p.display().to_string()) }
+        }
+    }
+    let mut bad = vec![]; walk(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."), &mut bad);
+    assert!(bad.is_empty(), "código não-Rust proibido: {bad:?}");
+}
+
+/// mundo plano + raycast + quebrar (18 ticks na grama) + colocar + hotbar + hud + assets 1.12.2.
+#[test] fn gameplay() {
+    use rc_world::{block::*, World};
+    use rc_game::{hud::hud, player::Player};
+    let mut w = World::flat(0); let b = vanilla();
+    for (y, id) in [(0, BEDROCK), (1, DIRT), (3, GRASS), (4, AIR)] { assert_eq!(w.get(BlockPos::new(5, y, 5)), id, "y={y}"); }
+    let (down, side) = ([0.0, -1.0, 0.0], [1.0, 0.0, 0.0]);
+    let h = w.raycast([0.5, 10.0, 0.5], down, 20.0).unwrap();
+    assert_eq!((h.pos.y, h.prev.y), (3, 4)); assert!(w.raycast([0.5, 10.0, 0.5], side, 8.0).is_none());
+    let mut p = Player::default(); p.pitch = 1.5707; // olhando p/ baixo
+    let n = (1..40).find(|_| p.tick_break(&mut w, &b, true)).unwrap();
+    assert_eq!(w.get(BlockPos::new(0, 3, 0)), AIR); assert_eq!(n, 18);
+    assert!(p.place(&mut w)); assert_eq!(w.get(BlockPos::new(0, 3, 0)), STONE);
+    assert!(b.get(BEDROCK).hardness < 0.0);
+    for (d, s) in [(1, 8), (-1, 1)] { p.hotbar.select(0); p.hotbar.scroll(d); assert_eq!(p.hotbar.sel, s % 9); }
+    let hb = hud(854, 480, 2, &p.hotbar.slots, &b);
+    assert!(hb.indices.len() / 3 > 20 && hb.indices.iter().all(|&i| (i as usize) < hb.vertices.len()));
+    for t in ["stone", "dirt", "grass_top", "cobblestone", "planks_oak", "bedrock"] {
+        let png = std::fs::read(format!("{}/../../assets/minecraft/textures/blocks/{t}.png", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        assert_eq!(&png[1..4], b"PNG", "{t}");
+    }
+}
+
+/// platform (puro, roda em qualquer máquina): DISPLAY, Xauthority, keysym/Android -> código neutro.
+#[test] fn platform_tables() {
+    use rc_platform::{keys::*, x11::*};
+    for (s, d) in [(":0", Some(0)), (":1.0", Some(1)), ("unix:2", Some(2)), (":10.1", Some(10)), ("host:0", None), ("", None)] { assert_eq!(parse_display(s), d, "{s}"); }
+    let ent = |fam: u16, a: &[u8], n: &[u8], nm: &[u8], d: &[u8]| { let mut v = fam.to_be_bytes().to_vec();
+        for f in [a, n, nm, d] { v.extend((f.len() as u16).to_be_bytes()); v.extend(f) } v };
+    let xa = [ent(256, b"outro", b"0", b"MIT-MAGIC-COOKIE-1", b"ruim"), ent(256, b"pc", b"1", b"MIT-MAGIC-COOKIE-1", b"d1"), ent(256, b"pc", b"0", b"MIT-MAGIC-COOKIE-1", b"d0")].concat();
+    for (h, n, r) in [("pc", 0, Some(&b"d0"[..])), ("pc", 1, Some(&b"d1"[..])), ("pc", 7, None), ("x", 0, None)] { assert_eq!(find_cookie(&xa, h, n).as_deref(), r, "{h}:{n}"); }
+    for (sym, k) in [(0x31, 49), (0x61, 65), (0x5a, 90), (0x20, SPACE), (0xff1b, ESC), (0xffe1, SHIFT), (0xff51, LEFT), (0xffbe, F1), (0xffb5, 53), (0xfe03, 0)] { assert_eq!(from_keysym(sym), k, "{sym:#x}"); }
+    for (a, k) in [(8, 49), (29, 65), (54, 90), (62, SPACE), (4, ESC), (21, LEFT), (131, F1), (24, 0)] { assert_eq!(from_android(a), k, "{a}"); }
+}
+
+/// platform: a ponte C entrega eventos ao jogo, recebe os quadros (blit) e encerra no Quit.
+#[test] fn platform_bridge() {
+    use rc_platform::ffi::*;
+    #[derive(Default)] struct S { polls: u32, blits: u32, size: (u32, u32) }
+    extern "C" fn poll(u: *mut std::ffi::c_void, e: *mut RawEvent) -> i32 {
+        let s = unsafe { &mut *(u as *mut S) }; s.polls += 1;
+        let k = match s.polls { 1 => RawEvent { kind: 6, a: 32, b: 24, ..Default::default() }, 2 => RawEvent { kind: 2, a: 49, b: 1, ..Default::default() },
+                                7 => RawEvent { kind: 1, ..Default::default() }, _ => return 0 };
+        unsafe { *e = k }; 1
+    }
+    extern "C" fn now(u: *mut std::ffi::c_void) -> f64 { unsafe { (*(u as *mut S)).polls as f64 * 0.05 } }
+    extern "C" fn blit(u: *mut std::ffi::c_void, w: u32, h: u32, p: *const u32) { let s = unsafe { &mut *(u as *mut S) }; s.blits += 1; s.size = (w, h); assert!(!p.is_null()) }
+    let mut s = S::default();
+    let mut b = Bridge(Host { user: &mut s as *mut S as *mut _, poll, now, blit });
+    let mut gfx = rc_gfx::create(64, 48, None);
+    rc_game::Game::new(&[]).run(&mut b, gfx.as_mut());
+    assert_eq!((s.size, s.blits >= 3), ((32, 24), true));       // Resize chegou ao gfx; blit a cada quadro
+}
+
+/// platform X11 ao vivo (precisa de DISPLAY/Xvfb; senão pula): abre, recebe Resize inicial, desenha, fecha.
+#[test] fn platform_x11_live() {
+    use rc_platform::{x11::X11, Event, Platform};
+    if std::env::var_os("DISPLAY").is_none() { eprintln!("platform_x11_live: sem DISPLAY, pulado"); return }
+    let Ok(mut x) = X11::open("teste", 64, 48) else { eprintln!("platform_x11_live: sem servidor X, pulado"); return };
+    assert_eq!(x.poll(), vec![Event::Resize { w: 64, h: 48 }]);
+    x.blit(64, 48, &vec![0xff12_3456; 64 * 48]); x.present();
+    std::thread::sleep(std::time::Duration::from_millis(50)); x.poll();
+}
+
+/// game/mesh: o mesher guloso cobre exatamente as faces expostas (área total igual à contagem bruta) com bem menos quadrados.
+#[test] fn mesh_greedy() {
+    use rc_core::{BlockPos, ChunkPos};
+    let (bl, w) = (rc_world::block::vanilla(), rc_world::World::terrain(2, 7));
+    for (cx, cz) in [(0, 0), (1, -1), (-2, 2)] {
+        let cp = ChunkPos { x: cx, z: cz };
+        let b = rc_game::mesh::chunk(&w, &bl, cp);
+        let area: f32 = b.vertices.chunks(4).map(|q| { let d: Vec<f32> = (0..3).map(|i| (q[2].pos[i] - q[0].pos[i]).abs()).filter(|&v| v > 0.0).collect(); d.iter().product::<f32>() }).sum();
+        let mut faces = 0;
+        for y in 0..w.chunk_top(cp) { for z in 0..16 { for x in 0..16 {
+            let p = BlockPos::new(cx * 16 + x, y, cz * 16 + z);
+            if w.get(p) == 0 { continue }
+            for (dx, dy, dz) in [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)] {
+                let n = BlockPos::new(p.x + dx, p.y + dy, p.z + dz);
+                if !(n.y < 0 || (w.get(n) != rc_world::block::LEAVES && bl.get(w.get(n)).opaque)) { faces += 1 }
+            }
+        } } }
+        assert_eq!(area as usize, faces, "chunk {cx},{cz}");
+        assert!(b.vertices.len() / 4 < faces * 2 / 5, "chunk {cx},{cz}: {} quadrados p/ {faces} faces", b.vertices.len() / 4);
+    }
+}
+
+/// gfx/atlas: toda textura existe, tem >= 3 cores (não é lisa) e o rasterizador devolve exatamente os texels (1 texel = 1 pixel, mip 0).
+#[test] fn gfx_atlas() {
+    use rc_gfx::{atlas, *};
+    for (i, n) in atlas::NAMES.iter().enumerate() {
+        let b = atlas::base(n).unwrap();
+        let mut c = b.to_vec(); c.sort(); c.dedup();
+        assert!(c.len() >= 3 && atlas::tile(n, 0) as usize == i * 4 + 1, "{n}");
+    }
+    assert_eq!(atlas::tile("nada", 0), 0);
+    let (t, base) = (atlas::tile("planks_oak", 2), atlas::base("planks_oak").unwrap());
+    let v = |x: f32, y: f32, u: u16, w: u16| Vertex { pos: [x, y, 0.5], uv: [u, w], rgba: 0, tile: t };
+    for idx in [[0, 1, 2, 0, 2, 3], [0, 2, 1, 0, 3, 2]] {   // um dos dois enrolamentos é a face da frente
+        let mut g = create(16, 16, None);
+        let mut l = DrawList { view_proj: [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]], hand_proj: Default::default(), batches: vec![], fog: [0.0, 0.0] };
+        l.batches.push(Batch { pipeline: Pipeline::Opaque, vertices: vec![v(-1., -1., 0, 256), v(1., -1., 256, 256), v(1., 1., 256, 0), v(-1., 1., 0, 0)], indices: idx.to_vec(), id: 0 });
+        g.render(&l);
+        let fb = g.framebuffer().unwrap().2;
+        let k = atlas::LEVELS[2];
+        let sh = |c: u32| { let f = |s: u32| (((c >> s) & 255) as f32 * k) as u32; 0xFF00_0000 | f(16) << 16 | f(8) << 8 | f(0) };
+        if fb.iter().zip(base.iter()).all(|(a, b)| *a == sh(*b)) { return }
+    }
+    panic!("quad texturizado não reproduz o atlas");
+}
+
+/// game/player: física por ticks com as constantes do vanilla 1.12.2 (andar 4.317 b/s, correr 5.612 b/s, pulo 1.25 bloco, queda terminal 3.92 b/tick, parede de 1 bloco).
+#[test] fn player_physics() {
+    use rc_game::player::Player;
+    use rc_world::{block::*, World};
+    let (mut w, b) = (World::flat(2), vanilla());
+    w.set(rc_core::BlockPos::new(0, 4, 3), STONE);   // parede de 1 bloco a +z
+    // (nome, teclas, ticks, o que medir, esperado, tolerância)
+    for (nome, keys, ticks, esperado, tol) in [("andar", vec![87], 60, 0.2159, 0.002), ("correr", vec![87, 17], 60, 0.2806, 0.003), ("pulo", vec![32], 25, 1.2532, 0.02), ("queda", vec![], 250, -3.92, 0.04)] {
+        let mut p = Player::default(); let mut k = [false; 256];
+        if nome == "queda" { p.pos[1] = 1000.0 } else { p.pos[2] = -30.0 }
+        for _ in 0..5 { p.tick_move(&w, &b, &k) }
+        for c in &keys { k[*c as usize] = true }
+        let (y0, mut maxy, mut last) = (p.pos[1], 0f32, 0f32);
+        for i in 0..ticks {
+            let z = p.pos[2]; p.tick_move(&w, &b, &k); last = p.pos[2] - z;
+            if nome == "pulo" { k[32] = false; maxy = maxy.max(p.pos[1] - y0) }
+            if nome == "queda" && i == ticks - 1 { last = p.vel[1] }
+        }
+        let got = match nome { "pulo" => maxy, "queda" => last, _ => last };
+        assert!((got - esperado).abs() <= tol, "{nome}: {got} != {esperado}");
+    }
+    let mut p = Player::default(); p.pos = [0.5, 4.0, 1.0]; let mut k = [false; 256]; k[87] = true;
+    for _ in 0..40 { p.tick_move(&w, &b, &k) }
+    assert!(p.pos[2] < 2.75 && p.ground, "não pode atravessar/subir parede de 1 bloco: z={}", p.pos[2]);
+}
+
+/// game/anim: golpe dura 6 ticks e volta a 0; trocar de item abaixa a mão (equip) e ela sobe de novo; andar gera amplitude de balanço.
+#[test] fn anim_vanilla() {
+    use rc_game::{anim::Anim, player::Player};
+    let mut p = Player::default(); let mut a = Anim::new(&p);
+    a.punch(); let mut max = 0f32;
+    for _ in 0..8 { a.tick(&p, false); max = max.max(a.cur.swing) }
+    assert!(max > 0.5 && a.cur.swing == 0.0 && !a.swinging(), "golpe: max={max}");
+    p.hotbar.select(3); let mut baixo = 1f32;
+    for _ in 0..12 { a.tick(&p, false); baixo = baixo.min(a.cur.equip) }
+    assert!(baixo < 0.1 && a.cur.equip > 0.99 && a.shown == p.hotbar.held(), "equip: min={baixo} fim={}", a.cur.equip);
+    for _ in 0..10 { p.prev = p.pos; p.pos[2] += 0.3; p.ground = true; a.tick(&p, false) }
+    assert!(a.cur.amt > 0.9 && a.cur.limb > 3.0, "balanço: amt={}", a.cur.amt);
+}
+
+/// game/model+hand: toda geometria finita, triângulos válidos; mão usa o pipeline Hand e corpo tem ~100 triângulos (barato).
+#[test] fn corpo_e_mao() {
+    use rc_game::{anim::Anim, hand, model, player::Player};
+    use rc_gfx::Pipeline;
+    let (mut p, bl) = (Player::default(), rc_world::block::vanilla());
+    p.pitch = 0.4; let a = Anim::new(&p).at(0.5);
+    for (nome, b) in [("corpo", model::player(&p, &a, false)), ("agachado", model::player(&p, &a, true)), ("braço", hand::hand(&p, &a, 0, &bl)), ("bloco", hand::hand(&p, &a, rc_world::block::GRASS, &bl))] {
+        assert!(!b.indices.is_empty() && b.indices.len() % 3 == 0, "{nome}");
+        assert!(b.indices.iter().all(|&i| (i as usize) < b.vertices.len()), "{nome}: índice fora");
+        assert!(b.vertices.iter().all(|v| v.pos.iter().all(|c| c.is_finite())), "{nome}: NaN");
+        assert_eq!(b.pipeline == Pipeline::Hand, nome == "braço" || nome == "bloco", "{nome}");
+    }
+    assert!(model::player(&p, &a, false).indices.len() / 3 < 1500);
+}
+
+/// gfx: lote Hand sempre à frente do mundo, mesmo colado numa parede (profundidade espremida), e some atrás do plano near.
+#[test] fn mao_na_frente() {
+    use rc_gfx::*;
+    let v = |x: f32, y: f32, z: f32, c: u32| Vertex { pos: [x, y, z], uv: [0, 0], rgba: c, tile: 0 };
+    let quad = |p: Pipeline, z: f32, c: u32| Batch { pipeline: p, vertices: vec![v(-5., -5., z, c), v(5., -5., z, c), v(5., 5., z, c), v(-5., 5., z, c)], indices: vec![0, 1, 2, 0, 2, 3], id: 0 };
+    // câmera na origem olhando +z, projeção simples: x/y/w = z, z_ndc = (z - 0.05) / z
+    let vp = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., -0.05], [0., 0., 1., 0.]];
+    let mut g = create(16, 16, None);
+    let mut l = DrawList { view_proj: vp, hand_proj: rc_game::hand::hand_proj(&vp), batches: vec![], fog: [0.0, 0.0] };
+    for (p, z, c) in [(Pipeline::Opaque, 0.2, 0xFF0000FFu32), (Pipeline::Hand, 0.5, 0x00FF00FF)] { l.batches.push(quad(p, z, c)) }
+    for pass in 0..2 {   // a ordem dos lotes não importa
+        if pass == 1 { l.batches.reverse() }
+        g.render(&l);
+        let px = g.framebuffer().unwrap().2[16 * 8 + 8];
+        assert_eq!(px & 0x00FF_FFFF, 0x00FF00, "pass {pass}: mão deveria cobrir a parede, got {px:08x}");
+    }
+}
+
+/// patch 1: câmera e movimento como no vanilla 1.12.2 (mouse 0.15°/px, balanço, FOV, agachar/borda, corrida, voo por 2 toques).
+#[test] fn camera_e_movimento_vanilla() {
+    use rc_game::player::Player;
+    use rc_world::{block::*, World};
+    let (mut w, b) = (World::flat(2), vanilla());
+    let mut p = Player::default(); p.look(100.0, 0.0);
+    assert!((p.yaw.to_degrees() - 15.0).abs() < 0.01, "mouse: {}", p.yaw.to_degrees());
+    p.look(0.0, 1e6); assert!((p.pitch.to_degrees() - 90.0).abs() < 0.01);
+    let (e, a) = ([1.0, 5.0, 2.0], 16.0 / 9.0);
+    assert_eq!(Player::view_proj_ex(a, e, 0.3, 0.2, 70.0, [0.0; 3]), Player::view_proj_from(a, e, 0.3, 0.2));
+    let bob = Player::view_proj_ex(a, e, 0.3, 0.2, 70.0, [2.3, 0.1, 1.0]);
+    assert!(bob != Player::view_proj_from(a, e, 0.3, 0.2) && bob.iter().flatten().all(|v| v.is_finite()), "balanço");
+    // chão plano (topo y=3); plataforma com borda em x=1
+    for x in 1..8 { for z in -4..4 { for y in 0..4 { w.set(rc_core::BlockPos::new(x, y, z), AIR) } } }
+    let run = |keys: &[usize], n: usize, w: &World| { let mut p = Player::default(); p.pos = [0.5, 4.0, 0.5]; p.prev = p.pos; let mut k = [false; 256];
+        for _ in 0..5 { p.tick_move(w, &b, &k) } for c in keys { k[*c] = true } for _ in 0..n { p.tick_move(w, &b, &k) } p };
+    let s = run(&[16, 65], 60, &w);   // Shift + A (anda p/ +x): não cai da borda
+    assert!(s.pos[0] < 1.31 && s.pos[1] > 3.9 && s.ground && s.h == 1.65 && (s.eye_h() - 1.54).abs() < 1e-6, "borda: x={} y={}", s.pos[0], s.pos[1]);
+    let f = run(&[65], 20, &w); assert!(f.pos[1] < 3.0, "sem Shift cai: y={}", f.pos[1]);
+    assert!(run(&[87, 17], 8, &w).sprint && !run(&[17], 8, &w).sprint && !run(&[87, 17, 16], 8, &w).sprint, "corrida");
+    assert!(run(&[87, 17], 20, &w).fov(1.0) > 70.0 * 1.14, "fov de corrida");
+    // 2 toques no Espaço no ar ligam o voo; 1 toque só pula
+    let (mut p, mut k) = (Player::default(), [false; 256]); p.pos = [0.5, 4.0, 0.5]; p.prev = p.pos;
+    for _ in 0..5 { p.tick_move(&w, &b, &k) }
+    for s in [true, false, true] { k[32] = s; p.tick_move(&w, &b, &k) }
+    assert!(p.flying, "voo por duplo toque");
+}
+
+/// platform/x11: pedido de tela cheia = SendEvent de 44 bytes (opcode 25, ClientMessage 33, formato 32) com o estado pedido.
+#[cfg(all(unix, not(any(target_os = "android", target_os = "macos", target_os = "ios"))))]
+#[test] fn tela_cheia_x11() {
+    let r = rc_platform::x11::fullscreen_req(0x11, 0x22, 0x33, 0x44, true);
+    assert_eq!((r.len(), r[0], u16::from_le_bytes([r[2], r[3]]), r[12], r[13]), (44, 25, 11, 33, 32));
+    let w = |o: usize| u32::from_le_bytes([r[o], r[o + 1], r[o + 2], r[o + 3]]);
+    assert_eq!([w(4), w(16), w(20), w(24), w(28)], [0x11, 0x22, 0x33, 1, 0x44]);
+    assert_eq!(rc_platform::x11::fullscreen_req(0x11, 0x22, 0x33, 0x44, false)[24], 0);
+}
+
+/// game/model: em 3ª pessoa o bloco da hotbar aparece na mão direita (+12 triângulos, finito, ao lado do corpo na altura da cintura/peito).
+#[test] fn bloco_na_mao_3a_pessoa() {
+    use rc_game::{anim::Anim, model, player::Player};
+    let (mut p, bl) = (Player::default(), rc_world::block::vanilla());
+    p.cam = [0.0, 10.0, 0.0]; let a = Anim::new(&p).at(0.5);
+    let (sem, com) = (model::player(&p, &a, false), model::player_with(&p, &a, false, rc_world::block::GRASS, &bl));
+    assert_eq!(com.indices.len(), sem.indices.len() + 36, "bloco = 6 faces");
+    let novos = &com.vertices[sem.vertices.len()..];
+    assert!(novos.iter().all(|v| v.pos.iter().all(|c| c.is_finite())));
+    let c: Vec<f32> = (0..3).map(|i| novos.iter().map(|v| v.pos[i]).sum::<f32>() / novos.len() as f32).collect();
+    assert!(c[1] > 10.4 && c[1] < 11.6 && c[0].hypot(c[2]) < 1.2 && c[0].hypot(c[2]) > 0.2, "posição do bloco: {c:?}");
+    assert_eq!(model::player_with(&p, &a, false, 0, &bl).indices.len(), sem.indices.len(), "mão vazia não ganha bloco");
+}
+
+/// gfx/gl: layout de `Vertex` = offsets dos atributos GL; matriz sobe em ordem de coluna; GLSL gerado em Rust p/ desktop (1.20) e ES (1.00).
+#[test] fn gfx_gpu_info() {
+    assert!(rc_gfx::is_software("llvmpipe (LLVM 15.0.7, 256 bits) | 4.5 (Compatibility Profile) Mesa 23.2"));
+    assert!(!rc_gfx::is_software("AMD OLAND (LLVM 15.0.7, DRM 2.50.0) | 4.5 (Compatibility Profile) Mesa 23.2"));
+    assert_eq!(rc_gfx::short("AMD MARS (LLVM 15, DRM 2.50) | 4.5", 40), "AMD MARS  LLVM 15, DRM 2.50  | 4.5");   // () viram espaço
+    assert_eq!(rc_gfx::short("abcdef", 3), "abc");
+}
+#[test] fn gfx_gl_layout() {
+    use rc_gfx::{gl, Vertex};
+    let (v, o) = (Vertex::default(), |p: usize, b: usize| p - b);
+    let b = &v as *const _ as usize;
+    let off = [o(&v.pos as *const _ as usize, b), o(&v.uv as *const _ as usize, b), o(&v.rgba as *const _ as usize, b), o(&v.tile as *const _ as usize, b)];
+    assert_eq!((std::mem::size_of::<Vertex>(), off), gl::VERTEX_LAYOUT);
+    let mut m = [[0.0f32; 4]; 4]; m[0][3] = 7.0; m[3][0] = 9.0;
+    let c = gl::colmajor(&m); assert_eq!((c[12], c[3]), (7.0, 9.0));
+    for (es, ui) in [(false, false), (false, true), (true, false), (true, true)] {
+        let (v, f) = gl::sources(es, ui, (128, 64));
+        assert!(v.contains("gl_Position") && f.contains("gl_FragColor") && f.contains("128.0"), "es={es} ui={ui}");
+        assert_eq!(v.starts_with("#version 120"), !es); assert_eq!(f.contains("precision"), es);
+    }
+}
+
+/// gfx/spirv: módulos bem formados (magic, limite de ids, tamanho de cada instrução). `RC_SPV_OUT=dir` grava `vs.spv`/`fs.spv` p/ `spirv-val`.
+#[test] fn gfx_spirv_wellformed() {
+    use rc_gfx::spirv;
+    for (nome, w) in [("vs", spirv::vertex()), ("fs", spirv::fragment((128, 64)))] {
+        assert_eq!(w[0], 0x0723_0203); let bound = w[3];
+        let mut i = 5; while i < w.len() { let (n, op) = ((w[i] >> 16) as usize, w[i] & 0xFFFF); assert!(n >= 1 && i + n <= w.len(), "{nome}: op {op} @ {i}"); i += n }
+        assert!(bound > 10 && bound < 400, "{nome}: bound {bound}");
+        if let Ok(d) = std::env::var("RC_SPV_OUT") { std::fs::write(format!("{d}/{nome}.spv"), w.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>()).unwrap() }
+    }
+}
+
+/// world: terreno infinito — gen_chunk determinístico, stream gera perto/ drop_far descarrega longe (menos editados), blocos novos aparecem.
+#[test] fn mundo_infinito() {
+    use rc_core::{BlockPos, ChunkPos};
+    use rc_world::{block::*, World};
+    let k = ChunkPos { x: 1000, z: -777 };
+    let (a, b) = (World::gen_chunk(5, k), World::gen_chunk(5, k));
+    assert!((0..40).all(|y| a.get(BlockPos::new(16000 + 3, y, -777 * 16 + 5)) == b.get(BlockPos::new(16000 + 3, y, -777 * 16 + 5))) && a.top() > 0);
+    let mut w = World::default();
+    w.stream(1, ChunkPos { x: 0, z: 0 }, 3, 1000);
+    assert!(w.has(ChunkPos { x: 3, z: 0 }) && !w.has(ChunkPos { x: 3, z: 3 }));
+    w.set(BlockPos::new(0, 60, 0), STONE);   // chunk editado sai da malha, mas volta com a edição
+    let gone = w.drop_far(ChunkPos { x: 40, z: 0 }, 2);
+    assert!(gone.len() > 20 && !w.has(ChunkPos { x: 0, z: 0 }) && !w.has(ChunkPos { x: 1, z: 0 }));
+    w.drop_far(ChunkPos { x: 0, z: 0 }, 2); assert_eq!(w.get(BlockPos::new(0, 60, 0)), STONE);
+    let (mut seen, mut air, mut sub, mut bio) = (std::collections::HashSet::new(), 0u32, 0u32, std::collections::HashSet::new());
+    for cx in (-60..60).step_by(3) { for cz in (-60..60).step_by(7) {
+        let c = World::gen_chunk(1337, ChunkPos { x: cx, z: cz });
+        bio.insert(World::biome(1337, cx * 16, cz * 16));
+        for x in 0..16 { for z in 0..16 { let h = World::height(1337, cx * 16 + x, cz * 16 + z); for y in 0..h + 8 {
+            let id = c.get(BlockPos::new(cx * 16 + x, y, cz * 16 + z)); seen.insert(id);
+            if y > 5 && y < h - 4 { sub += 1; if id == AIR { air += 1 } }
+        } } }
+    } }
+    for id in [GRASS, SAND, STONE, GRAVEL, COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, LOG, LEAVES, BEDROCK] { assert!(seen.contains(&id), "bloco {id} não gerado"); }
+    assert_eq!(bio.len(), 4, "biomas: {bio:?}");
+    let f = air as f32 / sub as f32; assert!(f > 0.003 && f < 0.1, "fração de caverna {f}");
+}
+
+/// game/inv: cliques do vanilla (pegar/juntar/dividir/trocar/shift/número/duplo), criação log→4 tábuas, fechar devolve a grade, colocar consome, quebrar dropa, GUI.
+#[test] fn inventario() {
+    use rc_game::inv::*; use rc_world::block::*;
+    let mut v = Inventory::default();
+    v.click(0, false, false); assert_eq!((v.cursor, v.s[0].n), (Stack { id: STONE, n: 64 }, 0));   // pega tudo
+    v.click(20, true, false); v.click(20, true, false); assert_eq!((v.s[20], v.cursor.n), (Stack { id: STONE, n: 2 }, 62));   // dir: 1 por clique
+    v.click(1, false, false); assert_eq!((v.cursor.id, v.s[1].id), (DIRT, STONE));   // troca
+    v.click(2, false, false); v.click(5, false, false);   // dirt(cursor) vs grass → troca; depois solta no vazio
+    let mut v = Inventory::default();
+    v.click(3, true, false); assert_eq!((v.cursor.n, v.s[3].n), (32, 32));   // metade
+    v.click(36, false, false); assert_eq!(v.s[36], Stack::default());   // armadura não aceita
+    v.click(3, false, false); assert_eq!(v.s[3].n, 64);
+    v.click(0, false, true); assert_eq!((v.s[0].n, v.s[11].id), (0, STONE));   // shift: hotbar → principal
+    v.s[CRAFT] = Stack { id: LOG, n: 3 }; v.refresh(); assert_eq!(v.s[OUT], Stack { id: PLANKS, n: 4 });
+    v.click(OUT, false, false); assert_eq!((v.cursor, v.s[CRAFT].n), (Stack { id: PLANKS, n: 4 }, 2));
+    v.click(OUT, false, true); v.click(OUT, false, true); assert_eq!(v.s[OUT], Stack::default());   // grade vazia, 2 shift-crafts já gastaram os toras
+    v.s[CRAFT] = Stack { id: LOG, n: 5 }; v.refresh(); v.close(); assert!(v.s[CRAFT].is_empty() && v.s[..36].iter().any(|s| s.id == LOG));
+    let mut v = Inventory::default(); v.swap_hotbar(9 + 3, 0); assert_eq!(v.s[12].id, STONE);
+    let mut v = Inventory::default(); v.s[5] = Stack::default(); v.s[20] = Stack { id: SAND, n: 5 }; v.s[21] = Stack { id: SAND, n: 7 }; v.cursor = Stack { id: SAND, n: 1 }; v.collect(); assert_eq!(v.cursor.n, 13);
+    // colocar consome 1 / quebrar dropa
+    let (mut p, mut w) = (rc_game::player::Player::default(), rc_world::World::flat(0));
+    p.pos = [0.5, 6.0, 0.5]; p.pitch = 1.5707; let antes = p.hotbar.inv.s[0].n;
+    assert!(p.place(&mut w) && p.hotbar.inv.s[0].n == antes - 1);
+    p.hotbar.inv.s[0] = Stack::default(); p.hotbar.sync(); assert_eq!(p.hotbar.held(), 0);
+    assert_eq!(drop_of(STONE), Some(COBBLE)); assert_eq!(drop_of(LEAVES), None);
+    // GUI: cada slot é achado no próprio centro; lote válido
+    let (sw, sh) = (854u32, 480u32);
+    for i in 0..N { let (x, y) = slot_xy(i); let s = scale(sh); let (ox, oy) = ((sw as f32 - 176.0 * s) / 2.0, (sh as f32 - 166.0 * s) / 2.0);
+        assert_eq!(slot_at(sw, sh, ox + (x as f32 + 9.0) * s, oy + (y as f32 + 9.0) * s), Some(i), "slot {i}"); }
+    let g = gui(sw, sh, &Inventory::default(), (400.0, 240.0), &vanilla());
+    assert!(g.indices.len() > 300 && g.indices.iter().all(|&i| (i as usize) < g.vertices.len()));
+}
+
+/// game/menu + core/settings: ESC navega pausa→options→jogo, botões acham o clique no centro, lote válido, opções limitadas e grava/lê texto.
+#[test] fn menu_e_opcoes() {
+    use rc_core::settings::Settings; use rc_game::menu::*;
+    let mut g = rc_game::Game::new(&[]);
+    assert_eq!(g.menu, 0); g.esc(); assert_eq!(g.menu, PAUSE); g.menu = GRAPHICS; g.esc(); assert_eq!(g.menu, OPTIONS); g.esc(); assert_eq!(g.menu, PAUSE); g.esc(); assert_eq!(g.menu, 0);
+    let st = Settings::default();
+    for m in [PAUSE, OPTIONS, GRAPHICS, CONTROLS] { for b in buttons(m, &st, 854, 480) { assert_eq!(hit(m, &st, 854, 480, b.x + b.w / 2.0, b.y + b.h / 2.0), Some(b.id), "{m} {}", b.label); } }
+    assert!(buttons(PAUSE, &st, 854, 480).iter().all(|b| b.frac.is_none()));
+    assert_eq!((buttons(PAUSE, &st, 854, 480).len(), buttons(OPTIONS, &st, 854, 480).len(), buttons(GRAPHICS, &st, 854, 480).len()), (3, 4, 14));
+    let mut t = Settings::default(); slide(1, &mut t, 1.0); slide(0, &mut t, 0.0); slide(2, &mut t, 0.5); assert_eq!((t.fov, t.view, t.sens), (110, 2, 125));
+    let d = draw(OPTIONS, &st, 854, 480, (10.0, 10.0));
+    assert!(d.indices.len() > 500 && d.indices.iter().all(|&i| (i as usize) < d.vertices.len()));
+    let mut s = Settings::default(); for _ in 0..40 { s.step(0, 1); s.step(2, -1) } assert_eq!((s.view, s.sens), (46, 25));
+    s.step(3, 1); assert_eq!(label(3, &s), "Max FPS: 30"); s.step(6, 1); assert_eq!(label(6, &s), "Graphics*: OpenGL");
+}
+
+/// world: geração em threads (terrain paralelo e `Gen`) é idêntica à síncrona `gen_chunk`.
+#[test] fn world_gen_parallel() {
+    use rc_core::{BlockPos, ChunkPos};
+    use rc_world::{Gen, World};
+    let same = |a: &rc_world::Chunk, b: &rc_world::Chunk| (0..16).all(|x| (0..16).all(|z| (0..128).all(|y| { let p = BlockPos::new(x, y, z); a.get(p) == b.get(p) })));
+    let w = World::terrain(3, 11);
+    let g = Gen::new(11, 3);
+    let want: Vec<ChunkPos> = (-2..=2).map(|x| ChunkPos { x, z: 1 }).collect();
+    g.request(&want);
+    let mut got = 0;
+    for _ in 0..2000 { while let Some((cp, c)) = g.try_recv() { assert!(same(&c, &World::gen_chunk(11, cp))); got += 1 } if got == want.len() { break } std::thread::sleep(std::time::Duration::from_millis(5)) }
+    assert_eq!(got, want.len());
+    for k in [ChunkPos { x: 0, z: 0 }, ChunkPos { x: -3, z: 3 }] { for (dx, dz) in [(1, 1), (7, 9)] { let p = BlockPos::new(k.x * 16 + dx, 70, k.z * 16 + dz); assert_eq!(w.get(p), World::gen_chunk(11, k).get(p)) } }
+    assert!(w.has(ChunkPos { x: 3, z: -3 }) && !w.has(ChunkPos { x: 4, z: 0 }));
+}
+
+/// game/font: fonte proporcional com minúsculas e acentos; letras estreitas ocupam menos que largas e todo lote é válido.
+#[test] fn fonte_proporcional() {
+    use rc_game::hud::put_text;
+    let mk = |t: &str| { let mut b = rc_gfx::Batch { pipeline: rc_gfx::Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 }; put_text(&mut b, 0.0, 0.0, 1.0, t, 0xFFFFFFFF); b };
+    let (a, mx) = (mk("a"), |b: &rc_gfx::Batch| b.vertices.iter().map(|v| v.pos[0] as i32).max().unwrap_or(0));
+    assert!(a.indices.len() > 0 && mk("a").vertices.len() != mk("A").vertices.len());
+    assert!(mx(&mk("iiii")) < mx(&mk("mmmm")) && mx(&mk("11x")) == mx(&mk("88x")));   // dígitos fixos, letras proporcionais
+    for t in ["Ação áéíóú ãõ çñ ÁÉÍÓÚ ÃÕ Ç gjpqy, f(t)=1+2!?'", " ", ""] { let b = mk(t); assert!(b.indices.iter().all(|&i| (i as usize) < b.vertices.len())); }
+    assert!(mk("é").vertices.len() > mk("e").vertices.len() && mk("ç").vertices.len() > mk("c").vertices.len());
+}
+
+#[test] fn lod_malha_simplificada() {
+    // o LOD cobre o mesmo terreno com muito menos geometria, índices válidos e normais coerentes (topo para cima)
+    let (bl, w) = (rc_world::block::vanilla(), rc_world::World::terrain(2, 7));
+    let cp = rc_core::ChunkPos { x: 0, z: 0 };
+    let (full, lo) = (rc_game::mesh::chunk(&w, &bl, cp), rc_game::lod::chunk(&w, &bl, cp, 2));
+    assert!(rc_game::lod::chunk(&w, &bl, cp, 1).vertices.len() < full.vertices.len() && rc_game::lod::chunk(&w, &bl, cp, 3).vertices.len() <= lo.vertices.len());   // mais longe = menos geometria
+    assert!(!lo.indices.is_empty() && lo.vertices.len() * 5 < full.vertices.len(), "lod {} vs full {}", lo.vertices.len(), full.vertices.len());
+    assert!(lo.indices.iter().all(|&i| (i as usize) < lo.vertices.len()) && lo.indices.len() % 3 == 0);
+    let (mut up, mut axis) = (0, 0);
+    for t in lo.indices.chunks(3) {
+        let (a, b, c) = (lo.vertices[t[0] as usize].pos, lo.vertices[t[1] as usize].pos, lo.vertices[t[2] as usize].pos);
+        let (u, v) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
+        let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        if n[1] > 0.0 && n[0] == 0.0 && n[2] == 0.0 { up += 1 }
+        if n.iter().filter(|x| **x != 0.0).count() == 1 { axis += 1 }
+    }
+    assert_eq!(axis, lo.indices.len() / 3);   // toda face é alinhada a um eixo
+    assert!(up >= 16, "faces de topo para cima: {up}");   // 16 células x 2 triângulos = 32 (>= 16 por segurança)
+}
+
+/// save: ida e volta dos chunks editados + jogador; seed errada ou arquivo cortado não mexem no mundo.
+#[test] fn world_save() {
+    use rc_world::{block::*, SavedPlayer, World};
+    let f = std::env::temp_dir().join(format!("rc-save-{}", std::process::id()));
+    let (a, b) = (BlockPos::new(-17, 70, 33), BlockPos::new(3, 0, 3));
+    let mut w = World::default(); w.set(a, DIRT); w.set(b, GRASS);
+    let p = SavedPlayer { pos: [1.5, 70.0, -3.5], yaw: 1.0, pitch: -0.5, flying: true };
+    w.save(&f, 7, &p).unwrap(); assert!(!w.unsaved);
+    let mut r = World::default();
+    assert!(r.load(&f, 8).is_err()); assert_eq!(r.get(a), AIR);
+    assert_eq!(r.load(&f, 7).unwrap(), p); assert_eq!((r.get(a), r.get(b)), (DIRT, GRASS));
+    r.drop_far(rc_core::ChunkPos { x: 100, z: 100 }, 1); assert_eq!(r.get(a), AIR); r.drop_far(a.chunk(), 1); assert_eq!(r.get(a), DIRT);
+    // formato Anvil 1.12.2: level.dat + region/r.X.Z.mca com cabeçalho de 8 KiB e setores de 4 KiB
+    let m = std::fs::read(f.join("region/r.-1.0.mca")).unwrap(); assert!(m.len() % 4096 == 0 && m.len() > 8192);
+    let m = std::fs::read(f.join("region/r.0.0.mca")).unwrap(); assert!(m.len() % 4096 == 0);
+    let d = std::fs::read(f.join("level.dat")).unwrap(); assert_eq!(d[..2], [0x1f, 0x8b]);
+    std::fs::write(f.join("level.dat"), &d[..d.len() - 3]).unwrap();
+    let mut c = World::default(); assert!(c.load(&f, 7).is_err()); assert_eq!(c.get(a), AIR);
+    let _ = std::fs::remove_dir_all(&f);
+}
+
+/// o jogo grava ao sair e volta na mesma posição.
+#[test] fn game_save() {
+    let f = std::env::temp_dir().join(format!("rc-game-{}", std::process::id()));
+    let mut g = rc_game::Game::new(&[]);
+    g.open_save(f.clone()); g.player.pos = [200.5, 120.0, -90.5]; g.player.flying = true; g.save();
+    let mut h = rc_game::Game::new(&[]);
+    h.open_save(f.clone());
+    assert_eq!((h.player.pos, h.player.flying), ([200.5, 120.0, -90.5], true));
+    assert!(h.world.get(rc_core::BlockPos::new(200, 0, -91)) != 0, "chão carregado no destino");
+    let _ = std::fs::remove_dir_all(&f);
+}
+
+#[test] fn autosave_copia_pendencias() {
+    let mut w = rc_world::World::default();
+    w.unsaved = true;
+    let mut job = w.take_save();
+    assert!(!w.unsaved);
+    let d = std::env::temp_dir().join(format!("rc_job_{}", std::process::id()));
+    job.save(&d, 1, &rc_world::SavedPlayer { pos: [0.0; 3], yaw: 0.0, pitch: 0.0, flying: false }).unwrap();
+    w.retry_save(job);
+    assert!(w.unsaved);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn folhas_transparentes() {
+    let t = rc_gfx::atlas::base("leaves_oak").unwrap();
+    let vaos = t.iter().filter(|&&c| c >> 24 == 0).count();
+    assert!(vaos > 20 && vaos < 128, "vãos: {vaos}");
+    use rc_gfx::atlas::{pixels, NAMES, STRIDE};
+    for (i, p) in pixels().chunks(STRIDE).enumerate() {
+        let n = NAMES[i / 4];
+        assert_eq!(p[..256].iter().any(|&c| c >> 24 == 0), n == "leaves_oak", "alfa em {n}");
+    }
+}

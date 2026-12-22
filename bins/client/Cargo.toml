@@ -1,0 +1,22 @@
+[package]
+name = "rc-client"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]   # cdylib = .so do Android (cargo-apk) e da ponte C; rlib = o `main` desktop
+
+[dependencies]
+rc-core = { path = "../../crates/core" }
+rc-platform = { path = "../../crates/platform" }
+rc-gfx = { path = "../../crates/gfx" }
+rc-game = { path = "../../crates/game" }
+rc-modapi = { path = "../../crates/modapi" }
+
+# Android (Rust puro): `cargo apk build -p rc-client --target aarch64-linux-android --lib`
+[package.metadata.android]
+package = "org.rustcraft.client"
+apk_name = "rustcraft"
+assets = "../../assets"
+[package.metadata.android.sdk]
+min_sdk_version = 23

@@ -1,0 +1,49 @@
+# Patches
+| Nº | Área | Descrição | Status |
+|---|---|---|---|
+| 01 | infra | run.sh, patch.sh, testes compactos, SKILL, regra 100% Rust | aplicado |
+| 02 | game | assets 1.12.2, mundo plano, hotbar, mira, quebrar/colocar | aplicado |
+| 03 | platform | janela X11 do zero, Win32, Android (NativeActivity), ponte FFI p/ qualquer SO | aplicado |
+| 04 | game/gfx | mesher greedy, frustum culling frente→trás, pool de threads, binning por faixa, preenchimento plano vetorizável (bench: `cargo run --release -p rc-game --example bench`) | aplicado |
+| 05 | world | luz | pendente |
+| 06 | world | geração de terreno | pendente |
+| 07 | world | save Anvil | pendente |
+| 08 | entity | mobs vanilla-like | pendente |
+| 09 | gfx | backend GL | aplicado no patch 21 (Linux/Windows; Android pendente) |
+| 10 | gfx | backend Vulkan | pendente |
+| 11 | modapi | mods WASM | pendente |
+| 12 | server | rede protocolo 340 | pendente |
+| 13 | gfx | rasterizador soft real | parcial (UI+3D básico; falta clip near e perspectiva correta) |
+| 14 | gfx/game | atlas pixel-art 16x (7 texturas, 4 níveis de luz, mipmaps), UV + perspectiva por trecho, tile no Vertex, texgen usa o mesmo gerador | aplicado |
+| 15 | game/gfx/docs | física por ticks estilo 1.12.2 (câmera interpolada, degrau, pulo, corrida), raster mais rápido, SKILL enxuta + mapa.sh + PENDENCIAS.md | aplicado |
+| 16 | game/gfx | corpo do jogador 3ª pessoa (F5: atrás/frente, animação vanilla), mão 1ª pessoa (braço/bloco, golpe, equip, sway, bob) via `Pipeline::Hand`, malha por orçamento de 3 ms, resize sem recriar threads, autocommit.sh (push p/ dddrux/rustcraft) | aplicado |
+| 17 | game | suavidade de FPS: relógio virtual com média aparada dos últimos 16 quadros + correção de deriva (FPS continua ilimitado) | aplicado (não compilado no container; VIS) |
+| 18 | game | RC_SCALE=1..4 (render em resolução interna menor + ampliação, padrão 1), linha ATK/GRAB/DIG no F3 p/ diagnosticar quebra de bloco | aplicado (não compilado no container; VIS) |
+| 19 | game/world/core | malha de chunks em threads de CPU (mesher.rs) em paralelo com o render; World::snapshot 3x3, Chunk/Registry Clone; carga inicial continua síncrona; imagem idêntica | aplicado (não compilado no container; VIS) |
+| 20 | build | build.sh com menu de seleção múltipla (Pi 3B 32/64, Windows x64/x86, Linux x86/x64/ARM32/ARM64, Android 4 ABIs), cross-linker autodetectado com dica de instalação, saída em dist/<id>/ | aplicado (testado com cargo simulado; build real VIS) |
+| 21 | gfx/platform/docs | OpenGL 2.1/ES2 (`gl.rs`, shaders gerados em Rust) padrão em Linux (GLX via dlopen) e Windows (WGL); soft continua como portátil/reserva (`RC_GFX=soft|gl`, `RC_VSYNC`); `create(w,h,loader)`; `glcmp`/`glcheck.sh` (paridade ~0,4% no llvmpipe); SKILL mais enxuta + `ctx.sh` | aplicado (Linux testado no Xvfb/llvmpipe; Windows só type-check: VIS) |
+| 22 | gfx/platform | Vulkan 1.0 base (`vulkan.rs`, `dl.rs`, `vkx.rs`): instância/GPU/swapchain/render pass/quadros em voo, superfície xcb (Linux) e win32; `RC_GFX=vulkan`, `RC_VK_VALIDATE=1`; captura p/ teste (`vkcmp`). Só limpa o céu (desenho = patch 23) | aplicado (Linux testado no lavapipe+validação; Windows só type-check) |
+| 23 | gfx | Vulkan desenha: SPIR-V 1.0 gerado em Rust (`spirv.rs`, validado com `spirv-val`), atlas em textura, 3 pipelines (sólido/translúcido/UI), arena de vértices por quadro; atlas em grade compartilhado com o GL (`atlas::grid`); `glcheck.sh` cobre GL+Vulkan (paridade 0,36% no lavapipe, 0 erros de validação) | aplicado (Linux lavapipe; GPU real e Windows: VIS) |
+| 24 | world/game/gfx/docs | terreno infinito (`gen_chunk` puro, `stream` 2 chunks/tick, `drop_far` mantém editados, `RC_VIEW`), +6 blocos (areia, cascalho, tronco, folhas, tijolo, minério de carvão) com texturas e hotbar, SKILL ~45% menor | aplicado (testado; VIS: andar longe e ver FPS) |
+| 25 | game/docs | inventário 1.12.2 (`inv.rs`): tecla E, 36 slots + 4 armadura + mão secundária + grade 2x2/saída, cliques esq/dir/shift/número/duplo, pilhas até 64 com números, colocar consome e quebrar dropa, receita log→4 tábuas, cursor virtual (deltas do mouse) | aplicado (testado + captura soft; VIS no app) |
+| 26 | world/gfx/game | geração de terreno por comportamento 1.12.2 (clean-room): 4 biomas (planície, floresta, deserto, montanha) por ruído de baixa frequência, relevo contínuo (base 64), cavernas (ruído 3D), minérios carvão/ferro/ouro/diamante por profundidade (+3 blocos e texturas), bedrock irregular, árvores determinísticas entre chunks; spawn no topo real | aplicado (testado + captura soft; sem água ainda) |
+| 27 | core/game/gfx/platform | configurações em vez de flags: `rc_core::settings` (`options.txt`), menu ESC (pausa que congela o jogo → Options: distância, FOV, sensibilidade, FPS máx., tela cheia, VSync*, renderizador*, escala*, threads*; * = após reiniciar), efeitos ao vivo; `RC_*` viram sobrescrita; +glifos B J M Q * % ( ) | aplicado (testado + captura soft; VIS) |
+| 28 | world/game | geração de chunks em threads: `Gen` (fila nearest-first, N-1 núcleos, `request`/`try_recv`), `terrain` paralelo, carga inicial malhada em paralelo (`batch_par`), `Chunk` em `Arc` (snapshot O(1)), mesher com N-1 threads e fila cheia, atalho em `tree`; `gen_chunk` idêntico (teste `world_gen_parallel`) | aplicado (testado; sandbox tem 1 núcleo: ganho multi-core VIS) |
+| 29 | game | interface estilo 1.12: pausa (Game Menu) com slots vazios no lugar do que não existe, Options → Video Settings / Controls, sliders arrastáveis (distância, FOV, sensibilidade), fundo de terra, botões com luz/sombra e hover amarelo; ESC volta um nível | aplicado (testado + captura soft; VIS) |
+| 30 | game | fonte proporcional estilo vanilla (`font.rs`): minúsculas com descendentes, acentos pt-BR (á à â ã ä é è ê ë í ì î ï ó ò ô õ ö ú ù û ü ç ñ + maiúsculas), +!?,'_=<>[]"; | #, dígitos de largura fixa; `put_text` e F3 usam a nova fonte; menus com larguras reais e rótulos mais completos | aplicado (testado + captura soft; VIS) |
+| 31 | game | inventário no layout vanilla 1.12: caixas de slot 1 px antes do item (como o vanilla), painel com bevel e cantos cortados, moldura 51x72 com Steve pixel-art de frente, "Crafting" sem sombra, seta da receita, saída 18x18, escala h/240 (igual aos menus); slots de armadura/mão secundária vazios | aplicado (testado + captura soft; VIS) |
+
+| 32 | gfx | cache de malhas no Vulkan: chunks (`Batch::id`) sobem 1 vez em blocos de 32 MB com alocador de faixas livres e liberação adiada por quadros em voo; `resident`/`forget` implementados; exemplo `vkmesh` (lavapipe: quadro 1 == quadro 4, 49 malhas) | aplicado (mipmap Vulkan pendente) |
+| 33 | world/game/tools | save dos chunks editados + posição do jogador (`world.rcw`, RLE, gravação atômica, a cada 30 s e ao sair; save ilegível vira `.bak`); `scripts/mkepe.py` reescrito em Rust (`tools/mkepe`), o que corrige o teste `rust_only` | aplicado (testado; jogo real: VIS) |
+| 34 | gfx/game | identificação da GPU: `Backend::info()` (GL = renderer \| versão), log `GPU: ...` na criação, aviso se for renderização por software (llvmpipe), linha `GPU:` no F3; teste `gfx_gpu_info` | aplicado (testado; DRI_PRIME na GPU real: VIS) |
+| 35 | gfx/game | programa de mundo sem `discard` (early-Z) + programa separado de recorte; `RC_FPS=1` imprime FPS no terminal | aplicado (testes headless; FPS real: VIS) |
+| 36 | game/world | autosave em thread de fundo; `RC_FPS=1` mostra ms de CPU e de swap (espera da GPU) | aplicado (testes headless; jogo real: VIS) |
+| 37 | gfx/game | folhas com vãos transparentes (alfa 0), sem esconder faces vizinhas; chunk com folha usa recorte | aplicado (testes headless; jogo real: VIS) |
+| 38 | gfx | correção do 37: cascalho e pedregulho saíam com alfa 0 (buracos); teste: só folhas têm vão | aplicado (testes headless; jogo real: VIS) |
+| 39 | platform | glFinish após glXSwapBuffers: sem fila de quadros no driver (menos atraso de entrada) | aplicado (testes headless; jogo real: VIS) |
+| 40 | game | malha espera os 4 vizinhos: menos remalhagem durante a geração | aplicado (testes headless; ganho no jogo: VIS) |
+| 41 | gfx/game | tronco: casca e anéis novos; skin pintada pixel a pixel (rosto, gola, cinto, sapatos), também no braço | aplicado (testes headless; visual: VIS) |
+| 42 | game | menus translúcidos; chunks carregam na pausa; boneco não treme pausado (alpha congelado) | aplicado (testes headless; visual: VIS) |
+| 43 | world/game | chunks do save/editados também são descarregados (dados em `stash`); raio de descarte vr+2 -> vr+1 | aplicado (testes headless; jogo real: VIS) |
+| 44 | game | limites de carregamento maiores (geração, instalação, malha) | aplicado (testes headless; jogo real: VIS) |
+| 45 | game/world | menu principal (um jogador / multiplayer), mundos abertos via ZeroTier (UDP) e sincronia de blocos/jogadores (TCP), porta de 5 dígitos | testes locais; 2 PCs no ZeroTier: VIS |

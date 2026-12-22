@@ -1,0 +1,71 @@
+//! Animação do jogador, fórmulas do vanilla 1.12.2. Atualizada a 20 TPS (`tick`); o desenho interpola com `at(alpha)`.
+//! Alimenta o corpo em 3ª pessoa (`model`) e a mão em 1ª pessoa (`hand`).
+use crate::player::Player;
+use std::f32::consts::PI;
+
+pub fn wrap(a: f32) -> f32 { (a + PI).rem_euclid(2.0 * PI) - PI }
+fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+/// Valores por tick (ângulos em radianos, exceto `arm_*` em graus como no vanilla).
+#[derive(Clone, Copy, Default)]
+pub struct Snap {
+    pub limb: f32,    // fase do balanço de pernas/braços
+    pub amt: f32,     // amplitude (0..1) ~ velocidade
+    pub body: f32,    // yaw do corpo (renderYawOffset)
+    pub swing: f32,   // progresso do golpe 0..1
+    pub equip: f32,   // 0..1: mão subindo/descendo ao trocar de item
+    pub arm_pitch: f32, pub arm_yaw: f32,   // atraso do braço em relação à câmera
+    pub walk: f32,    // distância andada (fase do balanço da mão)
+    pub bob: f32,     // amplitude do balanço
+    pub tilt: f32,    // inclinação da câmera ao pular/cair (cameraPitch do vanilla, graus)
+    pub age: f32,
+}
+
+pub struct Anim { pub prev: Snap, pub cur: Snap, swing_t: i32, swinging: bool, /// Id do item que a mão está mostrando (muda quando a mão termina de descer).
+    pub shown: u16 }
+
+impl Anim {
+    pub fn new(p: &Player) -> Self {
+        let s = Snap { body: p.yaw, equip: 1.0, arm_pitch: p.pitch.to_degrees(), arm_yaw: p.yaw.to_degrees(), ..Default::default() };
+        Self { prev: s, cur: s, swing_t: 0, swinging: false, shown: p.hotbar.held() }
+    }
+    /// Começa um golpe (clique esquerdo, quebrar ou colocar bloco); ignorado se o golpe atual ainda está na 1ª metade.
+    pub fn punch(&mut self) { if !self.swinging || self.swing_t >= 3 || self.swing_t < 0 { self.swing_t = -1; self.swinging = true } }
+
+    /// 1 tick; chamar depois do movimento do jogador (usa `pos - prev` como velocidade).
+    pub fn tick(&mut self, p: &Player, hitting: bool) {
+        if hitting { self.punch() }
+        self.prev = self.cur;
+        if self.swinging { self.swing_t += 1; if self.swing_t >= 6 { self.swing_t = 0; self.swinging = false } } else { self.swing_t = 0 }
+        let c = &mut self.cur;
+        let (dx, dz) = (p.pos[0] - p.prev[0], p.pos[2] - p.prev[2]);
+        let (d2, d) = (dx * dx + dz * dz, (dx * dx + dz * dz).sqrt());
+        c.swing = self.swing_t.max(0) as f32 / 6.0;
+        c.amt += ((d * 4.0).min(1.0) - c.amt) * 0.4; c.limb += c.amt; c.age += 1.0;
+        c.tilt += ((if p.ground { 0.0 } else { (-p.vel[1] * 0.2).atan() * 15.0 }) - c.tilt) * 0.8;
+        c.walk += d * 0.6; c.bob += ((if p.ground { d.min(0.1) } else { 0.0 }) - c.bob) * 0.4;
+        // yaw do corpo: segue a direção do movimento (ou da cabeça se golpeando); cabeça limitada a ±75° do corpo
+        let mut f = c.body;
+        if d2 > 0.0025 { let m = (-dx).atan2(dz); f = if wrap(p.yaw - m).abs() > 95f32.to_radians() { m - PI } else { m } }
+        if self.swinging { f = p.yaw }
+        c.body += wrap(f - c.body) * 0.3;
+        let lim = 75f32.to_radians();
+        let f2 = wrap(p.yaw - c.body).clamp(-lim, lim);
+        c.body = p.yaw - f2;
+        if f2 * f2 > lim * lim * 4.0 / 9.0 { c.body += f2 * 0.2 }   // 2500 graus² no vanilla
+        c.arm_pitch += (p.pitch.to_degrees() - c.arm_pitch) * 0.5; c.arm_yaw += (p.yaw.to_degrees() - c.arm_yaw) * 0.5;
+        let want = if p.hotbar.held() == self.shown { 1.0 } else { 0.0 };
+        c.equip += (want - c.equip).clamp(-0.4, 0.4);
+        if c.equip < 0.1 { self.shown = p.hotbar.held() }
+    }
+
+    /// Estado interpolado entre o tick anterior e o atual (`t` = fração do tick, 0..1).
+    pub fn at(&self, t: f32) -> Snap {
+        let (a, b) = (&self.prev, &self.cur);
+        let mut sw = b.swing - a.swing; if sw < 0.0 { sw += 1.0 }
+        Snap { limb: b.limb - b.amt * (1.0 - t), amt: lerp(a.amt, b.amt, t), body: a.body + wrap(b.body - a.body) * t, swing: (a.swing + sw * t).min(1.0),
+            equip: lerp(a.equip, b.equip, t), arm_pitch: lerp(a.arm_pitch, b.arm_pitch, t), arm_yaw: lerp(a.arm_yaw, b.arm_yaw, t),
+            walk: lerp(a.walk, b.walk, t), bob: lerp(a.bob, b.bob, t), tilt: lerp(a.tilt, b.tilt, t), age: lerp(a.age, b.age, t) }
+    }
+    pub fn swinging(&self) -> bool { self.swinging }
+}

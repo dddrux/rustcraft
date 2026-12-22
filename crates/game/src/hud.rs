@@ -1,0 +1,148 @@
+use crate::mesh::shade;
+use rc_gfx::{atlas, Batch, Pipeline, Vertex};
+use rc_world::Blocks;
+
+pub(crate) fn quad(b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32, c: u32) {
+    let i = b.vertices.len() as u32;
+    for (x, y) in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)] { b.vertices.push(Vertex { pos: [x, y, 0.0], uv: [0, 0], rgba: c, tile: 0 }) }
+    b.indices.extend([i, i + 1, i + 2, i, i + 2, i + 3]);
+}
+
+/// Cor provisória por id de bloco (RGBA) até existir atlas de texturas.
+pub const PAL: [u32; 16] = [0, 0x808080FF, 0x5D9C3CFF, 0x866043FF, 0x7A7A7AFF, 0x9C7F4EFF, 0x333333FF, 0xDBCB8EFF, 0x7F7B77FF, 0x5A4421FF, 0x377F1FFF, 0xA84F3BFF, 0x3A3A3AFF, 0xC49A7CFF, 0xE6C93AFF, 0x3CC8D4FF];
+
+/// Quadrilátero qualquer (paralelogramo do cubo isométrico), cor RGBA.
+fn pq(b: &mut Batch, p: [(f32, f32); 4], c: u32) {
+    let i = b.vertices.len() as u32;
+    for (x, y) in p { b.vertices.push(Vertex { pos: [x, y, 0.0], uv: [0, 0], rgba: c, tile: 0 }) }
+    b.indices.extend([i, i + 1, i + 2, i, i + 2, i + 3]);
+}
+fn ring(b: &mut Batch, x: f32, y: f32, w: f32, h: f32, t: f32, c: u32) {
+    for (a, d, e, f) in [(x, y, x + w, y + t), (x, y + h - t, x + w, y + h), (x, y + t, x + t, y + h - t), (x + w - t, y + t, x + w, y + h - t)] { quad(b, a, d, e, f, c) }
+}
+
+/// Ícone de bloco 3D (cubo isométrico como no vanilla): topo, lado esquerdo e direito com a textura do atlas
+/// (8x8 amostras por face) e brilho 1.0 / 0.8 / 0.65. `(x, y)` = canto da área 16x16 (em pixels), `s` = escala.
+pub fn icon(b: &mut Batch, x: f32, y: f32, s: f32, id: u16, bl: &Blocks) {
+    if id == 0 { return }
+    if !rc_core::settings::get().icons3d { quad(b, x + s, y + s, x + 15.0 * s, y + 15.0 * s, PAL[(id as usize).min(PAL.len() - 1)]); return }   // modo plano
+    let name = bl.get(id).tex;
+    let (top, side) = match name { "grass_top" => ("grass_top", "grass_side"), "log_oak" => ("log_oak_top", "log_oak"), n => (n, n) };
+    let fb = PAL[(id as usize).min(PAL.len() - 1)];
+    let (l, m) = ((1.0, 4.0), (8.0, 8.0));
+    for (nm, o, eu, ev, k) in [(top, l, (7.0, -4.0), (7.0, 4.0), 1.0), (side, l, (7.0, 4.0), (0.0, 8.0), 0.8), (side, m, (7.0, -4.0), (0.0, 8.0), 0.65)] {
+        let (tile, px) = (atlas::tile(nm, 0) as usize, atlas::pixels());
+        let p = |u: f32, v: f32| (x + (o.0 + eu.0 * u + ev.0 * v) * s, y + (o.1 + eu.1 * u + ev.1 * v) * s);
+        const N: usize = 8;
+        for j in 0..N { for i in 0..N {
+            let c = match tile {
+                0 => shade(fb, k),
+                tl => {
+                    let (mut r, mut g, mut bl_) = (0u32, 0u32, 0u32);
+                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] { let c = px[(tl - 1) * atlas::STRIDE + (j * 2 + dy) * 16 + i * 2 + dx]; r += (c >> 16) & 255; g += (c >> 8) & 255; bl_ += c & 255 }
+                    shade(r / 4 << 24 | g / 4 << 16 | bl_ / 4 << 8 | 255, k)
+                }
+            };
+            let (u0, u1, v0, v1) = (i as f32 / N as f32, (i + 1) as f32 / N as f32, j as f32 / N as f32, (j + 1) as f32 / N as f32);
+            pq(b, [p(u0, v0), p(u1, v0), p(u1, v1), p(u0, v1)], c);
+        } }
+    }
+}
+
+/// Origem da hotbar vanilla (182x22, colada embaixo): (escala, x0, y0).
+fn bar(w: u32, h: u32) -> (f32, f32, f32) { let s = (h / 240).max(1) as f32; (s, w as f32 / 2.0 - 91.0 * s, h as f32 - 22.0 * s) }
+
+/// HUD em pixels: mira + hotbar no estilo vanilla (slots 20x20 em relevo, seletor 24x24, blocos em 3D).
+pub fn hud(w: u32, h: u32, sel: usize, items: &[u16; 9], bl: &Blocks) -> Batch {
+    let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
+    let (s, x0, y0) = bar(w, h);
+    let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
+    quad(&mut b, cx - 4.0 * s, cy - s / 2.0, cx + 4.0 * s, cy + s / 2.0, 0xFFFFFFC0);   // mira: horizontal
+    quad(&mut b, cx - s / 2.0, cy - 4.0 * s, cx + s / 2.0, cy + 4.0 * s, 0xFFFFFFC0);   // mira: vertical
+    quad(&mut b, x0, y0, x0 + 182.0 * s, y0 + 22.0 * s, 0x000000FF);                       // contorno preto
+    quad(&mut b, x0 + s, y0 + s, x0 + 181.0 * s, y0 + 21.0 * s, 0x555555FF);               // moldura
+    for i in 0..9 {
+        let (sx, sy) = (x0 + s * (1.0 + 20.0 * i as f32), y0 + s);
+        quad(&mut b, sx, sy, sx + 20.0 * s, sy + 20.0 * s, 0x373737FF);                    // sombra (cima/esquerda)
+        quad(&mut b, sx + s, sy + s, sx + 20.0 * s, sy + 20.0 * s, 0xFFFFFFFF);            // luz (baixo/direita)
+        quad(&mut b, sx + s, sy + s, sx + 19.0 * s, sy + 19.0 * s, 0x8B8B8BFF);            // fundo do slot
+    }
+    let (a, c) = (x0 + s * (20.0 * sel as f32 - 1.0), y0 - s);   // seletor 24x24: preto / branco 2 px / preto
+    ring(&mut b, a, c, 24.0 * s, 24.0 * s, s, 0x000000FF);
+    ring(&mut b, a + s, c + s, 22.0 * s, 22.0 * s, 2.0 * s, 0xFFFFFFFF);
+    ring(&mut b, a + 3.0 * s, c + 3.0 * s, 18.0 * s, 18.0 * s, s, 0x000000FF);
+    for (i, &id) in items.iter().enumerate() { icon(&mut b, x0 + s * (3.0 + 20.0 * i as f32), y0 + 3.0 * s, s, id, bl) }
+    b
+}
+
+/// Fonte 5x7 (só os caracteres usados no F3). Cada linha = 5 bits, MSB à esquerda.
+pub(crate) fn glyph(c: char) -> [u8; 7] {
+    match c {
+        '0' => [14, 17, 19, 21, 25, 17, 14], '1' => [4, 12, 4, 4, 4, 4, 14], '2' => [14, 17, 1, 2, 4, 8, 31], '3' => [30, 1, 1, 14, 1, 1, 30],
+        '4' => [2, 6, 10, 18, 31, 2, 2], '5' => [31, 16, 30, 1, 1, 17, 14], '6' => [6, 8, 16, 30, 17, 17, 14], '7' => [31, 1, 2, 4, 8, 8, 8],
+        '8' => [14, 17, 17, 14, 17, 17, 14], '9' => [14, 17, 17, 15, 1, 2, 12],
+        'A' => [14, 17, 17, 31, 17, 17, 17], 'C' => [14, 17, 16, 16, 16, 17, 14], 'B' => [30, 17, 17, 30, 17, 17, 30], 'J' => [7, 2, 2, 2, 2, 18, 12], 'M' => [17, 27, 21, 21, 17, 17, 17], 'Q' => [14, 17, 17, 17, 21, 18, 13],
+        '*' => [0, 21, 14, 31, 14, 21, 0], '%' => [25, 25, 2, 4, 8, 19, 19], '(' => [2, 4, 8, 8, 8, 4, 2], ')' => [8, 4, 2, 2, 2, 4, 8],
+        'E' => [31, 16, 16, 30, 16, 16, 31], 'V' => [17, 17, 17, 17, 10, 10, 4], 'D' => [30, 17, 17, 17, 17, 17, 30], 'F' => [31, 16, 16, 30, 16, 16, 16],
+        'G' => [14, 17, 16, 23, 17, 17, 15], 'H' => [17, 17, 17, 31, 17, 17, 17], 'I' => [14, 4, 4, 4, 4, 4, 14], 'K' => [17, 18, 20, 24, 20, 18, 17],
+        'L' => [16, 16, 16, 16, 16, 16, 31], 'N' => [17, 25, 21, 19, 17, 17, 17], 'O' => [14, 17, 17, 17, 17, 17, 14], 'P' => [30, 17, 17, 30, 16, 16, 16],
+        'R' => [30, 17, 17, 30, 20, 18, 17], 'S' => [15, 16, 16, 14, 1, 1, 30], 'T' => [31, 4, 4, 4, 4, 4, 4], 'U' => [17, 17, 17, 17, 17, 17, 14],
+        'W' => [17, 17, 17, 21, 21, 27, 17], 'X' => [17, 17, 10, 4, 10, 17, 17], 'Y' => [17, 17, 10, 4, 4, 4, 4], 'Z' => [31, 1, 2, 4, 8, 16, 31],
+        ':' => [0, 4, 0, 0, 0, 4, 0], '.' => [0, 0, 0, 0, 0, 0, 4], '-' => [0, 0, 0, 31, 0, 0, 0], '/' => [1, 1, 2, 4, 8, 16, 16],
+        _ => [0; 7],
+    }
+}
+
+/// Tela de debug (F3): linhas de texto no canto superior esquerdo, com sombra.
+pub fn debug(h: u32, lines: &[String]) -> Batch {
+    let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
+    let s = (h / 240).max(1) as f32;
+    for (n, l) in lines.iter().enumerate() { put_text(&mut b, 2.0 * s, (2.0 + n as f32 * 10.0) * s, s, l, 0xFFFFFFFF) }
+    b
+}
+
+/// Texto com a fonte proporcional (`font.rs`) e sombra; `s` = escala, (x, y) = canto superior esquerdo.
+pub fn put_text(b: &mut Batch, x: f32, y: f32, s: f32, t: &str, col: u32) { crate::font::draw(b, x, y, s, t, col) }
+
+/// Números das pilhas da hotbar (>1).
+pub fn counts(w: u32, h: u32, n: &[u8; 9]) -> Batch {
+    let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
+    let s = (h / 240).max(1) as f32;
+    let (_, x0, y0) = bar(w, h);
+    for (i, &k) in n.iter().enumerate() { if k > 1 { let t = k.to_string(); put_text(&mut b, x0 + s * (3.0 + 20.0 * i as f32 + 17.0 - crate::font::width(&t) - 1.0), y0 + 11.0 * s, s, &t, 0xFFFFFFFF) } }
+    b
+}
+
+/// Nome exibido do item (en_us do 1.12.2); "" para vazio.
+pub fn item_name(id: u16) -> &'static str {
+    ["", "Stone", "Grass Block", "Dirt", "Cobblestone", "Oak Wood Planks", "Bedrock", "Sand", "Gravel", "Oak Wood", "Oak Leaves",
+        "Bricks", "Coal Ore", "Iron Ore", "Gold Ore", "Diamond Ore"].get(id as usize).copied().unwrap_or("")
+}
+
+/// Nome do item selecionado, centralizado acima da hotbar (como no vanilla): 40 ticks, sumindo nos últimos 10.
+/// `age` = ticks desde a troca. None quando não há o que mostrar.
+pub fn selected_name(w: u32, h: u32, id: u16, age: u64) -> Option<Batch> {
+    let t = item_name(id);
+    if t.is_empty() || age >= 40 { return None }
+    let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
+    let (s, _, _) = bar(w, h);
+    put_text(&mut b, ((w as f32 - crate::font::width(t) * s) / 2.0).round(), h as f32 - 36.0 * s, s, t, 0xFFFFFFFF);
+    let a = (40 - age).min(10) as u32;
+    for v in &mut b.vertices { v.rgba = v.rgba & 0xFFFF_FF00 | (v.rgba & 255) * a / 10 }
+    Some(b)
+}
+
+/// Caixa de tooltip vanilla (fundo escuro, borda roxa) ao lado do cursor, sem sair da tela de largura `w`.
+pub(crate) fn tooltip(b: &mut Batch, w: f32, s: f32, cur: (f32, f32), t: &str) {
+    if t.is_empty() { return }
+    let tw = crate::font::width(t) * s;
+    let mut x = (cur.0 + 12.0 * s).round();
+    if x + tw + 4.0 * s > w { x = (cur.0 - 16.0 * s - tw).round() }
+    let (x, y) = (x.max(4.0 * s), (cur.1 - 12.0 * s).round().max(4.0 * s));
+    let (x0, y0, x1, y1) = (x - 3.0 * s, y - 3.0 * s, x + tw + 3.0 * s, y + 11.0 * s);
+    quad(b, x0, y0 - s, x1, y1 + s, 0x100010F0);
+    quad(b, x0 - s, y0, x0, y1, 0x100010F0);
+    quad(b, x1, y0, x1 + s, y1, 0x100010F0);
+    ring(b, x0, y0, x1 - x0, y1 - y0, s, 0x50 << 24 | 0xFF << 8 | 0x50);
+    put_text(b, x, y, s, t, 0xFFFFFFFF);
+}
