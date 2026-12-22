@@ -1,0 +1,235 @@
+//! Arte 16x16 (clean-room). Regras: rampas de 5 tons com matiz deslocado (sombra fria, luz quente),
+//! quantização por proporção (contraste controlado), sem pixels órfãos, luz no alto/esquerda, emenda nas 4 bordas.
+pub type Tex = [u32; 256];
+type Ramp = [u32; 5];
+
+const fn op(c: u32) -> u32 { c | 0xFF00_0000 }
+fn at(x: i32, y: i32) -> usize { (y.rem_euclid(16) * 16 + x.rem_euclid(16)) as usize }
+fn each(f: impl Fn(i32, i32) -> u32) -> Tex { std::array::from_fn(|i| f(i as i32 % 16, i as i32 / 16)) }
+fn hh(x: i32, y: i32, s: u32) -> u32 {
+    let mut h = (x as u32).wrapping_mul(374761393) ^ (y as u32).wrapping_mul(668265263) ^ s.wrapping_mul(2246822519);
+    h = (h ^ (h >> 13)).wrapping_mul(1274126177);
+    h ^ (h >> 16)
+}
+fn rnd(x: i32, y: i32, s: u32) -> f32 { (hh(x, y, s) & 1023) as f32 / 1023.0 }
+/// Ruído suave periódico, com célula `cw`×`ch` (divisores de 16).
+fn noise(x: i32, y: i32, s: u32, cw: i32, ch: i32) -> f32 {
+    let (x, y) = (x.rem_euclid(16), y.rem_euclid(16));
+    let g = |i: i32, j: i32| rnd(i % (16 / cw), j % (16 / ch), s);
+    let (fx, fy) = ((x % cw) as f32 / cw as f32, (y % ch) as f32 / ch as f32);
+    let (sx, sy) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy));
+    let (i, j) = (x / cw, y / ch);
+    let a = g(i, j) + (g(i + 1, j) - g(i, j)) * sx;
+    let b = g(i, j + 1) + (g(i + 1, j + 1) - g(i, j + 1)) * sx;
+    a + (b - a) * sy
+}
+/// Distribui a rampa pelos pixels ordenados pelo campo: `w` = % de cada tom (soma 100).
+fn quant(field: impl Fn(i32, i32) -> f32, p: Ramp, w: [usize; 5]) -> Tex {
+    let v: Vec<f32> = (0..256).map(|i| field(i % 16, i / 16)).collect();
+    let mut ord: Vec<usize> = (0..256).collect();
+    ord.sort_by(|&a, &b| v[a].total_cmp(&v[b]));
+    let mut o = [0; 256];
+    let (mut tone, mut lim) = (0, w[0] * 256 / 100);
+    for (rank, &i) in ord.iter().enumerate() {
+        while rank >= lim && tone < 4 { tone += 1; lim += w[tone] * 256 / 100 }
+        o[i] = op(p[tone]);
+    }
+    o
+}
+/// Remove pixel sem nenhum vizinho igual (ruído que parece sujeira).
+fn tidy(t: Tex) -> Tex {
+    each(|x, y| {
+        let c = t[at(x, y)];
+        let n = [t[at(x - 1, y)], t[at(x + 1, y)], t[at(x, y - 1)], t[at(x, y + 1)]];
+        if n.contains(&c) { c } else { n[0] }
+    })
+}
+pub fn shade(c: u32, k: f32) -> u32 {
+    let f = |s: u32| ((((c >> s) & 255) as f32 * k) as u32).min(255);
+    0xFF00_0000 | f(16) << 16 | f(8) << 8 | f(0)
+}
+/// Desenho em ASCII: índice de `key` -> cor; '.' mantém o fundo.
+fn paint(mut t: Tex, m: &[&str; 16], key: &str, col: &[u32]) -> Tex {
+    for (y, row) in m.iter().enumerate() {
+        for (x, ch) in row.chars().enumerate() {
+            if let Some(i) = key.find(ch) { t[y * 16 + x] = op(col[i]) }
+        }
+    }
+    t
+}
+
+const STONE: Ramp = [0x636367, 0x717174, 0x7E7E7F, 0x8A8988, 0x999692];
+const DIRT: Ramp = [0x4E3324, 0x68452F, 0x815739, 0x986B47, 0xB4875C];
+const GRASS: Ramp = [0x3F6B2C, 0x528431, 0x659C38, 0x7AB342, 0x97C855];
+const SAND: Ramp = [0xC4AC7C, 0xD3BF8E, 0xDDCD9C, 0xE6D9AA, 0xF1E7BD];
+const WOOD: Ramp = [0x5E4327, 0x86643A, 0x9E7B48, 0xB29056, 0xC6A568];
+const BARK: Ramp = [0x2B1D14, 0x402C1C, 0x573D26, 0x6D5032, 0x876640];
+const LEAF: Ramp = [0x183614, 0x26521B, 0x367022, 0x4B8D2B, 0x6AAA39];
+
+pub fn stone() -> Tex { tidy(quant(|x, y| noise(x, y, 4, 8, 2) * 0.6 + noise(x, y, 5, 4, 4) * 0.3 + rnd(x, y, 6) * 0.1, STONE, [8, 22, 40, 22, 8])) }
+
+pub fn dirt() -> Tex {
+    let mut t = tidy(quant(|x, y| noise(x, y, 11, 4, 4) * 0.35 + noise(x, y, 12, 2, 2) * 0.45 + rnd(x, y, 13) * 0.2, DIRT, [10, 24, 36, 22, 8]));
+    for (x, y) in [(3, 2), (11, 5), (6, 10), (13, 13)] {
+        t[at(x, y)] = op(0xA69587); t[at(x + 1, y)] = op(0x8C7A6D);
+        t[at(x, y + 1)] = op(DIRT[0]); t[at(x + 1, y + 1)] = op(DIRT[0]);
+    }
+    t
+}
+
+pub fn grass_top() -> Tex {
+    // lâminas curtas: a diferença com o pixel de baixo cria ponta clara e base escura
+    let base = |x, y| noise(x, y, 21, 4, 4) * 0.3 + rnd(x, y, 22) * 0.7;
+    quant(|x, y| base(x, y) * 0.65 + (base(x, y) - base(x, (y + 1) % 16)) * 0.35, GRASS, [8, 22, 38, 24, 8])
+}
+
+pub fn grass_side() -> Tex {
+    let (g, d) = (grass_top(), dirt());
+    const H: [i32; 16] = [3, 4, 3, 3, 5, 6, 4, 3, 3, 4, 6, 4, 3, 5, 4, 3];
+    each(|x, y| {
+        let h = H[x as usize];
+        if y == 0 { g[at(x, y)] }
+        else if y < h - 1 { g[at(x, y)] }
+        else if y == h - 1 { op(GRASS[if h > 3 { 1 } else { 0 }]) }
+        else if y == h { shade(d[at(x, y)], 0.68) }
+        else { d[at(x, y)] }
+    })
+}
+
+/// Voronoi periódico: (pedra mais próxima, folga até a segunda).
+fn voro(x: i32, y: i32, seeds: &[(i32, i32)]) -> (usize, f32) {
+    let mut d: Vec<(f32, usize)> = seeds.iter().enumerate().map(|(i, &(sx, sy))| {
+        let w = |a: i32| a.rem_euclid(16).min((-a).rem_euclid(16)) as f32;
+        (w(x - sx).hypot(w(y - sy)), i)
+    }).collect();
+    d.sort_by(|a, b| a.0.total_cmp(&b.0));
+    (d[0].1, d[1].0 - d[0].0)
+}
+fn stones(seeds: &[(i32, i32)], tones: &[u32], mortar: u32, gap: f32, s: u32) -> Tex {
+    each(|x, y| {
+        let (c, g) = voro(x, y, seeds);
+        if g < gap { return op(mortar) }
+        let edge = |dx, dy| { let (c2, g2) = voro((x + dx + 16) % 16, (y + dy + 16) % 16, seeds); c2 != c || g2 < gap };
+        let k = if edge(-1, 0) || edge(0, -1) { 1.17 } else if edge(1, 0) || edge(0, 1) { 0.8 } else if rnd(x, y, s) > 0.8 { 0.92 } else { 1.0 };
+        shade(tones[c % tones.len()], k)
+    })
+}
+pub fn cobble() -> Tex {
+    stones(&[(2, 2), (8, 1), (13, 3), (4, 7), (10, 7), (15, 9), (1, 12), (7, 12), (12, 13)],
+        &[0x858586, 0x97958F, 0x777779, 0x8E8D8C], 0x4A4A4F, 1.0, 62)
+}
+pub fn gravel() -> Tex {
+    stones(&[(1, 1), (5, 2), (10, 1), (14, 3), (3, 5), (8, 5), (12, 7), (1, 9), (6, 9), (10, 11), (15, 11), (3, 13), (8, 14), (13, 15)],
+        &[0x8D8785, 0x807269, 0xA19C99, 0x6F6B6A, 0x93837A], 0x55504E, 0.55, 93)
+}
+
+pub fn bedrock() -> Tex { tidy(quant(|x, y| noise(x, y, 51, 4, 2) * 0.6 + noise(x, y, 52, 2, 4) * 0.4, [0x1C1C1F, 0x333336, 0x525254, 0x727171, 0x9A9894], [18, 26, 30, 18, 8])) }
+
+pub fn sand() -> Tex { tidy(quant(|x, y| noise(x, y, 81, 8, 4) * 0.3 + noise(x, y, 82, 2, 2) * 0.25 + rnd(x, y, 83) * 0.45, SAND, [5, 20, 46, 23, 6])) }
+
+pub fn planks() -> Tex {
+    each(|x, y| {
+        let (b, row) = (y / 4, y % 4);
+        let joint = [12, 4, 9, 1][b as usize];
+        if row == 3 { return op(WOOD[0]) }
+        if x == joint { return op(WOOD[0]) }
+        if row == 1 && (x == (joint + 2) % 16 || x == (joint + 14) % 16) { return op(0x4A3520) } // pregos
+        let v = noise(x, y, 70 + b as u32, 8, 1) + (rnd(x / 3, y, 75) - 0.5) * 0.3;
+        let mut i = if v < 0.34 { 2 } else if v > 0.68 { 4 } else { 3 };
+        if row == 2 { i -= 1 }
+        if x == (joint + 1) % 16 { i = (i + 1).min(4) }
+        op(WOOD[i])
+    })
+}
+
+pub fn log_side() -> Tex {
+    // sulcos verticais: perfil por coluna, deslocado em trechos
+    const P: [usize; 16] = [0, 2, 3, 3, 1, 0, 3, 4, 2, 1, 0, 2, 4, 3, 2, 1];
+    each(|x, y| {
+        let off = (noise(x, y, 101, 4, 8) * 2.6) as i32 - 1;
+        let mut i = P[(x + off).rem_euclid(16) as usize];
+        let r = rnd(x, y / 3, 102);
+        if r < 0.09 { i = 0 } else if r > 0.88 { i = (i + 1).min(4) }
+        op(BARK[i])
+    })
+}
+
+pub fn log_top() -> Tex {
+    let bark = log_side();
+    each(|x, y| {
+        let (dx, dy) = ((x as f32 - 7.5).abs(), (y as f32 - 7.5).abs());
+        let d = dx.max(dy) * 0.7 + dx.hypot(dy) * 0.3;
+        if dx.max(dy) > 6.0 { return bark[at(x, y)] }
+        let c = match d as i32 { 6 => 0x9A7746, 5 => 0xC2A064, 4 => 0xB8955B, 3 => 0x92703F, 2 => 0xC2A064, 1 => 0xB08C54, _ => 0x84632F };
+        shade(c, if x < y { 1.04 } else { 0.96 })
+    })
+}
+
+pub fn leaves() -> Tex {
+    // desenhado à mão: tufos com ponta clara (d, e) e base escura (a); '.' = vão
+    paint([0x0010_260D; 256], &[
+        "bcdcb.abccbaabcb", "cdedcbabcddcb.cd", "bcdcbaa.bcedcbcd", "abcba.bcdbcdcabc",
+        ".aaabcdedcbbaaab", "bcbacdedcbaa.bcb", "cedcbbcbaabcbcde", "dcdcbaaa.bcdcbcd",
+        "bcba..bcbacedcab", "aaabcbcdcbbcbaaa", ".bcdedcbaaaa.bcb", "bcdedcbaa.bcbcde",
+        "abcdcba.bcdedcdc", "a.bba.abcdedcbcb", "bcbaabcbabcbaaaa", "cdcb.bcdcbaa.abc",
+    ], "abcde", &LEAF)
+}
+
+pub fn brick() -> Tex {
+    const R: [u32; 4] = [0x8E4534, 0x9C4E3A, 0x843C30, 0xA65A41];
+    each(|x, y| {
+        let (row, xo) = (y % 4, (x + (y / 4 % 2) * 4) % 16);
+        if row == 3 || xo % 8 == 7 { return op(if row == 3 && rnd(x, y, 123) > 0.7 { 0x968D86 } else { 0xB3AAA0 }) }
+        let c = R[(hh((x + (y / 4 % 2) * 4) % 16 / 8, y / 4, 121) % 4) as usize];
+        let k = if row == 0 { 1.18 } else if row == 2 { 0.8 } else if xo % 8 == 0 { 1.08 } else if rnd(x, y, 122) > 0.8 { 0.9 } else { 1.0 };
+        shade(c, k)
+    })
+}
+
+// minérios: a = brilho, b = cor, c = sombra, d = contorno
+fn ore(m: &[&str; 16], p: [u32; 4]) -> Tex { paint(stone(), m, "abcd", &p) }
+pub fn coal_ore() -> Tex { ore(&[
+    "................", "...bbc..........", "..abbbc....bb...", "..bbccd...abbc..",
+    "...cdd.....ccd..", "................", "......abb.......", ".....abbbbc.....",
+    ".....bbbccd.....", "......ccdd......", "..bb........abc.", ".abbc......abbcd",
+    "..ccd......bccd.", "........bbc..dd.", ".......abccd....", "................"],
+    [0x55555C, 0x343438, 0x1F1F23, 0x505054]) }
+pub fn iron_ore() -> Tex { ore(&[
+    "................", "..........aab...", "...aa....abbbc..", "..abbc....bccd..",
+    "..bccd.....dd...", "...dd...........", "........ab......", ".......abbc.....",
+    "..ab...bbcd.....", ".abbc...dd......", "..cdd......aab..", "..........abbbc.",
+    ".....ab....cccd.", "....abbc....dd..", ".....ccd........", "................"],
+    [0xF0D2BC, 0xD6A98B, 0xA87A5E, 0x605955]) }
+pub fn gold_ore() -> Tex { ore(&[
+    "................", "...ab...........", "..abbc.....ab...", "...cd.....abbc..",
+    "...........bccd.", "......aab...dd..", ".....abbbc......", "......bccd......",
+    ".......dd.......", ".ab.........ab..", "abbc.......abbc.", ".ccd........ccd.",
+    "......ab........", ".....abbc..ab...", "......cd...cd...", "................"],
+    [0xFFF9B0, 0xF4CE3C, 0xC08A1E, 0x615F58]) }
+pub fn diamond_ore() -> Tex { ore(&[
+    "................", "..........a.....", "....a....abc....", "...abc..abbcd...",
+    "..abbcd..ccd....", "...ccd....d.....", "....d...........", "........a.......",
+    ".......abc...a..", "........cd..abc.", "..a..........cd.", ".abc............",
+    "abbcd.....a.....", ".ccd.....abbc...", "..d.......ccd...", "................"],
+    [0xE4FFFA, 0x62E4E4, 0x249AA6, 0x56646A]) }
+
+// plantas: fundo com alfa 0 (cor escura vale para os mips)
+pub fn tall_grass() -> Tex { paint([0x0026_4A1B; 256], &[
+    "................", "................", "................", ".......e........",
+    "..e....d....e...", "..d....d...ed...", "..cd..ec...d..e.", "e..c..dc..dc..d.",
+    "d..cd.cc..c..dc.", "cd..c.cb.dc..c..", ".cd.cbcb.c..dc..", ".bc.bccb.cd.cb.e",
+    "..cb.bcbdc.cb.dc", "..bcabbbcbcbbdc.", "...babbabbabbb..", "...abaababaaba.."],
+    "abcde", &LEAF) }
+fn flower(m: &[&str; 16], head: [u32; 3]) -> Tex { paint([0x0026_4A1B; 256], m, "xyzgh", &[head[0], head[1], head[2], LEAF[2], LEAF[3]]) }
+pub fn dandelion() -> Tex { flower(&[
+    "................", "................", "................", "................",
+    "......xx........", ".....xxxyx......", "....xxxyyyx.....", ".....yyyzy......",
+    "......zzz.......", ".......g........", ".......g........", "....hh.g........",
+    ".....hgg.hh.....", ".......ggh......", ".......g........", "......hgh......."],
+    [0xFFF26A, 0xF6CB22, 0xCD8B12]) }
+pub fn poppy() -> Tex { flower(&[
+    "................", "................", "................", ".....xx.xx......",
+    "....xxxyxxy.....", "....xyzzzyy.....", ".....yzzzy......", "......yyy.......",
+    ".......g........", ".......g........", "........g.......", "....hh..g.......",
+    ".....hg.g.hh....", "......hggh......", ".......g........", ".......g........"],
+    [0xE8453A, 0xB7232A, 0x3B1316]) }
