@@ -12,7 +12,7 @@ pub mod keys;
 #[cfg(all(unix, not(any(target_os = "android", target_os = "macos", target_os = "ios"))))] pub mod x11;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Event { Quit, Key { code: u32, down: bool }, MouseMove { dx: f32, dy: f32 }, Button { btn: u8, down: bool }, Scroll(i32), Resize { w: u32, h: u32 }, Focus(bool), MousePos { x: f32, y: f32 } }
+pub enum Event { Quit, Key { code: u32, down: bool }, MouseMove { dx: f32, dy: f32 }, Button { btn: u8, down: bool }, Scroll(i32), Resize { w: u32, h: u32 }, Focus(bool), MousePos { x: f32, y: f32 }, Char(char) }
 
 /// Contrato único com o SO. `code` de `Key` segue `keys` (ASCII p/ letras/dígitos, resto = VK do Windows).
 /// `Focus(false)`: a janela perdeu o foco (o jogo reduz o uso de CPU/GPU).

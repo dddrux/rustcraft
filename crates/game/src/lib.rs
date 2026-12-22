@@ -12,6 +12,8 @@ pub use screens::worlds;
 pub mod net;
 mod clouds;
 mod sky;
+mod chat;
+mod sound;
 pub mod mesh;
 mod font;
 mod mesher;
@@ -30,7 +32,7 @@ use std::time::Duration;
 type HudKey = (u32, u32, usize, [u16; 9], [u8; 9], bool);
 /// FPS com a janela sem foco (os ticks seguem a 20 TPS; multiplayer não para).
 pub const UNFOCUSED_FPS: u32 = 10;
-pub struct Game { pub title: bool, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16)>, sent_at: u64, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
+pub struct Game { sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16)>, sent_at: u64, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
     save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, fs: bool,
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
     named: (usize, u16, u64),
@@ -49,7 +51,7 @@ impl Game {
         player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
-        Self { title: false, os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false, named: (0, 0, 0),
+        Self { sounds: None, chat: Default::default(), title: false, os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false, named: (0, 0, 0),
             save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), redo: Default::default() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
@@ -110,7 +112,7 @@ impl Game {
         self.player.pos = [0.5, top as f32 + 1.0, 0.5]; self.player.prev = self.player.pos;
         self.anim = Anim::new(&self.player);
     }
-    fn camera_on(&self) -> bool { self.menu == 0 && !self.inv_open }
+    fn camera_on(&self) -> bool { self.menu == 0 && !self.inv_open && !self.chat.open }
     pub fn block_count(&self) -> usize { self.blocks.len() }
 
     /// Limite de FPS em vigor (0 = sem limite): sem foco cai para `UNFOCUSED_FPS`.
@@ -127,6 +129,11 @@ impl Game {
             return false;
         }
         if self.menu != 0 { return self.handle_menu(e) }
+        if self.chat.open {
+            match e { Event::Quit => return true, Event::Resize { w, h } => self.size = (w, h), e => self.chat_input(e) }
+            return false;
+        }
+        if let (false, Event::Char(c @ ('t' | 'T' | '/'))) = (self.inv_open, e) { self.open_chat(c); return false }
         if self.inv_open {   // inventário aberto: o mouse (deltas) move um cursor virtual; o jogo não recebe ataque/colocar
             let slot = || inv::slot_at(self.size.0, self.size.1, self.cur.0, self.cur.1);
             match e {
@@ -150,7 +157,10 @@ impl Game {
             Event::Quit => return true,
             Event::Key { code: 69, down: true } => self.set_inv(true),   // E
             Event::Button { btn: 0, down } => { self.attack = down; if down && self.grab { self.anim.punch() } }
-            Event::Button { btn: 1, down: true } => if self.player.place(&mut self.world) { self.anim.punch() },
+            Event::Button { btn: 1, down: true } => {
+                let held = self.player.hotbar.held();
+                if self.player.place(&mut self.world) { self.anim.punch(); if let Some(s) = &self.sounds { s.block(held, sound::Kind::Place) } }
+            }
             Event::Key { code: c @ 49..=57, down: true } => self.player.hotbar.select((c - 49) as usize),
             Event::Key { code: 114, down: true } => self.debug = !self.debug,   // F3
             Event::Key { code: 116, down: true } => self.view = (self.view + 1) % 3,   // F5: 1ª pessoa / 3ª atrás / 3ª frente
@@ -163,6 +173,9 @@ impl Game {
     }
     fn handle_menu(&mut self, e: Event) -> bool {
         let mut st = rc_core::settings::get();
+        if let Event::Button { btn: 0, down: true } = e {
+            if menu::hit(self.menu, &st, self.size.0, self.size.1, self.cur.0, self.cur.1).is_some() { if let Some(s) = &self.sounds { s.click() } }
+        }
         self.screen_input(e);
         match e {
             Event::Quit => return true,
@@ -204,6 +217,7 @@ impl Game {
     fn options_back(&self) -> u8 { if self.title { menu::MAIN } else { menu::PAUSE } }
     /// ESC: volta um nível (Options → pausa → jogo; inventário → jogo); no jogo abre a pausa.
     pub fn esc(&mut self) {
+        if self.chat.open { self.chat.open = false; return }
         match (self.menu, self.inv_open) {
             (menu::MAIN, _) => {}
             (menu::WORLDS | menu::MULTIPLAYER, _) => { self.menu = menu::MAIN; self.finder = None }
@@ -231,7 +245,14 @@ impl Game {
         }
         self.player.tick_move(&self.world, &self.blocks, if self.inv_open || self.menu != 0 { &[false; 256] } else { &self.keys });
         let hit = self.attack && self.grab && self.player.target(&self.world).is_some();
-        self.player.tick_break(&mut self.world, &self.blocks, self.attack);
+        let aimed = self.player.target(&self.world).filter(|_| self.attack).map_or(0, |h| self.world.get(h.pos));
+        let broke = self.player.tick_break(&mut self.world, &self.blocks, self.attack);
+        let (p, ticks) = (&self.player, self.ticks);
+        if let Some(s) = &mut self.sounds {
+            if broke { s.block(aimed, sound::Kind::Break) } else if aimed != 0 && ticks % 4 == 0 { s.block(aimed, sound::Kind::Dig) }
+            let d = (p.pos[0] - p.prev[0]).hypot(p.pos[2] - p.prev[2]);
+            if p.ground && d < 1.0 && s.walk(d) { s.block(self.world.get(rc_core::BlockPos::new(p.pos[0].floor() as i32, (p.pos[1] - 0.05).floor() as i32, p.pos[2].floor() as i32)), sound::Kind::Step) }
+        }
         self.anim.tick(&self.player, hit);
     }
     /// Gera, instala e descarta chunks (também roda com o jogo pausado).
@@ -378,6 +399,7 @@ impl Game {
             }
         };
         bs.push(hb); bs.push(cb);
+        if self.menu == 0 { bs.push(self.chat_hud()) }
         let (sel, held) = (self.player.hotbar.sel, self.player.hotbar.held());
         if (sel, held) != (self.named.0, self.named.1) { self.named = (sel, held, self.ticks) }
         if !self.inv_open && self.menu == 0 { bs.extend(hud::selected_name(self.size.0, self.size.1, held, self.ticks - self.named.2)) }
@@ -411,6 +433,7 @@ impl Game {
 
     pub fn run(&mut self, p: &mut dyn Platform, gfx: &mut dyn rc_gfx::Backend) {
         self.os_cursor = p.has_cursor(); self.title = true;
+        self.sounds = sound::Sounds::open();   // só no jogo de verdade (testes ficam mudos)
         let mut lost = false;   // perdeu o foco com a câmera ligada: só volta a prender no clique
         self.menu = menu::MAIN; self.cur = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0);
         if rc_core::settings::get().fullscreen { self.fs = true; p.fullscreen(true) }   // começa em tela cheia (Options)

@@ -34,6 +34,7 @@ impl Game {
                     if n.is_host() { n.send(&format!("P {id} {x} {y} {z} {yaw} {item}"), Some(from)) }
                 },
                 ["S", seed] => if let (false, Ok(seed)) = (n.is_host(), seed.parse::<u32>()) { if seed != self.seed { self.reset_world(seed) } },
+                ["C", ..] => { self.chat_remote(&l[2..]); if n.is_host() { n.send(&l, Some(from)) } }
                 ["X", id] => if let Ok(id) = id.parse::<u32>() { self.others.remove(&id); },
                 _ => {}
             }

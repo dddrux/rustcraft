@@ -1,4 +1,4 @@
-# Patch 57
-Mudou: céu em degradê com horizonte e sol quadrado (leste->oeste, sem noite)
-Testado: testes (rust_only já falhava) e render soft
-Conferir (VIS): céu no GL; soft mostrou furos no sol/nuvem num ângulo
+# Patch 59
+Mudou: sons de passo, cavar, quebrar, colocar e clique (aplay/paplay)
+Testado: compila; testes (rust_only já falhava)
+Conferir (VIS): ouvir no jogo

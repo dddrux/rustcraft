@@ -99,7 +99,7 @@ pub fn fullscreen_req(root: u32, win: u32, state: u32, fs: u32, on: bool) -> Vec
 
 pub struct X11 {
     c: Conn, win: u32, gc: u32, depth: u8, msb: bool, max_req: usize,
-    wm_delete: u32, root: u32, net: (u32, u32), min_kc: u8, keymap: Vec<u32>,
+    wm_delete: u32, root: u32, net: (u32, u32), min_kc: u8, keymap: Vec<u32>, shiftmap: Vec<u32>,
     grab: bool, focused: bool, xi_major: u8, shm_major: u8, base: u32, seg_ptr: *mut u8, seg_len: usize, retry: bool, warping: u8, t0: Instant, last: Option<(i32, i32)>, size: (u32, u32), pending: Vec<Event>, early: Vec<[u8; 32]>,
     gl: Option<super::glx::Glx>,
 }
@@ -138,7 +138,7 @@ impl X11 {
         let (win, gc) = (base | 1, base | 2);
         let glx = if super::gl_wanted() { super::glx::Glx::probe().filter(|g| g.depth == depth) } else { None };   // sem GLX/GL: janela comum + soft
 
-        let mut x = X11 { c, win, gc, depth, msb: order == 1, max_req, wm_delete: 0, root, net: (0, 0), min_kc, keymap: vec![],
+        let mut x = X11 { c, win, gc, depth, msb: order == 1, max_req, wm_delete: 0, root, net: (0, 0), min_kc, keymap: vec![], shiftmap: vec![],
             grab: false, focused: true, xi_major: 0, shm_major: 0, base, seg_ptr: std::ptr::null_mut(), seg_len: 0, retry: false, warping: 0, t0: Instant::now(), last: None, size: (w, h), pending: vec![Event::Resize { w, h }], early: vec![], gl: None };
 
         // --- janela + GC ---
@@ -174,6 +174,7 @@ impl X11 {
         let r = x.c.reply(&mut x.early)?;
         let kspk = (r[1] as usize).max(1);
         x.keymap = (0..count as usize).map(|i| u32le(&r, 32 + i * kspk * 4)).collect();   // só a coluna 0 (sem shift)
+        x.shiftmap = (0..count as usize).map(|i| u32le(&r, 32 + (i * kspk + 1.min(kspk - 1)) * 4)).collect();
         if let Some(mut g) = glx { if g.make_current(win as std::ffi::c_ulong) { x.gl = Some(g) } }   // já houve round-trips após CreateWindow
         // XInput2: movimento bruto do mouse (funciona em X11 puro e XWayland; sem depender de warp)
         if let Some(m) = x.ext("XInputExtension") {
@@ -280,6 +281,17 @@ impl Platform for X11 {
                     let sym = self.keymap.get(det.wrapping_sub(self.min_kc) as usize).copied().unwrap_or(0);
                     let code = keys::from_keysym(sym);
                     if code != 0 { out.push(Event::Key { code, down: ty == 2 }) }
+                    // texto digitado (chat): coluna com Shift; Caps Lock vale para letras; teclas mortas viram o sinal
+                    if ty == 2 && e[28] & 4 == 0 {
+                        let k = det.wrapping_sub(self.min_kc) as usize;
+                        let letter = (0x61..=0x7a).contains(&sym);
+                        let up = (e[28] & 1 != 0) != (letter && e[28] & 2 != 0);
+                        let mut t = if up { self.shiftmap.get(k).copied().filter(|&v| v != 0).unwrap_or(sym) } else { sym };
+                        if up && letter { t = sym - 32 }
+                        let c = match t { 0x20..=0x7e | 0xa0..=0xff => char::from_u32(t), 0xffb0..=0xffb9 => char::from_u32(t - 0xffb0 + 0x30), 0xffaf => Some('/'), 0xffad => Some('-'), 0xffae | 0xffac => Some('.'),
+                            0xfe50 => Some('`'), 0xfe51 => Some('\''), 0xfe52 => Some('^'), 0xfe53 => Some('~'), _ => None };
+                        if let Some(c) = c { out.push(Event::Char(c)) }
+                    }
                 }
                 4 | 5 => {
                     if ty == 4 && det < 4 && !self.grab { out.push(Event::MousePos { x: i16le(&e, 24) as f32, y: i16le(&e, 26) as f32 }) }

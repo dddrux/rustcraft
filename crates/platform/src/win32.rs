@@ -62,6 +62,7 @@ unsafe extern "system" fn wndproc(h: Hwnd, m: u32, w: usize, l: isize) -> isize 
         0x0005 if w != 1 && lo(l) > 0 && hi(l) > 0 => out = Some(Event::Resize { w: lo(l) as u32, h: hi(l) as u32 }), // WM_SIZE (1 = minimizada)
         0x0007 => out = Some(Event::Focus(true)),                                             // WM_SETFOCUS
         0x0008 => out = Some(Event::Focus(false)),                                            // WM_KILLFOCUS (também ao minimizar)
+        0x0102 => out = char::from_u32(w as u32).filter(|c| !c.is_control()).map(Event::Char),
         0x0100 | 0x0104 if (l >> 30) & 1 == 0 => out = key(w, true),                          // KEYDOWN/SYSKEYDOWN (ignora auto-repeat)
         0x0101 | 0x0105 => out = key(w, false),
         0x0201 => out = Some(Event::Button { btn: 0, down: true }),  0x0202 => out = Some(Event::Button { btn: 0, down: false }),

@@ -1,0 +1,160 @@
+//! Chat e comandos no formato do 1.12.2 (só o que o jogo suporta).
+use crate::{hud, inv::{Stack, MAX}, Game};
+use rc_core::BlockPos;
+use rc_gfx::{Batch, Pipeline};
+use rc_platform::Event;
+
+#[derive(Default)]
+pub struct Chat { pub open: bool, input: String, lines: Vec<(u64, u32, String)>, sent: Vec<String>, at: usize }
+
+const WHITE: u32 = 0xFFFF_FFFF; const RED: u32 = 0xFF55_55FF; const GRAY: u32 = 0xAAAA_AAFF;
+const CMDS: [(&str, &str); 9] = [("clear", "/clear [player]"), ("fill", "/fill <x1> <y1> <z1> <x2> <y2> <z2> <block>"), ("give", "/give <player> <item> [amount]"),
+    ("help", "/help [command]"), ("me", "/me <action ...>"), ("say", "/say <message ...>"), ("seed", "/seed"), ("setblock", "/setblock <x> <y> <z> <block>"), ("tp", "/tp [player] <x> <y> <z> [yaw] [pitch]")];
+/// Nomes do 1.12.2, na ordem dos ids internos (0 = air).
+const NAMES: [&str; 19] = ["air", "stone", "grass", "dirt", "cobblestone", "planks", "bedrock", "sand", "gravel", "log", "leaves", "brick_block", "coal_ore", "iron_ore", "gold_ore", "diamond_ore", "tallgrass", "yellow_flower", "red_flower"];
+
+fn name() -> String { std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_else(|_| "Player".into()) }
+fn block(s: &str) -> Result<u16, String> { let n = s.strip_prefix("minecraft:").unwrap_or(s); NAMES.iter().position(|&x| x == n).map(|i| i as u16).ok_or_else(|| format!("There is no such block with ID {s}")) }
+fn coord(s: &str, base: f32, center: bool) -> Result<f32, String> {
+    let bad = || format!("'{s}' is not a valid number");
+    let v = match s.strip_prefix('~') {
+        Some("") => base,
+        Some(r) => base + r.parse::<f32>().map_err(|_| bad())?,
+        None => s.parse::<f32>().map_err(|_| bad())? + if center && !s.contains('.') { 0.5 } else { 0.0 },
+    };
+    if v.is_finite() && v.abs() <= 1_000_000.0 { Ok(v) } else { Err(bad()) }
+}
+fn me(s: &str) -> Result<(), String> { if s == "@p" || s == "@s" || s == name() { Ok(()) } else { Err(format!("Player '{s}' cannot be found")) } }
+
+impl Game {
+    pub fn print(&mut self, col: u32, t: String) {
+        self.chat.lines.push((self.ticks, col, t));
+        if self.chat.lines.len() > 100 { self.chat.lines.remove(0); }
+    }
+    /// Mensagem vista por todos.
+    fn broadcast(&mut self, t: String) {
+        let mut end = t.len().min(240);
+        while !t.is_char_boundary(end) { end -= 1 }
+        if let Some(n) = &mut self.net { n.send(&format!("C {}", &t[..end]), None) }
+        self.print(WHITE, t);
+    }
+    pub(crate) fn open_chat(&mut self, c: char) {
+        self.chat.open = true; self.chat.input = if c == '/' { "/".into() } else { String::new() }; self.chat.at = self.chat.sent.len();
+        self.keys = [false; 256]; self.attack = false;
+    }
+    pub(crate) fn chat_input(&mut self, e: Event) {
+        self.keys = [false; 256];
+        let c = &mut self.chat;
+        match e {
+            Event::Char(ch) if c.input.chars().count() < 200 => c.input.push(ch),
+            Event::Key { code: 8, down: true } => { c.input.pop(); }
+            Event::Key { code: 38, down: true } if c.at > 0 => { c.at -= 1; c.input = c.sent[c.at].clone() }
+            Event::Key { code: 40, down: true } if c.at < c.sent.len() => { c.at += 1; c.input = c.sent.get(c.at).cloned().unwrap_or_default() }
+            Event::Key { code: 9, down: true } => {   // Tab completa comando ou bloco
+                let i = c.input.rfind(' ').map_or(0, |i| i + 1);
+                let w = c.input[i..].to_string();
+                let found = if i == 0 { w.strip_prefix('/').and_then(|p| CMDS.iter().find(|x| x.0.starts_with(p))).map(|x| format!("/{}", x.0)) }
+                    else { NAMES.iter().find(|n| !w.is_empty() && n.starts_with(&w)).map(|n| n.to_string()) };
+                if let Some(f) = found { c.input.truncate(i); c.input.push_str(&f) }
+            }
+            Event::Key { code: 13, down: true } => {
+                c.open = false;
+                let t = std::mem::take(&mut c.input).trim().to_string();
+                if t.is_empty() { return }
+                c.sent.push(t.clone());
+                match t.strip_prefix('/') {
+                    Some(cmd) => if let Err(e) = self.command(cmd) { self.print(RED, e) },
+                    None => self.broadcast(format!("<{}> {t}", name())),
+                }
+            }
+            _ => {}
+        }
+    }
+    fn command(&mut self, line: &str) -> Result<(), String> {
+        let a: Vec<&str> = line.split_whitespace().collect();
+        let Some((&cmd, a)) = a.split_first() else { return Err("Unknown command. Try /help for a list of commands".into()) };
+        let usage = || CMDS.iter().find(|c| c.0 == cmd).map_or("Unknown command. Try /help for a list of commands".to_string(), |c| format!("Usage: {}", c.1));
+        let feet = self.player.pos;
+        let pos = |s: &[&str]| -> Result<BlockPos, String> { let mut v = [0i32; 3]; for i in 0..3 { v[i] = coord(s[i], feet[i], false)?.floor() as i32 } Ok(BlockPos::new(v[0], v[1], v[2])) };
+        match (cmd, a.len()) {
+            ("help" | "?", 0) => { self.print(GRAY, "--- Showing help ---".into()); for c in CMDS { self.print(WHITE, c.1.into()) } }
+            ("help" | "?", 1) => { let c = CMDS.iter().find(|c| c.0 == a[0]).ok_or("Unknown command. Try /help for a list of commands")?; self.print(WHITE, format!("Usage: {}", c.1)) }
+            ("say", 1..) => self.broadcast(format!("[{}] {}", name(), a.join(" "))),
+            ("me", 1..) => self.broadcast(format!("* {} {}", name(), a.join(" "))),
+            ("seed", 0) => self.print(WHITE, format!("Seed: {}", self.seed)),
+            ("tp", 3..=6) => {
+                let a = if a.len() == 4 || a.len() == 6 { me(a[0])?; &a[1..] } else { a };
+                if a.len() != 3 && a.len() != 5 { return Err(usage()) }
+                let p = [coord(a[0], feet[0], true)?, coord(a[1], feet[1], false)?, coord(a[2], feet[2], true)?];
+                if a.len() == 5 { self.player.yaw = coord(a[3], self.player.yaw.to_degrees(), false)?.to_radians(); self.player.pitch = coord(a[4], self.player.pitch.to_degrees(), false)?.clamp(-90.0, 90.0).to_radians() }
+                self.player.pos = p; self.player.prev = p; self.player.cam = p;
+                self.print(WHITE, format!("Teleported {} to {:.2}, {:.2}, {:.2}", name(), p[0], p[1], p[2]));
+            }
+            ("give", 2..=3) => {
+                me(a[0])?;
+                let id = block(a[1])?;
+                if id == 0 { return Err(format!("There is no such item with name {}", a[1])) }
+                let total: u32 = a.get(2).map_or(Ok(1), |n| n.parse().ok().filter(|n| (1..=64).contains(n)).ok_or(format!("'{n}' is not a valid number")))?;
+                let mut left = total as u8;
+                for empty in [false, true] { for s in self.player.hotbar.inv.s[..36].iter_mut() {
+                    if left > 0 && (if empty { s.is_empty() } else { !s.is_empty() && s.id == id }) {
+                        let have = if empty { 0 } else { s.n };
+                        let n = left.min(MAX.saturating_sub(have));
+                        if n > 0 { *s = Stack { id, n: have + n }; left -= n }
+                    }
+                } }
+                self.player.hotbar.sync();
+                if left as u32 == total { return Err("Inventory is full".into()) }
+                self.print(WHITE, format!("Given [{}] * {} to {}", hud::item_name(id), total - left as u32, name()));
+            }
+            ("clear", 0..=1) => {
+                if let Some(p) = a.first() { me(p)? }
+                let mut n = 0u32;
+                for s in self.player.hotbar.inv.s.iter_mut() { if !s.is_empty() { n += s.n as u32 } *s = Stack::default() }
+                self.player.hotbar.sync();
+                if n == 0 { return Err(format!("Could not clear the inventory of {}, no items to remove", name())) }
+                self.print(WHITE, format!("Cleared the inventory of {}, removing {n} items", name()));
+            }
+            ("setblock", 4) => {
+                let (p, id) = (pos(a)?, block(a[3])?);
+                if !(0..256).contains(&p.y) || !self.world.loaded(p) { return Err("Cannot place block outside of the world".into()) }
+                if self.world.get(p) == id { return Err("The block couldn't be placed".into()) }
+                self.world.set(p, id);
+                self.print(WHITE, "Block placed".into());
+            }
+            ("fill", 7) => {
+                let (p, q, id) = (pos(a)?, pos(&a[3..])?, block(a[6])?);
+                let (lo, hi) = (BlockPos::new(p.x.min(q.x), p.y.min(q.y), p.z.min(q.z)), BlockPos::new(p.x.max(q.x), p.y.max(q.y), p.z.max(q.z)));
+                let vol = (hi.x - lo.x + 1) as i64 * (hi.y - lo.y + 1) as i64 * (hi.z - lo.z + 1) as i64;
+                if vol > 32768 { return Err(format!("Too many blocks in the specified area ({vol} > 32768)")) }
+                if lo.y < 0 || hi.y > 255 { return Err("Cannot place block outside of the world".into()) }
+                for x in lo.x..=hi.x { for z in lo.z..=hi.z { if !self.world.loaded(BlockPos::new(x, 0, z)) { return Err("Cannot place block outside of the world".into()) } } }
+                let mut n = 0;
+                for y in lo.y..=hi.y { for z in lo.z..=hi.z { for x in lo.x..=hi.x { let p = BlockPos::new(x, y, z); if self.world.get(p) != id { self.world.set(p, id); n += 1 } } } }
+                if n == 0 { return Err("No blocks filled".into()) }
+                self.print(WHITE, format!("{n} blocks filled"));
+            }
+            _ => return Err(usage()),
+        }
+        Ok(())
+    }
+    /// Linhas recentes (10 s) ou, com o chat aberto, o histórico e a caixa de digitação.
+    pub(crate) fn chat_hud(&self) -> Batch {
+        let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
+        let s = (self.size.1 / 240).max(1) as f32;
+        let mut y = self.size.1 as f32 - 40.0 * s;
+        for (t, col, l) in self.chat.lines.iter().rev().take(if self.chat.open { 18 } else { 10 }) {
+            if !self.chat.open && self.ticks.saturating_sub(*t) > 200 { break }
+            y -= 9.0 * s;
+            hud::quad(&mut b, 2.0 * s, y - s, 2.0 * s + 320.0 * s, y + 8.0 * s, 0x0000_0070);
+            hud::put_text(&mut b, 4.0 * s, y, s, l, *col);
+        }
+        if self.chat.open {
+            let y = self.size.1 as f32 - 12.0 * s;
+            hud::quad(&mut b, 2.0 * s, y - 2.0 * s, self.size.0 as f32 - 2.0 * s, y + 10.0 * s, 0x0000_0090);
+            hud::put_text(&mut b, 4.0 * s, y, s, &format!("{}_", self.chat.input), WHITE);
+        }
+        b
+    }
+    pub(crate) fn chat_remote(&mut self, t: &str) { self.print(WHITE, t.chars().filter(|c| !c.is_control()).take(240).collect()) }
+}
