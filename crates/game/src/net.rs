@@ -19,20 +19,28 @@ fn broadcasts() -> Vec<String> {
         .filter_map(|l| l.split_whitespace().skip_while(|&w| w != "brd").nth(1).map(String::from)).collect();
     v.push("255.255.255.255".into()); v
 }
-pub struct Finder(UdpSocket);
+pub struct Finder(UdpSocket, u16, std::cell::Cell<std::time::Instant>);
 impl Finder {
     pub fn new(port: u16) -> std::io::Result<Self> {
         let s = UdpSocket::bind("0.0.0.0:0")?; s.set_broadcast(true)?; s.set_nonblocking(true)?;
-        for a in broadcasts() { let _ = s.send_to(b"RC?", (a.as_str(), port)); }
-        Ok(Self(s))
+        let f = Self(s, port, std::cell::Cell::new(std::time::Instant::now()));
+        f.ask();
+        Ok(f)
+    }
+    /// Pergunta ao próprio PC (127.0.0.1) e à rede.
+    fn ask(&self) {
+        let _ = self.0.send_to(b"RC?", ("127.0.0.1", self.1));
+        for a in broadcasts() { let _ = self.0.send_to(b"RC?", (a.as_str(), self.1)); }
     }
     pub fn poll(&self) {
+        // repete a cada 2 s: acha também quem abriu para LAN depois desta tela
+        if self.2.get().elapsed().as_secs() >= 2 { self.2.set(std::time::Instant::now()); self.ask() }
         let mut b = [0u8; 64];
         while let Ok((n, a)) = self.0.recv_from(&mut b) {
             if n < 3 || &b[..3] != b"RC!" { continue }
             let name: String = String::from_utf8_lossy(&b[3..n]).chars().filter(|c| !c.is_control()).take(16).collect();
             let mut ui = UI.lock().unwrap();
-            if ui.found.len() < 16 && !ui.found.iter().any(|f| f.1 == a) { ui.found.push((name, a)) }
+            if ui.found.len() < 16 && !ui.found.iter().any(|f| f.1 == a || (f.0 == name && f.1.port() == a.port() && (f.1.ip().is_loopback() || a.ip().is_loopback()))) { ui.found.push((name, a)) }
         }
     }
 }
