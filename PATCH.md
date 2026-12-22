@@ -1,4 +1,4 @@
-# Patch 53
-Mudou: oclusão de ambiente, luz suave e luz do céu (GL e soft)
-Testado: testes (limite do mesh_greedy afrouxado; rust_only já falhava)
-Conferir (VIS): sombras, cavernas, FPS
+# Patch 54
+Mudou: nuvens como no 1.12.2 (12x12x4, y=128, andam para oeste)
+Testado: testes (rust_only já falhava) e render soft
+Conferir (VIS): nuvens e FPS no jogo

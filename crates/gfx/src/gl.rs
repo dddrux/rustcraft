@@ -160,7 +160,8 @@ impl Backend for Gl {
                         (g.uniform_m4)(p.m, 1, 0, m.as_ptr());
                         (g.uniform_1f)(p.tx, (b.pipeline != Pipeline::Translucent) as u8 as f32);   // soft: translucente nunca usa textura
                         (g.uniform_1f)(p.cut, (b.pipeline == Pipeline::Cutout) as u8 as f32); (g.uniform_1f)(p.mip, mipv);
-                        if b.pipeline == Pipeline::Hand { (g.uniform_2f)(p.fog, 0.0, 0.0) } else { (g.uniform_2f)(p.fog, l.fog[0], l.fog[1]) }   // mão e UI sem névoa
+                        if b.pipeline == Pipeline::Hand { (g.uniform_2f)(p.fog, 0.0, 0.0) } else if b.pipeline == Pipeline::Translucent && l.fog[1] > 0.0 { (g.uniform_2f)(p.fog, 180.0, 300.0) }   // nuvens: névoa bem mais longe
+                        else { (g.uniform_2f)(p.fog, l.fog[0], l.fog[1]) }   // mão e UI sem névoa
                     } else { (g.uniform_1f)(p.tx, 0.0); (g.uniform_1f)(p.cut, 0.0) }
                 }
                 let (vlen, ty) = ((b.vertices.len() * 24) as isize, if short { 0x1403 } else { 0x1405 });

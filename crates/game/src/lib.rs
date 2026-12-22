@@ -10,6 +10,7 @@ mod multi;
 mod screens;
 pub use screens::worlds;
 pub mod net;
+mod clouds;
 pub mod mesh;
 mod font;
 mod mesher;
@@ -361,6 +362,7 @@ impl Game {
             let mut o = Player::default(); o.pos = pos; o.prev = pos; o.cam = pos; o.yaw = yaw;
             bs.push(model::player(&o, &Anim::new(&o).at(1.0), false));
         }
+        bs.push(clouds::mesh(e, self.ticks as f32 + self.alpha));
         let nworld = bs.len();
         if self.view == 0 { bs.push(hand::hand(&self.player, &an, self.anim.shown, &self.blocks)) }
         else { bs.push(model::player_with(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks)) }
