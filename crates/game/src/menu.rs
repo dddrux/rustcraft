@@ -78,13 +78,15 @@ fn button(b: &mut Batch, k: &Btn, hov: bool, s: f32) {
     let (x1, y1) = (k.x + k.w, k.y + k.h);
     quad(b, k.x, k.y, x1, y1, 0x000000FF);
     if let Some(f) = k.frac {   // slider: trilho escuro + cursor em forma de botão
-        quad(b, k.x + s, k.y + s, x1 - s, y1 - s, 0x2B2B2BFF);
+        quad(b, k.x + s, k.y + s, x1 - s, y1 - s, 0x3A3A3AFF);
+        crate::hud::grain(b, k.x + s, k.y + s, x1 - s, y1 - s, 2.0 * s, 0x20);
         let hx = k.x + s + f * (k.w - 10.0 * s);
         let hc = if hov { 0x7D8BC9FF } else { 0x8B8B8BFF };
         quad(b, hx, k.y + s, hx + 8.0 * s, y1 - s, 0x000000FF); quad(b, hx + s, k.y + 2.0 * s, hx + 7.0 * s, y1 - 2.0 * s, hc);
         quad(b, hx + s, k.y + 2.0 * s, hx + 7.0 * s, k.y + 3.0 * s, 0xC0C0C0FF);
     } else {   // botão: preenchimento cinza, luz em cima/esquerda, sombra embaixo/direita
-        quad(b, k.x + s, k.y + s, x1 - s, y1 - s, if hov { 0x7D8BC9FF } else { 0x6F6F6FFF });
+        quad(b, k.x + s, k.y + s, x1 - s, y1 - s, if hov { 0x7D8BC9FF } else { 0x747474FF });
+        crate::hud::grain(b, k.x + s, k.y + s, x1 - s, y1 - s, 2.0 * s, 0x28);
         quad(b, k.x + s, k.y + s, x1 - s, k.y + 2.0 * s, 0xFFFFFF60); quad(b, k.x + s, k.y + s, k.x + 2.0 * s, y1 - s, 0xFFFFFF40);
         quad(b, k.x + s, y1 - 3.0 * s, x1 - s, y1 - s, 0x00000050); quad(b, x1 - 2.0 * s, k.y + s, x1 - s, y1 - s, 0x00000040);
     }

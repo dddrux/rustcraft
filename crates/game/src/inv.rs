@@ -149,6 +149,7 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
     let r = |b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32, c: u32| quad(b, ox + x0 * s, oy + y0 * s, ox + x1 * s, oy + y1 * s, c);
     // painel vanilla: contorno preto, luz 2 px em cima/esquerda, sombra 2 px embaixo/direita, cantos cortados
     r(&mut b, 1.0, 0.0, 175.0, 166.0, 0x000000FF); r(&mut b, 0.0, 1.0, 176.0, 165.0, 0x000000FF); r(&mut b, 1.0, 1.0, 175.0, 165.0, 0xFFFFFFFF); r(&mut b, 3.0, 3.0, 175.0, 165.0, 0x555555FF); r(&mut b, 3.0, 3.0, 173.0, 163.0, 0xC6C6C6FF);
+    crate::hud::grain(&mut b, ox + 3.0 * s, oy + 3.0 * s, ox + 173.0 * s, oy + 163.0 * s, 2.0 * s, 0x0E);
     let inset = |b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32| { r(b, x0, y0, x1, y1, 0x373737FF); r(b, x0 + 1.0, y0 + 1.0, x1, y1, 0xFFFFFFFF); r(b, x0 + 1.0, y0 + 1.0, x1 - 1.0, y1 - 1.0, 0x8B8B8BFF) };
     inset(&mut b, 25.0, 7.0, 76.0, 79.0);   // moldura da prévia do jogador (51x72)
     for (x0, y0, x1, y1, c) in [   // Steve de frente, pixel-art (16x32 px, dobrado)

@@ -63,7 +63,7 @@ const DIRT: Ramp = [0x4E3324, 0x68452F, 0x815739, 0x986B47, 0xB4875C];
 const GRASS: Ramp = [0x3F6B2C, 0x528431, 0x659C38, 0x7AB342, 0x97C855];
 const SAND: Ramp = [0xC4AC7C, 0xD3BF8E, 0xDDCD9C, 0xE6D9AA, 0xF1E7BD];
 const WOOD: Ramp = [0x5E4327, 0x86643A, 0x9E7B48, 0xB29056, 0xC6A568];
-const BARK: Ramp = [0x2B1D14, 0x402C1C, 0x573D26, 0x6D5032, 0x876640];
+const BARK: Ramp = [0x33261A, 0x4C3922, 0x664F2F, 0x7C623B, 0x977A49];
 const LEAF: Ramp = [0x183614, 0x26521B, 0x367022, 0x4B8D2B, 0x6AAA39];
 
 pub fn stone() -> Tex { tidy(quant(|x, y| noise(x, y, 4, 8, 2) * 0.6 + noise(x, y, 5, 4, 4) * 0.3 + rnd(x, y, 6) * 0.1, STONE, [8, 22, 40, 22, 8])) }
@@ -143,25 +143,28 @@ pub fn planks() -> Tex {
 }
 
 pub fn log_side() -> Tex {
-    // sulcos verticais: perfil por coluna, deslocado em trechos
-    const P: [usize; 16] = [0, 2, 3, 3, 1, 0, 3, 4, 2, 1, 0, 2, 4, 3, 2, 1];
-    each(|x, y| {
-        let off = (noise(x, y, 101, 4, 8) * 2.6) as i32 - 1;
-        let mut i = P[(x + off).rem_euclid(16) as usize];
-        let r = rnd(x, y / 3, 102);
-        if r < 0.09 { i = 0 } else if r > 0.88 { i = (i + 1).min(4) }
-        op(BARK[i])
-    })
+    // casca desenhada à mão: sulcos verticais interrompidos (a = fundo do sulco … e = crista iluminada)
+    paint([0; 256], &[
+        "dcabddcbadcaedcb", "dcaceccbadbaedca", "ecacdcabdcbadcca", "edbcdcaceccaccba",
+        "ddbadcaceccadcad", "dcbadbaddcbadcad", "ccaedcaddbcaccae", "dbaedcacdabedbad",
+        "dbadccacdacedbad", "ecaaccbadacdcbac", "ecadcabdcacdcaac", "dcadcabecbbdcaec",
+        "dcacbaaecbadbaec", "dbaedcadcbaecaec", "dcaedcbadcaedcac", "dcadecbadcaeccab",
+    ], "abcde", &BARK)
 }
 
 pub fn log_top() -> Tex {
+    // anéis quadrados de cantos arredondados, envoltos pela casca
     let bark = log_side();
+    const RING: [u32; 7] = [0x9C7C48, 0xBC985C, 0xB8945A, 0x98763F, 0xC4A266, 0xB28F54, 0x8A6A38];
     each(|x, y| {
         let (dx, dy) = ((x as f32 - 7.5).abs(), (y as f32 - 7.5).abs());
-        let d = dx.max(dy) * 0.7 + dx.hypot(dy) * 0.3;
-        if dx.max(dy) > 6.0 { return bark[at(x, y)] }
-        let c = match d as i32 { 6 => 0x9A7746, 5 => 0xC2A064, 4 => 0xB8955B, 3 => 0x92703F, 2 => 0xC2A064, 1 => 0xB08C54, _ => 0x84632F };
-        shade(c, if x < y { 1.04 } else { 0.96 })
+        let m = dx.max(dy);
+        if m > 7.0 { return bark[at(x, y)] }
+        if m > 6.0 { return op(BARK[1]) }
+        let corner = dx == dy && m > 1.0;
+        let d = (m - if corner { 1.0 } else { 0.0 }) as usize;
+        let c = RING[[6, 1, 3, 2, 0, 4, 1][d.min(6)]];
+        shade(c, 0.95 + rnd(x, y, 104) * 0.1)
     })
 }
 

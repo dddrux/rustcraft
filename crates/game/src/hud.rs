@@ -8,6 +8,17 @@ pub(crate) fn quad(b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32, c: u32) {
     b.indices.extend([i, i + 1, i + 2, i, i + 2, i + 3]);
 }
 
+/// Textura de pedra para a GUI: salpicos claros/escuros numa grade de células `t` (fixos em relação ao retângulo).
+pub(crate) fn grain(b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32, t: f32, a: u32) {
+    for j in 0..((y1 - y0) / t).ceil() as u32 { for i in 0..((x1 - x0) / t).ceil() as u32 {
+        let mut h = i.wrapping_mul(374761393) ^ j.wrapping_mul(668265263);
+        h = (h ^ (h >> 13)).wrapping_mul(1274126177);
+        let c = match (h >> 16) % 9 { 0 => 0xFFFF_FF00 | a, 1 | 2 => a, _ => continue };
+        let (x, y) = (x0 + i as f32 * t, y0 + j as f32 * t);
+        quad(b, x, y, (x + t).min(x1), (y + t).min(y1), c);
+    } }
+}
+
 /// Cor provisória por id de bloco (RGBA) até existir atlas de texturas.
 pub const PAL: [u32; 19] = [0, 0x808080FF, 0x5D9C3CFF, 0x866043FF, 0x7A7A7AFF, 0x9C7F4EFF, 0x333333FF, 0xDBCB8EFF, 0x7F7B77FF, 0x5A4421FF, 0x377F1FFF, 0xA84F3BFF, 0x3A3A3AFF, 0xC49A7CFF, 0xE6C93AFF, 0x3CC8D4FF, 0x5D9C3CFF, 0xF5D93AFF, 0xD33A2CFF];
 
@@ -68,12 +79,14 @@ pub fn hud(w: u32, h: u32, sel: usize, items: &[u16; 9], bl: &Blocks) -> Batch {
     quad(&mut b, cx - 4.0 * s, cy - s / 2.0, cx + 4.0 * s, cy + s / 2.0, 0xFFFFFFC0);   // mira: horizontal
     quad(&mut b, cx - s / 2.0, cy - 4.0 * s, cx + s / 2.0, cy + 4.0 * s, 0xFFFFFFC0);   // mira: vertical
     quad(&mut b, x0, y0, x0 + 182.0 * s, y0 + 22.0 * s, 0x000000FF);                       // contorno preto
-    quad(&mut b, x0 + s, y0 + s, x0 + 181.0 * s, y0 + 21.0 * s, 0x555555FF);               // moldura
+    quad(&mut b, x0 + s, y0 + s, x0 + 181.0 * s, y0 + 21.0 * s, 0x6E6E6EFF);               // moldura
+    grain(&mut b, x0 + s, y0 + s, x0 + 181.0 * s, y0 + 21.0 * s, s, 0x38);
     for i in 0..9 {
         let (sx, sy) = (x0 + s * (1.0 + 20.0 * i as f32), y0 + s);
         quad(&mut b, sx, sy, sx + 20.0 * s, sy + 20.0 * s, 0x373737FF);                    // sombra (cima/esquerda)
         quad(&mut b, sx + s, sy + s, sx + 20.0 * s, sy + 20.0 * s, 0xFFFFFFFF);            // luz (baixo/direita)
         quad(&mut b, sx + s, sy + s, sx + 19.0 * s, sy + 19.0 * s, 0x8B8B8BFF);            // fundo do slot
+        grain(&mut b, sx + s, sy + s, sx + 19.0 * s, sy + 19.0 * s, 2.0 * s, 0x16);
     }
     let (a, c) = (x0 + s * (20.0 * sel as f32 - 1.0), y0 - s);   // seletor 24x24: preto / branco 2 px / preto
     ring(&mut b, a, c, 24.0 * s, 24.0 * s, s, 0x000000FF);
