@@ -122,26 +122,19 @@ pub fn emotes(w: u32, h: u32, sel: usize, names: &[&str]) -> Batch {
     b
 }
 
-/// HUD em pixels: mira + hotbar no estilo vanilla (slots 20x20 em relevo, seletor 24x24, blocos em 3D).
+/// HUD em pixels: mira + hotbar minimalista (9 quadrados 18x18, vão de 2, blocos em 3D).
 pub fn hud(w: u32, h: u32, sel: usize, items: &[u16; 9], bl: &Blocks) -> Batch {
     let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let (s, x0, y0) = bar(w, h);
     let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
     quad(&mut b, cx - 4.0 * s, cy - s / 2.0, cx + 4.0 * s, cy + s / 2.0, 0xFFFFFFC0);   // mira: horizontal
     quad(&mut b, cx - s / 2.0, cy - 4.0 * s, cx + s / 2.0, cy + 4.0 * s, 0xFFFFFFC0);   // mira: vertical
-    // barra escura de cantos arredondados, slots em baixo-relevo e seletor claro com brilho
-    let round = |b: &mut Batch, x: f32, y: f32, w: f32, h: f32, c: u32| { quad(b, x + s, y, x + w - s, y + h, c); quad(b, x, y + s, x + s, y + h - s, c); quad(b, x + w - s, y + s, x + w, y + h - s, c) };
-    round(&mut b, x0 - s, y0 - s, 184.0 * s, 24.0 * s, 0x000000A0);
-    round(&mut b, x0, y0, 182.0 * s, 22.0 * s, 0x2B2F36D8);
-    for i in 0..9 {   // slots 18x18
+    // minimalista: só os 9 quadrados translúcidos, com vão entre eles; o escolhido ganha uma borda clara fina
+    for i in 0..9 {
         let (sx, sy) = (x0 + s * (2.0 + 20.0 * i as f32), y0 + 2.0 * s);
-        round(&mut b, sx, sy, 18.0 * s, 18.0 * s, 0x00000070);
-        quad(&mut b, sx + s, sy + 17.0 * s, sx + 17.0 * s, sy + 18.0 * s, 0xFFFFFF28);
+        quad(&mut b, sx, sy, sx + 18.0 * s, sy + 18.0 * s, 0x00000090);
+        if i == sel { ring(&mut b, sx, sy, 18.0 * s, 18.0 * s, s, 0xC8C8C8FF) }
     }
-    let a = x0 + s * (20.0 * sel as f32);   // seletor quadrado, centrado no slot
-    round(&mut b, a - s, y0 - s, 24.0 * s, 24.0 * s, 0xFFD96640);
-    ring(&mut b, a, y0, 22.0 * s, 22.0 * s, s, 0xFFE9A8FF);
-    ring(&mut b, a + s, y0 + s, 20.0 * s, 20.0 * s, s, 0xC89B3CFF);
     for (i, &id) in items.iter().enumerate() { icon(&mut b, x0 + s * (3.0 + 20.0 * i as f32), y0 + 3.0 * s, s, id, bl) }
     b
 }

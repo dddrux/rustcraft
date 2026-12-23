@@ -75,3 +75,4 @@
 | 83 | game/tests | patch-21.zip: nado (crawl com batida de pernas ao avançar, boiando em pé quando parado) + teste animacoes_estados | testes: só rust_only (antiga); visual: VIS |
 | 84 | game | patch-69.zip: passos sincronizados ao pé, marcha/corrida mais naturais (sem mexer no rig) | testes: só rust_only (antiga); visual/som: VIS |
 | 85 | game/world | patch-70.zip: neve/água/ovo no criativo; galinha sem spawn natural (não salva, não sincroniza) | testes: só rust_only (antiga); visual: VIS |
+| 86 | game | patch-71.zip: hotbar minimalista | testes: só rust_only (antiga); visual: VIS |
