@@ -225,7 +225,7 @@ impl Game {
             Event::Key { code: 114, down: true } => self.debug = !self.debug,   // F3
             Event::Key { code: 116, down: true } => self.view = (self.view + 1) % 3,   // F5: 1ª pessoa / 3ª atrás / 3ª frente
             Event::Scroll(d) => self.player.hotbar.scroll(d),
-            Event::MouseMove { dx, dy } => if self.grab { self.player.look(dx, if rc_core::settings::get().invert { -dy } else { dy }) },
+            Event::MouseMove { dx, dy } => if self.grab { self.player.queue_look(dx, if rc_core::settings::get().invert { -dy } else { dy }) },
             Event::Resize { w, h } => self.size = (w, h),
             _ => {}
         }
@@ -465,6 +465,7 @@ impl Game {
         lvl
     }
     pub fn frame(&mut self, gfx: &mut dyn rc_gfx::Backend) {
+        self.player.smooth_look();
         self.player.set_cam(self.alpha);
         for cp in self.world.take_dirty() { if !self.pending.contains(&cp) { self.pending.push(cp) } }
         let (e, yaw, pitch) = self.camera();
@@ -551,8 +552,10 @@ impl Game {
                 | ((((v.rgba >> 16) & 255) as f32 * (0.12 + 0.88 * day)) as u32) << 16 | ((((v.rgba >> 8) & 255) as f32 * (0.17 + 0.83 * day)) as u32) << 8 | a;
         }
         bs.push(cl);
-        if self.view != 0 {
-            let mut m = model::player_with(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks);
+        // em 1ª pessoa o corpo some em emotes e nadando deitado (ficaria na frente da câmera)
+        if self.view != 0 || (self.player.pose == 0 && an.swim < 0.1) {
+            let mut m = if self.view == 0 { model::first_person(&self.player, &an, self.sneaking()) }
+                else { model::player_with(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks) };
             let dark = shadow::factor(&self.world, &self.blocks, self.player.eye(), sky::light((self.world.time % 24000) as f32));
             if dark < 1.0 { for v in &mut m.vertices { v.rgba = mesh::shade(v.rgba, dark) } }
             if self.player.vit.hurt > 0 { for v in &mut m.vertices { v.rgba = v.rgba & 0xFF00_00FF | (v.rgba >> 1) & 0x007F_7F00 } }

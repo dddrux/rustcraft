@@ -26,8 +26,12 @@ const STEP: f32 = 0.6;   // altura de degrau automático
 pub struct Player { pub vit: crate::survival::Vitals, pub wet: bool, pub dropped: Option<(BlockPos, u16)>, pub creative: bool, dig_cd: u8, pub dip: f32, pub sens: f32, pub fov_base: f32, pub pos: [f32; 3], pub prev: [f32; 3], pub cam: [f32; 3], pub yaw: f32, pub pitch: f32, pub hotbar: Hotbar, breaking: Option<(BlockPos, u32)>, progress: f32,
     pub vel: [f32; 3], pub ground: bool, pub flying: bool, pub sprint: bool, pub sneak: bool, /// altura da caixa (1.8 em pé, 1.65 agachado)
     pub h: f32, /// emote: 0 nenhum, 1 sentado, 2 rastejando, 3 deitado, 4 dormindo
-    pub pose: u8, jump_cd: u8, hcol: bool, fly_t: u8, spr_t: u8, jump_prev: bool, fwd_prev: bool, sneak_prev: bool, fovm: f32, fovm_prev: f32 }
-impl Default for Player { fn default() -> Self { Self { vit: Default::default(), wet: false, dropped: None, creative: false, dig_cd: 0, dip: 0.0, sens: 1.0, fov_base: 70.0, pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, progress: 0.0, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, pose: 0, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0 } } }
+    pub pose: u8, jump_cd: u8, hcol: bool, fly_t: u8, spr_t: u8, jump_prev: bool, fwd_prev: bool, sneak_prev: bool, fovm: f32, fovm_prev: f32,
+    /// agachar suave (0..1) no tick atual e no anterior; `alpha` = fração do tick para interpolar
+    crouch: f32, crouch_prev: f32, alpha: f32,
+    /// mouse ainda não aplicado (câmera suave) e o instante do último quadro; `dip_prev` = `dip` do tick anterior
+    look_acc: [f32; 2], look_t: Option<std::time::Instant>, dip_prev: f32 }
+impl Default for Player { fn default() -> Self { Self { vit: Default::default(), wet: false, dropped: None, creative: false, dig_cd: 0, dip: 0.0, sens: 1.0, fov_base: 70.0, pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, progress: 0.0, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, pose: 0, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0, crouch: 0.0, crouch_prev: 0.0, alpha: 1.0, look_acc: [0.0; 2], look_t: None, dip_prev: 0.0 } } }
 
 impl Player {
     pub fn look(&mut self, dx: f32, dy: f32) {
@@ -110,18 +114,32 @@ impl Player {
     /// Olho da câmera (posição interpolada entre ticks).
     pub fn eye(&self) -> [f32; 3] { [self.cam[0], self.cam[1] + self.eye_h(), self.cam[2]] }
     /// Altura do olho: 1.62, agachado 1.54 (troca instantânea no 1.12.2).
-    pub fn eye_h(&self) -> f32 { self.base_eye() - self.dip }
-    fn base_eye(&self) -> f32 { match self.pose { 1 => 1.0, 2 => 0.45, 3 | 4 => 0.35, _ if self.sneak => EYE - 0.08, _ => EYE } }
+    pub fn eye_h(&self) -> f32 { self.base_eye() - (self.dip_prev + (self.dip - self.dip_prev) * self.alpha) }
+    /// Guarda o movimento do mouse; `smooth_look` aplica aos poucos.
+    pub fn queue_look(&mut self, dx: f32, dy: f32) { self.look_acc[0] += dx; self.look_acc[1] += dy }
+    /// Chamado a cada quadro: aplica o mouse com atraso curto (~35 ms), igual em qualquer FPS.
+    pub fn smooth_look(&mut self) {
+        const SUAVE: f32 = 0.035; // aumente para câmera mais "cinema"
+        let now = std::time::Instant::now();
+        let dt = self.look_t.replace(now).map_or(SUAVE, |t| now.duration_since(t).as_secs_f32());
+        let k = 1.0 - (-dt / SUAVE).exp();
+        let [x, y] = self.look_acc.map(|v| v * k);
+        self.look_acc[0] -= x; self.look_acc[1] -= y;
+        if x != 0.0 || y != 0.0 { self.look(x, y) }
+    }
+    fn base_eye(&self) -> f32 { match self.pose { 1 => 1.0, 2 => 0.45, 3 | 4 => 0.35, _ => EYE - 0.08 * self.crouch_k() } }
+    /// Quanto está agachado (0 em pé, 1 agachado), interpolado entre ticks.
+    pub fn crouch_k(&self) -> f32 { self.crouch_prev + (self.crouch - self.crouch_prev) * self.alpha }
     /// Muda o emote; a diferença de altura do olho vira `dip`, que some aos poucos (câmera desliza).
     pub fn set_pose(&mut self, pose: u8) {
         let old = self.eye_h();
-        self.pose = pose; self.dip = 0.0;
-        self.dip = self.base_eye() - old;
+        self.pose = pose; self.dip = 0.0; self.dip_prev = 0.0;
+        self.dip = self.base_eye() - old; self.dip_prev = self.dip;
     }
     /// FOV vertical em graus: 70 × modificador suavizado (correr 1.15, voar 1.1), interpolado entre ticks.
     pub fn fov(&self, alpha: f32) -> f32 { self.fov_base * (self.fovm_prev + (self.fovm - self.fovm_prev) * alpha) }
     /// `alpha` 0..1 = fração do tick atual já decorrida: câmera suave a qualquer FPS.
-    pub fn set_cam(&mut self, alpha: f32) { self.cam = std::array::from_fn(|i| self.prev[i] + (self.pos[i] - self.prev[i]) * alpha) }
+    pub fn set_cam(&mut self, alpha: f32) { self.alpha = alpha; self.cam = std::array::from_fn(|i| self.prev[i] + (self.pos[i] - self.prev[i]) * alpha) }
     /// Caixa 0.6×1.8×0.6 (pés em `pos`): limites (mín, máx) do que ela intersecta (blocos opacos, lajes e escadas).
     fn touching(w: &World, bl: &Blocks, p: [f32; 3], h: f32) -> Option<([f32; 3], [f32; 3])> {
         let (lo, hi) = (std::array::from_fn::<f32, 3, _>(|a| p[a] + Self::LO[a]), [p[0] + 0.3, p[1] + h, p[2] + 0.3]);
@@ -164,6 +182,7 @@ impl Player {
     pub fn tick_move(&mut self, w: &World, bl: &Blocks, k: &[bool; 256]) {
         self.prev = self.pos;
         let g = |c: usize| k[c] as i32 as f32;
+        self.dip_prev = self.dip;
         self.dip = if self.dip.abs() < 0.01 { 0.0 } else { self.dip * 0.6 };
         self.spr_t = self.spr_t.saturating_sub(1); self.fly_t = self.fly_t.saturating_sub(1);
         let mut jump = g(32) > 0.0;
@@ -172,6 +191,10 @@ impl Player {
         if self.ground && self.flying { self.flying = false }
         // entrada: agachar ×0.3; corrida como EntityPlayerSP (frente ≥ 0.8; 2×W no chão; para ao bater ou soltar a frente)
         self.sneak = g(16) > 0.0;
+        let t = if self.sneak && self.pose == 0 { 1.0 } else { 0.0 };
+        self.crouch_prev = self.crouch;
+        self.crouch += (t - self.crouch) * 0.45;
+        if (t - self.crouch).abs() < 0.02 { self.crouch = t }
         let (mut fw, mut st) = (g(87) - g(83), g(68) - g(65));
         if self.sneak { fw *= 0.3; st *= 0.3 }
         // emote: pular, agachar, voar ou cair na água levanta (andar também, menos rastejando); sem espaço, segue rastejando
@@ -225,7 +248,10 @@ impl Player {
             self.mv(w, bl, 1, STEP);
             let (sx, sz) = (self.mv(w, bl, 0, d[0]), self.mv(w, bl, 2, d[2]));
             let down = self.mv(w, bl, 1, -STEP);
-            if h2(self.pos) > h2(plain) { hit = [sx, false, sz]; gr = down || gr } else { self.pos = plain }
+            if h2(self.pos) > h2(plain) {
+                hit = [sx, false, sz]; gr = down || gr;
+                self.dip += (self.pos[1] - plain[1]).max(0.0);   // degrau: o olho sobe deslizando
+            } else { self.pos = plain }
         }
         self.ground = gr; self.hcol = hit[0] || hit[2];
         for a in 0..3 { if hit[a] { self.vel[a] = 0.0 } }

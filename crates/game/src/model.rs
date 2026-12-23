@@ -122,13 +122,25 @@ fn world(c: &Ctx, pivot: V3, rot: V3, q: V3) -> V3 {
 fn bend(q: V3, joint: f32, a: f32) -> V3 { let r = rot3([q[0], q[1] - joint, q[2]], [a, 0.0, 0.0]); [r[0], r[1] + joint, r[2]] }
 
 /// Corpo completo na posição interpolada do jogador. `s` = animação interpolada, `sneak` = agachado.
-pub fn player(p: &Player, s: &Snap, sneak: bool) -> Batch { body(p, s, sneak, None) }
+pub fn player(p: &Player, s: &Snap, sneak: bool) -> Batch { body(p, s, sneak, None, false) }
 /// Corpo segurando o bloco `item` na mão direita (LayerHeldItem do vanilla).
-pub fn player_with(p: &Player, s: &Snap, sneak: bool, item: u16, bl: &Blocks) -> Batch { body(p, s, sneak, Some((item, bl))) }
+pub fn player_with(p: &Player, s: &Snap, sneak: bool, item: u16, bl: &Blocks) -> Batch { body(p, s, sneak, Some((item, bl)), false) }
+/// Corpo visto pelos próprios olhos: sem cabeça nem braços (a mão já é desenhada à parte) e um pouco
+/// recuado, para a câmera não entrar no tronco.
+pub fn first_person(p: &Player, s: &Snap, sneak: bool) -> Batch {
+    const RECUO: f32 = 0.28;
+    let mut b = body(p, s, sneak, None, true);
+    let (sy, cy) = (p.yaw.sin(), p.yaw.cos());
+    for v in &mut b.vertices { v.pos[0] += sy * RECUO; v.pos[2] -= cy * RECUO }
+    b
+}
 
-fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batch {
+fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, fp: bool) -> Batch {
     let mut b = Batch { pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0 };
-    let c = Ctx { feet: p.cam, sy: s.body.sin(), cy: s.body.cos(), drop: if sneak { 0.125 } else { 0.0 } };
+    // `ck` 0..1: transição suave entre em pé e agachado
+    let ck = if sneak != p.sneak { sneak as i32 as f32 } else { p.crouch_k() };
+    let mix_c = |a: f32, b: f32| a + (b - a) * ck;
+    let c = Ctx { feet: p.cam, sy: s.body.sin(), cy: s.body.cos(), drop: 0.125 * ck };
     // voando não há passada: `amt` é só de andar e `go` é a velocidade de cruzeiro
     let fly = s.fly;
     let (ph, amt, sp) = (s.limb * 0.6662, s.amt * (1.0 - fly), s.swing);
@@ -156,8 +168,8 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batc
     let gait = amt * (1.0 - s.air) * (1.0 - swim) * (1.0 - w_e);
     let twist = -ph.cos() * (0.11 + 0.07 * run) * gait;
     // pouso: o tronco dobra para a frente e o quadril vai para trás
-    let bend_t = if sneak { 0.0 } else { s.land * 0.55 };
-    let brot = [if sneak { 0.5 } else { bend_t }, by + twist, 0.0];
+    let bend_t = s.land * 0.55 * (1.0 - ck);
+    let brot = [mix_c(bend_t, 0.5), by + twist, 0.0];
     // o peito enche: cresce para a frente, para os lados e sobe, com a cintura parada
     let chest = |q: V3| { let k = (1.0 - q[1] / 12.0) * breath; world(&c, [0.0; 3], brot, [q[0] * (1.0 + 0.05 * k), q[1] - 0.35 * k, q[2] * (1.0 + if q[2] < 0.0 { 0.22 } else { 0.08 } * k)]) };
     paint(&mut b, [-4.0, 0.0, -2.0], [4.0, 12.0, 2.0], &chest, &level, &torso_px);
@@ -173,7 +185,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batc
         ra[0] -= (f * PI).sin() * 1.2 + (sp * PI).sin() * -(head_rx - 0.7) * 0.75;
         ra[1] += by * 2.0; ra[2] += (sp * PI).sin() * -0.4;
     }
-    if sneak { ra[0] += 0.4; la[0] += 0.4 }
+    ra[0] += 0.4 * ck; la[0] += 0.4 * ck;
     // o braço de fora abre para equilibrar
     ra[2] += (-s.bank).max(0.0) * 0.3; la[2] -= s.bank.max(0.0) * 0.3;
     // ombros sobem e os braços se afastam um pouco ao inspirar
@@ -230,12 +242,13 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batc
     // cotovelos: dobram mais quando o braço vai à frente; ~80° correndo
     let elbow = |a: f32| -(0.5 * rise + 0.35 * fall + 0.14 * calm + 0.05 * breath + 0.12 * amt + 1.2 * run + (-a).clamp(0.0, 1.2) * 0.45 * gait);
     for (piv, rot, x0) in [(rp, ra, -3.0), (lp, la, -1.0)] {
+        if fp { break }
         let e0 = elbow(rot[0]); let elbow = e0 + (elbow_e - e0) * w_e;
         paint(&mut b, [x0, -2.0, -2.0], [x0 + 4.0, 4.0, 2.0], &|q| world(&c, piv, rot, q), &level, &|_, p| arm_px(p[1] + 2.0));
         paint(&mut b, [x0, 4.0, -2.0], [x0 + 4.0, 10.0, 2.0], &|q| world(&c, piv, rot, bend(q, 4.0, elbow)), &level, &|_, p| arm_px(p[1] + 2.0));
     }
     // pernas: o joelho dobra quando a perna vem para a frente
-    let (ly, lz) = if sneak { (9.0, 4.0) } else { (12.0 * bend_t.cos(), 0.1 + 12.0 * bend_t.sin()) };
+    let (ly, lz) = (mix_c(12.0 * bend_t.cos(), 9.0), mix_c(0.1 + 12.0 * bend_t.sin(), 4.0));
     let walk_l = |v: f32, side: f32| (v * (0.72 + 0.28 * run) * amt) * (1.0 - s.air * 0.7) + s.air * 0.45 * side;
     let mut reach = 0f32;   // altura (px) da perna de apoio: o quadril desce até o pé tocar o chão
     for (x, ph, side) in [(-1.9f32, ph, -1.0), (1.9, ph + PI, 1.0)] {
@@ -280,24 +293,24 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batc
         paint(&mut b, [-2.0, 6.0, -2.0], [2.0, 12.0, 2.0], &|q| world(&c, piv, rot, bend(q, 6.0, knee)), &level, &leg_px);
     }
     // cabeça: segue yaw/pitch do olhar (relativo ao corpo)
-    let (piv, rot) = ([0.0, if sneak { 1.0 } else { 0.0 } - 0.3 * breath, 0.0], [head_rx - 0.025 * breath + 0.3 * fall + 0.15 * s.land, wrap(p.yaw - s.body), shift * 0.02 + roll * 0.7]);
+    let (piv, rot) = ([0.0, ck - 0.3 * breath, 0.0], [head_rx - 0.025 * breath + 0.3 * fall + 0.15 * s.land, wrap(p.yaw - s.body), shift * 0.02 + roll * 0.7]);
     let head_e = match k_e { 1 => [p.pitch, wrap(p.yaw - s.body).clamp(-1.3, 1.3), 0.0], 2 => [-1.25, 0.0, 0.0], 4 => [0.12, 0.45, 0.18], _ => [0.0; 3] };
     let rot: V3 = std::array::from_fn(|i| rot[i] + (head_e[i] - rot[i]) * w_e);
     let tf = |q: V3| world(&c, piv, rot, q);
-    paint(&mut b, [-4.0, -8.0, -4.0], [4.0, 0.0, 4.0], &tf, &level, &head_px);
+    if !fp { paint(&mut b, [-4.0, -8.0, -4.0], [4.0, 0.0, 4.0], &tf, &level, &head_px) }
     if let Some((item, bl)) = held.filter(|h| h.0 != 0) {
         // LayerHeldItem: gira -90° em X e 180° em Y, vai à mão (1/16, 0.125, -0.625) e aplica o "thirdperson_righthand" do bloco
         // (translação y 2.5/16, rot X 75 e Y 45, escala 0.375); tudo no espaço do braço direito, então segue o balanço/golpe.
         let mut m = ID;
         for t in [grot(-90.0, 0), grot(180.0, 1), tr(1.0 / 16.0, 0.125, -0.625), tr(0.0, 2.5 / 16.0, 0.0), grot(75.0, 0), grot(45.0, 1), sc(0.375), tr(-0.5, -0.5, -0.5)] { m = mul(&m, &t) }
-        let piv = if sneak { [rp[0], rp[1] + 3.2, rp[2]] } else { rp };
+        let piv = [rp[0], rp[1] + 3.2 * ck, rp[2]];
         let tf = |v: V3| world(&c, piv, ra, ap(&m, v).map(|x| x * 16.0));
         block_item(&mut b, &tf, item, bl, &|_, n| { let l = level(n); if l > 0.99 { 0 } else if l > 0.7 { 1 } else if l > 0.6 { 2 } else { 3 } });
     }
     // corpo inteiro: inclina em torno do quadril, sobe/desce no passo e afunda ao pousar
     // 2 subidas por ciclo (pernas se cruzando) e o peso vai para o lado da perna de apoio
     // sobe e desce vem da geometria das pernas; correndo há uma fase de voo entre as passadas
-    let plant = (12.0 - reach + if sneak { 0.0 } else { 12.0 - ly }).max(0.0) * 0.0586 * (1.0 - s.air * (1.0 - s.land)) * (1.0 - fly) * (1.0 - swim) * (1.0 - s.water);
+    let plant = (12.0 - reach + (12.0 - 12.0 * bend_t.cos()) * (1.0 - ck)).max(0.0) * 0.0586 * (1.0 - s.air * (1.0 - s.land)) * (1.0 - fly) * (1.0 - swim) * (1.0 - s.water);
     let (bob, dip) = (ph.cos().abs() * 0.11 * run * gait * (1.0 - s.air) + float * 0.05 * (fly - go) + (s.age * 0.2).sin() * 0.06 * swim, s.land * 0.03);
     let sway = ph.sin() * 0.035 * gait * (1.0 - 0.6 * run) + shift * 0.022;
     let (ls, lc) = lean.sin_cos();

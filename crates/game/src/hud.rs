@@ -307,6 +307,7 @@ pub fn sprite(id: u16) -> [u32; 256] {
     // (brilho, claro, médio, contorno) por material: madeira, pedra, ferro, ouro, diamante
     let [hi, light, mid, edge] = [[0xB8945FFF, 0x987849FF, 0x6B5130FF, 0x35260FFF], [0xB5B5B5FF, 0x8F8F8FFF, 0x6B6B6BFF, 0x303030FF], [0xFFFFFFFF, 0xD6D6D6FF, 0x969696FF, 0x383838FF], [0xFFFFB0FF, 0xFCDB3DFF, 0xE09A14FF, 0x5C3A05FF], [0xC8FFF6FF, 0x4AEDD9FF, 0x21A596FF, 0x0C3D38FF]][m];
     let mut p = [0u32; 256];
+    let mut p = [0u32; 256];
     for (i, c) in art.bytes().enumerate() {
         p[i] = match c { b'H' => hi, b'h' => if is_torch(id) { 0xC9A266FF } else { light }, b'm' => mid, b'k' => edge, b's' => 0x8A6432FF, b'd' => 0x684E1EFF, b'q' => 0x281E0BFF, b'w' => 0xFFFFE8FF, b'y' => 0xFFD33AFF, b'o' => 0xF27A12FF, _ => 0 };
     }
