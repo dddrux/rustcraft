@@ -18,6 +18,17 @@ impl Game {
         if self.parts.len() >= 512 { self.parts.remove(0); }
         self.parts.push(Particle { pos, prev: pos, vel, age: 0, life, color, size, grav });
     }
+    /// Penas da galinha (`kind`: 0 galinha, 1 galo, 2 pintinho): saltam e caem devagar.
+    pub(crate) fn feathers(&mut self, p: [f32; 3], kind: u8, count: u32) {
+        let base = [0xF0F0F0FF, 0x8A3A1EFF, 0xF7D84AFF][kind as usize % 3];
+        for i in 0..count {
+            let n = (self.ticks as u32).wrapping_mul(131).wrapping_add(i * 977 + self.parts.len() as u32);
+            let (a, s) = (noise(n, 1) * std::f32::consts::TAU, 0.03 + noise(n, 2) * 0.08);
+            let at = [p[0] + (noise(n, 3) - 0.5) * 0.3, p[1] + 0.2 + noise(n, 4) * 0.3, p[2] + (noise(n, 5) - 0.5) * 0.3];
+            let color = shade(base, 0.8 + noise(n, 6) * 0.3);
+            self.particle(at, [a.cos() * s, 0.03 + noise(n, 7) * 0.09, a.sin() * s], 22 + (noise(n, 8) * 22.0) as u32, color, 0.03 + noise(n, 9) * 0.03, 0.006);
+        }
+    }
     /// Cor de um ponto sorteado da textura do bloco (`None` = sem textura ou pixel transparente).
     fn texel(&self, id: u16, n: u32) -> Option<u32> {
         let tile = atlas::tile(self.blocks.get(id).tex, 0) as usize;

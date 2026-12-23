@@ -320,7 +320,8 @@ impl Game {
         let damage = if sword { [4, 5, 6, 4, 7][((held - ITEM0) / 5) as usize] } else { 1 };
         let near = self.chickens.iter_mut().filter_map(|c| c.ray(eye, dir).filter(|&t| t < wall.min(3.5)).map(|t| (t, c))).min_by(|a, b| a.0.total_cmp(&b.0));
         let Some((_, c)) = near else { return false };
-        c.hit([dir[0], dir[2]], damage);
+        let (pos, kind) = (c.pos, c.kind);
+        if c.hit([dir[0], dir[2]], damage) { self.feathers(pos, kind, 8) }
         true
     }
     fn use_egg(&mut self) {
@@ -346,12 +347,9 @@ impl Game {
             if c.dead >= 24 { puffs.push((c.pos, c.kind)) }
         }
         self.chickens.retain(|c| c.dead < 24);
-        for (p, kind) in puffs {   // vira corpo, soltando algumas penas
+        for (p, kind) in puffs {   // vira corpo, soltando uma nuvem de penas
             self.spawn(rc_world::block::DEAD_HEN + kind as u16, p, [0.0; 2], 30, 1);
-            for i in 0..8u32 {
-                let a = i as f32 * 2.4;
-                self.particle([p[0], p[1] + 0.3, p[2]], [a.cos() * 0.05, 0.02 + (i % 5) as f32 * 0.015, a.sin() * 0.05], 20 + i, 0xF0F0F0FF, 0.05, 0.006);
-            }
+            self.feathers(p, kind, 28);
         }
     }
     /// Outros jogadores: posição suavizada e animação própria (andar, pular, nadar).

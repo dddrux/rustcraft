@@ -81,3 +81,4 @@
 | 89 | game | patch-75.zip: galinha 16x, voos curtos, pulo/buracos, animações | testes: galinha ok; visual: VIS |
 | 90 | game | patch-76.zip: sons reais da galinha (CC0) | testes: galinha ok; som: VIS |
 | 91 | platform | patch-77.zip: mouse preso/oculto no Windows | compila p/ Windows; testes: só rust_only (antiga); mouse: VIS |
+| 92 | game | patch-78.zip: penas ao bater e matar galinhas | compila; testes: só rust_only (antiga); penas: VIS |
