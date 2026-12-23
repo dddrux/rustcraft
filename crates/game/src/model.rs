@@ -126,14 +126,15 @@ pub fn player(p: &Player, s: &Snap, sneak: bool) -> Batch { body(p, s, sneak, No
 /// Corpo segurando o bloco `item` na mão direita (LayerHeldItem do vanilla).
 pub fn player_with(p: &Player, s: &Snap, sneak: bool, item: u16, bl: &Blocks) -> Batch { body(p, s, sneak, Some((item, bl)), false).0 }
 /// Corpo visto pelos próprios olhos: exatamente o da 3ª pessoa (mesma pose e proporções), só sem a cabeça.
-/// Nada é deformado; o corpo inteiro apenas desliza na horizontal para ficar debaixo da câmera.
+/// Nada é deformado; o corpo inteiro apenas desliza para ficar debaixo da câmera.
 pub fn first_person(p: &Player, s: &Snap, sneak: bool, item: u16, bl: &Blocks) -> Batch {
     const RECUO: f32 = 0.22;   // sem isso o tronco tampa as pernas ao olhar para baixo
     let (mut b, head) = body(p, s, sneak, Some((item, bl)), true);
     let cam = head_sway(p, s, sneak);   // o que a câmera já andou junto com a cabeça
     let (sy, cy) = (s.body.sin(), s.body.cos());
     let (dx, dz) = (cam[0] - head[0] + sy * RECUO, cam[2] - head[2] - cy * RECUO);
-    for v in &mut b.vertices { v.pos[0] += dx; v.pos[2] += dz }
+    let dy = -head[1] * s.fly;   // voando inclinado a cabeça desce: sobe o corpo junto para ele não ficar solto lá embaixo
+    for v in &mut b.vertices { v.pos[0] += dx; v.pos[1] += dy; v.pos[2] += dz }
     b
 }
 

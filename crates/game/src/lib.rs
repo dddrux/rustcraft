@@ -619,9 +619,8 @@ impl Game {
         let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog, fog_rgb: if under { [0.05, 0.1, 0.3] } else { sky::fog_color(time, yaw) }, day: sky::light(time) };
         self.tris = gfx.render(&list);
         list.batches.remove(0);   // céu: refeito a cada quadro
-        let mut rest = list.batches.split_off(nworld);   // [mão, HUD, contagens, ...]: HUD volta pro cache, o resto morre
-        let first = (self.view == 0) as usize;   // [mão?, HUD, contagens, ...]
-        if rest.len() >= first + 2 { let h = rest.remove(first); let c = rest.remove(first); self.hudc = Some((hk, h, c)) }
+        let mut rest = list.batches.split_off(nworld);   // [HUD, contagens, ...]: HUD volta pro cache, o resto morre
+        if rest.len() >= 2 { let h = rest.remove(0); let c = rest.remove(0); self.hudc = Some((hk, h, c)) }   // o corpo vai junto do mundo: o HUD é o primeiro
         // malhas que já estão na GPU não precisam da cópia na RAM: solta (o id fica; o backend desenha pelo buffer)
         let gone = |b: &mut Batch| if b.id != 0 && !b.vertices.is_empty() && gfx.resident(b.id) { b.vertices = Vec::new(); b.indices = Vec::new() };
         if let Some((_, h, c)) = &mut self.hudc { gone(h); gone(c) }
