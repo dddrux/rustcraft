@@ -556,9 +556,8 @@ impl Game {
                 | ((((v.rgba >> 16) & 255) as f32 * (0.12 + 0.88 * day)) as u32) << 16 | ((((v.rgba >> 8) & 255) as f32 * (0.17 + 0.83 * day)) as u32) << 8 | a;
         }
         bs.push(cl);
-        // em 1ª pessoa o corpo some em emotes e nadando deitado (ficaria na frente da câmera)
-        let own_body = self.player.pose == 0 && an.swim < 0.1;
-        if self.view != 0 || own_body {
+        // em 1ª pessoa só o corpo é desenhado (sem mão flutuante); some nos emotes (ficaria na frente da câmera)
+        if self.view != 0 || self.player.pose == 0 {
             let mut m = if self.view == 0 { model::first_person(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks) }
                 else { model::player_with(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks) };
             let dark = shadow::factor(&self.world, &self.blocks, self.player.eye(), sky::light((self.world.time % 24000) as f32));
@@ -575,11 +574,6 @@ impl Game {
         let under = Player::submerged(&self.world, e);
         if under { bs.push(hud::underwater(self.size.0, self.size.1)) }
         let nworld = bs.len();
-        if self.view == 0 && !own_body {   // mão flutuante só quando o corpo não é desenhado
-            bs.push(hand::hand(&self.player, e, &an, self.anim.shown, &self.blocks));
-            let dark = shadow::factor(&self.world, &self.blocks, self.player.eye(), sky::light((self.world.time % 24000) as f32));
-            if dark < 1.0 { if let Some(b) = bs.last_mut() { for v in &mut b.vertices { v.rgba = mesh::shade(v.rgba, dark) } } }
-        }
         let st = rc_core::settings::get();
         let key: HudKey = (self.size.0, self.size.1, self.player.hotbar.sel, self.player.hotbar.slots, self.player.hotbar.counts(), st.icons3d, self.view == 0);
         let (hk, hb, cb) = match self.hudc.take() {   // HUD em cache: só refaz (e reenvia à GPU) quando a chave muda

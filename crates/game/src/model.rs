@@ -130,6 +130,7 @@ pub fn player_with(p: &Player, s: &Snap, sneak: bool, item: u16, bl: &Blocks) ->
 pub fn first_person(p: &Player, s: &Snap, sneak: bool, item: u16, bl: &Blocks) -> Batch {
     const RECUO: f32 = 0.22;
     let mut s = *s;
+    s.swim = s.swim.min(0.25);   // nadando o tronco não deita na frente da câmera
     s.body = p.yaw - wrap(p.yaw - s.body).clamp(-0.35, 0.35);
     let mut b = body(p, &s, sneak, Some((item, bl)), true).0;
     let (sy, cy) = (p.yaw.sin(), p.yaw.cos());
