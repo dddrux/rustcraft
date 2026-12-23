@@ -66,3 +66,10 @@
 | 74 | game | patch-12.zip: drops com quantidade (juntam no chão, pilha mostra 2 cópias), morte solta o inventário e abre tela "Você morreu!", Q sobre slot no inventário | 42 testes ok |
 | 75 | game | patch-13.zip: menus em português; auditoria da base em PENDENCIAS.md | 42 testes ok |
 | 76 | game | patch-14.zip: partículas ao quebrar bloco, respingo (gotas + som) ao cair na água | 42 testes ok; visual: VIS |
+| 77 | game | patch-15.zip: andar/correr realistas (joelho, cotovelo, torção ombro×quadril, peso de um lado p/ outro, pés no chão) | testes: só rust_only (mkepe.py, antiga); visual: VIS |
+| 78 | game | patch-16.zip: parado respirando (peito, ombros, cabeça), peso de uma perna p/ outra, mão sobe/desce em 1ª pessoa | testes: só rust_only (antiga); visual: VIS |
+| 79 | game | patch-17.zip: inclina para os lados (andar de lado/virar), passo lateral aberto, braço equilibra, mão inclina | testes: só rust_only (antiga); visual: VIS |
+| 80 | game | patch-18.zip: pulo (braços sobem, um joelho mais que o outro) e queda (braços girando, pernas pedalando, cabeça olha p/ baixo) | testes: só rust_only (antiga); visual: VIS |
+| 81 | game | patch-19.zip: aterrissagem com peso (agacha conforme a altura, tronco dobra, braços equilibram, mão em 1ª pessoa afunda) | testes: só rust_only (antiga); visual: VIS |
+| 82 | game | patch-20.zip: voo (paira flutuando com pernas soltas; em velocidade deita, braços para trás, inclina ao virar/subir/descer) | testes: só rust_only (antiga); visual: VIS |
+| 83 | game/tests | patch-21.zip: nado (crawl com batida de pernas ao avançar, boiando em pé quando parado) + teste animacoes_estados | testes: só rust_only (antiga); visual: VIS |

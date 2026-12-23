@@ -24,6 +24,9 @@ pub struct Snap {
     pub land: f32,    // amortecimento ao pousar, 1 -> 0
     pub run: f32,     // 0..1: correndo
     pub water: f32,   // 0..1: dentro d'água (braçadas)
+    pub bank: f32,    // -1..1: inclinação para o lado (+ = direita), de andar de lado ou virar correndo
+    pub vy: f32,      // velocidade vertical suavizada (blocos/tick)
+    pub fly: f32,     // 0..1: voando (entra e sai suave)
 }
 
 pub struct Anim { pub prev: Snap, pub cur: Snap, swing_t: i32, swinging: bool, /// Id do item que a mão está mostrando (muda quando a mão termina de descer).
@@ -49,11 +52,18 @@ impl Anim {
         c.amt += ((d * 4.0).min(1.0) - c.amt) * 0.4; c.limb += c.amt; c.age += 1.0;
         c.tilt += ((if p.ground { 0.0 } else { (-p.vel[1] * 0.2).atan() * 15.0 }) - c.tilt) * 0.8;
         let airborne = !p.ground && !p.wet && !p.flying;
-        c.land = if p.ground && c.air > 0.5 { 1.0 } else if c.land < 0.05 { 0.0 } else { c.land * 0.65 };
+        // força do impacto pela velocidade da queda (usa `vy` do tick anterior); queda alta demora mais a levantar
+        c.land = if p.ground && c.air > 0.5 { (-c.vy * 1.4).clamp(0.4, 1.0) } else if c.land < 0.05 { 0.0 } else { c.land * 0.74 };
         c.air += ((airborne as u8 as f32) - c.air) * 0.45;
-        c.swim = 0.0;   // 1.12.2 não tem pose de nado: na água o corpo anima como andando
+        // nado (além do vanilla): só quando está na água sem pé no chão
+        c.swim += (((p.wet && !p.ground && !p.flying) as u8 as f32) - c.swim) * 0.18;
         let run = if p.wet || p.flying { 0.0 } else { ((d - 0.23) / 0.04).clamp(0.0, 1.0) };
         c.run += (run - c.run) * 0.3; c.water += ((p.wet as u8 as f32) - c.water) * 0.25;
+        let side = -dx * p.yaw.cos() - dz * p.yaw.sin();   // velocidade para a direita de quem olha
+        let turn = wrap(p.yaw - c.arm_yaw.to_radians()) * (d * 4.0).min(1.0);
+        c.bank += ((side * 4.5 + turn * 1.2).clamp(-1.0, 1.0) - c.bank) * 0.25;
+        c.vy += (p.pos[1] - p.prev[1] - c.vy) * 0.5;
+        c.fly += ((p.flying as u8 as f32) - c.fly) * 0.2;
         c.walk += d * 0.6; c.bob += ((if p.ground { d.min(0.1) * (1.0 + 0.45 * c.run) } else { 0.0 }) - c.bob) * 0.4;
         // yaw do corpo: segue a direção do movimento (ou da cabeça se golpeando); cabeça limitada a ±75° do corpo
         let mut f = c.body;
@@ -77,7 +87,7 @@ impl Anim {
         Snap { limb: b.limb - b.amt * (1.0 - t), amt: lerp(a.amt, b.amt, t), body: a.body + wrap(b.body - a.body) * t, swing: (a.swing + sw * t).min(1.0),
             equip: lerp(a.equip, b.equip, t), arm_pitch: lerp(a.arm_pitch, b.arm_pitch, t), arm_yaw: lerp(a.arm_yaw, b.arm_yaw, t),
             walk: lerp(a.walk, b.walk, t), bob: lerp(a.bob, b.bob, t), tilt: lerp(a.tilt, b.tilt, t), age: lerp(a.age, b.age, t),
-            swim: lerp(a.swim, b.swim, t), air: lerp(a.air, b.air, t), land: lerp(a.land, b.land, t), run: lerp(a.run, b.run, t), water: lerp(a.water, b.water, t) }
+            swim: lerp(a.swim, b.swim, t), air: lerp(a.air, b.air, t), land: lerp(a.land, b.land, t), run: lerp(a.run, b.run, t), water: lerp(a.water, b.water, t), bank: lerp(a.bank, b.bank, t), vy: lerp(a.vy, b.vy, t), fly: lerp(a.fly, b.fly, t) }
     }
     pub fn swinging(&self) -> bool { self.swinging }
 }

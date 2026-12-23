@@ -675,3 +675,17 @@ fn morte_solta_pilhas_e_renasce() {
     g.menu_click(rc_game::menu::RESPAWN);
     assert_eq!((g.menu, g.player.vit.health), (0, 20));
 }
+
+/// game/anim+model: nado, voo e queda alta ligam pelo estado do jogador e a geometria continua finita.
+#[test] fn animacoes_estados() {
+    use rc_game::{anim::Anim, model, player::Player};
+    for (nome, wet, flying, dy) in [("nado", true, false, 0.0f32), ("voo", false, true, 0.0), ("queda", false, false, -1.0)] {
+        let mut p = Player::default(); p.wet = wet; p.flying = flying; p.ground = false; let mut a = Anim::new(&p);
+        for _ in 0..20 { p.prev = p.pos; p.pos[1] += dy; p.pos[2] += 0.2; a.tick(&p, false) }
+        let s = a.at(0.5);
+        assert!(match nome { "nado" => s.swim > 0.9, "voo" => s.fly > 0.9, _ => s.vy < -0.9 && s.air > 0.9 }, "{nome}");
+        assert!(model::player(&p, &s, false).vertices.iter().all(|v| v.pos.iter().all(|c| c.is_finite())), "{nome}: NaN");
+        p.ground = true; p.wet = false; p.flying = false; p.prev = p.pos; a.tick(&p, false);
+        if nome == "queda" { assert!(a.cur.land > 0.9, "impacto: {}", a.cur.land) }
+    }
+}
