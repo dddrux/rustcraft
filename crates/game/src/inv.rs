@@ -5,7 +5,7 @@ use rc_world::block::*;
 pub const MAX: u8 = 64;
 /// Pilha máxima do item (ferramentas não empilham).
 pub fn max_of(id: u16) -> u8 { if is_item(id) && id < CHICKEN_EGG { 1 } else { MAX } }
-pub const ARMOR: usize = 36; pub const OFF: usize = 40; pub const CRAFT: usize = 41; pub const OUT: usize = 50; pub const N: usize = 51;   // grade: 9 slots (o inventário usa 4)
+pub const ARMOR: usize = 36; pub const OFF: usize = 40; pub const CRAFT: usize = 41; pub const OUT: usize = 50; pub const FIN: usize = 51; pub const FFUEL: usize = 52; pub const FOUT: usize = 53; pub const N: usize = 54;   // grade: 9 slots (o inventário usa 4)
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct Stack { pub id: u16, pub n: u8 }
@@ -14,9 +14,10 @@ impl Stack { pub fn is_empty(&self) -> bool { self.n == 0 || self.id == 0 } }
 /// Receita sem forma da grade 2x2 (`g` = ids ordenados): tronco → 4 tábuas; carvão + tábua → 4 tochas;
 /// 2 iguais → 4 lajes; 3 iguais → 4 escadas (a grade ainda não tem o formato 3x3 do vanilla).
 fn recipe(g: &[u16]) -> Stack {
+    if g.len() == 8 && g.iter().all(|&i| i == COBBLE) { return Stack { id: FURNACE, n: 1 } }
     if g.len() == 4 && g.iter().all(|&i| is_planks(i)) { return Stack { id: CRAFT_TABLE, n: 1 } }
     if let [a] = *g { if is_log(a) { return Stack { id: if log_base(a) == LOG { PLANKS } else { log_base(a) + 3 }, n: 4 } } }
-    if let [a, b] = *g { if a == COAL_ORE && is_planks(b) || b == COAL_ORE && is_planks(a) { return Stack { id: TORCH, n: 4 } } }
+    if let [a, b] = *g { if (a == COAL_ORE || a == CHARCOAL) && is_planks(b) || (b == COAL_ORE || b == CHARCOAL) && is_planks(a) { return Stack { id: TORCH, n: 4 } } }
     if g.len() >= 2 && g.iter().all(|&i| i == g[0]) {
         if g.len() == 2 { if let Some(m) = SLAB_MATS.iter().position(|&x| x == g[0]) { return Stack { id: SLAB0 + m as u16 * 2, n: 4 } } }
         if g.len() == 3 { if let Some(m) = STAIR_MATS.iter().position(|&x| x == g[0]) { return Stack { id: STAIR0 + m as u16 * 8 + 2, n: 4 } } }
@@ -24,14 +25,14 @@ fn recipe(g: &[u16]) -> Stack {
     Stack::default()
 }
 /// O que quebrar um bloco entrega (None = nada).
-pub fn drop_of(id: u16) -> Option<u16> { match id { AIR | LEAVES | BEDROCK => None, STONE => Some(COBBLE), GRASS => Some(DIRT), i if is_log(i) => Some(log_base(i)), i if is_slab(i) => Some(i - (i - SLAB0) % 2), i if is_stair(i) => Some(i - (i - STAIR0) % 8 + 2), i if is_torch(i) => Some(TORCH), i => Some(i) } }
+pub fn drop_of(id: u16) -> Option<u16> { match id { AIR | LEAVES | BEDROCK => None, STONE => Some(COBBLE), GRASS => Some(DIRT), i if is_log(i) => Some(log_base(i)), i if is_slab(i) => Some(i - (i - SLAB0) % 2), i if is_stair(i) => Some(i - (i - STAIR0) % 8 + 2), i if is_torch(i) => Some(TORCH), FURNACE_LIT => Some(FURNACE), i => Some(i) } }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Inventory { pub s: [Stack; N], pub cursor: Stack }
+pub struct Inventory { pub s: [Stack; N], pub cursor: Stack, pub furnace: bool }
 
 impl Default for Inventory {
     /// Sobrevivência começa sem nada (como no vanilla).
-    fn default() -> Self { Self { s: [Stack::default(); N], cursor: Stack::default() } }
+    fn default() -> Self { Self { s: [Stack::default(); N], cursor: Stack::default(), furnace: false } }
 }
 
 impl Inventory {
@@ -52,7 +53,7 @@ impl Inventory {
         v
     }
     fn fix(&mut self) { for s in self.s.iter_mut().chain([&mut self.cursor]) { if s.is_empty() { *s = Stack::default() } } }
-    fn accepts(i: usize, id: u16) -> bool { id == 0 || !((ARMOR..OFF).contains(&i) || i == OUT) }   // sem itens de armadura ainda; saída não recebe
+    fn accepts(i: usize, id: u16) -> bool { id == 0 || !((ARMOR..OFF).contains(&i) || i == OUT || i == FOUT) }   // sem itens de armadura ainda; saída não recebe
     /// Recalcula a saída da grade de criação.
     pub fn refresh(&mut self) {
         self.fix();
@@ -97,6 +98,11 @@ impl Inventory {
     fn quick(&mut self, i: usize) {
         let st = self.s[i];
         if st.is_empty() { return }
+        // fornalha aberta: shift manda para a entrada ou o combustível
+        if self.furnace && i < 36 {
+            let to = if crate::furnace::result(st.id).is_some() { Some(FIN) } else if crate::furnace::fuel(st.id) > 0 { Some(FFUEL) } else { None };
+            if let Some(to) = to { self.s[i] = self.merge(st, &[to]); return }
+        }
         let order: Vec<usize> = if i < 9 { (9..36).collect() } else if i < 36 { (0..9).collect() } else { (9..36).chain(0..9).collect() };
         self.s[i] = self.merge(st, &order);
     }
@@ -104,6 +110,10 @@ impl Inventory {
     pub fn click(&mut self, i: usize, right: bool, shift: bool) {
         let (c, s) = (self.cursor, self.s[i]);
         if i == OUT { self.take_out(shift) }
+        else if i == FOUT && !shift {   // saída da fornalha: só retira
+            if c.is_empty() { self.cursor = s; self.s[i] = Stack::default() }
+            else if c.id == s.id && c.n + s.n <= max_of(c.id) { self.cursor.n += s.n; self.s[i] = Stack::default() }
+        }
         else if shift { self.quick(i) }
         else if !c.is_empty() && !Self::accepts(i, c.id) {}
         else if !right {
@@ -150,24 +160,28 @@ use crate::hud::{put_text, quad};
 use rc_gfx::{Batch, Pipeline};
 
 /// Canto (x, y) da caixa 18x18 de cada slot no painel de 176x166 (o item vanilla fica 1 px dentro).
-pub fn slot_xy(i: usize, table: bool) -> Option<(i32, i32)> {
+/// `table`: 0 inventário, 1 bancada, 2 fornalha.
+pub fn slot_xy(i: usize, table: u8) -> Option<(i32, i32)> {
     let k = i.wrapping_sub(CRAFT) as i32;
     Some(match i {
         0..=8 => (-2 + 20 * i as i32, 148),
         9..=35 => (-2 + 20 * ((i - 9) % 9) as i32, 84 + 20 * ((i - 9) / 9) as i32),
-        ARMOR..=OFF if table => return None,
+        ARMOR..=OFF if table != 0 => return None,
         ARMOR..=39 => (-2, 20 * (i - ARMOR) as i32),
         OFF => (76, 60),
-        CRAFT..OUT if table => (30 + 20 * (k % 3), 14 + 20 * (k / 3)),
-        CRAFT..=44 => (100 + 20 * (k % 2), 20 + 20 * (k / 2)),
-        OUT => if table { (130, 34) } else { (158, 30) },
+        CRAFT..OUT if table == 1 => (30 + 20 * (k % 3), 14 + 20 * (k / 3)),
+        CRAFT..=44 if table == 0 => (100 + 20 * (k % 2), 20 + 20 * (k / 2)),
+        OUT if table < 2 => if table == 1 { (130, 34) } else { (158, 30) },
+        FIN if table == 2 => (50, 14),
+        FFUEL if table == 2 => (50, 58),
+        FOUT if table == 2 => (118, 36),
         _ => return None,
     })
 }
 pub fn scale(h: u32) -> f32 { (h / 240).max(1) as f32 }   // mesma escala dos menus
 fn origin(w: u32, h: u32) -> (f32, f32) { let s = scale(h); ((w as f32 - 176.0 * s) / 2.0, (h as f32 - 166.0 * s) / 2.0) }
 /// Slot sob o ponto (x, y) em pixels.
-pub fn slot_at(w: u32, h: u32, x: f32, y: f32, table: bool) -> Option<usize> {
+pub fn slot_at(w: u32, h: u32, x: f32, y: f32, table: u8) -> Option<usize> {
     let (s, (ox, oy)) = (scale(h), origin(w, h));
     (0..N).find(|&i| { let Some((sx, sy)) = slot_xy(i, table) else { return false }; let (a, b) = (ox + sx as f32 * s, oy + sy as f32 * s); x >= a && x < a + 18.0 * s && y >= b && y < b + 18.0 * s })
 }
@@ -184,12 +198,12 @@ fn slot(b: &mut Batch, x: f32, y: f32, s: f32, sel: bool) {
     if sel { for (a, c, d, e) in [(-1.0, -1.0, 19.0, 0.5), (-1.0, 17.5, 19.0, 19.0), (-1.0, 0.5, 0.5, 17.5), (17.5, 0.5, 19.0, 17.5)] { quad(b, x + a * s, y + c * s, x + d * s, y + e * s, SEL) } }
 }
 /// Tela do inventário: escurece o mundo, painel, slots, itens, destaque e item do cursor.
-pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Blocks, creative: bool, table: bool) -> Batch {
+pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Blocks, creative: bool, table: u8, (fire, cook): (f32, f32)) -> Batch {
     let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let (s, (ox, oy)) = (scale(h), origin(w, h));
     quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x00000090);
     let r = |b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32, c: u32| quad(b, ox + x0 * s, oy + y0 * s, ox + x1 * s, oy + y1 * s, c);
-    if !table {
+    if table == 0 {
     r(&mut b, 20.0, 0.0, 73.0, 78.0, SLOT);   // prévia do jogador
     for (x0, y0, x1, y1, c) in [   // Steve de frente, pixel-art (16x32 px, dobrado)
         (4, 0, 12, 8, 0xBD8F6BFF), (4, 0, 12, 2, 0x3B2A1AFF), (4, 2, 5, 3, 0x3B2A1AFF), (11, 2, 12, 3, 0x3B2A1AFF), (5, 4, 7, 5, 0xFFFFFFFF), (9, 4, 11, 5, 0xFFFFFFFF),
@@ -197,8 +211,12 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
         (0, 12, 4, 20, 0xBD8F6BFF), (12, 12, 16, 20, 0xBD8F6BFF), (4, 20, 12, 30, 0x3C3F99FF), (4, 30, 12, 32, 0x4A4A4AFF), (8, 20, 8, 32, 0x2A2D78FF),
     ] { r(&mut b, 30.0 + 2.0 * x0 as f32, 7.0 + 2.0 * y0 as f32, 30.0 + 2.0 * x1 as f32, 7.0 + 2.0 * y1 as f32, c) }
     }
-    let (ax, ay) = if table { (-40.0, 4.0) } else { (0.0, 0.0) };   // seta
+    let (ax, ay) = match table { 0 => (0.0, 0.0), 1 => (-40.0, 4.0), _ => (-55.0, 6.0) };   // seta
     r(&mut b, 141.0 + ax, 37.0 + ay, 148.0 + ax, 41.0 + ay, SEL); for (a, y0, y1) in [(148.0, 33.0, 45.0), (150.0, 35.0, 43.0), (152.0, 37.0, 41.0)] { r(&mut b, a + ax, y0 + ay, a + ax + 2.0, y1 + ay, SEL) }   // seta da receita
+    if table == 2 {
+        r(&mut b, 52.0, 36.0, 66.0, 54.0, SLOT); r(&mut b, 54.0, 54.0 - 16.0 * fire, 64.0, 54.0, 0xF28A1BFF);   // chama
+        r(&mut b, 86.0, 43.0, 86.0 + 24.0 * cook, 47.0, 0x6FCF7AFF);   // progresso
+    }
     let hot = slot_at(w, h, cur.0, cur.1, table);
     for i in 0..N { let Some((x, y)) = slot_xy(i, table) else { continue }; slot(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, hot == Some(i)) }
     const ARMOR_ART: [&[(u8, u8, u8, u8)]; 4] = [
@@ -208,10 +226,10 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
         &[(3, 4, 6, 11), (8, 4, 11, 11), (2, 8, 3, 11), (11, 8, 12, 11)], // botas
     ];
     for (k, art) in ARMOR_ART.iter().enumerate() {
-        if !table && inv.s[ARMOR + k].is_empty() { let Some((x, y)) = slot_xy(ARMOR + k, false) else { continue }; for &(a, c, d, e) in *art { r(&mut b, (x + 2 + a as i32) as f32, (y + 2 + c as i32) as f32, (x + 2 + d as i32) as f32, (y + 2 + e as i32) as f32, 0xFFFFFF38) } }
+        if table == 0 && inv.s[ARMOR + k].is_empty() { let Some((x, y)) = slot_xy(ARMOR + k, 0) else { continue }; for &(a, c, d, e) in *art { r(&mut b, (x + 2 + a as i32) as f32, (y + 2 + c as i32) as f32, (x + 2 + d as i32) as f32, (y + 2 + e as i32) as f32, 0xFFFFFF38) } }
     }
     if creative { tabs(&mut b, (ox, oy), s, SURVIVAL, bl) }
-    crate::font::draw_ex(&mut b, ox + if table { 30.0 } else { 100.0 } * s, oy + if table { 2.0 } else { 8.0 } * s, s, if table { "Bancada" } else { "Fabricar" }, TEXT, true);
+    crate::font::draw_ex(&mut b, ox + match table { 0 => 100.0, 1 => 30.0, _ => 50.0 } * s, oy + if table != 0 { 2.0 } else { 8.0 } * s, s, ["Fabricar", "Bancada", "Fornalha"][table as usize], TEXT, true);
     for i in 0..N { let Some((x, y)) = slot_xy(i, table) else { continue }; item(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, inv.s[i], bl) }
     item(&mut b, cur.0 - 9.0 * s, cur.1 - 9.0 * s, s, inv.cursor, bl);
     if inv.cursor.is_empty() { if let Some(i) = slot_at(w, h, cur.0, cur.1, table) { if !inv.s[i].is_empty() { crate::hud::tooltip(&mut b, w as f32, s, cur, crate::hud::item_name(inv.s[i].id)) } } }
@@ -224,10 +242,10 @@ pub const SURVIVAL: usize = 4;
 const TOOL_IDS: [u16; 25] = { let mut a = [0; 25]; let mut i = 0; while i < 25 { a[i] = ITEM0 + i as u16; i += 1 } a };
 const WOOD_IDS: [u16; 27] = [29, 33, 37, 41, 45, 26, 30, 34, 38, 42, 46, 48, 50, 52, 54, 56, 58, 60, 62, 66, 74, 82, 90, 98, 106, 114, 122];
 const TABS: [(&str, u16, &[u16]); 6] = [
-    ("Blocos", BRICK, &[STONE, GRASS, DIRT, COBBLE, PLANKS, BEDROCK, SAND, GRAVEL, LOG, BRICK, rc_world::block::SNOW, rc_world::block::WATER, rc_world::block::CRAFT_TABLE]),
+    ("Blocos", BRICK, &[STONE, GRASS, DIRT, COBBLE, PLANKS, BEDROCK, SAND, GRAVEL, LOG, BRICK, rc_world::block::SNOW, rc_world::block::WATER, rc_world::block::CRAFT_TABLE, rc_world::block::FURNACE]),
     ("Ferramentas", ITEM0 + 21, &TOOL_IDS),
     ("Enfeites", POPPY, &[TORCH, LEAVES, TALL_GRASS, DANDELION, POPPY]),
-    ("Materiais", DIAMOND_ORE, &[COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, rc_world::block::CHICKEN_EGG, ITEM0 + 26, ITEM0 + 27, ITEM0 + 28, ITEM0 + 29, ITEM0 + 30, ITEM0 + 31, ITEM0 + 32, ITEM0 + 33, ITEM0 + 34, ITEM0 + 35, ITEM0 + 36]),
+    ("Materiais", DIAMOND_ORE, &[COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, rc_world::block::CHICKEN_EGG, ITEM0 + 26, ITEM0 + 27, ITEM0 + 28, ITEM0 + 29, ITEM0 + 30, ITEM0 + 31, ITEM0 + 32, ITEM0 + 33, ITEM0 + 34, ITEM0 + 35, ITEM0 + 36, ITEM0 + 37, ITEM0 + 38, ITEM0 + 39, ITEM0 + 40]),
     ("Mochila", PLANKS, &[]),
     ("Madeiras e escadas", STAIR0 + 2, &WOOD_IDS),
 ];
@@ -244,7 +262,7 @@ pub fn creative_at(w: u32, h: u32, tab: usize, x: f32, y: f32) -> Pick {
     let (px, py) = (((x - (w as f32 - pw as f32 * s) / 2.0) / s).floor() as i32, ((y - (h as f32 - ph as f32 * s) / 2.0) / s).floor() as i32);
     let inside = |(a, b): (i32, i32), cw: i32, ch: i32| px >= a && px < a + cw && py >= b && py < b + ch;
     if let Some(i) = (0..TABS.len()).find(|&i| inside(tab_xy(i, tab), 18, 18)) { return Pick::Tab(i) }
-    if tab == SURVIVAL { if let Some(i) = slot_at(w, h, x, y, false) { return Pick::Slot(i) } }   // slots das bordas passam de 176
+    if tab == SURVIVAL { if let Some(i) = slot_at(w, h, x, y, 0) { return Pick::Slot(i) } }   // slots das bordas passam de 176
     if !inside((0, 0), pw, ph) { return Pick::Outside }
     if tab == SURVIVAL { return Pick::Panel }
     match (0..54).find(|&k| inside(cell(k), 18, 18)) {

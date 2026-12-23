@@ -1,3 +1,9 @@
+# Patch 88
+Mudou: fornalha (8 pedregulhos na bancada), tela com entrada/combustível/saída, chama e progresso, bloco aceso, funde pedregulho, ferro, ouro, tronco e frango; conteúdo salvo e cai ao quebrar
+Testado: compila; 46 testes passam; rust_only falha (antiga: scripts/mkepe.py)
+Conferir (VIS): texturas, luz acesa, tela, salvar e reabrir o mundo
+Obs: frente nos 4 lados; conteúdo não sincroniza no multiplayer; sem areia→vidro (não há vidro)
+
 # Patch 87
 Mudou: bancada de trabalho (4 tábuas), grade 3x3 ao clicar nela com o botão direito (Shift coloca bloco)
 Testado: compila; testes passam, menos rust_only (antiga: scripts/mkepe.py)

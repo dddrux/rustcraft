@@ -62,7 +62,7 @@ use std::path::Path;
 /// mods + game: mod registra bloco; loop headless termina e roda ticks.
 #[test] fn game_and_mods() {
     let mut g = rc_game::Game::new(&[Box::new(rc_modapi::Example)]);
-    assert_eq!(g.block_count(), rc_world::block::BLOCKS_END as usize + 4);
+    assert_eq!(g.block_count(), rc_world::block::BLOCKS_END as usize + 6);
     let mut gfx = rc_gfx::create(16, 16, None);
     g.run(&mut rc_platform::headless::Headless::new(5), gfx.as_mut());
 }
@@ -406,9 +406,9 @@ use std::path::Path;
     assert_eq!(drop_of(STONE), Some(COBBLE)); assert_eq!(drop_of(LEAVES), None);
     // GUI: cada slot é achado no próprio centro; lote válido
     let (sw, sh) = (854u32, 480u32);
-    for table in [false, true] { for i in 0..N { let Some((x, y)) = slot_xy(i, table) else { continue }; let s = scale(sh); let (ox, oy) = ((sw as f32 - 176.0 * s) / 2.0, (sh as f32 - 166.0 * s) / 2.0);
+    for table in [0, 1, 2] { for i in 0..N { let Some((x, y)) = slot_xy(i, table) else { continue }; let s = scale(sh); let (ox, oy) = ((sw as f32 - 176.0 * s) / 2.0, (sh as f32 - 166.0 * s) / 2.0);
         assert_eq!(slot_at(sw, sh, ox + (x as f32 + 9.0) * s, oy + (y as f32 + 9.0) * s, table), Some(i), "slot {i}"); } }
-    let g = gui(sw, sh, &Inventory::default(), (400.0, 240.0), &vanilla(), false, false);
+    let g = gui(sw, sh, &Inventory::default(), (400.0, 240.0), &vanilla(), false, 0, (0.0, 0.0));
     assert!(g.indices.len() > 300 && g.indices.iter().all(|&i| (i as usize) < g.vertices.len()));
 }
 
@@ -595,7 +595,7 @@ fn folhas_transparentes() {
 #[test] fn madeiras_lajes_escadas() {
     use rc_world::block::*;
     let bl = vanilla();
-    assert_eq!(bl.len() as u16, BLOCKS_END + 3);
+    assert_eq!(bl.len() as u16, BLOCKS_END + 5);
     assert_eq!(bl.id("spruce_log"), Some(WOOD0));
     assert_eq!(bl.id("oak_slab"), Some(SLAB0));
     assert_eq!(bl.id("oak_stairs_0"), Some(STAIR0));
@@ -727,4 +727,17 @@ fn quatro_tabuas_fazem_bancada() {
     for k in 0..4 { v.s[CRAFT + k] = Stack { id: rc_world::block::PLANKS, n: 1 } }
     v.refresh();
     assert_eq!(v.s[OUT], Stack { id: rc_world::block::CRAFT_TABLE, n: 1 });
+}
+
+#[test]
+fn fornalha_receita_e_fundicao() {
+    use rc_game::{furnace::*, inv::*};
+    use rc_world::block::*;
+    let mut v = Inventory::default();
+    for k in 0..8 { v.s[CRAFT + k] = Stack { id: COBBLE, n: 1 } }
+    v.refresh();
+    assert_eq!(v.s[OUT], Stack { id: FURNACE, n: 1 });
+    let mut f = Furnace { s: [Stack { id: IRON_ORE, n: 2 }, Stack { id: COAL_ORE, n: 1 }, Stack::default()], ..Default::default() };
+    for _ in 0..COOK * 2 { f.tick(); }
+    assert_eq!(f.s, [Stack::default(), Stack::default(), Stack { id: IRON_INGOT, n: 2 }]);
 }

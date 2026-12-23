@@ -40,6 +40,8 @@ pub const BLOCKS_END: u16 = STAIR0 + 64;
 pub const WATER: u16 = BLOCKS_END;
 pub const SNOW: u16 = BLOCKS_END + 1;
 pub const CRAFT_TABLE: u16 = BLOCKS_END + 2;
+pub const FURNACE: u16 = BLOCKS_END + 3;
+pub const FURNACE_LIT: u16 = BLOCKS_END + 4;
 pub const SLAB_MATS: [u16; 9] = [PLANKS, 29, 33, 37, 41, 45, COBBLE, STONE, BRICK];
 pub const STAIR_MATS: [u16; 8] = [PLANKS, 29, 33, 37, 41, 45, COBBLE, BRICK];
 pub fn is_planks(id: u16) -> bool { id == PLANKS || (WOOD0..SLAB0).contains(&id) && (id - WOOD0) % 4 == 3 }
@@ -78,10 +80,15 @@ pub const BONE: u16 = ITEM0 + 30;
 pub const RAW_CHICKEN: u16 = ITEM0 + 31;
 pub const FEATHER: u16 = ITEM0 + 32;
 /// Sementes que o capim dropa: trigo, abóbora, melancia e beterraba.
+pub const CHARCOAL: u16 = ITEM0 + 37;
+pub const IRON_INGOT: u16 = ITEM0 + 38;
+pub const GOLD_INGOT: u16 = ITEM0 + 39;
+pub const COOKED_CHICKEN: u16 = ITEM0 + 40;
+/// Sementes (trigo, abóbora, melancia, beterraba).
 pub const SEEDS: [u16; 4] = [ITEM0 + 33, ITEM0 + 34, ITEM0 + 35, ITEM0 + 36];
 pub fn is_corpse(id: u16) -> bool { (DEAD_HEN..=ROTTEN).contains(&id) }
 pub fn is_sword(id: u16) -> bool { (ITEM0..CHICKEN_EGG).contains(&id) && (id - ITEM0) % 5 == 0 }
-pub fn is_item(id: u16) -> bool { (ITEM0..=SEEDS[3]).contains(&id) }
+pub fn is_item(id: u16) -> bool { (ITEM0..=COOKED_CHICKEN).contains(&id) }
 /// Multiplicador de quebra da ferramenta `held` no bloco `id` (1.0 = como a mão).
 pub fn mine_speed(held: u16, id: u16) -> f32 {
     if !is_item(held) || held >= CHICKEN_EGG { return 1.0 }
@@ -123,5 +130,7 @@ pub fn vanilla() -> Blocks {
     r.register("water", Block { opaque: false, light: 0, hardness: -1.0, tex: "water" });
     r.register("snow_block", Block { opaque: true, light: 0, hardness: 0.2, tex: "snow" });
     r.register("crafting_table", Block { opaque: true, light: 0, hardness: 2.5, tex: "crafting_table_side" });
+    r.register("furnace", Block { opaque: true, light: 0, hardness: 3.5, tex: "furnace_front" });
+    r.register("lit_furnace", Block { opaque: true, light: 13, hardness: 3.5, tex: "furnace_front_lit" });
     r
 }

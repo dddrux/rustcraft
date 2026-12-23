@@ -50,7 +50,7 @@ pub fn icon(b: &mut Batch, x: f32, y: f32, s: f32, id: u16, bl: &Blocks) {
     }
     if !rc_core::settings::get().icons3d { quad(b, x + s, y + s, x + 15.0 * s, y + 15.0 * s, PAL[(rc_world::block::like(id) as usize).min(PAL.len() - 1)]); return }   // modo plano
     let name = bl.get(id).tex;
-    let (top, side) = match name { "grass_top" => ("grass_top", "grass_side"), n if n.starts_with("log_") || n.starts_with("crafting") => (atlas::top_of(n), n), n => (n, n) };
+    let (top, side) = match name { "grass_top" => ("grass_top", "grass_side"), n if n.starts_with("log_") || n.starts_with("crafting") || n.starts_with("furnace") => (atlas::top_of(n), n), n => (n, n) };
     if rc_world::block::is_shaped(id) { return shaped_icon(b, x, y, s, id, name) }
     let fb = PAL[(rc_world::block::like(id) as usize).min(PAL.len() - 1)];
     let (l, m) = ((1.0, 4.0), (8.0, 8.0));
@@ -183,9 +183,10 @@ pub fn item_name(id: u16) -> &'static str {
     if id == SNOW { return "Bloco de Neve" }
     if id == WATER { return "Água" }
     if id == CRAFT_TABLE { return "Bancada de Trabalho" }
+    if id == FURNACE || id == FURNACE_LIT { return "Fornalha" }
     if is_item(id) {
         static N: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-        return &N.get_or_init(|| ["Madeira", "Pedra", "Ferro", "Ouro", "Diamante"].iter().flat_map(|m| ["Espada", "Picareta", "Machado", "Pá", "Enxada"].iter().map(move |t| format!("{t} de {m}"))).chain(["Ovo de Galinha (gerador)", "Galinha Morta", "Galo Morto", "Pintinho Morto", "Corpo Podre", "Osso", "Frango Inteiro", "Pena", "Sementes de Trigo", "Sementes de Abóbora", "Sementes de Melancia", "Sementes de Beterraba"].map(String::from)).collect())[(id - ITEM0) as usize];
+        return &N.get_or_init(|| ["Madeira", "Pedra", "Ferro", "Ouro", "Diamante"].iter().flat_map(|m| ["Espada", "Picareta", "Machado", "Pá", "Enxada"].iter().map(move |t| format!("{t} de {m}"))).chain(["Ovo de Galinha (gerador)", "Galinha Morta", "Galo Morto", "Pintinho Morto", "Corpo Podre", "Osso", "Frango Inteiro", "Pena", "Sementes de Trigo", "Sementes de Abóbora", "Sementes de Melancia", "Sementes de Beterraba", "Carvão Vegetal", "Lingote de Ferro", "Lingote de Ouro", "Frango Assado"].map(String::from)).collect())[(id - ITEM0) as usize];
     }
     if is_torch(id) { return "Tocha" }
     if id == LOG || id == LOG_X || id == LOG_Z { return "Tronco de Carvalho" }
@@ -302,6 +303,18 @@ pub fn sprite(id: u16) -> [u32; 256] {
             let (x, y) = ((k % 16) as f32 - 7.5, (k / 16) as f32 - 8.0);
             let d = (x / if y < 0.0 { 5.0 + y * 0.2 } else { 5.0 }).powi(2) + (y / 6.5).powi(2);
             if d > 1.0 { 0 } else if d > 0.72 { 0x8A8A8AFF } else if (k * 7 + k / 16 * 3) % 11 < 2 { 0xC8302AFF } else { 0xF0F0F0FF }
+        });
+    }
+    if id >= rc_world::block::CHARCOAL {   // carvão vegetal, lingotes e frango assado
+        use rc_world::block::{CHARCOAL, COOKED_CHICKEN, GOLD_INGOT};
+        return std::array::from_fn(|k| {
+            let (x, y) = ((k % 16) as f32 - 7.5, (k / 16) as f32 - 7.5);
+            let e = |cx: f32, cy: f32, rx: f32, ry: f32| ((x - cx) / rx).powi(2) + ((y - cy) / ry).powi(2) <= 1.0;
+            match id {
+                CHARCOAL => if e(0.0, 0.0, 5.5, 4.5) { if (k * 7 + k / 16) % 5 == 0 { 0x5A4A3AFF } else { 0x26211CFF } } else { 0 },
+                COOKED_CHICKEN => if e(0.0, 1.0, 5.5, 4.5) { if y > 3.0 { 0x7A4218FF } else { 0xB5702CFF } } else if e(-4.5, -3.5, 2.5, 2.0) || e(4.5, -3.5, 2.5, 2.0) { 0x965620FF } else { 0 },
+                _ => if y.abs() < 3.5 && (x + y * 0.8).abs() < 6.0 { let g = id == GOLD_INGOT; if y < -1.0 { if g { 0xFFF5A0FF } else { 0xFFFFFFFF } } else if g { 0xE8B420FF } else { 0xB8B8B8FF } } else { 0 },
+            }
         });
     }
     if id >= rc_world::block::SEEDS[0] {   // punhado de sementes, cor conforme a planta

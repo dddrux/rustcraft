@@ -22,7 +22,7 @@ fn near(p: [f32; 3], d: [f32; 3]) -> bool { (p[0] - d[0]).abs() < 1.425 && (p[2]
 
 impl Game {
     fn guest(&self) -> bool { self.net.as_ref().is_some_and(|n| !n.is_host()) }
-    fn valid(&self, item: u16, p: [f32; 3]) -> bool { item != AIR && ((item as usize) < self.blocks.len() || block::is_item(item)) && p.iter().all(|v| v.is_finite() && v.abs() < 1e6) }
+    pub(crate) fn valid(&self, item: u16, p: [f32; 3]) -> bool { item != AIR && ((item as usize) < self.blocks.len() || block::is_item(item)) && p.iter().all(|v| v.is_finite() && v.abs() < 1e6) }
     /// Solta `item` em `p`. No convidado vira pedido ao anfitrião.
     pub fn spawn_drop(&mut self, item: u16, p: [f32; 3]) { self.spawn(item, p, [0.0; 2], DELAY, 1) }
     /// Q: joga 1 do slot atual (Ctrl+Q = a pilha) para onde o jogador olha.
@@ -68,11 +68,13 @@ impl Game {
         // cursor e grade de criação voltam ao inventário na cópia salva
         let mut inv = self.player.hotbar.inv.clone(); inv.close();
         if let Err(e) = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(dir.join("inv.txt"), format!("{}v {}\n", inv.to_text(), self.player.vit.health))) { eprintln!("falha ao salvar o inventário: {e}") }
+        if let Err(e) = std::fs::write(dir.join("furnaces.txt"), self.furnaces_text()) { eprintln!("falha ao salvar as fornalhas: {e}") }
         let text: String = self.drops.iter().map(|d| format!("{} {} {} {} {} {}\n", d.item, d.pos[0], d.pos[1], d.pos[2], d.age, d.n)).collect();
         if let Err(e) = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(dir.join("drops.txt"), text)) { eprintln!("falha ao salvar os itens: {e}") }
     }
     pub(crate) fn load_drops(&mut self, dir: &std::path::Path) {
         self.drops.clear();
+        self.load_furnaces(&std::fs::read_to_string(dir.join("furnaces.txt")).unwrap_or_default());
         let inv = std::fs::read_to_string(dir.join("inv.txt")).unwrap_or_default();
         self.player.hotbar.inv = crate::inv::Inventory::from_text(&inv, |id| self.valid(id, [0.0; 3]));
         self.player.hotbar.sync();
@@ -278,7 +280,7 @@ impl Game {
             for k in &bx[..n] {
                 cuboid(&mut b, [k[0], k[1], k[2]], [k[3], k[4], k[5]], &tf, &|i, _| {
                     let lvl = [1, 1, 0, 3, 2, 2][i.min(5)];
-                    let nm = match name { "grass_top" => match i { 2 => name, 3 => "dirt", _ => "grass_side" }, n if (n.starts_with("log_") || n.starts_with("crafting")) && (i == 2 || i == 3) => atlas::top_of(n), n => n };
+                    let nm = match name { "grass_top" => match i { 2 => name, 3 => "dirt", _ => "grass_side" }, n if (n.starts_with("log_") || n.starts_with("crafting") || n.starts_with("furnace")) && (i == 2 || i == 3) => atlas::top_of(n), n => n };
                     Some((0xFFFF_FFFF, atlas::tile(nm, lvl)))
                 });
             }
