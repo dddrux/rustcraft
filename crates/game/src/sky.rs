@@ -220,58 +220,40 @@ fn night(b: &mut Batch, e: D, t: f32, (s, c): (f32, f32), vis: f32) {
     }
 }
 
-/// Lua partida ao meio: duas metades com relevo, fratura incandescente e destroços flutuando na fenda.
+/// Lua quadrada 16×16 em pixels, partida ao meio, com brasa na fratura e fragmentos soltos.
 fn moon(b: &mut Batch, e: D, t: f32, d: D) {
-    const R: f32 = 10.0;
-    const NY: u32 = 40; const NX: u32 = 20;
+    const R: f32 = 7.0;          // meio-lado
+    const P: f32 = R / 8.0;      // lado de um pixel
     let d = norm(d);
-    let (u, v) = basis(d);
-    let at = |x: f32, y: f32| mix(d.map(|k| k * 90.0), u, x * 1.5, v, y * 1.5);
+    let u = [0.0, 0.0, 1.0];     // eixos fixos: os lados ficam retos, como os do sol
+    let v = cross(d, u);
+    let at = |x: f32, y: f32| mix(d.map(|k| k * 90.0), u, x, v, y);
     let mut q = vec![];
-    disc(&mut q, d, 91.0, R * 2.2, 0x8FA6D838, 0x8FA6D800, true);
-    // cor da superfície: mares, grão fino, crateras e bordo escurecido
-    let surface = |x: f32, y: f32| {
-        let mut l = 60.0 + fbm([x * 0.55, y * 0.55, 3.0]) * 230.0 + (fbm([x * 2.5, y * 2.5, 7.0]) - 0.5) * 110.0;
-        for i in 0..26 {
-            let (cx, cy, r) = ((rnd(i, 70) - 0.5) * 18.0, (rnd(i, 71) - 0.5) * 18.0, 0.25 + rnd(i, 72).powi(3) * 0.9);
-            let k = (x - cx).hypot(y - cy) / r;
-            if k < 1.3 { l += if k < 0.8 { -38.0 } else { 40.0 * (cy - y + x - cx).signum() * 0.5 + 18.0 } }
-        }
-        let limb = 1.0 - 0.35 * (x.abs().max(y.abs()) / R).min(1.0).powi(6);
-        let l = (l * limb).clamp(40.0, 250.0);
-        (l as u32) << 24 | (l as u32) << 16 | ((l * 0.95) as u32) << 8 | 255
-    };
-    // linha de fratura irregular
-    let crack = |y: f32| (fbm([y * 0.8, 0.5, 11.0]) - 0.5) * 2.6 + (fbm([y * 3.0, 0.5, 13.0]) - 0.5) * 0.7 + y * 0.12;
-    for side in [-1.0f32, 1.0] {
-        let (sn, cs) = (side * 0.12).sin_cos();
-        let place = |x: f32, y: f32| at(x * cs - y * sn + side * 2.2, x * sn + y * cs + side * 0.7);
-        // ponto (linha j, coluna i): da fratura (i = 0) até a borda do disco
-        let pt = |j: u32, i: u32| {
-            let y = R * (j as f32 / NY as f32 * 2.0 - 1.0);
-            let w = R;
-            let x0 = crack(y).clamp(-w, w);
-            let x = x0 + (side * w - x0) * (i as f32 / NX as f32);
-            (place(x, y), surface(x, y))
-        };
-        for j in 0..NY { for i in 0..NX { q.push([pt(j, i), pt(j, i + 1), pt(j + 1, i + 1), pt(j + 1, i)]) } }
-        for j in 0..NY {   // interior exposto em brasa
-            let (a, c) = (pt(j, 0).0, pt(j + 1, 0).0);
-            let hot = if rnd(j, 80) > 0.5 { 0xFF9A3CF0 } else { 0xE8501EE0 };
-            q.push([(a, hot), (c, hot), (mix(c, u, -side * 0.32, v, 0.0), 0xFF501000), (mix(a, u, -side * 0.32, v, 0.0), 0xFF501000)]);
+    let mut px = |x: f32, y: f32, w: f32, col: u32| q.push([(at(x, y), col), (at(x + w, y), col), (at(x + w, y + w), col), (at(x, y + w), col)]);
+    // coluna onde cada linha se parte (serrilhado)
+    const CUT: [u32; 16] = [8, 8, 7, 7, 8, 9, 9, 8, 7, 7, 8, 8, 9, 8, 8, 7];
+    // crateras: (coluna, linha, raio) em pixels
+    const HOLES: [(i32, i32, i32); 6] = [(3, 3, 2), (12, 4, 1), (4, 11, 1), (11, 11, 2), (2, 7, 0), (13, 14, 0)];
+    for j in 0..16u32 {
+        for i in 0..16u32 {
+            let cut = CUT[j as usize];
+            if i + 1 == cut || i == cut { continue }   // fenda aberta por dentro do quadrado
+            let mut l = 188.0 + (rnd(i + j * 16, 70) * 4.0).floor() * 13.0;   // grão em 4 tons
+            for &(cx, cy, r) in &HOLES {
+                let k = (i as i32 - cx).abs().max((j as i32 - cy).abs());
+                if k <= r { l -= if k == r && r > 0 { 40.0 } else { 62.0 } }
+            }
+            let l = l.clamp(90.0, 236.0) as u32;
+            let col = if i + 2 == cut || i == cut + 1 { if rnd(j, 80 + i) > 0.5 { 0xFF9A3CFF } else { 0xC8501EFF } } else { l << 24 | l << 16 | (l + 6) << 8 | 255 };
+            px(-R + i as f32 * P, -R + j as f32 * P, P, col);
         }
     }
-    // destroços: pedras irregulares na fenda e espalhadas, derivando devagar
-    for i in 0..150 {
-        let y = (rnd(i, 90) - 0.5) * 21.0;
-        let spread = if i < 110 { 3.0 } else { 11.0 };
-        let x = crack(y) + (rnd(i, 91) - 0.5) * spread + (t * 0.004 + i as f32).sin() * 0.25;
-        let y = y + (t * 0.003 + i as f32 * 2.0).cos() * 0.2;
-        let r = 0.04 + rnd(i, 92).powi(4) * 0.5;
-        let l = 90 + (rnd(i, 93) * 120.0) as u32;
-        let col = l << 24 | l << 16 | (l - 8) << 8 | 255;
-        let p = |k: u32| { let a = k as f32 * 1.57 + rnd(i, 94) * 6.0; let r = r * (0.5 + rnd(i * 4 + k, 95)); (at(x + a.cos() * r, y + a.sin() * r), col) };
-        q.push([p(0), p(1), p(2), p(3)]);
+    // fragmentos quadrados flutuando na fenda
+    for i in 0..26u32 {
+        let x = (rnd(i, 91) - 0.5) * P * 2.0 + (t * 0.004 + i as f32).sin() * 0.15;
+        let y = (rnd(i, 90) - 0.5) * R * 2.2 + (t * 0.003 + i as f32 * 2.0).cos() * 0.2;
+        let l = 110 + (rnd(i, 93) * 90.0) as u32;
+        px(x, y, P * if i < 5 { 0.9 } else { 0.4 }, l << 24 | l << 16 | (l + 6) << 8 | 255);
     }
     for p in q { quad(b, e, p) }
 }
