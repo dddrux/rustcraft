@@ -393,7 +393,7 @@ impl Game {
         let (w, bl, me) = (&self.world, &self.blocks, self.player.pos);
         let at = |p: [f32; 3]| {
             let id = w.get(rc_core::BlockPos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32));
-            (rc_world::block::is_shaped(id) || bl.get(id).opaque || id == rc_world::block::LEAVES, id == rc_world::block::WATER)
+            (rc_world::block::is_shaped(id) || bl.get(id).opaque || rc_world::block::is_leaves(id), id == rc_world::block::WATER)
         };
         for c in self.chickens.iter_mut().filter(|c| (c.pos[0] - me[0]).hypot(c.pos[2] - me[2]) < 48.0) { c.tick(&at) }
         let mut puffs = vec![];
@@ -798,7 +798,7 @@ impl Game {
     fn music_tick(&mut self) {
         let p = self.player.pos;
         let (x, y, z) = (p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32);
-        let roof = || (y + 2..y + 48).filter(|&h| !matches!(self.world.get(rc_core::BlockPos::new(x, h, z)), rc_world::block::AIR | rc_world::block::LEAVES | rc_world::block::LOG)).count() >= 3;
+        let roof = || (y + 2..y + 48).filter(|&h| !matches!(rc_world::block::like(self.world.get(rc_core::BlockPos::new(x, h, z))), rc_world::block::AIR | rc_world::block::LEAVES | rc_world::block::LOG)).count() >= 3;
         let mood = if self.title { music::Mood::Menu } else if roof() { music::Mood::Cave } else { music::Mood::Game };
         if let Some(m) = &mut self.music { m.tick(mood, rc_core::settings::get().music) }
     }

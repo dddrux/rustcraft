@@ -16,10 +16,11 @@ pub struct SavedPlayer { pub pos: [f32; 3], pub yaw: f32, pub pitch: f32, pub fl
 
 /// id interno -> (id vanilla, data), na ordem de `block::vanilla()`.
 const BASE: [(u8, u8); 26] = [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0), (7, 0), (12, 0), (13, 0), (17, 0), (18, 0), (45, 0), (16, 0), (15, 0), (14, 0), (56, 0), (31, 1), (37, 0), (38, 0), (17, 4), (17, 8), (50, 5), (50, 1), (50, 2), (50, 3), (50, 4)];
+const LEAF_LAST: u16 = crate::block::LEAF_END - 1;
 fn vanilla_of(id: u16) -> (u8, u8) {
     use crate::block::*;
     if let Some(&v) = BASE.get(id as usize) { return v }
-    if id >= BLOCKS_END { return match id { WATER => (9, 0), SNOW => (80, 0), CRAFT_TABLE => (58, 0), FURNACE => (61, 2), FURNACE_LIT => (62, 2), _ => (0, 0) } }
+    if id >= BLOCKS_END { return match id { WATER => (9, 0), SNOW => (80, 0), CRAFT_TABLE => (58, 0), FURNACE => (61, 2), FURNACE_LIT => (62, 2), LEAF0..=LEAF_LAST => if id - LEAF0 < 3 { (18, (id - LEAF0) as u8 + 1) } else { (161, (id - LEAF0) as u8 - 3) }, _ => (0, 0) } }
     if id < SLAB0 {
         let (w, k) = (((id - WOOD0) / 4) as u8 + 1, (id - WOOD0) % 4);   // espécie 1..5
         if k == 3 { return (5, w) }
@@ -33,7 +34,7 @@ fn vanilla_of(id: u16) -> (u8, u8) {
     ([53, 134, 135, 136, 163, 164, 67, 108][((id - STAIR0) / 8) as usize], ((id - STAIR0) % 8) as u8)
 }
 fn from_vanilla(id: u16, data: u8) -> u16 {
-    (0..=crate::block::FURNACE_LIT).find(|&i| { let v = vanilla_of(i); v.0 as u16 == id && v.1 == data }).or_else(|| (0..=crate::block::SNOW).find(|&i| vanilla_of(i).0 as u16 == id)).unwrap_or(0)
+    (0..crate::block::LEAF_END).find(|&i| { let v = vanilla_of(i); v.0 as u16 == id && v.1 == data }).or_else(|| (0..=crate::block::SNOW).find(|&i| vanilla_of(i).0 as u16 == id)).unwrap_or(0)
 }   // variantes (data) viram o bloco base
 
 fn bad(m: &str) -> io::Error { io::Error::new(io::ErrorKind::InvalidData, m.to_string()) }

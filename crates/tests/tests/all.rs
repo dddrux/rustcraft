@@ -62,7 +62,7 @@ use std::path::Path;
 /// mods + game: mod registra bloco; loop headless termina e roda ticks.
 #[test] fn game_and_mods() {
     let mut g = rc_game::Game::new(&[Box::new(rc_modapi::Example)]);
-    assert_eq!(g.block_count(), rc_world::block::BLOCKS_END as usize + 6);
+    assert_eq!(g.block_count(), rc_world::block::BLOCKS_END as usize + 11);
     let mut gfx = rc_gfx::create(16, 16, None);
     g.run(&mut rc_platform::headless::Headless::new(5), gfx.as_mut());
 }
@@ -160,7 +160,7 @@ use std::path::Path;
             let agua = w.get(p) == rc_world::block::WATER;
             for (dx, dy, dz) in [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)] {
                 let n = BlockPos::new(p.x + dx, p.y + dy, p.z + dz);
-                if !(n.y < 0 || agua && w.get(n) == rc_world::block::WATER || (w.get(n) != rc_world::block::LEAVES && bl.get(w.get(n)).opaque)) { faces += 1 }
+                if !(n.y < 0 || agua && w.get(n) == rc_world::block::WATER || (!rc_world::block::is_leaves(w.get(n)) && bl.get(w.get(n)).opaque)) { faces += 1 }
             }
         } } }
         assert_eq!(area as usize, faces, "chunk {cx},{cz}");
@@ -528,7 +528,7 @@ fn folhas_transparentes() {
     use rc_gfx::atlas::{pixels, NAMES, STRIDE};
     for (i, p) in pixels().chunks(STRIDE).enumerate() {
         let n = NAMES[i / 4];
-        assert_eq!(p[..256].iter().any(|&c| c >> 24 == 0), n.starts_with("leaves_oak") || n.starts_with("tallgrass") || (17..21).contains(&(i / 4)), "alfa em {n}");
+        assert_eq!(p[..256].iter().any(|&c| c >> 24 == 0), n.starts_with("leaves_") || n.starts_with("tallgrass") || (17..21).contains(&(i / 4)), "alfa em {n}");
     }
 }
 
@@ -595,7 +595,7 @@ fn folhas_transparentes() {
 #[test] fn madeiras_lajes_escadas() {
     use rc_world::block::*;
     let bl = vanilla();
-    assert_eq!(bl.len() as u16, BLOCKS_END + 5);
+    assert_eq!(bl.len() as u16, BLOCKS_END + 10);
     assert_eq!(bl.id("spruce_log"), Some(WOOD0));
     assert_eq!(bl.id("oak_slab"), Some(SLAB0));
     assert_eq!(bl.id("oak_stairs_0"), Some(STAIR0));
@@ -813,4 +813,33 @@ fn boi_e_porco_tem_cortes_que_assam() {
     for s in 0..400u32 { g.spawn_animals(s.wrapping_mul(2654435761)) }
     assert!(!g.chickens.is_empty() && g.chickens.len() <= 10);
     assert!(g.chickens.iter().all(|c| c.pos[0].hypot(c.pos[2]) >= 14.0));
+}
+
+#[test] fn folhas_por_madeira() {
+    use rc_world::block::*;
+    let bl = vanilla();
+    for i in 0..5 {
+        let id = leaves_of(WOOD0 + 4 * i);
+        assert!(is_leaves(id) && like(id) == LEAVES && rc_game::inv::drop_of(id).is_none());
+        assert!(rc_gfx::atlas::base(bl.get(id).tex).is_some());
+    }
+    let d = std::env::temp_dir().join(format!("rc-folhas-{}", std::process::id()));
+    let p = rc_core::BlockPos::new(1, 5, 1);
+    let player = rc_world::SavedPlayer { pos: [0.0; 3], yaw: 0.0, pitch: 0.0, flying: false, creative: false };
+    let mut w = rc_world::World::flat(0);
+    for i in 0..5 { w.set(rc_core::BlockPos::new(i, 5, 1), LEAF0 + i as u16) }
+    w.save(&d, 1, &player).unwrap();
+    let mut r = rc_world::World::default();
+    r.load(&d, 1).unwrap();
+    for i in 0..5 { assert_eq!(r.get(rc_core::BlockPos::new(i, 5, p.z)), LEAF0 + i as u16) }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test] fn teto_de_laje_escurece_embaixo() {
+    use rc_world::block::*;
+    let (bl, mut w) = (vanilla(), rc_world::World::flat(1));
+    for x in -8..24 { for z in -8..24 { w.set(rc_core::BlockPos::new(x, 8, z), SLAB0 + 1) } }   // teto de lajes altas
+    let b = rc_game::mesh::chunk(&w, &bl, rc_core::ChunkPos { x: 0, z: 0 });
+    let luz = |y: f32| b.vertices.iter().filter(|v| v.pos[1] == y && (6.0..10.0).contains(&v.pos[0]) && (6.0..10.0).contains(&v.pos[2])).map(|v| v.rgba >> 8 & 255).max().unwrap();
+    assert!(luz(8.5) < luz(9.0), "{} {}", luz(8.5), luz(9.0));
 }

@@ -6,11 +6,10 @@ Feitos no patch-93 (conferir na tela): árvores com altura variada e galhos; ras
 ## Auditoria da base (2026-12-23) — sem mecânicas novas
 Feito nos patches 07–13: água, nado, drops/pilhas, HUD, morte, F5, animações, sons de material, sombra de laje/escada, menus em português.
 ### A corrigir (base existente; partículas e respingo feitos no 14)
-1. Visual: 2ª camada da skin.
-3. Blocos: folhas com textura por madeira; escada de canto; luz nas faces de lajes/escadas sob teto.
+3. Blocos: escada de canto.
 4. Interface: controles remapeáveis.
 5. Inventário: boneco no inventário.
-6. Mundo/save: semente por mundo (conferir); gravar fora da thread principal; inventário do convidado no multiplayer.
+6. Mundo/save: inventário do convidado no multiplayer.
 7. Desempenho/plataforma: Win32 compila (patch 77); mouse preso no Windows: validar (VIS); Vulkan sem mipmap.
 8. Desempenho (estilo Sodium) a fazer: occlusion culling por seção, vértice compacto, arena de buffers/multidraw na GPU.
 ### Mecânicas (só depois da base)

@@ -100,3 +100,6 @@
 | 108 | game/world | patch-95.zip: boi (4 cortes) e porco (3 cortes), assam na fornalha, ovos geradores | 50 passam + multi; só rust_only (antiga); VIS |
 | 109 | game/tests | patch-96.zip: animais salvos no mundo; removido scripts/mkepe.py | 69 passam; VIS |
 | 110 | game | patch-97.zip: animais nascem na grama; soft.rs 854x480 não reproduz mais (baixa) | 70 passam; VIS |
+| 111 | world/game/gfx | patch-98.zip: folhas por madeira (textura, nome, save Anvil) | 71 passam; VIS |
+| 112 | game | patch-99.zip: 2ª camada da skin; semente por mundo e autosave conferidos (baixa) | 71 passam; VIS |
+| 113 | game | patch-100.zip: luz de lajes/escadas (face cheia bloqueia; borda usa luz do vizinho) | 72 passam; VIS |

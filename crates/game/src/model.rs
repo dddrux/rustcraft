@@ -74,6 +74,16 @@ fn leg_px(i: usize, p: V3) -> u32 {
     if y > 11.0 { SOLE } else if y > 9.0 { SHOE } else if i < 2 || (y > 6.0 && y < 7.0) || y < 1.0 { PANTS2 } else { PANTS }
 }
 
+// 2ª camada da skin (cor 0 = transparente): chapéu de cabelo, gola e barra da camisa, punho da manga.
+fn hat_px(i: usize, p: V3) -> u32 {
+    let row = (p[1] + 8.0) as usize;
+    let on = match i { 2 => true, 3 => false, 4 => row == 0 || (row == 1 && p[0].abs() > 2.0), 5 => row < 6, _ => row < 2 || (row < 5 && p[2] > 1.0) };
+    if on { hair(p) } else { 0 }
+}
+fn jacket_px(i: usize, p: V3) -> u32 { if i != 2 && i != 3 && (p[1] > 11.0 || (p[1] < 1.0 && p[0].abs() > 2.0)) { if p[1] > 11.0 { BELT } else { SHIRT2 } } else { 0 } }
+/// Escala `q` em torno de `c`: a camada de cima fica um pouco para fora, na mesma grade de pixels.
+fn grow(q: V3, c: V3, k: V3) -> V3 { std::array::from_fn(|i| c[i] + (q[i] - c[i]) * k[i]) }
+
 /// Caixa pintada pixel a pixel (1 px do modelo), fundindo vizinhos da mesma cor. `col(face, centro)`.
 pub(crate) fn paint(b: &mut Batch, min: V3, max: V3, tf: &dyn Fn(V3) -> V3, lit: &dyn Fn(V3) -> f32, col: &dyn Fn(usize, V3) -> u32) {
     let c = tf([0, 1, 2].map(|i| (min[i] + max[i]) * 0.5));
@@ -91,7 +101,7 @@ pub(crate) fn paint(b: &mut Batch, min: V3, max: V3, tf: &dyn Fn(V3) -> V3, lit:
                 let cl = at(x);
                 let mut e = x + 1; while e < nu && at(e) == cl { e += 1 }
                 let (x0, x1, y0, y1) = (x as f32, e as f32, y as f32, y as f32 + 1.0);
-                quad(b, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| tf(pt(x, y))), [[0; 2]; 4], 0, shade(cl, k), out);
+                if cl != 0 { quad(b, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| tf(pt(x, y))), [[0; 2]; 4], 0, shade(cl, k), out) }
                 x = e;
             }
         }
@@ -187,6 +197,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     // o peito enche: cresce para a frente, para os lados e sobe, com a cintura parada
     let chest = |q: V3| { let k = (1.0 - q[1] / 12.0) * breath; world(&c, [0.0; 3], brot, [q[0] * (1.0 + 0.05 * k), q[1] - 0.35 * k, q[2] * (1.0 + if q[2] < 0.0 { 0.22 } else { 0.08 } * k)]) };
     paint(&mut b, [-4.0, 0.0, -2.0], [4.0, 12.0, 2.0], &chest, &level, &torso_px);
+    paint(&mut b, [-4.0, 0.0, -2.0], [4.0, 12.0, 2.0], &|q| chest(grow(q, [0.0, 6.0, 0.0], [1.06, 1.01, 1.12])), &level, &jacket_px);
     let roll = s.bank * (0.1 + 0.07 * s.run + 0.3 * go) * (1.0 - swim) + (s.age * 0.34).cos() * 0.2 * swim * go_w;
     // braços
     let (st, ct) = twist.sin_cos();
@@ -261,6 +272,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     for (piv, rot, x0) in [(rp, ra, -3.0), (lp, la, -1.0)] {
         let e0 = elbow(rot[0]); let elbow = e0 + (elbow_e - e0) * w_e;
         paint(&mut b, [x0, -2.0, -2.0], [x0 + 4.0, 4.0, 2.0], &|q| world(&c, piv, rot, q), &level, &|_, p| arm_px(p[1] + 2.0));
+        paint(&mut b, [x0, -2.0, -2.0], [x0 + 4.0, 4.0, 2.0], &|q| world(&c, piv, rot, grow(q, [x0 + 2.0, 1.0, 0.0], [1.12, 1.02, 1.12])), &level, &|i, p| if i != 3 && p[1] > 3.0 { SHIRT2 } else { 0 });
         paint(&mut b, [x0, 4.0, -2.0], [x0 + 4.0, 10.0, 2.0], &|q| world(&c, piv, rot, bend(q, 4.0, elbow)), &level, &|_, p| arm_px(p[1] + 2.0));
     }
     // pernas: o joelho dobra quando a perna vem para a frente
@@ -314,6 +326,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     let rot: V3 = std::array::from_fn(|i| rot[i] + (head_e[i] - rot[i]) * w_e);
     let tf = |q: V3| world(&c, piv, rot, q);
     if !headless { paint(&mut b, [-4.0, -8.0, -4.0], [4.0, 0.0, 4.0], &tf, &level, &head_px) }
+    if !headless { paint(&mut b, [-4.0, -8.0, -4.0], [4.0, 0.0, 4.0], &|q| tf(grow(q, [0.0, -4.0, 0.0], [1.125; 3])), &level, &hat_px) }
     if let Some((item, bl)) = held.filter(|h| h.0 != 0) {
         // LayerHeldItem: gira -90° em X e 180° em Y, vai à mão (1/16, 0.125, -0.625) e aplica o "thirdperson_righthand" do bloco
         // (translação y 2.5/16, rot X 75 e Y 45, escala 0.375); tudo no espaço do braço direito, então segue o balanço/golpe.

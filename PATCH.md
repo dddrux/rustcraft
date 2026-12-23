@@ -1,3 +1,21 @@
+# Patch 100
+Mudou: lajes e escadas sob teto escurecem certo; teto de laje agora bloqueia a luz
+Testado: compila; 72 testes passam; GL x soft 0,21%
+Conferir (VIS): casa com teto de lajes e escadas
+Obs: aplicar depois do 99
+
+# Patch 99
+Mudou: 2ª camada da skin (cabelo em relevo, gola/barra e mangas)
+Testado: compila; 71 testes passam
+Conferir (VIS): F5, frente e costas, andando e agachado
+Obs: aplicar depois do 98; semente por mundo e autosave em segundo plano já existiam (salvar ao sair segue direto)
+
+# Patch 98
+Mudou: abeto, bétula, selva, acácia e carvalho escuro têm folhas próprias
+Testado: compila; 71 testes passam; GL x soft 0,21%
+Conferir (VIS): cores das folhas nas árvores e no inventário (aba Enfeites)
+Obs: aplicar depois do 97; só chunks gerados de novo mudam
+
 # Patch 97
 Mudou: galinhas, bois e porcos nascem sozinhos na grama, em grupos, a 16–40 blocos
 Testado: compila; 70 testes passam; GL x soft 0,22% de diferença

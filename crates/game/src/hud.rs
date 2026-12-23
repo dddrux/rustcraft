@@ -180,6 +180,7 @@ pub fn counts(w: u32, h: u32, n: &[u8; 9]) -> Batch {
 /// Nome exibido do item (em português); "" para vazio.
 pub fn item_name(id: u16) -> &'static str {
     use rc_world::block::*;
+    if (LEAF0..LEAF_END).contains(&id) { return ["Folhas de Abeto", "Folhas de Bétula", "Folhas da Selva", "Folhas de Acácia", "Folhas de Carvalho Escuro"][(id - LEAF0) as usize] }
     if id == SNOW { return "Bloco de Neve" }
     if id == WATER { return "Água" }
     if id == CRAFT_TABLE { return "Bancada de Trabalho" }

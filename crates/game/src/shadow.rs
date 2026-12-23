@@ -11,7 +11,7 @@ pub fn factor(w: &World, bl: &Blocks, p: [f32; 3], day: f32) -> f32 {
 }
 
 fn levels(w: &World, bl: &Blocks, start: [i32; 3]) -> (i32, i32) {
-    let solid = |id: u16| id != 0 && id != LEAVES && bl.get(id).opaque;
+    let solid = |id: u16| id != 0 && !rc_world::block::is_leaves(id) && bl.get(id).opaque;
     let mut tops: HashMap<(i32, i32), i32> = HashMap::new();   // bloco opaco mais alto de cada coluna
     let (mut seen, mut q) = (HashSet::from([start]), VecDeque::from([(start, 0)]));
     let (mut sky, mut torch) = (0, 0);

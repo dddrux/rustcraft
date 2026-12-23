@@ -48,13 +48,19 @@ pub fn is_planks(id: u16) -> bool { id == PLANKS || (WOOD0..SLAB0).contains(&id)
 pub fn is_slab(id: u16) -> bool { (SLAB0..STAIR0).contains(&id) }
 pub fn is_stair(id: u16) -> bool { (STAIR0..BLOCKS_END).contains(&id) }
 pub fn is_shaped(id: u16) -> bool { is_slab(id) || is_stair(id) }
+/// Folhas por madeira (abeto, bétula, selva, acácia, carvalho escuro); o carvalho é `LEAVES`.
+pub const LEAF0: u16 = FURNACE_LIT + 1;
+pub const LEAF_END: u16 = LEAF0 + 5;
+pub fn is_leaves(id: u16) -> bool { id == LEAVES || (LEAF0..LEAF_END).contains(&id) }
+/// Folha da copa de um tronco.
+pub fn leaves_of(log: u16) -> u16 { if (WOOD0..SLAB0).contains(&log) { LEAF0 + (log - WOOD0) / 4 } else { LEAVES } }
 /// Bloco cheio do material de uma laje/escada (os demais voltam iguais).
 pub fn full_of(id: u16) -> u16 { if is_slab(id) { SLAB_MATS[((id - SLAB0) / 2) as usize] } else if is_stair(id) { STAIR_MATS[((id - STAIR0) / 8) as usize] } else { id } }
 pub fn log_base(id: u16) -> u16 { match id { LOG | LOG_X | LOG_Z => LOG, i if is_log(i) => i - (i - WOOD0) % 4, i => i } }
 pub fn log_axis(id: u16) -> usize { match id { LOG_X => 0, LOG_Z => 2, i if (WOOD0..SLAB0).contains(&i) && (i - WOOD0) % 4 == 1 => 0, i if (WOOD0..SLAB0).contains(&i) && (i - WOOD0) % 4 == 2 => 2, _ => 1 } }
 pub fn log_on_axis(id: u16, axis: usize) -> u16 { let b = log_base(id); match (b == LOG, axis) { (true, 0) => LOG_X, (true, 2) => LOG_Z, (false, 0) => b + 1, (false, 2) => b + 2, _ => b } }
 /// Bloco "parente" (cor e ferramenta): madeiras novas -> carvalho.
-pub fn like(id: u16) -> u16 { let f = full_of(id); if is_log(f) { LOG } else if is_planks(f) { PLANKS } else { f } }
+pub fn like(id: u16) -> u16 { let f = full_of(id); if is_leaves(f) { LEAVES } else if is_log(f) { LOG } else if is_planks(f) { PLANKS } else { f } }
 /// Caixas [x0,y0,z0,x1,y1,z1] dentro da célula e quantas valem. Escada: [0] metade cheia, [1] degrau.
 pub fn boxes(id: u16) -> ([[f32; 6]; 2], usize) {
     let mut b = [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]; 2];
@@ -99,11 +105,11 @@ pub fn mine_speed(held: u16, id: u16) -> f32 {
     let (m, t) = (((held - ITEM0) / 5) as usize, (held - ITEM0) % 5);
     let id = like(id);
     let fits = match t {
-        0 => id == LEAVES,
+        0 => is_leaves(id),
         1 => matches!(id, STONE | COBBLE | BRICK | COAL_ORE..=DIAMOND_ORE),
         2 => is_log(id) || id == PLANKS,
         3 => matches!(id, GRASS | DIRT | SAND | GRAVEL | SNOW),
-        _ => id == LEAVES,
+        _ => is_leaves(id),
     };
     if !fits { 1.0 } else if t == 0 { 1.5 } else { MATERIALS[m].2 }
 }
@@ -136,5 +142,8 @@ pub fn vanilla() -> Blocks {
     r.register("crafting_table", Block { opaque: true, light: 0, hardness: 2.5, tex: "crafting_table_side" });
     r.register("furnace", Block { opaque: true, light: 0, hardness: 3.5, tex: "furnace_front" });
     r.register("lit_furnace", Block { opaque: true, light: 13, hardness: 3.5, tex: "furnace_front_lit" });
+    for (n, t) in [("spruce_leaves", "leaves_spruce"), ("birch_leaves", "leaves_birch"), ("jungle_leaves", "leaves_jungle"), ("acacia_leaves", "leaves_acacia"), ("dark_oak_leaves", "leaves_big_oak")] {
+        r.register(n, Block { opaque: true, light: 0, hardness: 0.2, tex: t });
+    }
     r
 }
