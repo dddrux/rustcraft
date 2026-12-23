@@ -86,6 +86,20 @@ impl Sounds {
         self.block(under, Kind::Dig, None);
         self.out.play(&Arc::new(synth::hit(85.0, 0.5, 0.05, 5)), (speed * 0.8).min(0.9));
     }
+    /// Cacarejo (ou grito ao apanhar): notas curtas com o tom caindo; some até 16 blocos.
+    pub fn cluck(&self, hurt: bool, dist: f32) {
+        let (notes, f0, len): (usize, f32, usize) = if hurt { (1, 1100.0, 3800) } else { (3, 650.0, 1300) };
+        let (mut v, mut ph) = (Vec::new(), 0.0f32);
+        for _ in 0..notes {
+            for i in 0..len {
+                let k = i as f32 / len as f32;
+                ph += std::f32::consts::TAU * f0 * (1.0 - 0.4 * k) / 22050.0;
+                v.push(((ph.sin() + 0.5 * (ph * 2.0).sin() + 0.3 * (ph * 3.0).sin()) * (k * std::f32::consts::PI).sin() * 6000.0) as i16);
+            }
+            v.resize(v.len() + 900, 0);
+        }
+        self.out.play(&Arc::new(v), (1.0 - dist / 16.0).max(0.0) * if hurt { 0.6 } else { 0.25 })
+    }
     pub fn splash(&self) { self.out.play(&Arc::new(synth::hit(500.0, 0.95, 0.12, 9)), 0.6) }
     pub fn click(&self) { self.out.play(&self.click, 0.5) }
 }

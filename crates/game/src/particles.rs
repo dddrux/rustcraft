@@ -14,7 +14,7 @@ fn shade(c: u32, f: f32) -> u32 { [24, 16, 8].iter().fold(c & 255, |o, &s| o | (
 
 impl Game {
     /// `size` = meia largura em blocos; `grav` = queda por tick.
-    fn particle(&mut self, pos: [f32; 3], vel: [f32; 3], life: u32, color: u32, size: f32, grav: f32) {
+    pub(crate) fn particle(&mut self, pos: [f32; 3], vel: [f32; 3], life: u32, color: u32, size: f32, grav: f32) {
         if self.parts.len() >= 512 { self.parts.remove(0); }
         self.parts.push(Particle { pos, prev: pos, vel, age: 0, life, color, size, grav });
     }

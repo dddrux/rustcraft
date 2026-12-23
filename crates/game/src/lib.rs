@@ -217,6 +217,7 @@ impl Game {
         match e {
             Event::Quit => return true,
             Event::Key { code: 69, down: true } => self.set_inv(true),   // E
+            Event::Button { btn: 0, down: true } if self.grab && self.hit_chicken() => { self.attack = false; self.anim.punch() }
             Event::Button { btn: 0, down } => { self.attack = down; if down && self.grab { self.anim.punch() } }
             Event::Button { btn: 1, down: true } => {
                 let held = self.player.hotbar.held();
@@ -308,6 +309,20 @@ impl Game {
         if !on { self.player.flying = false }
         self.world.unsaved = true;
     }
+    /// Golpe na galinha que está na mira (antes de qualquer bloco). true = havia uma.
+    fn hit_chicken(&mut self) -> bool {
+        use rc_world::block::{is_item, CHICKEN_EGG, ITEM0};
+        let p = &self.player;
+        let (eye, dir) = ([p.pos[0], p.pos[1] + p.eye_h(), p.pos[2]], p.dir());
+        let wall = p.target(&self.world).and_then(|h| { let lo = [h.pos.x as f32, h.pos.y as f32, h.pos.z as f32]; chicken::ray_box(eye, dir, lo, lo.map(|v| v + 1.0)) }).unwrap_or(f32::MAX);
+        let held = p.hotbar.held();
+        let sword = is_item(held) && held != CHICKEN_EGG && (held - ITEM0) % 5 == 0;
+        let damage = if sword { [4, 5, 6, 4, 7][((held - ITEM0) / 5) as usize] } else { 1 };
+        let near = self.chickens.iter_mut().filter_map(|c| c.ray(eye, dir).filter(|&t| t < wall.min(3.5)).map(|t| (t, c))).min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, c)) = near else { return false };
+        c.hit([dir[0], dir[2]], damage);
+        true
+    }
     fn use_egg(&mut self) {
         let Some(h) = self.player.target(&self.world) else { return };
         if self.chickens.len() >= 64 { return }
@@ -324,6 +339,18 @@ impl Game {
             (rc_world::block::is_shaped(id) || bl.get(id).opaque || id == rc_world::block::LEAVES, id == rc_world::block::WATER)
         };
         for c in self.chickens.iter_mut().filter(|c| (c.pos[0] - me[0]).hypot(c.pos[2] - me[2]) < 48.0) { c.tick(&at) }
+        let mut puffs = vec![];
+        for c in &mut self.chickens {
+            if let (Some(hurt), Some(s)) = (c.voice.take(), &self.sounds) { s.cluck(hurt, (c.pos[0] - me[0]).hypot(c.pos[2] - me[2])) }
+            if c.dead >= 24 { puffs.push(c.pos) }
+        }
+        self.chickens.retain(|c| c.dead < 24);
+        for p in puffs {   // some numa nuvem de penas
+            for i in 0..24u32 {
+                let a = i as f32 * 2.4;
+                self.particle([p[0], p[1] + 0.3, p[2]], [a.cos() * 0.05, 0.02 + (i % 5) as f32 * 0.015, a.sin() * 0.05], 20 + i % 14, 0xF0F0F0FF, 0.05, 0.006);
+            }
+        }
     }
     /// Outros jogadores: posição suavizada e animação própria (andar, pular, nadar).
     fn tick_peers(&mut self) {
