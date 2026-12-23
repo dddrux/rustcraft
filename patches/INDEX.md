@@ -57,3 +57,4 @@
 | 65 | world/gfx/game | patch-03.zip: 10 biomas (bétula, taiga, pântano, savana, selva, floresta escura), grama/folhas/mato com cor por bioma (também no LOD), árvores por bioma | aplicado (testes headless; jogo real: VIS) |
 | 66 | game/gfx | patch-04.zip: item voa até quem pega e cai interpolado; cor de bioma com transição (meio-tom + borda irregular) | aplicado (testes headless; jogo real: VIS) |
 | 67 | world/game/gfx | patch-05.zip: neve (bioma e picos), água/rios/natação, relevo por bioma, Q solta item, drops salvos (drops.txt) | aplicado (testes headless; jogo real: VIS) |
+| 68 | game | patch-06.zip: nado (corpo deitado, braçada, pernada, braço em 1ª pessoa), passo com balanço/inclinação, pulo/queda/pouso; outros jogadores animados e suavizados | aplicado (testes headless; visual: VIS) |

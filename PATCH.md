@@ -1,5 +1,4 @@
-# Patch 67
-Mudou: neve, agua/rios/natacao, relevo por bioma, Q, drops salvos
-Testado: compila; testes (folhas_transparentes e rust_only ja falhavam); limite do teste de LOD 16 -> 8
-Conferir (VIS): rios, neve, nado, Q, salvar/carregar
-Falta: agua transparente/escorrendo, lava
+# Patch 68
+Mudou: animacoes de nado, andar e pulo; outros jogadores animados
+Testado: compila; testes (folhas_transparentes e rust_only ja falhavam); rede local
+Conferir (VIS): F5 nadando/andando/pulando; 2 PCs

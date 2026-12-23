@@ -127,7 +127,10 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batc
     let mut b = Batch { pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0 };
     let c = Ctx { feet: p.cam, sy: s.body.sin(), cy: s.body.cos(), drop: if sneak { 0.125 } else { 0.0 } };
     let (ph, amt, sp) = (s.limb * 0.6662, s.amt, s.swing);
-    let head_rx = p.pitch;
+    // nado: deitado quando avança, quase em pé boiando
+    let swim = s.swim;
+    let lean = swim * (0.25 + 1.15 * (amt * 2.0).min(1.0)) + (1.0 - swim) * (amt - 0.7).max(0.0) * 0.45;
+    let head_rx = p.pitch - lean * 0.85;
     // tronco (com torção do golpe e inclinação ao agachar)
     let by = if sp > 0.0 { (sp.sqrt() * 2.0 * PI).sin() * 0.2 } else { 0.0 };
     let brot = [if sneak { 0.5 } else { 0.0 }, by, 0.0];
@@ -143,6 +146,18 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batc
         ra[1] += by * 2.0; ra[2] += (sp * PI).sin() * -0.4;
     }
     if sneak { ra[0] += 0.4; la[0] += 0.4 }
+    // pulo/queda: braços abrem (mais na queda)
+    let fall = ((p.prev[1] - p.pos[1]) * 1.5).clamp(0.0, 0.8);
+    let open = s.air * (0.35 + fall);
+    ra[2] += open; la[2] -= open; ra[0] -= s.air * 0.25; la[0] -= s.air * 0.25;
+    // braçada alternada (crawl)
+    if swim > 0.01 && sp == 0.0 {
+        let st = s.age * 0.32;
+        for (arm, ph, side) in [(&mut ra, 0.0, 1.0), (&mut la, PI, -1.0)] {
+            let stroke = [-PI * 0.55 - (st + ph).sin() * 1.5, 0.0, side * (0.25 + (st + ph).cos().max(0.0) * 0.55)];
+            for i in 0..3 { arm[i] += (stroke[i] - arm[i]) * swim }
+        }
+    }
     let (iz, ix) = ((s.age * 0.09).cos() * 0.05 + 0.05, (s.age * 0.067).sin() * 0.05);
     ra[2] += iz; ra[0] += ix; la[2] -= iz; la[0] -= ix;
     for (piv, rot, x0) in [(rp, ra, -3.0), (lp, la, -1.0)] {
@@ -150,7 +165,9 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batc
     }
     // pernas
     let (ly, lz) = if sneak { (9.0, 4.0) } else { (12.0, 0.1) };
-    for (x, rx) in [(-1.9, ph.cos() * 1.4 * amt), (1.9, (ph + PI).cos() * 1.4 * amt)] {
+    let kick = (s.age * 0.55).sin() * 0.55;
+    let walk_l = |v: f32, side: f32| (v * 1.4 * amt) * (1.0 - swim) * (1.0 - s.air * 0.7) + kick * side * swim + s.air * 0.45 * side;
+    for (x, rx) in [(-1.9, walk_l(ph.cos(), -1.0)), (1.9, walk_l((ph + PI).cos(), 1.0))] {
         let (piv, rot) = ([x, ly, lz], [rx, 0.0, 0.0]);
         paint(&mut b, [-2.0, 0.0, -2.0], [2.0, 12.0, 2.0], &|q| world(&c, piv, rot, q), &level, &leg_px);
     }
@@ -166,6 +183,18 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batc
         let piv = if sneak { [rp[0], rp[1] + 3.2, rp[2]] } else { rp };
         let tf = |v: V3| world(&c, piv, ra, ap(&m, v).map(|x| x * 16.0));
         block_item(&mut b, &tf, item, bl, &|_, n| { let l = level(n); if l > 0.99 { 0 } else if l > 0.7 { 1 } else if l > 0.6 { 2 } else { 3 } });
+    }
+    // corpo inteiro: inclina em torno do quadril, sobe/desce no passo e afunda ao pousar
+    let (bob, dip) = ((ph.sin().abs() - 0.5) * 0.06 * amt * (1.0 - swim) * (1.0 - s.air), s.land * 0.12);
+    let (ls, lc) = lean.sin_cos();
+    let hip = c.feet[1] + 0.75;
+    for v in &mut b.vertices {
+        let (dx, dy, dz) = (v.pos[0] - c.feet[0], v.pos[1] - hip, v.pos[2] - c.feet[2]);
+        let (fwd, side) = (-dx * c.sy + dz * c.cy, dx * c.cy + dz * c.sy);
+        let (f2, y2) = (fwd * lc + dy * ls, dy * lc - fwd * ls);
+        // as solas ficam no chão: o afundar cresce com a altura
+        let h = ((v.pos[1] - c.feet[1]) / 0.75).clamp(0.0, 1.0);
+        v.pos = [c.feet[0] - f2 * c.sy + side * c.cy, hip + y2 + (bob - dip) * h, c.feet[2] + f2 * c.cy + side * c.sy];
     }
     b
 }

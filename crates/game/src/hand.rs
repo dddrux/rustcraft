@@ -31,7 +31,8 @@ pub fn hand(p: &Player, s: &Snap, item: u16, bl: &Blocks) -> Batch {
     let to_world = |v: V3| -> V3 { std::array::from_fn(|i| eye[i] + v[0] * r[i] + v[1] * u[i] - v[2] * f[i]) };
     // balanço ao andar + atraso do braço em relação à câmera
     let (sw, cw) = ((-s.walk * PI).sin(), (-s.walk * PI).cos());
-    let mut m = tr(sw * s.bob * 0.5, -(cw * s.bob).abs(), 0.0);
+    let st = s.age * 0.32;   // braçada em 1ª pessoa
+    let mut m = tr(sw * s.bob * 0.5 + st.cos() * 0.09 * s.swim, -(cw * s.bob).abs() + st.sin() * 0.11 * s.swim - s.land * 0.08 + s.air * 0.04, -st.sin().max(0.0) * 0.12 * s.swim);
     for t in [rot(sw * s.bob * 3.0, 2), rot((((-s.walk * PI - 0.2).cos()) * s.bob).abs() * 5.0, 0),
               rot(s.tilt, 0),
               rot((p.pitch.to_degrees() - s.arm_pitch) * 0.1, 0), rot((p.yaw.to_degrees() - s.arm_yaw) * 0.1, 1)] { m = mul(&m, &t) }

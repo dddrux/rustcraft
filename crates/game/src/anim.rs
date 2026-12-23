@@ -19,6 +19,9 @@ pub struct Snap {
     pub bob: f32,     // amplitude do balanço
     pub tilt: f32,    // inclinação da câmera ao pular/cair (cameraPitch do vanilla, graus)
     pub age: f32,
+    pub swim: f32,    // 0..1: dentro d'água
+    pub air: f32,     // 0..1: no ar (pulo/queda)
+    pub land: f32,    // amortecimento ao pousar, 1 -> 0
 }
 
 pub struct Anim { pub prev: Snap, pub cur: Snap, swing_t: i32, swinging: bool, /// Id do item que a mão está mostrando (muda quando a mão termina de descer).
@@ -43,6 +46,10 @@ impl Anim {
         c.swing = self.swing_t.max(0) as f32 / 6.0;
         c.amt += ((d * 4.0).min(1.0) - c.amt) * 0.4; c.limb += c.amt; c.age += 1.0;
         c.tilt += ((if p.ground { 0.0 } else { (-p.vel[1] * 0.2).atan() * 15.0 }) - c.tilt) * 0.8;
+        let airborne = !p.ground && !p.wet && !p.flying;
+        c.land = if p.ground && c.air > 0.5 { 1.0 } else if c.land < 0.05 { 0.0 } else { c.land * 0.65 };
+        c.air += ((airborne as u8 as f32) - c.air) * 0.45;
+        c.swim += ((p.wet as u8 as f32) - c.swim) * 0.25;
         c.walk += d * 0.6; c.bob += ((if p.ground { d.min(0.1) } else { 0.0 }) - c.bob) * 0.4;
         // yaw do corpo: segue a direção do movimento (ou da cabeça se golpeando); cabeça limitada a ±75° do corpo
         let mut f = c.body;
@@ -65,7 +72,8 @@ impl Anim {
         let mut sw = b.swing - a.swing; if sw < 0.0 { sw += 1.0 }
         Snap { limb: b.limb - b.amt * (1.0 - t), amt: lerp(a.amt, b.amt, t), body: a.body + wrap(b.body - a.body) * t, swing: (a.swing + sw * t).min(1.0),
             equip: lerp(a.equip, b.equip, t), arm_pitch: lerp(a.arm_pitch, b.arm_pitch, t), arm_yaw: lerp(a.arm_yaw, b.arm_yaw, t),
-            walk: lerp(a.walk, b.walk, t), bob: lerp(a.bob, b.bob, t), tilt: lerp(a.tilt, b.tilt, t), age: lerp(a.age, b.age, t) }
+            walk: lerp(a.walk, b.walk, t), bob: lerp(a.bob, b.bob, t), tilt: lerp(a.tilt, b.tilt, t), age: lerp(a.age, b.age, t),
+            swim: lerp(a.swim, b.swim, t), air: lerp(a.air, b.air, t), land: lerp(a.land, b.land, t) }
     }
     pub fn swinging(&self) -> bool { self.swinging }
 }
