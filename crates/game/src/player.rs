@@ -21,10 +21,10 @@ const STEP: f32 = 0.6;   // altura de degrau automático
 
 /// Jogador: posição dos pés, olhar (radianos), hotbar e progresso de quebra.
 /// Movimento em TICKS de 50 ms como no vanilla 1.12.2: `vel` em blocos/tick; `prev`/`cam` servem à interpolação de câmera.
-pub struct Player { pub creative: bool, dig_cd: u8, pub dip: f32, pub sens: f32, pub fov_base: f32, pub pos: [f32; 3], pub prev: [f32; 3], pub cam: [f32; 3], pub yaw: f32, pub pitch: f32, pub hotbar: Hotbar, breaking: Option<(BlockPos, u32)>,
+pub struct Player { pub dropped: Option<(BlockPos, u16)>, pub creative: bool, dig_cd: u8, pub dip: f32, pub sens: f32, pub fov_base: f32, pub pos: [f32; 3], pub prev: [f32; 3], pub cam: [f32; 3], pub yaw: f32, pub pitch: f32, pub hotbar: Hotbar, breaking: Option<(BlockPos, u32)>,
     pub vel: [f32; 3], pub ground: bool, pub flying: bool, pub sprint: bool, pub sneak: bool, /// altura da caixa (1.8 em pé, 1.65 agachado)
     pub h: f32, jump_cd: u8, hcol: bool, fly_t: u8, spr_t: u8, jump_prev: bool, fwd_prev: bool, sneak_prev: bool, fovm: f32, fovm_prev: f32 }
-impl Default for Player { fn default() -> Self { Self { creative: false, dig_cd: 0, dip: 0.0, sens: 1.0, fov_base: 70.0, pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0 } } }
+impl Default for Player { fn default() -> Self { Self { dropped: None, creative: false, dig_cd: 0, dip: 0.0, sens: 1.0, fov_base: 70.0, pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0 } } }
 
 impl Player {
     pub fn look(&mut self, dx: f32, dy: f32) {
@@ -53,7 +53,7 @@ impl Player {
         if hard < 0.0 { return false }
         let n = match self.breaking { Some((p, n)) if p == h.pos => n + 1, _ => 1 };
         if n >= ((hard * 30.0 / mine_speed(self.hotbar.held(), w.get(h.pos))).round() as u32).max(1) {
-            if let Some(d) = crate::inv::drop_of(w.get(h.pos)) { self.hotbar.inv.give(d); self.hotbar.sync() }
+            self.dropped = crate::inv::drop_of(w.get(h.pos)).map(|d| (h.pos, d));
             w.set(h.pos, AIR); self.breaking = None;
             unsupported(w, h.pos);
             true }

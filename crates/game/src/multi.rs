@@ -10,6 +10,7 @@ impl Game {
         for id in n.accept() {
             let Some(p) = n.peers.iter_mut().find(|p| p.id == id) else { continue };
             p.send(&format!("S {}", self.seed));
+            for l in self.drop_lines() { p.send(&l) }
             for (b, v) in self.world.diffs(self.seed) { p.send(&format!("B {} {} {} {v}", b.x, b.y, b.z)) }
         }
         for (b, v) in std::mem::take(&mut self.world.log) { n.send(&format!("B {} {} {} {v}", b.x, b.y, b.z), None) }
@@ -36,6 +37,7 @@ impl Game {
                 ["S", seed] => if let (false, Ok(seed)) = (n.is_host(), seed.parse::<u32>()) { if seed != self.seed { self.reset_world(seed) } },
                 ["C", ..] => { self.chat_remote(&l[2..]); if n.is_host() { n.send(&l, Some(from)) } }
                 ["X", id] => if let Ok(id) = id.parse::<u32>() { self.others.remove(&id); },
+                ["d" | "D" | "R" | "A", ..] => { let host = n.is_host(); self.net = Some(n); self.drop_msg(&w, host); n = self.net.take().unwrap() }
                 _ => {}
             }
         }
@@ -43,7 +45,7 @@ impl Game {
             self.others.remove(&id);
             if n.is_host() { n.send(&format!("X {id}"), None) }
         }
-        if !n.is_host() && n.peers.is_empty() { self.others.clear(); UI.lock().unwrap().msg = "conexão encerrada".into(); self.menu = menu::MAIN; self.title = true; return }
+        if !n.is_host() && n.peers.is_empty() { self.others.clear(); self.drops.clear(); UI.lock().unwrap().msg = "conexão encerrada".into(); self.menu = menu::MAIN; self.title = true; return }
         self.net = Some(n);
     }
 }

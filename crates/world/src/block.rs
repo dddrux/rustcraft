@@ -31,9 +31,37 @@ pub const TORCH: u16 = 21;
 /// (id da tocha de parede, normal da face onde está presa). O apoio fica em `pos - normal`.
 pub const WALL_TORCHES: [(u16, [i32; 3]); 4] = [(22, [1, 0, 0]), (23, [-1, 0, 0]), (24, [0, 0, 1]), (25, [0, 0, -1])];
 pub fn is_torch(id: u16) -> bool { (TORCH..=25).contains(&id) }
-pub fn is_log(id: u16) -> bool { id == LOG || id == LOG_X || id == LOG_Z }
+pub fn is_log(id: u16) -> bool { matches!(id, LOG | LOG_X | LOG_Z) || (WOOD0..SLAB0).contains(&id) && (id - WOOD0) % 4 < 3 }
+/// Madeiras novas: 4 ids cada (tronco, tronco X, tronco Z, tábuas). Lajes: 2 (baixo, cima). Escadas: 8 (4 direções, +4 invertida).
+pub const WOOD0: u16 = 26;
+pub const SLAB0: u16 = WOOD0 + 20;
+pub const STAIR0: u16 = SLAB0 + 18;
+pub const BLOCKS_END: u16 = STAIR0 + 64;
+pub const SLAB_MATS: [u16; 9] = [PLANKS, 29, 33, 37, 41, 45, COBBLE, STONE, BRICK];
+pub const STAIR_MATS: [u16; 8] = [PLANKS, 29, 33, 37, 41, 45, COBBLE, BRICK];
+pub fn is_planks(id: u16) -> bool { id == PLANKS || (WOOD0..SLAB0).contains(&id) && (id - WOOD0) % 4 == 3 }
+pub fn is_slab(id: u16) -> bool { (SLAB0..STAIR0).contains(&id) }
+pub fn is_stair(id: u16) -> bool { (STAIR0..BLOCKS_END).contains(&id) }
+pub fn is_shaped(id: u16) -> bool { is_slab(id) || is_stair(id) }
+/// Bloco cheio do material de uma laje/escada (os demais voltam iguais).
+pub fn full_of(id: u16) -> u16 { if is_slab(id) { SLAB_MATS[((id - SLAB0) / 2) as usize] } else if is_stair(id) { STAIR_MATS[((id - STAIR0) / 8) as usize] } else { id } }
+pub fn log_base(id: u16) -> u16 { match id { LOG | LOG_X | LOG_Z => LOG, i if is_log(i) => i - (i - WOOD0) % 4, i => i } }
+pub fn log_axis(id: u16) -> usize { match id { LOG_X => 0, LOG_Z => 2, i if (WOOD0..SLAB0).contains(&i) && (i - WOOD0) % 4 == 1 => 0, i if (WOOD0..SLAB0).contains(&i) && (i - WOOD0) % 4 == 2 => 2, _ => 1 } }
+pub fn log_on_axis(id: u16, axis: usize) -> u16 { let b = log_base(id); match (b == LOG, axis) { (true, 0) => LOG_X, (true, 2) => LOG_Z, (false, 0) => b + 1, (false, 2) => b + 2, _ => b } }
+/// Bloco "parente" (cor e ferramenta): madeiras novas -> carvalho.
+pub fn like(id: u16) -> u16 { let f = full_of(id); if is_log(f) { LOG } else if is_planks(f) { PLANKS } else { f } }
+/// Caixas [x0,y0,z0,x1,y1,z1] dentro da célula e quantas valem. Escada: [0] metade cheia, [1] degrau.
+pub fn boxes(id: u16) -> ([[f32; 6]; 2], usize) {
+    let mut b = [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]; 2];
+    if is_slab(id) { if (id - SLAB0) % 2 == 0 { b[0][4] = 0.5 } else { b[0][1] = 0.5 } return (b, 1) }
+    if !is_stair(id) { return (b, 1) }
+    let v = (id - STAIR0) % 8;
+    if v < 4 { b[0][4] = 0.5; b[1][1] = 0.5 } else { b[0][1] = 0.5; b[1][4] = 0.5 }
+    match v % 4 { 0 => b[1][0] = 0.5, 1 => b[1][3] = 0.5, 2 => b[1][2] = 0.5, _ => b[1][5] = 0.5 }
+    (b, 2)
+}
 /// Itens (não são blocos): ferramentas, id = ITEM0 + material*5 + tipo.
-pub const ITEM0: u16 = 100;
+pub const ITEM0: u16 = 1000;
 pub const MATERIALS: [(&str, &str, f32); 5] = [("wooden", "Wooden", 2.0), ("stone", "Stone", 4.0), ("iron", "Iron", 6.0), ("golden", "Golden", 12.0), ("diamond", "Diamond", 8.0)];
 pub const TOOLS: [(&str, &str); 5] = [("sword", "Sword"), ("pickaxe", "Pickaxe"), ("axe", "Axe"), ("shovel", "Shovel"), ("hoe", "Hoe")];
 pub fn is_item(id: u16) -> bool { (ITEM0..ITEM0 + 25).contains(&id) }
@@ -41,6 +69,7 @@ pub fn is_item(id: u16) -> bool { (ITEM0..ITEM0 + 25).contains(&id) }
 pub fn mine_speed(held: u16, id: u16) -> f32 {
     if !is_item(held) { return 1.0 }
     let (m, t) = (((held - ITEM0) / 5) as usize, (held - ITEM0) % 5);
+    let id = like(id);
     let fits = match t {
         0 => id == LEAVES,
         1 => matches!(id, STONE | COBBLE | BRICK | COAL_ORE..=DIAMOND_ORE),
@@ -66,5 +95,13 @@ pub fn vanilla() -> Blocks {
         ("torch", false, 0.0, "torch"), ("torch_east", false, 0.0, "torch"), ("torch_west", false, 0.0, "torch"), ("torch_south", false, 0.0, "torch"), ("torch_north", false, 0.0, "torch")] {
         r.register(n, Block { opaque: o, light: if t == "torch" { 14 } else { 0 }, hardness: h, tex: t });
     }
+    let mut add = |n: String, o: bool, h: f32, t: &'static str| { r.register(Box::leak(n.into_boxed_str()), Block { opaque: o, light: 0, hardness: h, tex: t }); };
+    for (w, log, pl) in [("spruce", "log_spruce", "planks_spruce"), ("birch", "log_birch", "planks_birch"), ("jungle", "log_jungle", "planks_jungle"), ("acacia", "log_acacia", "planks_acacia"), ("dark_oak", "log_big_oak", "planks_big_oak")] {
+        for s in ["log", "log_x", "log_z"] { add(format!("{w}_{s}"), true, 2.0, log) }
+        add(format!("{w}_planks"), true, 2.0, pl);
+    }
+    const M: [(&str, f32, &str); 9] = [("oak", 2.0, "planks_oak"), ("spruce", 2.0, "planks_spruce"), ("birch", 2.0, "planks_birch"), ("jungle", 2.0, "planks_jungle"), ("acacia", 2.0, "planks_acacia"), ("dark_oak", 2.0, "planks_big_oak"), ("cobblestone", 2.0, "cobblestone"), ("stone", 1.5, "stone"), ("brick", 2.0, "brick")];
+    for (m, h, t) in M { add(format!("{m}_slab"), false, h, t); add(format!("{m}_slab_top"), false, h, t) }
+    for (m, h, t) in M.into_iter().filter(|m| m.0 != "stone") { for v in 0..8 { add(format!("{m}_stairs_{v}"), false, h, t) } }
     r
 }

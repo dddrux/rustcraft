@@ -15,9 +15,25 @@ const MAX_CHUNK: usize = 16 << 20;
 pub struct SavedPlayer { pub pos: [f32; 3], pub yaw: f32, pub pitch: f32, pub flying: bool, pub creative: bool }
 
 /// id interno -> (id vanilla, data), na ordem de `block::vanilla()`.
-const VANILLA: [(u8, u8); 26] = [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0), (7, 0), (12, 0), (13, 0), (17, 0), (18, 0), (45, 0), (16, 0), (15, 0), (14, 0), (56, 0), (31, 1), (37, 0), (38, 0), (17, 4), (17, 8), (50, 5), (50, 1), (50, 2), (50, 3), (50, 4)];
+const BASE: [(u8, u8); 26] = [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0), (7, 0), (12, 0), (13, 0), (17, 0), (18, 0), (45, 0), (16, 0), (15, 0), (14, 0), (56, 0), (31, 1), (37, 0), (38, 0), (17, 4), (17, 8), (50, 5), (50, 1), (50, 2), (50, 3), (50, 4)];
+fn vanilla_of(id: u16) -> (u8, u8) {
+    use crate::block::*;
+    if let Some(&v) = BASE.get(id as usize) { return v }
+    if id >= BLOCKS_END { return (0, 0) }
+    if id < SLAB0 {
+        let (w, k) = (((id - WOOD0) / 4) as u8 + 1, (id - WOOD0) % 4);   // espécie 1..5
+        if k == 3 { return (5, w) }
+        let axis = [0, 4, 8][k as usize];
+        return if w < 4 { (17, w + axis) } else { (162, w - 4 + axis) };
+    }
+    if id < STAIR0 {
+        let (m, top) = (((id - SLAB0) / 2) as usize, ((id - SLAB0) % 2) as u8 * 8);
+        return match m { 0..=5 => (126, m as u8 + top), 6 => (44, 3 + top), 7 => (44, top), _ => (44, 4 + top) };
+    }
+    ([53, 134, 135, 136, 163, 164, 67, 108][((id - STAIR0) / 8) as usize], ((id - STAIR0) % 8) as u8)
+}
 fn from_vanilla(id: u16, data: u8) -> u16 {
-    VANILLA.iter().position(|v| v.0 as u16 == id && v.1 == data).or_else(|| VANILLA.iter().position(|v| v.0 as u16 == id)).unwrap_or(0) as u16
+    (0..crate::block::BLOCKS_END).find(|&i| { let v = vanilla_of(i); v.0 as u16 == id && v.1 == data }).or_else(|| (0..crate::block::BLOCKS_END).find(|&i| vanilla_of(i).0 as u16 == id)).unwrap_or(0)
 }   // variantes (data) viram o bloco base
 
 fn bad(m: &str) -> io::Error { io::Error::new(io::ErrorKind::InvalidData, m.to_string()) }
@@ -33,8 +49,8 @@ fn chunk_bytes(c: &Chunk, k: ChunkPos, seed: u32, now: i64) -> Vec<u8> {
         if s.iter().all(|&b| b == 0) { continue }
         for (i, &b) in s.iter().enumerate() { if b != 0 { let h = &mut heights[i & 255]; *h = (*h).max((y * 16 + (i >> 8)) as i32 + 1) } }
         secs.push(compound([("Y", Tag::Byte(y as i8)),
-            ("Blocks", Tag::Bytes(s.iter().map(|&b| VANILLA.get(b as usize).map_or(0, |v| v.0)).collect())),
-            ("Data", Tag::Bytes(nibbles(|i| VANILLA.get(s[i] as usize).map_or(0, |v| v.1)))),
+            ("Blocks", Tag::Bytes(s.iter().map(|&b| vanilla_of(b as u16).0).collect())),
+            ("Data", Tag::Bytes(nibbles(|i| vanilla_of(s[i] as u16).1))),
             ("BlockLight", Tag::Bytes(vec![0; 2048])), ("SkyLight", Tag::Bytes(vec![0xFF; 2048]))]));
     }
     let biomes = (0..256).map(|i| match World::biome(seed, k.x * 16 + (i & 15), k.z * 16 + (i >> 4)) {

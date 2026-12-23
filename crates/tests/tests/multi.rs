@@ -13,4 +13,16 @@ fn convidado_recebe_blocos() {
     h.world.set(p, 1);
     for _ in 0..50 { std::thread::sleep(std::time::Duration::from_millis(10)); h.net_tick(); c.net_tick() }
     assert_eq!((c.seed, c.world.get(p)), (99, 1));
+    // drops: o convidado pede, o anfitrião cria e entrega
+    let run = |h: &mut Game, c: &mut Game, n: u32| for _ in 0..n { std::thread::sleep(std::time::Duration::from_millis(10)); h.tick(); c.tick(); h.net_tick(); c.net_tick() };
+    h.player.pos = [100.0, 200.0, 100.0];
+    c.spawn_drop(4, [3.5, 120.0, 3.5]);
+    run(&mut h, &mut c, 5);
+    assert_eq!((h.drops.len(), c.drops.len()), (1, 1), "drop nos dois");
+    for _ in 0..40 {
+        c.player.pos = h.drops.first().map_or(c.player.pos, |d| d.pos); c.player.prev = c.player.pos;
+        run(&mut h, &mut c, 1);
+    }
+    assert!(h.drops.is_empty() && c.drops.is_empty(), "coletado");
+    assert!(c.player.hotbar.slots.contains(&4), "convidado recebeu");
 }

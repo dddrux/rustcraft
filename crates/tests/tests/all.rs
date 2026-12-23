@@ -611,3 +611,22 @@ fn folhas_transparentes() {
     assert_eq!((h.pos.y, h.prev.y), (4, 5));
     assert!((h.fy - 0.5).abs() < 0.01);
 }
+
+#[test]
+fn drops_no_chao() {
+    use rc_world::block::{COBBLE, ITEM0};
+    let mut g = rc_game::Game::new(&[]);
+    g.world = rc_world::World::flat(1);
+    g.player.pos = [20.0, 4.0, 20.0];
+    g.player.prev = g.player.pos;
+    g.spawn_drop(COBBLE, [0.5, 6.0, 0.5]);
+    g.spawn_drop(ITEM0 + 100, [0.5, 6.0, 0.5]); // id inválido é ignorado
+    assert_eq!(g.drops.len(), 1);
+    for _ in 0..40 { g.tick() }
+    assert_eq!(g.drops.len(), 1);
+    assert!((g.drops[0].pos[1] - 4.0).abs() < 0.01, "{:?}", g.drops[0]);
+    g.player.pos = [0.5, 4.0, 0.5];
+    g.player.prev = g.player.pos;
+    for _ in 0..3 { g.tick() }
+    assert!(g.drops.is_empty());
+}
