@@ -29,15 +29,27 @@ pub fn drop_of(id: u16) -> Option<u16> { match id { AIR | LEAVES | BEDROCK => No
 pub struct Inventory { pub s: [Stack; N], pub cursor: Stack }
 
 impl Default for Inventory {
-    /// Começa com uma pilha de cada bloco colocável (os 9 da hotbar + cascalho e carvão no inventário).
-    fn default() -> Self {
-        let mut i = Self { s: [Stack::default(); N], cursor: Stack::default() };
-        for (k, id) in [STONE, DIRT, GRASS, COBBLE, PLANKS, SAND, LOG, LEAVES, BRICK, GRAVEL, COAL_ORE].into_iter().enumerate() { i.s[k] = Stack { id, n: MAX } }
-        i
-    }
+    /// Sobrevivência começa sem nada (como no vanilla).
+    fn default() -> Self { Self { s: [Stack::default(); N], cursor: Stack::default() } }
 }
 
 impl Inventory {
+    /// Inventário cheio de blocos (testes e depuração).
+    pub fn filled() -> Self {
+        let mut i = Self::default();
+        for (k, id) in [STONE, DIRT, GRASS, COBBLE, PLANKS, SAND, LOG, LEAVES, BRICK, GRAVEL, COAL_ORE].into_iter().enumerate() { i.s[k] = Stack { id, n: MAX } }
+        i
+    }
+    /// `inv.txt`: uma linha "slot id quantidade" por pilha.
+    pub fn to_text(&self) -> String { self.s.iter().enumerate().filter(|(i, s)| *i < CRAFT && !s.is_empty()).map(|(i, s)| format!("{i} {} {}\n", s.id, s.n)).collect() }
+    pub fn from_text(t: &str, valid: impl Fn(u16) -> bool) -> Self {
+        let mut v = Self::default();
+        for l in t.lines() {
+            let mut w = l.split(' ').map(|x| x.parse::<u16>().ok());
+            if let (Some(Some(i)), Some(Some(id)), Some(Some(n))) = (w.next(), w.next(), w.next()) { if (i as usize) < CRAFT && valid(id) { v.s[i as usize] = Stack { id, n: n.min(max_of(id) as u16) as u8 } } }
+        }
+        v
+    }
     fn fix(&mut self) { for s in self.s.iter_mut().chain([&mut self.cursor]) { if s.is_empty() { *s = Stack::default() } } }
     fn accepts(i: usize, id: u16) -> bool { id == 0 || !((ARMOR..OFF).contains(&i) || i == OUT) }   // sem itens de armadura ainda; saída não recebe
     /// Recalcula a saída da grade de criação.

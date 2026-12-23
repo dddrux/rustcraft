@@ -22,6 +22,7 @@ mod font;
 mod mesher;
 pub mod model;
 pub mod player;
+pub mod survival;
 use anim::Anim;
 use player::Player;
 use rc_core::{ChunkPos, TICK_SECS};
@@ -41,6 +42,7 @@ pub struct Game { tab: usize, music: Option<music::Music>, sounds: Option<sound:
     named: (usize, u16, u64),
     drag: Option<usize>, gen: rc_world::Gen, mesher: mesher::Mesher, inflight: std::collections::HashSet<ChunkPos>, water: std::collections::HashMap<ChunkPos, Batch>, redo: std::collections::HashSet<ChunkPos> }
 const SEED: u32 = 1337;
+fn hud_scale(h: u32) -> f32 { (h / 240).max(1) as f32 }
 
 impl Game {
     /// Entrada: 9x9 chunks na carga inicial; o resto é gerado sob demanda em `tick` (raio = Options → Render Dist).
@@ -171,6 +173,17 @@ impl Game {
                 Event::Quit => return true,
                 Event::MouseMove { dx, dy } => self.cur = ((self.cur.0 + dx).clamp(0.0, self.size.0 as f32), (self.cur.1 + dy).clamp(0.0, self.size.1 as f32)),
                 Event::MousePos { x, y } => self.cur = (x, y),
+                Event::Button { btn: b @ 0..=1, down: true } if slot().is_none() => {
+                    let s = inv::scale(self.size.1);
+                    let outside = (self.cur.0 - self.size.0 as f32 / 2.0).abs() > 88.0 * s || (self.cur.1 - self.size.1 as f32 / 2.0).abs() > 83.0 * s;
+                    let c = self.player.hotbar.inv.cursor;
+                    if outside && !c.is_empty() {   // esquerdo: pilha; direito: 1
+                        let n = if b == 0 { c.n } else { 1 };
+                        self.player.hotbar.inv.cursor.n -= n;
+                        if self.player.hotbar.inv.cursor.n == 0 { self.player.hotbar.inv.cursor = Default::default() }
+                        for _ in 0..n { self.throw(c.id) }
+                    }
+                }
                 Event::Button { btn: b @ 0..=1, down: true } => if let Some(i) = slot() {
                     let inv = &mut self.player.hotbar.inv;
                     if b == 0 && self.clk.0 == i && self.ticks - self.clk.1 <= 8 { inv.collect(); self.clk = (99, 0) }
@@ -198,7 +211,7 @@ impl Game {
             Event::Key { code: 114, down: true } => self.debug = !self.debug,   // F3
             Event::Key { code: 116, down: true } => self.view = (self.view + 1) % 3,   // F5: 1ª pessoa / 3ª atrás / 3ª frente
             Event::Scroll(d) => self.player.hotbar.scroll(d),
-            Event::MouseMove { dx, dy } => if self.grab { self.player.look(dx, dy) },
+            Event::MouseMove { dx, dy } => if self.grab { self.player.look(dx, if rc_core::settings::get().invert { -dy } else { dy }) },
             Event::Resize { w, h } => self.size = (w, h),
             _ => {}
         }
@@ -308,6 +321,7 @@ impl Game {
         let hit = self.attack && self.grab && self.player.target(&self.world).is_some();
         let from = self.heard();   // bloco mirado antes de quebrar
         let aimed = self.player.target(&self.world).filter(|_| self.attack).map_or(0, |h| self.world.get(h.pos));
+        self.player.tick_vitals(&self.world); self.check_death();
         let broke = self.player.tick_break(&mut self.world, &self.blocks, self.attack);
         self.tick_drops();
         let (p, ticks) = (&self.player, self.ticks);
@@ -422,7 +436,8 @@ impl Game {
         self.loaded = true;
         let aspect = self.size.0 as f32 / self.size.1.max(1) as f32;
         let (an, fov) = (self.anim.at(self.alpha), self.player.fov(self.alpha));
-        let vp = Player::view_proj_ex(aspect, e, yaw, pitch, fov, [an.walk, an.bob, an.tilt]);   // mundo: balanço + FOV de corrida
+        let st_bob = rc_core::settings::get().bob;
+        let vp = Player::view_proj_ex(aspect, e, yaw, pitch, fov, if st_bob { [an.walk, an.bob, an.tilt] } else { [0.0; 3] });   // mundo: balanço + FOV de corrida
         let vph = Player::view_proj_ex(aspect, e, yaw, pitch, 70.0, [0.0; 3]);   // mão: FOV fixo 70, balanço já está na cadeia da mão
         // frustum de verdade (4 lados + atrás da câmera) contra a caixa de cada chunk; visíveis em ordem frente→trás (menos overdraw)
         let add = |a: [f32; 4], b: [f32; 4], k: f32| std::array::from_fn::<f32, 4, _>(|j| a[j] + k * b[j]);
@@ -477,6 +492,7 @@ impl Game {
         wk.reverse();
         let (wat_at, wat_n) = (bs.len(), wk.len());
         for c in &wk { bs.push(self.water.remove(c).unwrap()) }
+        if let Some((p, k)) = self.player.crack() { bs.push(survival::crack(p, k)) }
         let under = Player::submerged(&self.world, e);
         if under { bs.push(hud::underwater(self.size.0, self.size.1)) }
         let nworld = bs.len();
@@ -495,10 +511,17 @@ impl Game {
             }
         };
         bs.push(hb); bs.push(cb);
+        let survive = !self.player.creative;
+        if survive && self.menu == 0 && !self.inv_open { bs.push(survival::hud(self.size.0, self.size.1, &self.player.vit, self.ticks)) }
         if self.menu == 0 { bs.push(self.chat_hud()) }
         let (sel, held) = (self.player.hotbar.sel, self.player.hotbar.held());
         if (sel, held) != (self.named.0, self.named.1) { self.named = (sel, held, self.ticks) }
-        if !self.inv_open && self.menu == 0 { bs.extend(hud::selected_name(self.size.0, self.size.1, held, self.ticks - self.named.2)) }
+        if !self.inv_open && self.menu == 0 {
+            if let Some(mut n) = hud::selected_name(self.size.0, self.size.1, held, self.ticks - self.named.2) {
+                if survive { let up = 23.0 * hud_scale(self.size.1); for v in &mut n.vertices { v.pos[1] -= up } }   // acima dos corações
+                bs.push(n)
+            }
+        }
         if self.inv_open { {
             let (p, (w, h)) = (&self.player, self.size);
             bs.push(if p.creative && self.tab != inv::SURVIVAL { inv::creative_gui(w, h, self.tab, &p.hotbar.inv, self.cur, &self.blocks) } else { inv::gui(w, h, &p.hotbar.inv, self.cur, &self.blocks, p.creative) })

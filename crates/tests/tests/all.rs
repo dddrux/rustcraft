@@ -90,7 +90,7 @@ use std::path::Path;
     let (down, side) = ([0.0, -1.0, 0.0], [1.0, 0.0, 0.0]);
     let h = w.raycast([0.5, 10.0, 0.5], down, 20.0).unwrap();
     assert_eq!((h.pos.y, h.prev.y), (3, 4)); assert!(w.raycast([0.5, 10.0, 0.5], side, 8.0).is_none());
-    let mut p = Player::default(); p.pitch = 1.5707; // olhando p/ baixo
+    let mut p = Player::default(); p.hotbar.inv = rc_game::inv::Inventory::filled(); p.hotbar.sync(); p.pitch = 1.5707; // olhando p/ baixo
     let n = (1..40).find(|_| p.tick_break(&mut w, &b, true)).unwrap();
     assert_eq!(w.get(BlockPos::new(0, 3, 0)), AIR); assert_eq!(n, 18);
     assert!(p.place(&mut w)); assert_eq!(w.get(BlockPos::new(0, 3, 0)), STONE);
@@ -226,7 +226,7 @@ use std::path::Path;
     a.punch(); let mut max = 0f32;
     for _ in 0..8 { a.tick(&p, false); max = max.max(a.cur.swing) }
     assert!(max > 0.5 && a.cur.swing == 0.0 && !a.swinging(), "golpe: max={max}");
-    p.hotbar.select(3); let mut baixo = 1f32;
+    p.hotbar.inv = rc_game::inv::Inventory::filled(); p.hotbar.sync(); p.hotbar.select(3); let mut baixo = 1f32;
     for _ in 0..12 { a.tick(&p, false); baixo = baixo.min(a.cur.equip) }
     assert!(baixo < 0.1 && a.cur.equip > 0.99 && a.shown == p.hotbar.held(), "equip: min={baixo} fim={}", a.cur.equip);
     for _ in 0..10 { p.prev = p.pos; p.pos[2] += 0.3; p.ground = true; a.tick(&p, false) }
@@ -382,12 +382,12 @@ use std::path::Path;
 /// game/inv: cliques do vanilla (pegar/juntar/dividir/trocar/shift/número/duplo), criação log→4 tábuas, fechar devolve a grade, colocar consome, quebrar dropa, GUI.
 #[test] fn inventario() {
     use rc_game::inv::*; use rc_world::block::*;
-    let mut v = Inventory::default();
+    let mut v = Inventory::filled();
     v.click(0, false, false); assert_eq!((v.cursor, v.s[0].n), (Stack { id: STONE, n: 64 }, 0));   // pega tudo
     v.click(20, true, false); v.click(20, true, false); assert_eq!((v.s[20], v.cursor.n), (Stack { id: STONE, n: 2 }, 62));   // dir: 1 por clique
     v.click(1, false, false); assert_eq!((v.cursor.id, v.s[1].id), (DIRT, STONE));   // troca
     v.click(2, false, false); v.click(5, false, false);   // dirt(cursor) vs grass → troca; depois solta no vazio
-    let mut v = Inventory::default();
+    let mut v = Inventory::filled();
     v.click(3, true, false); assert_eq!((v.cursor.n, v.s[3].n), (32, 32));   // metade
     v.click(36, false, false); assert_eq!(v.s[36], Stack::default());   // armadura não aceita
     v.click(3, false, false); assert_eq!(v.s[3].n, 64);
@@ -396,11 +396,11 @@ use std::path::Path;
     v.click(OUT, false, false); assert_eq!((v.cursor, v.s[CRAFT].n), (Stack { id: PLANKS, n: 4 }, 2));
     v.click(OUT, false, true); v.click(OUT, false, true); assert_eq!(v.s[OUT], Stack::default());   // grade vazia, 2 shift-crafts já gastaram os toras
     v.s[CRAFT] = Stack { id: LOG, n: 5 }; v.refresh(); v.close(); assert!(v.s[CRAFT].is_empty() && v.s[..36].iter().any(|s| s.id == LOG));
-    let mut v = Inventory::default(); v.swap_hotbar(9 + 3, 0); assert_eq!(v.s[12].id, STONE);
-    let mut v = Inventory::default(); v.s[5] = Stack::default(); v.s[20] = Stack { id: SAND, n: 5 }; v.s[21] = Stack { id: SAND, n: 7 }; v.cursor = Stack { id: SAND, n: 1 }; v.collect(); assert_eq!(v.cursor.n, 13);
+    let mut v = Inventory::filled(); v.swap_hotbar(9 + 3, 0); assert_eq!(v.s[12].id, STONE);
+    let mut v = Inventory::filled(); v.s[5] = Stack::default(); v.s[20] = Stack { id: SAND, n: 5 }; v.s[21] = Stack { id: SAND, n: 7 }; v.cursor = Stack { id: SAND, n: 1 }; v.collect(); assert_eq!(v.cursor.n, 13);
     // colocar consome 1 / quebrar dropa
     let (mut p, mut w) = (rc_game::player::Player::default(), rc_world::World::flat(0));
-    p.pos = [0.5, 6.0, 0.5]; p.pitch = 1.5707; let antes = p.hotbar.inv.s[0].n;
+    p.hotbar.inv = Inventory::filled(); p.hotbar.sync(); p.pos = [0.5, 6.0, 0.5]; p.pitch = 1.5707; let antes = p.hotbar.inv.s[0].n;
     assert!(p.place(&mut w) && p.hotbar.inv.s[0].n == antes - 1);
     p.hotbar.inv.s[0] = Stack::default(); p.hotbar.sync(); assert_eq!(p.hotbar.held(), 0);
     assert_eq!(drop_of(STONE), Some(COBBLE)); assert_eq!(drop_of(LEAVES), None);
@@ -420,7 +420,7 @@ use std::path::Path;
     let st = Settings::default();
     for m in [PAUSE, OPTIONS, GRAPHICS, CONTROLS] { for b in buttons(m, &st, 854, 480) { assert_eq!(hit(m, &st, 854, 480, b.x + b.w / 2.0, b.y + b.h / 2.0), Some(b.id), "{m} {}", b.label); } }
     assert!(buttons(PAUSE, &st, 854, 480).iter().all(|b| b.frac.is_none()));
-    assert_eq!((buttons(PAUSE, &st, 854, 480).len(), buttons(OPTIONS, &st, 854, 480).len(), buttons(GRAPHICS, &st, 854, 480).len()), (4, 5, 14));
+    assert_eq!((buttons(PAUSE, &st, 854, 480).len(), buttons(OPTIONS, &st, 854, 480).len(), buttons(GRAPHICS, &st, 854, 480).len()), (4, 7, 14));
     let mut t = Settings::default(); slide(1, &mut t, 1.0); slide(0, &mut t, 0.0); slide(2, &mut t, 0.5); assert_eq!((t.fov, t.view, t.sens), (110, 2, 125));
     let d = draw(OPTIONS, false, &st, 854, 480, (10.0, 10.0));
     assert!(d.indices.len() > 500 && d.indices.iter().all(|&i| (i as usize) < d.vertices.len()));

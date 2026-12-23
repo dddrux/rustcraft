@@ -1,0 +1,104 @@
+//! Sobrevivência 1.12.2: vida, queda, afogamento, regeneração, renascimento; HUD e rachaduras de quebra.
+//! Sem comida no jogo ainda, então a fome fica cheia (senão a vida pararia de regenerar para sempre).
+use crate::{hud::quad, player::Player, Game};
+use rc_core::BlockPos;
+use rc_gfx::{Batch, Pipeline, Vertex};
+use rc_world::World;
+
+pub const MAX_HEALTH: i32 = 20;
+pub const MAX_AIR: i32 = 300;
+#[derive(Clone, Copy, Debug)]
+pub struct Vitals { pub health: i32, pub air: i32, pub fall: f32, pub hurt: u8, regen: u8 }
+impl Default for Vitals { fn default() -> Self { Self { health: MAX_HEALTH, air: MAX_AIR, fall: 0.0, hurt: 0, regen: 0 } } }
+
+impl Player {
+    pub fn damage(&mut self, n: i32) { if !self.creative && n > 0 { self.vit.health = (self.vit.health - n).max(0); self.vit.hurt = 10 } }
+    /// 1 tick, depois do movimento.
+    pub fn tick_vitals(&mut self, w: &World) {
+        self.vit.hurt = self.vit.hurt.saturating_sub(1);
+        if self.creative { self.vit.fall = 0.0; self.vit.air = MAX_AIR; return }
+        // queda: dano = blocos caídos - 3; água amortece
+        if self.wet || self.flying { self.vit.fall = 0.0 }
+        else if self.ground { let d = (self.vit.fall - 3.0 - 1e-3).ceil() as i32; self.vit.fall = 0.0; self.damage(d) }
+        else { self.vit.fall += (self.prev[1] - self.pos[1]).max(0.0) }
+        // ar: 15 s; depois 2 de dano por segundo
+        if Player::submerged(w, [self.pos[0], self.pos[1] + self.eye_h(), self.pos[2]]) {
+            self.vit.air -= 1;
+            if self.vit.air <= -20 { self.vit.air = 0; self.damage(2) }
+        } else { self.vit.air = MAX_AIR }
+        self.vit.regen += 1;
+        if self.vit.regen >= 80 { self.vit.regen = 0; if self.vit.health < MAX_HEALTH { self.vit.health += 1 } }
+    }
+}
+
+impl Game {
+    /// Morreu: renasce no ponto inicial (o inventário é mantido: drops ainda não guardam quantidade).
+    pub(crate) fn check_death(&mut self) {
+        if self.player.vit.health > 0 { return }
+        self.world.stream(self.seed, rc_core::ChunkPos { x: 0, z: 0 }, 2, 64);
+        let top = (0..256).rev().find(|&y| self.world.get(BlockPos::new(0, y, 0)) != 0).unwrap_or(80);
+        let p = [0.5, top as f32 + 1.0, 0.5];
+        self.player.pos = p; self.player.prev = p; self.player.cam = p; self.player.vel = [0.0; 3]; self.player.vit = Default::default();
+    }
+}
+
+/// Máscaras 9x9 (bit 8 = coluna da esquerda).
+const HEART: [u16; 9] = [0b000000000, 0b011000110, 0b111101111, 0b111111111, 0b111111111, 0b011111110, 0b001111100, 0b000111000, 0b000010000];
+const BUBBLE: [u16; 9] = [0, 0b000111000, 0b001000100, 0b010100010, 0b010000010, 0b010000010, 0b001000100, 0b000111000, 0];
+const FOOD: [u16; 9] = [0, 0b000011110, 0b000111111, 0b000111111, 0b000111111, 0b001111110, 0b011100000, 0b111000000, 0b010000000];
+fn mask(b: &mut Batch, x: f32, y: f32, s: f32, m: &[u16; 9], cols: u32, c: u32) {
+    for (j, row) in m.iter().enumerate() { for i in 0..cols { if row >> (8 - i) & 1 != 0 { let (a, d) = (x + i as f32 * s, y + j as f32 * s); quad(b, a, d, a + s, d + s, c) } } }
+}
+/// Corações, fome, bolhas e barra de XP sobre a hotbar, nas posições do vanilla.
+pub fn hud(w: u32, h: u32, v: &Vitals, ticks: u64) -> Batch {
+    let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
+    let s = (h / 240).max(1) as f32;
+    let (x0, x1, base) = (w as f32 / 2.0 - 91.0 * s, w as f32 / 2.0 + 91.0 * s, h as f32 - 24.0 * s);
+    quad(&mut b, x0, base - 7.0 * s, x1, base - 2.0 * s, 0x000000C0);   // XP (ainda sem experiência)
+    quad(&mut b, x0 + s, base - 6.0 * s, x1 - s, base - 3.0 * s, 0x2A3A18FF);
+    let y = base - 17.0 * s;
+    let flash = v.hurt > 0 && v.hurt / 3 % 2 == 1;
+    for i in 0..10 {
+        let x = x0 + (i * 8) as f32 * s;
+        let shake = if v.health <= 4 && (ticks / 2 + i as u64 * 7) % 3 == 0 { s } else { 0.0 };
+        mask(&mut b, x, y + shake, s, &HEART, 9, if flash { 0xFFFFFFFF } else { 0x200808FF });
+        let fill = v.health - i * 2;
+        if fill > 0 { mask(&mut b, x, y + shake, s, &HEART.map(|r| r & (r << 1) & (r >> 1)), if fill == 1 { 5 } else { 9 }, 0xE0201CFF) }
+        mask(&mut b, x1 - ((i * 8) as f32 + 9.0) * s, y, s, &FOOD, 9, 0xB5702CFF);
+    }
+    if v.air < MAX_AIR {
+        for i in 0..(v.air.max(0) + 29) / 30 { mask(&mut b, x1 - ((i * 8) as f32 + 9.0) * s, y - 10.0 * s, s, &BUBBLE, 9, 0x7FC4FFFF) }
+    }
+    if v.hurt > 0 { quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0xA0000000 | v.hurt as u32 * 8) }
+    b
+}
+
+/// Rachaduras no bloco mirado; `k` = progresso 0..1 em 10 estágios.
+pub fn crack(p: BlockPos, k: f32) -> Batch {
+    let mut b = Batch { pipeline: Pipeline::Translucent, vertices: vec![], indices: vec![], id: 0 };
+    let stage = (k * 10.0) as i32 + 1;
+    let mut px = [false; 256];
+    for branch in 0..7u32 {
+        let (mut x, mut y, mut h) = (8i32, 8i32, branch.wrapping_mul(2_654_435_761) | 1);
+        let dir = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (1, -1)][branch as usize];
+        for _ in 0..stage.min(10) {
+            h ^= h << 13; h ^= h >> 17; h ^= h << 5;
+            if h & 1 == 0 { x += dir.0 } else { y += dir.1 }
+            if h & 6 == 0 { x += dir.0; y += dir.1 }
+            if (0..16).contains(&x) && (0..16).contains(&y) { px[(y * 16 + x) as usize] = true }
+        }
+    }
+    let o = [p.x as f32, p.y as f32, p.z as f32];
+    for a in 0..3 { for plane in [-0.002f32, 1.002] {
+        let (u, v) = ((a + 1) % 3, (a + 2) % 3);
+        for i in (0..256).filter(|&i| px[i]) {
+            let q = b.vertices.len() as u32;
+            for (du, dv) in [(0, 0), (1, 0), (1, 1), (0, 1)] {
+                let mut c = o; c[a] += plane; c[u] += (i % 16 + du) as f32 / 16.0; c[v] += (i / 16 + dv) as f32 / 16.0;
+                b.vertices.push(Vertex { pos: c, uv: [0, 0], rgba: 0x00000090, tile: 0 });
+            }
+            b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2]);
+        }
+    } }
+    b
+}

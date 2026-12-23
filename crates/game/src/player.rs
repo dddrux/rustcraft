@@ -23,10 +23,10 @@ const STEP: f32 = 0.6;   // altura de degrau automático
 
 /// Jogador: posição dos pés, olhar (radianos), hotbar e progresso de quebra.
 /// Movimento em TICKS de 50 ms como no vanilla 1.12.2: `vel` em blocos/tick; `prev`/`cam` servem à interpolação de câmera.
-pub struct Player { pub wet: bool, pub dropped: Option<(BlockPos, u16)>, pub creative: bool, dig_cd: u8, pub dip: f32, pub sens: f32, pub fov_base: f32, pub pos: [f32; 3], pub prev: [f32; 3], pub cam: [f32; 3], pub yaw: f32, pub pitch: f32, pub hotbar: Hotbar, breaking: Option<(BlockPos, u32)>,
+pub struct Player { pub vit: crate::survival::Vitals, pub wet: bool, pub dropped: Option<(BlockPos, u16)>, pub creative: bool, dig_cd: u8, pub dip: f32, pub sens: f32, pub fov_base: f32, pub pos: [f32; 3], pub prev: [f32; 3], pub cam: [f32; 3], pub yaw: f32, pub pitch: f32, pub hotbar: Hotbar, breaking: Option<(BlockPos, u32)>, progress: f32,
     pub vel: [f32; 3], pub ground: bool, pub flying: bool, pub sprint: bool, pub sneak: bool, /// altura da caixa (1.8 em pé, 1.65 agachado)
     pub h: f32, jump_cd: u8, hcol: bool, fly_t: u8, spr_t: u8, jump_prev: bool, fwd_prev: bool, sneak_prev: bool, fovm: f32, fovm_prev: f32 }
-impl Default for Player { fn default() -> Self { Self { wet: false, dropped: None, creative: false, dig_cd: 0, dip: 0.0, sens: 1.0, fov_base: 70.0, pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0 } } }
+impl Default for Player { fn default() -> Self { Self { vit: Default::default(), wet: false, dropped: None, creative: false, dig_cd: 0, dip: 0.0, sens: 1.0, fov_base: 70.0, pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, progress: 0.0, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0 } } }
 
 impl Player {
     pub fn look(&mut self, dx: f32, dy: f32) {
@@ -61,8 +61,10 @@ impl Player {
             w.set(h.pos, AIR); self.breaking = None;
             unsupported(w, h.pos);
             true }
-        else { self.breaking = Some((h.pos, n)); false }
+        else { self.breaking = Some((h.pos, n)); self.progress = n as f32 / (hard * 30.0 * slow / mine_speed(self.hotbar.held(), w.get(h.pos))).round().max(1.0); false }
     }
+    /// Bloco sendo quebrado e o progresso 0..1.
+    pub fn crack(&self) -> Option<(BlockPos, f32)> { self.breaking.map(|b| (b.0, self.progress.min(0.99))) }
     /// Ticks já gastos quebrando o bloco mirado (diagnóstico F3).
     pub fn dig(&self) -> Option<u32> { self.breaking.map(|b| b.1) }
     /// Botão direito: coloca o bloco da mão na face atingida (não dentro do próprio corpo).

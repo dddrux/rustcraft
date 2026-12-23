@@ -21,6 +21,7 @@ pub fn scale(h: u32) -> f32 { (h / 240).max(1) as f32 }
 pub fn label(i: usize, s: &Settings) -> String {
     let on = |b: bool| if b { "ON" } else { "OFF" };
     match i {
+        16 => format!("View Bobbing: {}", if s.bob { "ON" } else { "OFF" }), 17 => format!("Invert Mouse: {}", if s.invert { "ON" } else { "OFF" }),
         15 => if s.music == 0 { "Music: OFF".into() } else { format!("Music: {}%", s.music) },
         0 => format!("Render Distance: {} chunks", s.view), 1 => if s.fov == 70 { "FOV: Normal".into() } else { format!("FOV: {}", s.fov) }, 2 => format!("Mouse Sensitivity: {}%", s.sens),
         3 => if s.fps == 0 { "Max FPS: Unlimited".into() } else { format!("Max FPS: {}", s.fps) },
@@ -55,7 +56,7 @@ pub fn buttons(menu: u8, st: &Settings, w: u32, h: u32) -> Vec<Btn> {
         MAIN => vec![b(SINGLE, 60.0, 90.0, 200.0), b(MULTI, 60.0, 114.0, 200.0), b(OPTS, 60.0, 150.0, 98.0), b(QUIT, 162.0, 150.0, 98.0)],
         WORLDS | MULTIPLAYER | CREATE | DIRECT | DELETE => crate::screens::buttons(menu, &|id, x, y, bw, l| Btn { id, x: ox + x * s, y: oy + y * s, w: bw * s, h: if id >= WORLD { 27.0 * s } else { 20.0 * s }, label: l, frac: None }),
         PAUSE => vec![b(0, 60.0, 72.0, 200.0).named("Back to Game"), b(1, 60.0, 144.0, 98.0).named("Options..."), b(LAN, 162.0, 144.0, 98.0), b(3, 60.0, 168.0, 200.0).named("Quit Game")].into_iter().filter(|k| k.id != LAN || !crate::net::UI.lock().unwrap().lan).collect(),
-        OPTIONS => vec![b(1, l, 36.0, 150.0), b(15, r, 36.0, 150.0), b(GFX, l, 108.0, 150.0), b(CTRL, r, 108.0, 150.0), done],
+        OPTIONS => vec![b(1, l, 36.0, 150.0), b(15, r, 36.0, 150.0), b(16, l, 60.0, 150.0), b(17, r, 60.0, 150.0), b(GFX, l, 108.0, 150.0), b(CTRL, r, 108.0, 150.0), done],
         GRAPHICS => vec![b(0, l, 36.0, 150.0), b(3, r, 36.0, 150.0), b(4, l, 60.0, 150.0), b(5, r, 60.0, 150.0), b(6, l, 84.0, 150.0), b(7, r, 84.0, 150.0), b(8, l, 108.0, 150.0), b(9, r, 108.0, 150.0), b(10, l, 132.0, 150.0), b(11, r, 132.0, 150.0), b(12, l, 156.0, 150.0), b(13, r, 156.0, 150.0), b(14, l, 180.0, 150.0), b(DONE, 60.0, 214.0, 200.0)],
         _ => vec![b(2, l, 36.0, 150.0), done],
     }
@@ -91,6 +92,7 @@ fn button(b: &mut Batch, k: &Btn, hov: bool, s: f32) {
         quad(b, k.x + s, k.y + s, x1 - s, k.y + 2.0 * s, 0xFFFFFF60); quad(b, k.x + s, k.y + s, k.x + 2.0 * s, y1 - s, 0xFFFFFF40);
         quad(b, k.x + s, y1 - 3.0 * s, x1 - s, y1 - s, 0x00000050); quad(b, x1 - 2.0 * s, k.y + s, x1 - s, y1 - s, 0x00000040);
     }
+    if hov { for (a, c, d, e) in [(k.x, k.y, x1, k.y + s), (k.x, y1 - s, x1, y1), (k.x, k.y, k.x + s, y1), (x1 - s, k.y, x1, y1)] { quad(b, a, c, d, e, 0xFFFFFFFF) } }
     let col = if hov { 0xFFFFA0FF } else { 0xFFFFFFFF };
     put_text(b, (k.x + (k.w - crate::font::width(&k.label) * s) / 2.0).round(), (k.y + 6.0 * s).round(), s, &k.label, col);
 }

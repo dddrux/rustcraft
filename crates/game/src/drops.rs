@@ -2,7 +2,7 @@
 //! Rede: `d item x y z` convidado pede · `D id item x y z` nasce · `R id` some · `A item` você pegou.
 use crate::{model::cuboid, Game};
 use rc_core::BlockPos;
-use rc_gfx::{atlas, Batch, Pipeline};
+use rc_gfx::{atlas, Batch, Pipeline, Vertex};
 use rc_world::block::{self, AIR};
 
 #[derive(Clone, Copy, Debug)]
@@ -15,21 +15,38 @@ const LIFE: u32 = 6000; // 5 min, como no vanilla
 const DELAY: u32 = 10;
 
 fn line(d: &Item) -> String { format!("D {} {} {} {} {} {} {}", d.id, d.item, d.pos[0], d.pos[1], d.pos[2], d.vel[0], d.vel[1]) }
-fn near(p: [f32; 3], d: [f32; 3]) -> bool { (p[0] - d[0]).hypot(p[2] - d[2]) < 1.3 && (-0.6..2.0).contains(&(d[1] - p[1])) }
+fn near(p: [f32; 3], d: [f32; 3]) -> bool { (p[0] - d[0]).abs() < 1.425 && (p[2] - d[2]).abs() < 1.425 && (-0.75..2.3).contains(&(d[1] - p[1])) }
 
 impl Game {
     fn guest(&self) -> bool { self.net.as_ref().is_some_and(|n| !n.is_host()) }
     fn valid(&self, item: u16, p: [f32; 3]) -> bool { item != AIR && ((item as usize) < self.blocks.len() || block::is_item(item)) && p.iter().all(|v| v.is_finite() && v.abs() < 1e6) }
     /// Solta `item` em `p`. No convidado vira pedido ao anfitrião.
     pub fn spawn_drop(&mut self, item: u16, p: [f32; 3]) { self.spawn(item, p, [0.0; 2], DELAY) }
-    /// Q: joga 1 do slot atual para onde o jogador olha.
+    /// Q: joga 1 do slot atual (Ctrl+Q = a pilha) para onde o jogador olha.
     pub fn throw_held(&mut self) {
         let item = self.player.hotbar.held();
         if item == AIR { return }
-        if !self.player.creative { self.player.hotbar.inv.take_one(self.player.hotbar.sel); self.player.hotbar.sync() }
-        let (s, c) = self.player.yaw.sin_cos();
-        let p = self.player.pos;
-        self.spawn(item, [p[0], p[1] + 1.3, p[2]], [-s * 0.3, c * 0.3], 40)
+        let mut n = 1;
+        if !self.player.creative {
+            if self.keys[17] { n = self.player.hotbar.counts()[self.player.hotbar.sel] }
+            for _ in 0..n { self.player.hotbar.inv.take_one(self.player.hotbar.sel) }
+            self.player.hotbar.sync()
+        }
+        for _ in 0..n { self.throw(item) }
+        self.anim.punch();
+    }
+    /// Arremesso do vanilla: sai 0.3 abaixo do olho, 0.3 blocos/tick na direção do olhar, espera 2 s p/ coletar.
+    pub(crate) fn throw(&mut self, item: u16) {
+        let (d, p) = (self.player.dir(), self.player.pos);
+        let last = self.next_drop;
+        self.spawn(item, [p[0], p[1] + self.player.eye_h() - 0.3, p[2]], [d[0] * 0.3, d[2] * 0.3], 40);
+        if self.next_drop != last { if let Some(it) = self.drops.last_mut() { it.vy = d[1] * 0.3 + 0.1 } }
+    }
+    /// Bloco quebrado: nasce em ponto aleatório da célula com um pulinho para o lado, como no vanilla.
+    fn pop(&mut self, item: u16, b: BlockPos) {
+        let h = (self.ticks as u32).wrapping_add(self.next_drop * 97).wrapping_mul(2_654_435_761);
+        let r = |s: u32| ((h >> s) & 255) as f32 / 255.0;
+        self.spawn(item, [b.x as f32 + 0.25 + 0.5 * r(0), b.y as f32 + 0.15 + 0.4 * r(8), b.z as f32 + 0.25 + 0.5 * r(16)], [r(24) * 0.2 - 0.1, r(4) * 0.2 - 0.1], DELAY);
     }
     fn spawn(&mut self, item: u16, p: [f32; 3], vel: [f32; 2], delay: u32) {
         if !self.valid(item, p) || !vel.iter().all(|v| v.is_finite() && v.abs() <= 1.0) { return }
@@ -44,11 +61,18 @@ impl Game {
     pub(crate) fn save_drops(&self) {
         let Some(dir) = &self.save_path else { return };
         if self.guest() { return }
+        // cursor e grade de criação voltam ao inventário na cópia salva
+        let mut inv = self.player.hotbar.inv.clone(); inv.close();
+        if let Err(e) = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(dir.join("inv.txt"), format!("{}v {}\n", inv.to_text(), self.player.vit.health))) { eprintln!("falha ao salvar o inventário: {e}") }
         let text: String = self.drops.iter().map(|d| format!("{} {} {} {} {}\n", d.item, d.pos[0], d.pos[1], d.pos[2], d.age)).collect();
         if let Err(e) = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(dir.join("drops.txt"), text)) { eprintln!("falha ao salvar os itens: {e}") }
     }
     pub(crate) fn load_drops(&mut self, dir: &std::path::Path) {
         self.drops.clear();
+        let inv = std::fs::read_to_string(dir.join("inv.txt")).unwrap_or_default();
+        self.player.hotbar.inv = crate::inv::Inventory::from_text(&inv, |id| self.valid(id, [0.0; 3]));
+        self.player.hotbar.sync();
+        if let Some(h) = inv.lines().find_map(|l| l.strip_prefix("v ")?.parse::<i32>().ok()) { self.player.vit.health = h.clamp(1, 20) }
         for l in std::fs::read_to_string(dir.join("drops.txt")).unwrap_or_default().lines().take(MAX) {
             let w: Vec<&str> = l.split(' ').collect();
             let [item, x, y, z, age] = w[..] else { continue };
@@ -90,7 +114,7 @@ impl Game {
     }
     /// 1 tick: queda, coleta (só a autoridade) e expiração.
     pub(crate) fn tick_drops(&mut self) {
-        if let Some((b, item)) = self.player.dropped.take() { self.spawn_drop(item, [b.x as f32 + 0.5, b.y as f32 + 0.3, b.z as f32 + 0.5]) }
+        if let Some((b, item)) = self.player.dropped.take() { self.pop(item, b) }
         for f in &mut self.flying { f.t += 1 }
         self.flying.retain(|f| f.t < FLY);
         for d in &mut self.drops {
@@ -98,15 +122,20 @@ impl Game {
             d.prev = d.pos;
             let cell = |p: [f32; 3]| BlockPos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32);
             if !self.world.has(cell(d.pos).chunk()) { continue }   // chunk descarregado: espera
-            let wet = self.world.get(cell(d.pos)) == block::WATER;
-            d.vy = if wet { d.vy * 0.8 + 0.015 } else { (d.vy - 0.04) * 0.98 };   // flutua na água
+            d.vy -= 0.04;
             let next = [d.pos[0] + d.vel[0], d.pos[1], d.pos[2] + d.vel[1]];
             if self.blocks.get(self.world.get(cell(next))).opaque { d.vel = [0.0; 2] } else { d.pos = next }
             let y = d.pos[1] + d.vy;
             let c = cell([d.pos[0], y, d.pos[2]]);
             let id = self.world.get(c);
             let top = if block::is_shaped(id) || self.blocks.get(id).opaque { let (bx, n) = block::boxes(id); Some(c.y as f32 + bx[..n].iter().fold(0.0f32, |m, b| m.max(b[4]))) } else { None };
-            match top { Some(t) if d.vy <= 0.0 && y < t => { d.pos[1] = t; d.vy = 0.0; d.vel = [d.vel[0] * 0.5, d.vel[1] * 0.5] } _ => d.pos[1] = y.max(-64.0) }
+            let mut ground = false;
+            match top {
+                Some(t) if d.vy <= 0.0 && y < t => { ground = true; d.pos[1] = t; d.vy = if d.vy < -0.1 { -d.vy * 0.5 } else { 0.0 } }
+                _ => d.pos[1] = y.max(-64.0),
+            }
+            let f = if ground { 0.6 * 0.98 } else { 0.98 };
+            d.vel = [d.vel[0] * f, d.vel[1] * f]; d.vy *= 0.98;
         }
         if self.guest() { return }
         let mut i = 0;
@@ -139,15 +168,30 @@ impl Game {
         });
         for (d, pos, size) in ground.chain(flying) {
             if (pos[0] - self.player.pos[0]).hypot(pos[2] - self.player.pos[2]) > 48.0 { continue }
-            let (s, c) = (time * 0.08 + d.id as f32).sin_cos();
-            let up = 0.08 + 0.05 * (time * 0.1 + d.id as f32).sin();
+            // vanilla: gira 1 rad a cada 20 ticks e sobe/desce 0.1 com período de ~63 ticks
+            let (s, c) = (time / 20.0 + d.id as f32).sin_cos();
+            let up = 0.1 + 0.1 * (time / 10.0 + d.id as f32).sin();
+            if block::is_item(d.item) || block::is_torch(d.item) || block::is_plant(d.item) {   // item plano (2 lados)
+                let px: [u32; 256] = if block::is_plant(d.item) {
+                    let t = atlas::tile(self.blocks.get(d.item).tex, 0) as usize;
+                    std::array::from_fn(|i| { let c = atlas::pixels()[(t - 1) * atlas::STRIDE + i]; if c >> 24 == 0 { 0 } else { c << 8 | 255 } })
+                } else { crate::hud::sprite(d.item) };
+                let k = 0.4 * size / 16.0;
+                for (i, &col) in px.iter().enumerate().filter(|p| *p.1 != 0) {
+                    let (x, y) = ((i % 16) as f32 * k - 8.0 * k, (15 - i / 16) as f32 * k);
+                    let q = b.vertices.len() as u32;
+                    for (dx, dy) in [(0.0, 0.0), (k, 0.0), (k, k), (0.0, k)] { b.vertices.push(Vertex { pos: [pos[0] + (x + dx) * c, pos[1] + up + y + dy, pos[2] + (x + dx) * s], uv: [0, 0], rgba: col, tile: 0 }) }
+                    b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2]);
+                }
+                continue
+            }
             let tf = |v: [f32; 3]| { let (x, z) = ((v[0] - 0.5) * 0.25 * size, (v[2] - 0.5) * 0.25 * size); [pos[0] + x * c - z * s, pos[1] + up + v[1] * 0.25 * size, pos[2] + x * s + z * c] };
-            let name = self.blocks.get(if block::is_item(d.item) { block::STONE } else { d.item }).tex;
+            let name = self.blocks.get(d.item).tex;
             let (bx, n) = block::boxes(d.item);
             for k in &bx[..n] {
                 cuboid(&mut b, [k[0], k[1], k[2]], [k[3], k[4], k[5]], &tf, &|i, _| {
                     let lvl = [1, 1, 0, 3, 2, 2][i.min(5)];
-                    let nm = match name { "grass_top" if i == 3 => name, n if n.starts_with("log_") && (i == 2 || i == 3) => atlas::top_of(n), n => n };
+                    let nm = match name { "grass_top" => match i { 2 => name, 3 => "dirt", _ => "grass_side" }, n if n.starts_with("log_") && (i == 2 || i == 3) => atlas::top_of(n), n => n };
                     Some((0xFFFF_FFFF, atlas::tile(nm, lvl)))
                 });
             }
