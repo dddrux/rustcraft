@@ -343,14 +343,17 @@ impl Game {
         if let Some(s) = &mut self.sounds {
             if broke { s.block(aimed, sound::Kind::Break, from) } else if aimed != 0 && ticks % 4 == 0 { s.block(aimed, sound::Kind::Dig, from) }
             let d = (p.pos[0] - p.prev[0]).hypot(p.pos[2] - p.prev[2]);
-            if p.ground && d < 1.0 && s.walk(d) { s.block(self.world.get(rc_core::BlockPos::new(p.pos[0].floor() as i32, (p.pos[1] - 0.05).floor() as i32, p.pos[2].floor() as i32)), sound::Kind::Step, None) }
+            if was && p.ground && d < 1.0 && s.walk(d) { s.block(self.world.get(rc_core::BlockPos::new(p.pos[0].floor() as i32, (p.pos[1] - 0.05).floor() as i32, p.pos[2].floor() as i32)), sound::Kind::Step, None) }
         }
         let p = &mut self.player;
         let (jumped, landed) = (was && !p.ground && p.vel[1] > 0.2, !was && p.ground && vy < -0.2 && !p.flying);
-        if landed { p.dip = (-vy * 0.3).min(0.35) }   // amortece: a câmera afunda e volta
+        if landed { p.dip = ((-vy - 0.3) * 0.5).clamp(0.0, 0.35) }   // amortece: a câmera afunda e volta
         if jumped || landed {
             let under = self.world.get(rc_core::BlockPos::new(p.pos[0].floor() as i32, (p.pos[1] - if jumped { 0.6 } else { 0.05 }).floor() as i32, p.pos[2].floor() as i32));
-            if let Some(s) = &self.sounds { if !jumped && vy < -0.6 { s.land(under, -vy) } }   // pulo normal é silencioso
+            if let Some(s) = &mut self.sounds {
+                if !p.wet { s.hop(under, landed) }   // impulso e aterrissagem soam como passo
+                if landed && vy < -0.6 { s.land(under, -vy) }
+            }
         }
         self.anim.tick(&self.player, hit);
         self.tick_peers();

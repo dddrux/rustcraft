@@ -217,7 +217,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batc
     }
     // pernas: o joelho dobra quando a perna vem para a frente
     let (ly, lz) = if sneak { (9.0, 4.0) } else { (12.0 * bend_t.cos(), 0.1 + 12.0 * bend_t.sin()) };
-    let walk_l = |v: f32, side: f32| (v * (0.72 + 0.28 * run) * amt) * (1.0 - s.air * 0.7) + s.air * 0.45 * side;
+    let walk_l = |v: f32, side: f32| (v * (0.72 + 0.28 * run) * amt) * (1.0 - s.air * 0.7) + s.air * (0.45 + 0.25 * run) * side;
     let mut reach = 0f32;   // altura (px) da perna de apoio: o quadril desce até o pé tocar o chão
     for (x, ph, side) in [(-1.9f32, ph, -1.0), (1.9, ph + PI, 1.0)] {
         // de lado: a perna do lado do movimento abre o passo e a outra empurra

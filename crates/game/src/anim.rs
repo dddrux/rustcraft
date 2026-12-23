@@ -49,11 +49,11 @@ impl Anim {
         let (dx, dz) = (p.pos[0] - p.prev[0], p.pos[2] - p.prev[2]);
         let (d2, d) = (dx * dx + dz * dz, (dx * dx + dz * dz).sqrt());
         c.swing = self.swing_t.max(0) as f32 / 6.0;
-        c.amt += ((d * 4.0).min(1.0) - c.amt) * 0.4; c.limb += c.amt; c.age += 1.0;
+        c.amt += ((d * 4.0).min(1.0) - c.amt) * 0.4; c.limb += c.amt * (1.0 - 0.75 * c.air); c.age += 1.0;
         c.tilt += ((if p.ground { 0.0 } else { (-p.vel[1] * 0.2).atan() * 15.0 }) - c.tilt) * 0.8;
         let airborne = !p.ground && !p.wet && !p.flying;
         // força do impacto pela velocidade da queda (usa `vy` do tick anterior); queda alta demora mais a levantar
-        c.land = if p.ground && c.air > 0.5 { (-c.vy * 1.4).clamp(0.4, 1.0) } else if c.land < 0.05 { 0.0 } else { c.land * 0.74 };
+        c.land = if p.ground && c.air > 0.5 { (-c.vy * 1.4).clamp(0.4, 1.0) * if c.vy > -0.6 { 1.0 - 0.7 * c.run } else { 1.0 } } else if c.land < 0.05 { 0.0 } else { c.land * 0.74 };
         c.air += ((airborne as u8 as f32) - c.air) * 0.45;
         // nado (além do vanilla): só quando está na água sem pé no chão
         c.swim += (((p.wet && !p.ground && !p.flying) as u8 as f32) - c.swim) * 0.18;
@@ -64,7 +64,7 @@ impl Anim {
         c.bank += ((side * 4.5 + turn * 1.2).clamp(-1.0, 1.0) - c.bank) * 0.25;
         c.vy += (p.pos[1] - p.prev[1] - c.vy) * 0.5;
         c.fly += ((p.flying as u8 as f32) - c.fly) * 0.2;
-        c.walk += d * 0.6; c.bob += ((if p.ground { d.min(0.1) * (1.0 + 0.45 * c.run) } else { 0.0 }) - c.bob) * 0.4;
+        c.walk += d * 0.6; c.bob += ((if p.ground && c.air < 0.5 { d.min(0.1) * (1.0 + 0.45 * c.run) } else { 0.0 }) - c.bob) * 0.4;
         // yaw do corpo: segue a direção do movimento (ou da cabeça se golpeando); cabeça limitada a ±75° do corpo
         let mut f = c.body;
         if d2 > 0.0025 { let m = (-dx).atan2(dz); f = if wrap(p.yaw - m).abs() > 95f32.to_radians() { m - PI } else { m } }
@@ -84,7 +84,7 @@ impl Anim {
     pub fn at(&self, t: f32) -> Snap {
         let (a, b) = (&self.prev, &self.cur);
         let mut sw = b.swing - a.swing; if sw < 0.0 { sw += 1.0 }
-        Snap { limb: b.limb - b.amt * (1.0 - t), amt: lerp(a.amt, b.amt, t), body: a.body + wrap(b.body - a.body) * t, swing: (a.swing + sw * t).min(1.0),
+        Snap { limb: lerp(a.limb, b.limb, t), amt: lerp(a.amt, b.amt, t), body: a.body + wrap(b.body - a.body) * t, swing: (a.swing + sw * t).min(1.0),
             equip: lerp(a.equip, b.equip, t), arm_pitch: lerp(a.arm_pitch, b.arm_pitch, t), arm_yaw: lerp(a.arm_yaw, b.arm_yaw, t),
             walk: lerp(a.walk, b.walk, t), bob: lerp(a.bob, b.bob, t), tilt: lerp(a.tilt, b.tilt, t), age: lerp(a.age, b.age, t),
             swim: lerp(a.swim, b.swim, t), air: lerp(a.air, b.air, t), land: lerp(a.land, b.land, t), run: lerp(a.run, b.run, t), water: lerp(a.water, b.water, t), bank: lerp(a.bank, b.bank, t), vy: lerp(a.vy, b.vy, t), fly: lerp(a.fly, b.fly, t) }
