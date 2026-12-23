@@ -216,7 +216,7 @@ fn tri(color: &mut [u32], depth: &mut [i32], w: i32, ylo: i32, yhi: i32, t: &T, 
                 let ch = |k: usize| w0 * a.3[k] + w1 * b.3[k] + w2 * c.3[k];
                 let (r, g, bl, al) = (ch(0), ch(1), ch(2), if blend { ch(3) / 255.0 } else { 1.0 });
                 let d = color[idx];
-                let mix = |s: f32, d: u32| (s * al + d as f32 * (1.0 - al)).round().clamp(0.0, 255.0) as u32;
+                let mix = |s: f32, d: u32| (s * al + d as f32 * (1.0 - al) + 0.5).clamp(0.0, 255.0) as u32;   // sem roundf (chamada à libm por pixel)
                 color[idx] = 0xFF00_0000 | mix(r, (d >> 16) & 255) << 16 | mix(g, (d >> 8) & 255) << 8 | mix(bl, d & 255);
             }
             if ztest && !blend { depth[idx] = z }

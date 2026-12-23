@@ -843,3 +843,11 @@ fn boi_e_porco_tem_cortes_que_assam() {
     let luz = |y: f32| b.vertices.iter().filter(|v| v.pos[1] == y && (6.0..10.0).contains(&v.pos[0]) && (6.0..10.0).contains(&v.pos[2])).map(|v| v.rgba >> 8 & 255).max().unwrap();
     assert!(luz(8.5) < luz(9.0), "{} {}", luz(8.5), luz(9.0));
 }
+
+#[test] fn aba_de_ovos_de_spawn() {
+    use rc_game::inv::{creative_at, Pick};
+    use rc_world::block::*;
+    let pontos = || (0..854).step_by(4).flat_map(|x| (0..480).step_by(4).map(move |y| (x as f32, y as f32)));
+    assert!(pontos().any(|(x, y)| creative_at(854, 480, 0, x, y) == Pick::Tab(6)), "aba clicável");
+    for egg in [CHICKEN_EGG, COW_EGG, PIG_EGG] { assert!(pontos().any(|(x, y)| creative_at(854, 480, 6, x, y) == Pick::Item(egg))) }
+}

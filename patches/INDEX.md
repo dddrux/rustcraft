@@ -103,3 +103,5 @@
 | 111 | world/game/gfx | patch-98.zip: folhas por madeira (textura, nome, save Anvil) | 71 passam; VIS |
 | 112 | game | patch-99.zip: 2ª camada da skin; semente por mundo e autosave conferidos (baixa) | 71 passam; VIS |
 | 113 | game | patch-100.zip: luz de lajes/escadas (face cheia bloqueia; borda usa luz do vizinho) | 72 passam; VIS |
+| 114 | game/gfx | patch-101.zip: desempenho: malha ~30% mais rápida, soft sem roundf (imagem idêntica) | 72 passam |
+| 115 | game | patch-102.zip: aba própria "Ovos de spawn" no criativo | 73 passam; VIS |

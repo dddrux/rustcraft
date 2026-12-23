@@ -254,13 +254,14 @@ pub const SURVIVAL: usize = 4;
 /// (nome, ícone, itens). A aba `SURVIVAL` mostra o inventário comum.
 const TOOL_IDS: [u16; 25] = { let mut a = [0; 25]; let mut i = 0; while i < 25 { a[i] = ITEM0 + i as u16; i += 1 } a };
 const WOOD_IDS: [u16; 27] = [29, 33, 37, 41, 45, 26, 30, 34, 38, 42, 46, 48, 50, 52, 54, 56, 58, 60, 62, 66, 74, 82, 90, 98, 106, 114, 122];
-const TABS: [(&str, u16, &[u16]); 6] = [
+const TABS: [(&str, u16, &[u16]); 7] = [
     ("Blocos", BRICK, &[STONE, GRASS, DIRT, COBBLE, PLANKS, BEDROCK, SAND, GRAVEL, LOG, BRICK, rc_world::block::SNOW, rc_world::block::WATER, rc_world::block::CRAFT_TABLE, rc_world::block::FURNACE]),
     ("Ferramentas", ITEM0 + 21, &TOOL_IDS),
     ("Enfeites", POPPY, &[TORCH, LEAVES, rc_world::block::LEAF0, rc_world::block::LEAF0 + 1, rc_world::block::LEAF0 + 2, rc_world::block::LEAF0 + 3, rc_world::block::LEAF0 + 4, TALL_GRASS, DANDELION, POPPY]),
-    ("Materiais", DIAMOND_ORE, &[COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, rc_world::block::CHICKEN_EGG, ITEM0 + 26, ITEM0 + 27, ITEM0 + 28, ITEM0 + 29, ITEM0 + 30, ITEM0 + 31, ITEM0 + 32, ITEM0 + 33, ITEM0 + 34, ITEM0 + 35, ITEM0 + 36, ITEM0 + 37, ITEM0 + 38, ITEM0 + 39, ITEM0 + 40, ITEM0 + 41, ITEM0 + 42, ITEM0 + 43, ITEM0 + 44, ITEM0 + 45, ITEM0 + 46, ITEM0 + 47, ITEM0 + 48, ITEM0 + 49, ITEM0 + 50, ITEM0 + 51, ITEM0 + 52, ITEM0 + 53, ITEM0 + 54, ITEM0 + 55, ITEM0 + 56]),
+    ("Materiais", DIAMOND_ORE, &[COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, ITEM0 + 26, ITEM0 + 27, ITEM0 + 28, ITEM0 + 29, ITEM0 + 30, ITEM0 + 31, ITEM0 + 32, ITEM0 + 33, ITEM0 + 34, ITEM0 + 35, ITEM0 + 36, ITEM0 + 37, ITEM0 + 38, ITEM0 + 39, ITEM0 + 40, ITEM0 + 41, ITEM0 + 42, ITEM0 + 43, ITEM0 + 44, ITEM0 + 45, ITEM0 + 46, ITEM0 + 47, ITEM0 + 48, ITEM0 + 49, ITEM0 + 50, ITEM0 + 51, ITEM0 + 52, ITEM0 + 53, ITEM0 + 54]),
     ("Mochila", PLANKS, &[]),
     ("Madeiras e escadas", STAIR0 + 2, &WOOD_IDS),
+    ("Ovos de spawn", rc_world::block::COW_EGG, &[rc_world::block::CHICKEN_EGG, rc_world::block::COW_EGG, rc_world::block::PIG_EGG]),
 ];
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pick { Tab(usize), Item(u16), Slot(usize), Panel, Outside }

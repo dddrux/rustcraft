@@ -28,7 +28,14 @@ fn skylight(w: &World, bl: &Blocks, cp: ChunkPos, h: usize) -> Vec<u8> {
         cut[at(x, y, z)] = cut_of(id);
         if y == 0 || (id != 0 && !rc_world::block::is_leaves(id) && bl.get(id).opaque) { solid[at(x, y, z)] = true; sky = 0 } else if rc_world::block::is_leaves(id) { sky = sky.saturating_sub(1) } else if is_shaped(id) { sky = 0 }
         l[at(x, y, z)] = sky;
-        if sky > 1 { q.push_back((x, y, z)) }
+    } } }
+    // só entra na fila quem tem vizinho a clarear (o ar aberto, quase tudo, fica de fora)
+    for y in 0..h { for z in 0..48 { for x in 0..48 {
+        let v = l[at(x, y, z)];
+        if v < 2 { continue }
+        let dim = |i: usize| !solid[i] && l[i] + 1 < v;
+        let i = at(x, y, z);
+        if x > 0 && dim(i - 1) || x < 47 && dim(i + 1) || z > 0 && dim(i - 48) || z < 47 && dim(i + 48) || y > 0 && dim(i - 2304) || y + 1 < h && dim(i + 2304) { q.push_back((x, y, z)) }
     } } }
     spread(&mut l, &solid, &cut, q, h);
     l
@@ -141,11 +148,15 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
         for l in 0..dim[a] {
             // máscara da fatia: id do bloco com face visível (0 = nenhuma)
             mask.clear(); mask.resize(nu * nv, (0, [0; 4]));
-            for j in 0..nv { for i in 0..nu {
+            let stride = [1usize, 18 * 18, 18];   // passo de x, y, z em `ids`
+            for j in 0..nv { let row = (l + 1) * stride[a] + (j + 1) * stride[v] + stride[u]; for i in 0..nu {
+                let c = row + i * stride[u];
+                let id = ids[c];
+                // ar ou face enterrada (quase tudo): sai antes de qualquer outra conta
+                if id == 0 || opq[if s > 0 { c + stride[a] } else { c - stride[a] }] { continue }
                 let mut p = [0usize; 3];
                 p[a] = l + 1; p[u] = i + 1; p[v] = j + 1; let mut n = p; n[a] = (l as i32 + 1 + s) as usize;
-                let id = ids[at(p[0], p[1], p[2])];
-                if id != 0 && id != WATER && !is_plant(id) && !is_torch(id) && !is_shaped(id) && !opq[at(n[0], n[1], n[2])] { let t = if id == GRASS || rc_world::block::is_leaves(id) { tints[(p[2] - 1) * 16 + p[0] - 1] } else { 0 };
+                if id != WATER && !is_plant(id) && !is_torch(id) && !is_shaped(id) { let t = if id == GRASS || rc_world::block::is_leaves(id) { tints[(p[2] - 1) * 16 + p[0] - 1] } else { 0 };
                     mask[j * nu + i] = (id | (t as u16) << 10, corners(n, u, v)); if rc_world::block::is_leaves(id) { b.pipeline = Pipeline::Cutout } }
             } }
             for j in 0..nv { let mut i = 0; while i < nu {

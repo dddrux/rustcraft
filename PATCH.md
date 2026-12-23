@@ -1,3 +1,15 @@
+# Patch 102
+Mudou: ovos de galinha, boi e porco saíram de Materiais para a aba "Ovos de spawn"
+Testado: compila; 73 testes passam
+Conferir (VIS): aba nova no inventário criativo (ícone do ovo de boi)
+Obs: aplicar depois do 101
+
+# Patch 101
+Mudou: malha de chunk 5,46→3,85 ms (fila de luz menor, faces enterradas saem cedo); Soft sem roundf
+Testado: compila; 72 testes passam; hash do bench idêntico
+Conferir (VIS): se voar pelo mundo engasga menos
+Obs: aplicar depois do 100; medido numa máquina de 1 núcleo, sem GPU
+
 # Patch 100
 Mudou: lajes e escadas sob teto escurecem certo; teto de laje agora bloqueia a luz
 Testado: compila; 72 testes passam; GL x soft 0,21%
