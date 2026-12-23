@@ -210,26 +210,104 @@ pub fn item_name(id: u16) -> &'static str {
 }
 
 /// Desenho 16x16 próprio das ferramentas e da tocha (RGBA; 0 = vazio).
-const SWORD: &str = "............................hhm............hmml...........hmml...........hmml...........hmml...........hmml.......mm..hmml........lmmhmml..........lmmml............lmm............sdlmm..........sd..lm.........sd....l.........ml.............................";
-const PICK: &str = "....................hhhhhh.........mmmmmmmhh........lllllmmmh............smmmh..........sdlmmh.........sd..lmmh.......sd...lmmh......sd.....lmh.....sd......lmh....sd........ml...sd.............sd..............d..............................................";
-const AXE: &str = ".......................hh.............hmmh...........hmmmmsd........hmmmmsdmm.......lmmmsdmml........llsdmml..........sd.ll..........sd.............sd.............sd.............sd.............sd..............d..............................................";
-const SHOVEL: &str = "..........................hhh............hmmmh..........hmmmml..........mmmmml...........mmml...........sdll...........sd.............sd.............sd.............sd............ssd.............sdd..............d............................................";
-const HOE: &str = "......................hhhh...........mmmmmhh..........lllmmmsd...........lmsd.............sdm............sd.l...........sd.............sd.............sd.............sd.............sd.............sd.............sd............................................";
+const SWORD: &str = concat!(
+    ".............kkk",
+    "............kHhk",
+    "...........kHhmk",
+    "..........kHhmk.",
+    ".........kHhmk..",
+    "........kHhmk...",
+    ".......kHhmk....",
+    "..kk..kHhmk.....",
+    "..khkkHhmk......",
+    "...khhhmk.......",
+    "....kmmk........",
+    "...qsdqmk.......",
+    "..qsdq.kk.......",
+    ".ksdq...........",
+    "khmq............",
+    "kkk.............",
+);
+const PICK: &str = concat!(
+    "................",
+    ".....kkkkk......",
+    "....khHHHhkkk...",
+    ".....kkmmmhhHk..",
+    "........kkqmhHk.",
+    ".........qsdmHk.",
+    "........qsdqkmhk",
+    ".......qsdq.kmhk",
+    ".....qsdq...kmhk",
+    "....qsdq....kmmk",
+    "...qsdq......kk.",
+    "..qsdq..........",
+    ".qsdq...........",
+    "qsdq............",
+    "qdq.............",
+    "q...............",
+);
+const AXE: &str = concat!(
+    "................",
+    "........kkk.....",
+    ".......kHHhk....",
+    "......kHhhmmqq..",
+    ".....kHhhmmmsdq.",
+    ".....khmmmmsdmhk",
+    "......kkkmsdmmhk",
+    "......qsdsdqmhk.",
+    ".....qsdq...kk..",
+    "....qsdq........",
+    "...qsdq.........",
+    "..qsdq..........",
+    ".qsdq...........",
+    "qsdq............",
+    "qdq.............",
+    "q...............",
+);
+const SHOVEL: &str = concat!(
+    "................",
+    "..........kkk...",
+    ".........kHHhk..",
+    "........kHhhmmk.",
+    ".......kHhhmmmk.",
+    "........khmsmmk.",
+    ".........ksdmk..",
+    "........qsdqk...",
+    ".....qsdq.......",
+    "....qsdq........",
+    "...qsdq.........",
+    "..qsdq..........",
+    ".qsdq...........",
+    "qsdq............",
+    "qdq.............",
+    "q...............",
+);
+const HOE: &str = concat!(
+    "................",
+    "......kkkk......",
+    ".....kHHHhkk....",
+    "......kkmmhhqq..",
+    "........kkkmsdq.",
+    "..........qsdmq.",
+    ".........qsdqhk.",
+    "........qsdq.k..",
+    ".....qsdq.......",
+    "....qsdq........",
+    "...qsdq.........",
+    "..qsdq..........",
+    ".qsdq...........",
+    "qsdq............",
+    "qdq.............",
+    "q...............",
+);
 const ART_TORCH: &str = ".......................................y..............yhy.............ywwy............oyyo.............oo..............sd..............sd..............sd..............sd..............sd..............sd..............sd.......................................";
 pub fn sprite(id: u16) -> [u32; 256] {
     use rc_world::block::*;
     let (art, m) = if is_torch(id) { (ART_TORCH, 0) } else { ([SWORD, PICK, AXE, SHOVEL, HOE][((id - ITEM0) % 5) as usize], ((id - ITEM0) / 5) as usize) };
-    // (claro, médio, escuro) por material: madeira, pedra, ferro, ouro, diamante
-    let [hi, mid, lo] = [[0xC9A266FF, 0x9C7A45FF, 0x6B5230FF], [0xB4B4B4FF, 0x8A8A8AFF, 0x5C5C5CFF], [0xFFFFFFFF, 0xD0D0D4FF, 0x8E8E96FF], [0xFFF7A0FF, 0xF5CC27FF, 0xB8860BFF], [0xB8FFF5FF, 0x45DCCBFF, 0x1F8F88FF]][m];
-    let mut p = [0u32; 256];
+    // (brilho, claro, médio, contorno) por material: madeira, pedra, ferro, ouro, diamante
+    let [hi, light, mid, edge] = [[0xB8945FFF, 0x987849FF, 0x6B5130FF, 0x35260FFF], [0xB5B5B5FF, 0x8F8F8FFF, 0x6B6B6BFF, 0x303030FF], [0xFFFFFFFF, 0xD6D6D6FF, 0x969696FF, 0x383838FF], [0xFFFFB0FF, 0xFCDB3DFF, 0xE09A14FF, 0x5C3A05FF], [0xC8FFF6FF, 0x4AEDD9FF, 0x21A596FF, 0x0C3D38FF]][m];
     for (i, c) in art.bytes().enumerate() {
-        p[i] = match c { b'h' => hi, b'm' => mid, b'l' => lo, b's' => 0x9A7038FF, b'd' => 0x684A22FF, b'w' => 0xFFFFE8FF, b'y' => 0xFFD33AFF, b'o' => 0xF27A12FF, _ => 0 };
-    }
-    let base = p;
-    for i in 0..256 {   // contorno escuro em volta do desenho
-        let (x, y) = (i % 16, i / 16);
-        let near = (x > 0 && base[i - 1] != 0) || (x < 15 && base[i + 1] != 0) || (y > 0 && base[i - 16] != 0) || (y < 15 && base[i + 16] != 0);
-        if base[i] == 0 && near && !is_torch(id) { p[i] = 0x231A12FF }
+        p[i] = match c { b'H' => hi, b'h' => if is_torch(id) { 0xC9A266FF } else { light }, b'm' => mid, b'k' => edge, b's' => 0x8A6432FF, b'd' => 0x684E1EFF, b'q' => 0x281E0BFF, b'w' => 0xFFFFE8FF, b'y' => 0xFFD33AFF, b'o' => 0xF27A12FF, _ => 0 };
     }
     p
 }
