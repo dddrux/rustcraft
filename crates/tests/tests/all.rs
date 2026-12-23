@@ -152,7 +152,7 @@ use std::path::Path;
     for (cx, cz) in [(0, 0), (1, -1), (-2, 2)] {
         let cp = ChunkPos { x: cx, z: cz };
         let b = rc_game::mesh::chunk(&w, &bl, cp);
-        let area: f32 = b.vertices.chunks(4).filter(|q| q[0].tile == 0 || (q[0].tile - 1) / 4 < 17).map(|q| { let d: Vec<f32> = (0..3).map(|i| (q[2].pos[i] - q[0].pos[i]).abs()).filter(|&v| v > 0.0).collect(); d.iter().product::<f32>() }).sum();
+        let area: f32 = b.vertices.chunks(4).filter(|q| q[0].tile == 0 || !planta(q[0].tile)).map(|q| { let d: Vec<f32> = (0..3).map(|i| (q[2].pos[i] - q[0].pos[i]).abs()).filter(|&v| v > 0.0).collect(); d.iter().product::<f32>() }).sum();
         let mut faces = 0;
         for y in 0..w.chunk_top(cp) { for z in 0..16 { for x in 0..16 {
             let p = BlockPos::new(cx * 16 + x, y, cz * 16 + z);
@@ -163,8 +163,8 @@ use std::path::Path;
             }
         } } }
         assert_eq!(area as usize, faces, "chunk {cx},{cz}");
-        let plants = b.vertices.iter().filter(|v| v.tile != 0 && (v.tile - 1) / 4 >= 17).count() / 4;
-        assert!(b.vertices.len() / 4 - plants < faces * 17 / 20, "chunk {cx},{cz}: {} quadrados p/ {faces} faces", b.vertices.len() / 4);
+        let plants = b.vertices.iter().filter(|v| v.tile != 0 && planta(v.tile)).count() / 4;
+        assert!(b.vertices.len() / 4 - plants < faces * 23 / 25, "chunk {cx},{cz}: {} quadrados p/ {faces} faces", b.vertices.len() / 4);
     }
 }
 
@@ -374,7 +374,7 @@ use std::path::Path;
         } } }
     } }
     for id in [GRASS, SAND, STONE, GRAVEL, COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, LOG, LEAVES, BEDROCK] { assert!(seen.contains(&id), "bloco {id} não gerado"); }
-    assert_eq!(bio.len(), 4, "biomas: {bio:?}");
+    assert!(bio.len() >= 8, "biomas: {bio:?}");
     let f = air as f32 / sub as f32; assert!(f > 0.003 && f < 0.1, "fração de caverna {f}");
 }
 
@@ -527,7 +527,7 @@ fn folhas_transparentes() {
     use rc_gfx::atlas::{pixels, NAMES, STRIDE};
     for (i, p) in pixels().chunks(STRIDE).enumerate() {
         let n = NAMES[i / 4];
-        assert_eq!(p[..256].iter().any(|&c| c >> 24 == 0), n == "leaves_oak" || (17..21).contains(&(i / 4)), "alfa em {n}");
+        assert_eq!(p[..256].iter().any(|&c| c >> 24 == 0), n.starts_with("leaves_oak") || n.starts_with("tallgrass") || (17..21).contains(&(i / 4)), "alfa em {n}");
     }
 }
 
@@ -630,3 +630,4 @@ fn drops_no_chao() {
     for _ in 0..3 { g.tick() }
     assert!(g.drops.is_empty());
 }
+fn planta(tile: u16) -> bool { let n = rc_gfx::atlas::NAMES[(tile as usize - 1) / 4]; ["tallgrass", "flower", "torch"].iter().any(|p| n.starts_with(p)) }

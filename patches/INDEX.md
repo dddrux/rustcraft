@@ -54,3 +54,4 @@
 | 50 | world/gfx/game | grama alta, dente-de-leão e papoula (planos em X, sem colisão, somem sem apoio), geradas por bioma; ids 16-18 | aplicado (testes e Xvfb soft/GL; Vulkan: VIS) |
 | 63 | world/game/gfx | patch-01.zip: 5 madeiras (tronco, tábuas, texturas), 9 lajes e 8 escadas (colisão, raycast, colocação, save Anvil, ícones), aba criativa e receitas sem forma | aplicado (testes headless; jogo real: VIS) |
 | 64 | world/game | patch-02.zip: repõe block/world/save que faltavam do 63; drops no chão (queda, coleta, expira em 5 min) com multiplayer pelo anfitrião | aplicado (testes headless; jogo real: VIS) |
+| 65 | world/gfx/game | patch-03.zip: 10 biomas (bétula, taiga, pântano, savana, selva, floresta escura), grama/folhas/mato com cor por bioma (também no LOD), árvores por bioma | aplicado (testes headless; jogo real: VIS) |

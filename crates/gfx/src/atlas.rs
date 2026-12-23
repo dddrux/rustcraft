@@ -3,11 +3,12 @@
 use std::sync::OnceLock;
 
 /// Nomes = `Block::tex` (textures/blocks/<nome>.png). `grass_side` é escolhido pelo mesher nas laterais da grama.
-pub const NAMES: [&str; 36] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
+pub const NAMES: [&str; 72] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
     "sand", "gravel", "log_oak", "log_oak_top", "leaves_oak", "brick", "coal_ore", "iron_ore", "gold_ore", "diamond_ore", "tallgrass", "flower_dandelion", "flower_rose", "torch",
     "planks_spruce", "planks_birch", "planks_jungle", "planks_acacia", "planks_big_oak",
     "log_spruce", "log_birch", "log_jungle", "log_acacia", "log_big_oak",
-    "log_spruce_top", "log_birch_top", "log_jungle_top", "log_acacia_top", "log_big_oak_top"];
+    "log_spruce_top", "log_birch_top", "log_jungle_top", "log_acacia_top", "log_big_oak_top",
+    "grass_top@0", "grass_side@0", "leaves_oak@0", "tallgrass@0", "grass_top@1", "grass_side@1", "leaves_oak@1", "tallgrass@1", "grass_top@2", "grass_side@2", "leaves_oak@2", "tallgrass@2", "grass_top@3", "grass_side@3", "leaves_oak@3", "tallgrass@3", "grass_top@4", "grass_side@4", "leaves_oak@4", "tallgrass@4", "grass_top@5", "grass_side@5", "leaves_oak@5", "tallgrass@5", "grass_top@6", "grass_side@6", "leaves_oak@6", "tallgrass@6", "grass_top@7", "grass_side@7", "leaves_oak@7", "tallgrass@7", "grass_top@8", "grass_side@8", "leaves_oak@8", "tallgrass@8"];
 /// Textura do topo de um tronco.
 pub fn top_of(log: &str) -> &'static str { NAMES.iter().position(|&n| n.strip_suffix("_top") == Some(log)).map_or("log_oak_top", |i| NAMES[i]) }
 
@@ -31,6 +32,19 @@ fn wood(name: &str) -> Option<[u32; 256]> {
     }
     Some(t)
 }
+/// Cor média de grama/folha por bioma, na ordem de `Biome` sem a planície (0 = floresta ... 8 = floresta escura).
+const TINTS: [u32; 9] = [0x59A83A, 0xBFB755, 0x86AE8A, 0x8FBF5A, 0x5E9C82, 0x66703A, 0xAFA443, 0x3FC322, 0x3F6B2A];
+/// Nome da textura no bioma `t` (0 = planície/original).
+pub fn tinted(name: &str, t: usize) -> &str { if t == 0 { name } else { NAMES.iter().find(|n| n.split_once('@').is_some_and(|(a, i)| a == name && i.parse() == Ok(t - 1))).copied().unwrap_or(name) } }
+/// Repinta os pixels verdes mantendo o relevo (na lateral da grama a terra fica).
+fn tint(mut t: [u32; 256], col: u32, only_green: bool) -> [u32; 256] {
+    let lum = |c: u32| ((c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255)) / 10;
+    let green = |c: u32| c >> 24 != 0 && (!only_green || (c >> 8 & 255) > (c >> 16 & 255));
+    let (sum, n) = t.iter().filter(|&&c| green(c)).fold((0, 0), |a, &c| (a.0 + lum(c), a.1 + 1));
+    let mean = (sum / n.max(1)).max(1);
+    for c in t.iter_mut().filter(|c| green(**c)) { let k = lum(*c) * 100 / mean; let f = |s: u32| ((col >> s & 255) * k / 100).min(255) << s; *c = *c & 0xFF00_0000 | f(16) | f(8) | f(0) }
+    t
+}
 /// Brilho por nível de face: 0 topo, 1 leste/oeste, 2 norte/sul, 3 base.
 pub const LEVELS: [f32; 4] = [1.0, 0.8, 0.65, 0.5];
 /// Pixels por (textura, nível): 256+64+16+4+1, e onde começa cada mip dentro dele.
@@ -43,6 +57,7 @@ use art::shade;
 
 /// Textura base (mip 0) por nome: 256 pixels 0xAARRGGBB.
 pub fn base(name: &str) -> Option<[u32; 256]> {
+    if let Some((n, i)) = name.split_once('@') { return Some(tint(base(n)?, TINTS[i.parse::<usize>().ok()?], n == "grass_side")) }
     if let Some(t) = wood(name) { return Some(t) }
     let f: fn() -> art::Tex = match name {
         "stone" => art::stone,
@@ -97,7 +112,7 @@ pub fn pixels() -> &'static [u32] {
                 if s == 1 { break }
                 m = (0..s / 2).flat_map(|y| (0..s / 2).map(move |x| (x, y))).map(|(x, y)| { let i = |dx: usize, dy: usize| m[(y * 2 + dy) * s + x * 2 + dx]; avg([i(0, 0), i(1, 0), i(0, 1), i(1, 1)]) }).collect();
                 s /= 2;
-                if NAMES[PLANTS..PLANTS + 4].contains(&n) { keep_holes(&mut m, &o[o.len() - 4 * s * s..], s) }
+                if NAMES[PLANTS..PLANTS + 4].contains(&n) || n.starts_with("tallgrass@") { keep_holes(&mut m, &o[o.len() - 4 * s * s..], s) }
             }
         } }
         o

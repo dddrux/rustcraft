@@ -3,7 +3,7 @@
 use crate::hud::PAL;
 use rc_core::{BlockPos, ChunkPos};
 use rc_gfx::{atlas, Batch, Pipeline, Vertex};
-use rc_world::{block::{boxes, is_log, is_plant, is_shaped, is_torch, log_axis, LEAVES, WALL_TORCHES}, Blocks, World};
+use rc_world::{Biome, block::{GRASS, boxes, is_log, is_plant, is_shaped, is_torch, log_axis, LEAVES, WALL_TORCHES}, Blocks, World};
 
 pub(crate) fn shade(c: u32, k: f32) -> u32 { let f = |s: u32| (((c >> s) & 255) as f32 * k) as u32; f(24) << 24 | f(16) << 16 | f(8) << 8 | (c & 255) }
 
@@ -53,7 +53,15 @@ fn lit(sky: u8, blk: u8) -> u32 {
 fn bright(level: f32) -> f32 { let f = level / 15.0; 0.05 + 0.95 * f / (4.0 - 3.0 * f) }
 fn gray(l: u8) -> u32 { l as u32 * 0x0101_0100 | 255 }
 
+/// Tom de grama/folha de cada coluna do chunk (índice z*16+x; 0 = planície ou mundo sem semente).
+pub(crate) fn tints(w: &World, cp: ChunkPos) -> [u8; 256] {
+    std::array::from_fn(|i| w.seed.map_or(0, |s| match World::biome(s, cp.x * 16 + (i % 16) as i32, cp.z * 16 + (i / 16) as i32) {
+        Biome::Plains | Biome::Desert => 0, Biome::Forest => 1, Biome::Mountains => 3, Biome::Birch => 4, Biome::Taiga => 5, Biome::Swamp => 6, Biome::Savanna => 7, Biome::Jungle => 8, Biome::DarkForest => 9,
+    }))
+}
+
 pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
+    let tints = tints(w, cp);
     let mut b = Batch { pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0 };
     let top = w.chunk_top(cp) as usize;
     if top == 0 { return b }
@@ -97,10 +105,11 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                 let mut p = [0usize; 3];
                 p[a] = l + 1; p[u] = i + 1; p[v] = j + 1; let mut n = p; n[a] = (l as i32 + 1 + s) as usize;
                 let id = ids[at(p[0], p[1], p[2])];
-                if id != 0 && !is_plant(id) && !is_torch(id) && !is_shaped(id) && !opq[at(n[0], n[1], n[2])] { mask[j * nu + i] = (id, corners(n, u, v)); if id == LEAVES { b.pipeline = Pipeline::Cutout } }
+                if id != 0 && !is_plant(id) && !is_torch(id) && !is_shaped(id) && !opq[at(n[0], n[1], n[2])] { let t = if id == GRASS || id == LEAVES { tints[(p[2] - 1) * 16 + p[0] - 1] } else { 0 };
+                    mask[j * nu + i] = (id | (t as u16) << 10, corners(n, u, v)); if id == LEAVES { b.pipeline = Pipeline::Cutout } }
             } }
             for j in 0..nv { let mut i = 0; while i < nu {
-                let key = mask[j * nu + i]; let (id, li) = key;
+                let key = mask[j * nu + i]; let (id, li) = (key.0 & 1023, key.1); let t = (key.0 >> 10) as usize;
                 if id == 0 { i += 1; continue }
                 let (along_u, along_v) = (li[0] == li[1] && li[2] == li[3], li[0] == li[3] && li[1] == li[2]);   // funde só onde a luz não muda
                 let mut w_ = 1; while along_u && i + w_ < nu && mask[j * nu + i + w_] == key { w_ += 1 }
@@ -114,7 +123,7 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                 let axis = if is_log(id) { log_axis(id) } else { 1 };
                 let name = if is_log(id) && a == axis { atlas::top_of(name) } else { name };
                 let turn = (axis == 0 && a != 0) || (axis == 2 && a == 0);
-                let tile = atlas::tile(name, lvl);
+                let tile = atlas::tile(atlas::tinted(name, t), lvl);
                 let c = if tile == 0 { shade(PAL.get(rc_world::block::like(id) as usize).copied().unwrap_or(0xFF00FFFF), k) } else { 0xFFFF_FFFF };
                 let mut o = [cp.x as f32 * 16.0, 0.0, cp.z as f32 * 16.0];
                 o[a] += (l + (s > 0) as usize) as f32; o[u] += i as f32; o[v] += j as f32;
@@ -168,7 +177,7 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
         let id = ids[at(x, y, z)];
         if !is_plant(id) { continue }
         b.pipeline = Pipeline::Cutout;
-        let tile = atlas::tile(bl.get(id).tex, 0);
+        let tile = atlas::tile(atlas::tinted(bl.get(id).tex, tints[(z - 1) * 16 + x - 1] as usize), 0);
         let (ox, oy, oz) = ((cp.x * 16) as f32 + x as f32 - 1.0, y as f32 - 1.0, (cp.z * 16) as f32 + z as f32 - 1.0);
         for (a, c) in [(0.15, 0.85), (0.85, 0.15)] {
             let q = b.vertices.len() as u32;

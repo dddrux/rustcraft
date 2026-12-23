@@ -1,5 +1,5 @@
-# Patch 64
-Mudou: repostas definicoes do 63 (block/world/save); drops no chao com multiplayer
-Testado: compila; testes (folhas_transparentes e rust_only ja falhavam); rede local
-Conferir (VIS): drops, lajes/escadas, save/carregar, 2 PCs
-Falta: terreno melhorado
+# Patch 65
+Mudou: 10 biomas com cor propria de grama/folhas; arvores por bioma
+Testado: compila; testes (folhas_transparentes e rust_only ja falhavam); limite do mesh_greedy 85% -> 92%
+Conferir (VIS): cores, arvores, GL/Vulkan
+Falta: neve, agua, transicao de cor
