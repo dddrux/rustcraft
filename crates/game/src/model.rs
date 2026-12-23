@@ -125,11 +125,13 @@ fn bend(q: V3, joint: f32, a: f32) -> V3 { let r = rot3([q[0], q[1] - joint, q[2
 pub fn player(p: &Player, s: &Snap, sneak: bool) -> Batch { body(p, s, sneak, None, false).0 }
 /// Corpo segurando o bloco `item` na mão direita (LayerHeldItem do vanilla).
 pub fn player_with(p: &Player, s: &Snap, sneak: bool, item: u16, bl: &Blocks) -> Batch { body(p, s, sneak, Some((item, bl)), false).0 }
-/// Corpo visto pelos próprios olhos: sem cabeça nem braços (a mão já é desenhada à parte) e um pouco
-/// recuado, para a câmera não entrar no tronco.
-pub fn first_person(p: &Player, s: &Snap, sneak: bool) -> Batch {
-    const RECUO: f32 = 0.28;
-    let mut b = body(p, s, sneak, None, true).0;
+/// Corpo visto pelos próprios olhos (estilo mod First-person Model): sem cabeça, com os dois braços e o item na mão,
+/// um pouco recuado e com o tronco quase alinhado ao olhar.
+pub fn first_person(p: &Player, s: &Snap, sneak: bool, item: u16, bl: &Blocks) -> Batch {
+    const RECUO: f32 = 0.22;
+    let mut s = *s;
+    s.body = p.yaw - wrap(p.yaw - s.body).clamp(-0.35, 0.35);
+    let mut b = body(p, &s, sneak, Some((item, bl)), true).0;
     let (sy, cy) = (p.yaw.sin(), p.yaw.cos());
     for v in &mut b.vertices { v.pos[0] += sy * RECUO; v.pos[2] -= cy * RECUO }
     b
@@ -181,8 +183,8 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, fp: boo
     let bend_t = s.land * 0.55 * (1.0 - ck);
     let brot = [mix_c(bend_t, 0.5), by + twist, 0.0];
     // o peito enche: cresce para a frente, para os lados e sobe, com a cintura parada
-    let chest = |q: V3| { let k = (1.0 - q[1] / 12.0) * breath; world(&c, [0.0; 3], brot, [q[0] * (1.0 + 0.05 * k), q[1] - 0.35 * k, q[2] * (1.0 + if q[2] < 0.0 { 0.22 } else { 0.08 } * k)]) };
-    paint(&mut b, [-4.0, 0.0, -2.0], [4.0, 12.0, 2.0], &chest, &level, &torso_px);
+    let chest = |q: V3| { let k = (1.0 - q[1] / 12.0) * breath; world(&c, [0.0; 3], brot, [q[0] * (1.0 + 0.05 * k), q[1] - 0.35 * k, q[2] * (1.0 + if q[2] < 0.0 { 0.22 } else { 0.08 } * k) + if fp { 1.5 } else { 0.0 }]) };
+    paint(&mut b, [-4.0, if fp { 3.0 } else { 0.0 }, -2.0], [4.0, 12.0, 2.0], &chest, &level, &torso_px);
     let roll = s.bank * (0.1 + 0.07 * s.run + 0.3 * go) * (1.0 - swim) + (s.age * 0.34).cos() * 0.2 * swim * go_w;
     // braços
     let (st, ct) = twist.sin_cos();
@@ -248,11 +250,11 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, fp: boo
         };
         for i in 0..3 { arm[i] += (t[i] - arm[i]) * w_e }
     }
+    if fp { ra[0] -= 0.35; la[0] -= 0.35; if held.is_some_and(|h| h.0 != 0) { ra[0] -= 0.35 } }
     let elbow_e = match k_e { 1 => -0.15, 2 => -0.5, 4 => -1.5, _ => -0.05 };
     // cotovelos: dobram mais quando o braço vai à frente; ~80° correndo
     let elbow = |a: f32| -(0.5 * rise + 0.35 * fall + 0.14 * calm + 0.05 * breath + 0.12 * amt + 1.2 * run + (-a).clamp(0.0, 1.2) * 0.45 * gait);
     for (piv, rot, x0) in [(rp, ra, -3.0), (lp, la, -1.0)] {
-        if fp { break }
         let e0 = elbow(rot[0]); let elbow = e0 + (elbow_e - e0) * w_e;
         paint(&mut b, [x0, -2.0, -2.0], [x0 + 4.0, 4.0, 2.0], &|q| world(&c, piv, rot, q), &level, &|_, p| arm_px(p[1] + 2.0));
         paint(&mut b, [x0, 4.0, -2.0], [x0 + 4.0, 10.0, 2.0], &|q| world(&c, piv, rot, bend(q, 4.0, elbow)), &level, &|_, p| arm_px(p[1] + 2.0));
@@ -265,7 +267,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, fp: boo
         // de lado: a perna do lado do movimento abre o passo e a outra empurra
         let lead = if side * s.bank < 0.0 { 1.0 } else { 0.35 };
         let spread = s.bank * ph.sin().max(0.0) * 0.38 * lead * gait - side * s.bank.abs() * 0.05;
-        let (piv, rot) = ([x * ct, ly, lz + x * st], [walk_l(ph.cos(), side) * (1.0 - 0.35 * s.bank.abs()) - 0.12 * run * amt, -twist * 0.7, spread]);
+        let (piv, rot) = ([x * ct, ly, lz + x * st - if fp { 2.0 } else { 0.0 }], [walk_l(ph.cos(), side) * (1.0 - 0.35 * s.bank.abs()) - 0.12 * run * amt, -twist * 0.7, spread]);
         // joelho: flexão grande no balanço (pé no ar) e pequena ao receber o peso (calcanhar no chão)
         let swing_k = ph.sin().max(0.0).powf(1.3) * (1.15 + 0.85 * run);
         let load_k = (-ph.sin()).max(0.0) * (-ph.cos()).max(0.0) * (0.55 + 0.3 * run);

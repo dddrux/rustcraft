@@ -557,8 +557,9 @@ impl Game {
         }
         bs.push(cl);
         // em 1ª pessoa o corpo some em emotes e nadando deitado (ficaria na frente da câmera)
-        if self.view != 0 || (self.player.pose == 0 && an.swim < 0.1) {
-            let mut m = if self.view == 0 { model::first_person(&self.player, &an, self.sneaking()) }
+        let own_body = self.player.pose == 0 && an.swim < 0.1;
+        if self.view != 0 || own_body {
+            let mut m = if self.view == 0 { model::first_person(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks) }
                 else { model::player_with(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks) };
             let dark = shadow::factor(&self.world, &self.blocks, self.player.eye(), sky::light((self.world.time % 24000) as f32));
             if dark < 1.0 { for v in &mut m.vertices { v.rgba = mesh::shade(v.rgba, dark) } }
@@ -574,7 +575,7 @@ impl Game {
         let under = Player::submerged(&self.world, e);
         if under { bs.push(hud::underwater(self.size.0, self.size.1)) }
         let nworld = bs.len();
-        if self.view == 0 {
+        if self.view == 0 && !own_body {   // mão flutuante só quando o corpo não é desenhado
             bs.push(hand::hand(&self.player, e, &an, self.anim.shown, &self.blocks));
             let dark = shadow::factor(&self.world, &self.blocks, self.player.eye(), sky::light((self.world.time % 24000) as f32));
             if dark < 1.0 { if let Some(b) = bs.last_mut() { for v in &mut b.vertices { v.rgba = mesh::shade(v.rgba, dark) } } }
