@@ -104,7 +104,7 @@ impl Game {
     }
     /// Quadradinhos virados para a câmera (também ao olhar para baixo), que encolhem no fim da vida.
     pub(crate) fn particle_batch(&self) -> Batch {
-        let mut b = Batch { pipeline: Pipeline::Cutout, vertices: vec![], indices: vec![], id: 0 };
+        let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Cutout, vertices: vec![], indices: vec![], id: 0 };
         let d = self.player.dir();
         let len = d[0].hypot(d[2]).max(0.001);
         let right = [-d[2] / len, 0.0, d[0] / len];

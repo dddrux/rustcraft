@@ -92,7 +92,7 @@ fn collect(m: &[[f32; 4]; 4], hm: &[[f32; 4]; 4], b: &Batch, bb: Option<&[f32; 6
     let blend = matches!(b.pipeline, Pipeline::Ui | Pipeline::Translucent | Pipeline::Water);
     let water = b.pipeline == Pipeline::Water;
     let cv: Vec<CV> = if ui { vec![] } else { b.vertices.iter().map(|v| { let mut v = *v; if water { v.rgba = water_rgba(v.rgba) } clip(m, &v, if b.pipeline == Pipeline::Translucent { 1.0 } else { day }) }).collect() };   // 1 transformação por vértice
-    for t in b.indices.chunks_exact(3) {
+    for t in b.ranges(b.indices.len()).flat_map(|(s, e)| b.indices[s..e].chunks_exact(3)) {
         if ui {
             let g = |k: usize| b.vertices.get(t[k] as usize);
             let (Some(a), Some(c), Some(d)) = (g(0), g(1), g(2)) else { continue };
@@ -300,6 +300,6 @@ impl Backend for Soft {
             for &ti in &bins[bi] { tri(c, d, w as i32, ylo, ylo + rows, &tris[ti as usize], atlas) }
         });
         if std::env::var_os("RC_PROF").is_some() { eprintln!("collect {:?} bin {:?} raster {:?} tris_in {} tris_out {}", t1, t2 - t1, t0.elapsed() - t2, l.batches.iter().map(|b| b.indices.len() / 3).sum::<usize>(), self.tris.len()) }
-        l.batches.iter().map(|b| b.indices.len() / 3).sum()
+        l.batches.iter().map(|b| b.ranges(b.indices.len()).map(|(s, e)| (e - s) / 3).sum::<usize>()).sum::<usize>()
     }
 }

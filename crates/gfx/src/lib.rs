@@ -21,8 +21,20 @@ pub enum Pipeline { Opaque, Cutout, Translucent, Ui, Hand, Water }
 
 /// Um lote de triângulos já em espaço de mundo. Um lote por seção de chunk (16³).
 /// `id` != 0 = malha estática (chunk): o GL guarda na GPU e não reenvia; mudou a malha = id novo (`Batch::fresh_id`). 0 = reenviada todo quadro (HUD, mão).
-pub struct Batch { pub pipeline: Pipeline, pub vertices: Vec<Vertex>, pub indices: Vec<u32>, pub id: u64 }
-impl Batch { pub fn fresh_id() -> u64 { static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1); N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) } }
+pub struct Batch { pub pipeline: Pipeline, pub vertices: Vec<Vertex>, pub indices: Vec<u32>, pub id: u64,
+    /// fim (em índices) dos grupos de face -x,+x,-y,+y,-z,+z; o resto não tem direção. Zeros = sem descarte.
+    pub faces: [u32; 6], /// bit = grupo de costas para a câmera (não desenha)
+    pub hide: u8 }
+impl Batch {
+    /// Trechos (início, fim) dos `n` índices a desenhar, pulando os grupos escondidos (vizinhos unidos).
+    pub fn ranges(&self, n: usize) -> impl Iterator<Item = (usize, usize)> {
+        let (mut out, mut len, mut start) = ([(0, 0); 4], 0, 0);
+        let mut add = |a: usize, b: usize| if b > a { if len > 0 && out[len - 1].1 == a { out[len - 1].1 = b } else { out[len] = (a, b); len += 1 } };
+        for (k, &end) in self.faces.iter().enumerate() { let end = (end as usize).min(n); if self.hide >> k & 1 == 0 { add(start, end) } start = start.max(end) }
+        add(start, n);
+        out.into_iter().take(len)
+    }
+ pub fn fresh_id() -> u64 { static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1); N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) } }
 
 #[derive(Default)]
 /// `day` = brilho do céu (1 = meio-dia); escurece Opaque, Cutout e Hand (Vulkan ainda ignora: TODO(patch)).

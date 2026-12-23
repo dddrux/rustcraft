@@ -39,7 +39,7 @@ fn tone(t: f32, k: f32, az: f32) -> [f32; 3] {
 pub fn fog_color(t: f32, yaw: f32) -> [f32; 3] { tone(t, 0.0, yaw.cos().atan2(-yaw.sin())).map(|x| x / 255.0) }
 
 pub fn mesh(e: [f32; 3], ticks: f32) -> Batch {
-    let mut b = Batch { pipeline: Pipeline::Translucent, vertices: vec![], indices: vec![], id: 0 };
+    let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Translucent, vertices: vec![], indices: vec![], id: 0 };
     let (s, c) = angle(ticks).sin_cos();
     let day = daylight(ticks);
     // anéis (elevação em graus, quanto de azul)

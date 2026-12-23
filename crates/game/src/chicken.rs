@@ -253,7 +253,7 @@ pub fn ray_box(o: [f32; 3], d: [f32; 3], lo: [f32; 3], hi: [f32; 3]) -> Option<f
 }
 
 pub fn batch(list: &[Chicken], t: f32, light: &dyn Fn([f32; 3]) -> f32) -> Batch {
-    let mut b = Batch { pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0 };
+    let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0 };
     for c in list { c.mesh(&mut b, t, light(c.pos)) }
     b
 }

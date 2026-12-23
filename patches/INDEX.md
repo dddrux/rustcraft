@@ -92,3 +92,4 @@
 | 100 | game | patch-86.zip: inventários no estilo da hotbar | 44 passam; só rust_only (antiga); VIS |
 | 101 | game/world/gfx | patch-87.zip: bancada de trabalho com grade 3x3 | só rust_only (antiga); VIS |
 | 102 | game/world/gfx | patch-88.zip: fornalha completa | 46 passam; só rust_only (antiga); VIS |
+| 103 | game/gfx/world | patch-89.zip: tela de carregamento, descarte de faces por direção (estilo Sodium), mesher sem HashMap | 47 passam + multi; só rust_only (antiga); VIS |

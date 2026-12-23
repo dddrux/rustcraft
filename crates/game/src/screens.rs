@@ -177,6 +177,7 @@ impl Game {
     }
     /// Sai do menu para um mundo novo em folha (`dir` = None: convidado, nunca grava).
     fn start_world(&mut self, dir: Option<PathBuf>, seed: u32) {
+        self.loading = self.title;   // só na janela: sem quadros (testes, sem tela) abre direto
         self.reset_world(seed);
         if let Some(d) = dir { self.open_save(d) }
         self.finder = None; self.menu = 0; self.title = false;

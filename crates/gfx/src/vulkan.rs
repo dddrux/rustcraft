@@ -413,7 +413,7 @@ impl Backend for Vk {
             pc[16] = w as f32; pc[17] = h as f32; pc[18] = (k == 2) as u8 as f32; pc[19] = (k == 0 || b.pipeline == Pipeline::Water) as u8 as f32; pc[20] = (b.pipeline == Pipeline::Cutout) as u8 as f32;
             (d.cmd_push)(f.cmd, self.lay, 0x11, 0, 84, pc.as_ptr() as *const c_void);
             (d.cmd_bind_vb)(f.cmd, 0, 1, &buf, &(vb as u64)); (d.cmd_bind_ib)(f.cmd, buf, ib as u64, 1);
-            (d.cmd_draw)(f.cmd, n as u32, 1, 0, 0, 0); tris += n / 3;
+            for (s, e) in b.ranges(n) { (d.cmd_draw)(f.cmd, (e - s) as u32, 1, s as u32, 0, 0); tris += (e - s) / 3; }
         }
         (d.cmd_end_rp)(f.cmd);
         if std::mem::take(&mut self.capture) {   // copia o quadro (PRESENT_SRC -> TRANSFER_SRC -> buffer -> PRESENT_SRC)

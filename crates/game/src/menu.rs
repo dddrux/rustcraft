@@ -99,7 +99,7 @@ fn button(b: &mut Batch, k: &Btn, hov: bool, s: f32) {
     put_text(b, (k.x + (k.w - crate::font::width(&k.label) * s) / 2.0).round(), (k.y + 6.0 * s).round(), s, &k.label, col);
 }
 pub fn draw(menu: u8, title: bool, st: &Settings, w: u32, h: u32, cur: (f32, f32)) -> Batch {
-    let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
+    let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let s = scale(h);
     // antes do mundo: terra como no vanilla; no jogo: fundo translúcido (o mundo aparece atrás)
     if menu == DEAD { quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x60000090) }

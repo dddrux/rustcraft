@@ -190,8 +190,8 @@ impl Backend for Gl {
                 (g.attrib_ptr)(2, 4, 0x1401, 1, stride, o[2] as *const c_void);   // UNSIGNED_BYTE normalizado
                 (g.attrib_ptr)(3, 1, 0x1403, 0, stride, o[3] as *const c_void);
                 if !cached { up_idx(&mut self.idx, 0x88E0) }
-                (g.draw_elements)(4, n as i32, ty, std::ptr::null());
-                tris += n / 3;
+                let size = if short { 2 } else { 4 };
+                for (s, e) in b.ranges(n) { (g.draw_elements)(4, (e - s) as i32, ty, (s * size) as *const c_void); tris += (e - s) / 3; }
             }
         }
         tris

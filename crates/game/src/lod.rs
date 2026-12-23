@@ -35,7 +35,7 @@ fn face(bl: &Blocks, id: u16, a: usize, lvl: usize) -> (u16, u32) {
 
 /// `level` 1..=3. Devolve a malha do chunk `cp`.
 pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos, level: u8) -> Batch {
-    let mut b = Batch { pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0 };
+    let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0 };
     let st = STEP[(level.clamp(1, 3) - 1) as usize];
     let trees = st == 2;
     // altura (y do topo) e bloco de cada coluna, com 1 bloco de borda: hm[(z+1)*18 + x+1]; None = chunk vizinho ainda não existe

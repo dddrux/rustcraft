@@ -151,7 +151,7 @@ impl Game {
     }
     /// Linhas recentes (10 s) ou, com o chat aberto, o histórico e a caixa de digitação.
     pub(crate) fn chat_hud(&self) -> Batch {
-        let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
+        let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
         let s = (self.size.1 / 240).max(1) as f32;
         let mut y = self.size.1 as f32 - 40.0 * s;
         for (t, col, l) in self.chat.lines.iter().rev().take(if self.chat.open { 18 } else { 10 }) {
