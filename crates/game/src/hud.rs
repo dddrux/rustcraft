@@ -73,7 +73,7 @@ pub fn icon(b: &mut Batch, x: f32, y: f32, s: f32, id: u16, bl: &Blocks) {
 }
 
 /// Origem da hotbar vanilla (182x22, colada embaixo): (escala, x0, y0).
-fn bar(w: u32, h: u32) -> (f32, f32, f32) { let s = (h / 240).max(1) as f32; (s, w as f32 / 2.0 - 91.0 * s, h as f32 - 22.0 * s) }
+fn bar(w: u32, h: u32) -> (f32, f32, f32) { let s = (h / 240).max(1) as f32; (s, w as f32 / 2.0 - 91.0 * s, h as f32 - 24.0 * s) }
 
 /// HUD em pixels: mira + hotbar no estilo vanilla (slots 20x20 em relevo, seletor 24x24, blocos em 3D).
 pub fn hud(w: u32, h: u32, sel: usize, items: &[u16; 9], bl: &Blocks) -> Batch {
@@ -84,19 +84,17 @@ pub fn hud(w: u32, h: u32, sel: usize, items: &[u16; 9], bl: &Blocks) -> Batch {
     quad(&mut b, cx - s / 2.0, cy - 4.0 * s, cx + s / 2.0, cy + 4.0 * s, 0xFFFFFFC0);   // mira: vertical
     // barra escura de cantos arredondados, slots em baixo-relevo e seletor claro com brilho
     let round = |b: &mut Batch, x: f32, y: f32, w: f32, h: f32, c: u32| { quad(b, x + s, y, x + w - s, y + h, c); quad(b, x, y + s, x + s, y + h - s, c); quad(b, x + w - s, y + s, x + w, y + h - s, c) };
-    round(&mut b, x0 - s, y0 - s, 184.0 * s, 23.0 * s, 0x000000A0);
-    round(&mut b, x0, y0, 182.0 * s, 21.0 * s, 0x2B2F36D8);
-    quad(&mut b, x0 + 2.0 * s, y0, x0 + 180.0 * s, y0 + s, 0xFFFFFF40);
-    for i in 0..9 {
-        let (sx, sy) = (x0 + s * (3.0 + 20.0 * i as f32), y0 + 3.0 * s);
-        round(&mut b, sx - s, sy - 2.0 * s, 18.0 * s, 19.0 * s, 0x00000070);
-        quad(&mut b, sx, sy + 16.0 * s, sx + 16.0 * s, sy + 17.0 * s, 0xFFFFFF28);
+    round(&mut b, x0 - s, y0 - s, 184.0 * s, 24.0 * s, 0x000000A0);
+    round(&mut b, x0, y0, 182.0 * s, 22.0 * s, 0x2B2F36D8);
+    for i in 0..9 {   // slots 18x18
+        let (sx, sy) = (x0 + s * (2.0 + 20.0 * i as f32), y0 + 2.0 * s);
+        round(&mut b, sx, sy, 18.0 * s, 18.0 * s, 0x00000070);
+        quad(&mut b, sx + s, sy + 17.0 * s, sx + 17.0 * s, sy + 18.0 * s, 0xFFFFFF28);
     }
-    let (a, c) = (x0 + s * (20.0 * sel as f32), y0 - s);
-    round(&mut b, a, c - s, 22.0 * s, 24.0 * s, 0xFFD96640);
-    ring(&mut b, a + s, c, 20.0 * s, 22.0 * s, s, 0xFFE9A8FF);
-    ring(&mut b, a + 2.0 * s, c + s, 18.0 * s, 20.0 * s, s, 0xC89B3CFF);
-    quad(&mut b, a + 3.0 * s, c + 2.0 * s, a + 19.0 * s, c + 20.0 * s, 0xFFFFFF20);
+    let a = x0 + s * (20.0 * sel as f32);   // seletor quadrado, centrado no slot
+    round(&mut b, a - s, y0 - s, 24.0 * s, 24.0 * s, 0xFFD96640);
+    ring(&mut b, a, y0, 22.0 * s, 22.0 * s, s, 0xFFE9A8FF);
+    ring(&mut b, a + s, y0 + s, 20.0 * s, 20.0 * s, s, 0xC89B3CFF);
     for (i, &id) in items.iter().enumerate() { icon(&mut b, x0 + s * (3.0 + 20.0 * i as f32), y0 + 3.0 * s, s, id, bl) }
     b
 }
@@ -153,25 +151,26 @@ pub fn item_name(id: u16) -> &'static str {
 }
 
 /// Desenho 16x16 próprio das ferramentas e da tocha (RGBA; 0 = vazio).
+const SWORD: &str = "............................hhm............hmml...........hmml...........hmml...........hmml...........hmml.......mm..hmml........lmmhmml..........lmmml............lmm............sdlmm..........sd..lm.........sd....l.........ml.............................";
+const PICK: &str = "....................hhhhhh.........mmmmmmmhh........lllllmmmh............smmmh..........sdlmmh.........sd..lmmh.......sd...lmmh......sd.....lmh.....sd......lmh....sd........ml...sd.............sd..............d..............................................";
+const AXE: &str = ".......................hh.............hmmh...........hmmmmsd........hmmmmsdmm.......lmmmsdmml........llsdmml..........sd.ll..........sd.............sd.............sd.............sd.............sd..............d..............................................";
+const SHOVEL: &str = "..........................hhh............hmmmh..........hmmmml..........mmmmml...........mmml...........sdll...........sd.............sd.............sd.............sd............ssd.............sdd..............d............................................";
+const HOE: &str = "......................hhhh...........mmmmmhh..........lllmmmsd...........lmsd.............sdm............sd.l...........sd.............sd.............sd.............sd.............sd.............sd.............sd............................................";
+const ART_TORCH: &str = ".......................................y..............yhy.............ywwy............oyyo.............oo..............sd..............sd..............sd..............sd..............sd..............sd..............sd.......................................";
 pub fn sprite(id: u16) -> [u32; 256] {
     use rc_world::block::*;
+    let (art, m) = if is_torch(id) { (ART_TORCH, 0) } else { ([SWORD, PICK, AXE, SHOVEL, HOE][((id - ITEM0) % 5) as usize], ((id - ITEM0) / 5) as usize) };
+    // (claro, médio, escuro) por material: madeira, pedra, ferro, ouro, diamante
+    let [hi, mid, lo] = [[0xC9A266FF, 0x9C7A45FF, 0x6B5230FF], [0xB4B4B4FF, 0x8A8A8AFF, 0x5C5C5CFF], [0xFFFFFFFF, 0xD0D0D4FF, 0x8E8E96FF], [0xFFF7A0FF, 0xF5CC27FF, 0xB8860BFF], [0xB8FFF5FF, 0x45DCCBFF, 0x1F8F88FF]][m];
     let mut p = [0u32; 256];
-    let mut set = |x: i32, y: i32, c: u32| if (0..16).contains(&x) && (0..16).contains(&y) { p[(y * 16 + x) as usize] = c };
-    if is_torch(id) {
-        for y in 4..15 { for x in 7..9 { set(x, y, if y < 6 { if x == 7 { 0xFFF6B0FF } else { 0xFFB11EFF } } else if x == 7 { 0x8A6433FF } else { 0x5E4220FF }) } }
-        return p;
+    for (i, c) in art.bytes().enumerate() {
+        p[i] = match c { b'h' => hi, b'm' => mid, b'l' => lo, b's' => 0x9A7038FF, b'd' => 0x684A22FF, b'w' => 0xFFFFE8FF, b'y' => 0xFFD33AFF, b'o' => 0xF27A12FF, _ => 0 };
     }
-    let (m, t) = (((id - ITEM0) / 5) as usize, (id - ITEM0) % 5);
-    let (hi, lo) = [(0xB8945AFF, 0x6B5230FF), (0x9A9A9AFF, 0x585858FF), (0xEDEDEDFF, 0x8C8C8CFF), (0xFFE14DFF, 0xB8860BFF), (0x5CF0E0FF, 0x1F9C93FF)][m];
-    // cabo na diagonal
-    for k in 0..if t == 0 { 5 } else { 11 } { set(2 + k, 13 - k, 0x8A6433FF); set(3 + k, 13 - k, 0x4A3418FF) }
-    match t {
-        0 => { for k in 0..8 { set(6 + k, 9 - k, hi); set(7 + k, 9 - k, lo); set(6 + k, 8 - k, hi) }
-               for k in -2..=2 { set(6 + k, 10 + k, lo); set(5 + k, 9 + k, hi) } }
-        1 => for (x, y) in [(5, 3), (6, 2), (7, 2), (8, 2), (9, 2), (10, 3), (11, 3), (12, 4), (12, 5), (13, 6), (13, 7), (13, 8), (12, 9)] { set(x, y, hi); set(x, y + 1, lo) },
-        2 => for y in 1..8 { for x in 7..13 { if x + y >= 10 && x - y <= 8 && !(x > 10 && y > 5) { set(x, y, if x < 9 || y < 3 { hi } else { lo }) } } },
-        3 => for y in 1..6 { for x in 10..15 { if (x as i32 - 12).abs() + (y as i32 - 3).abs() <= 3 { set(x, y, if x + y < 16 { hi } else { lo }) } } },
-        _ => for (x, y) in [(7, 3), (8, 2), (9, 2), (10, 2), (11, 3), (12, 3), (13, 4)] { set(x, y, hi); set(x, y + 1, lo) },
+    let base = p;
+    for i in 0..256 {   // contorno escuro em volta do desenho
+        let (x, y) = (i % 16, i / 16);
+        let near = (x > 0 && base[i - 1] != 0) || (x < 15 && base[i + 1] != 0) || (y > 0 && base[i - 16] != 0) || (y < 15 && base[i + 16] != 0);
+        if base[i] == 0 && near && !is_torch(id) { p[i] = 0x231A12FF }
     }
     p
 }

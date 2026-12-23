@@ -12,7 +12,7 @@ pub struct Stack { pub id: u16, pub n: u8 }
 impl Stack { pub fn is_empty(&self) -> bool { self.n == 0 || self.id == 0 } }
 
 /// Receitas sem forma (ingredientes → resultado). Dados puros: mods/patches só acrescentam linhas.
-const RECIPES: &[(&[u16], Stack)] = &[(&[LOG], Stack { id: PLANKS, n: 4 })];
+const RECIPES: &[(&[u16], Stack)] = &[(&[LOG], Stack { id: PLANKS, n: 4 }), (&[COAL_ORE, PLANKS], Stack { id: TORCH, n: 4 })];
 /// O que quebrar um bloco entrega (None = nada).
 pub fn drop_of(id: u16) -> Option<u16> { match id { AIR | LEAVES | BEDROCK => None, STONE => Some(COBBLE), GRASS => Some(DIRT), LOG_X | LOG_Z => Some(LOG), i if is_torch(i) => Some(TORCH), i => Some(i) } }
 

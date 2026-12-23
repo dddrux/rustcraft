@@ -11,6 +11,7 @@ mod screens;
 pub use screens::worlds;
 pub mod net;
 mod clouds;
+mod shadow;
 mod sky;
 mod chat;
 mod sound;
@@ -296,7 +297,7 @@ impl Game {
         if landed { p.dip = (-vy * 0.3).min(0.35) }   // amortece: a câmera afunda e volta
         if jumped || landed {
             let under = self.world.get(rc_core::BlockPos::new(p.pos[0].floor() as i32, (p.pos[1] - if jumped { 0.6 } else { 0.05 }).floor() as i32, p.pos[2].floor() as i32));
-            if let Some(s) = &self.sounds { if jumped { s.jump(under) } else { s.land(under, -vy) } }
+            if let Some(s) = &self.sounds { if !jumped && vy < -0.6 { s.land(under, -vy) } }   // pulo normal é silencioso
         }
         self.anim.tick(&self.player, hit);
     }
@@ -436,6 +437,8 @@ impl Game {
         let nworld = bs.len();
         if self.view == 0 { bs.push(hand::hand(&self.player, &an, self.anim.shown, &self.blocks)) }
         else { bs.push(model::player_with(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks)) }
+        let dark = shadow::factor(&self.world, &self.blocks, self.player.eye(), sky::light((self.world.time % 24000) as f32));
+        if dark < 1.0 { if let Some(b) = bs.last_mut() { for v in &mut b.vertices { v.rgba = mesh::shade(v.rgba, dark) } } }
         let st = rc_core::settings::get();
         let key: HudKey = (self.size.0, self.size.1, self.player.hotbar.sel, self.player.hotbar.slots, self.player.hotbar.counts(), st.icons3d);
         let (hk, hb, cb) = match self.hudc.take() {   // HUD em cache: só refaz (e reenvia à GPU) quando a chave muda

@@ -1,0 +1,30 @@
+//! Sombra do personagem: quanto de luz (céu ou tocha) chega até ele pelo ar.
+use rc_core::BlockPos;
+use rc_world::{block::{is_torch, LEAVES}, Blocks, World};
+use std::collections::{HashMap, HashSet, VecDeque};
+
+/// Fator 0..1 para a cor do personagem. `day` é o fator de dia/noite que o shader já aplica.
+pub fn factor(w: &World, bl: &Blocks, p: [f32; 3], day: f32) -> f32 {
+    let (sky, torch) = levels(w, bl, p.map(|v| v.floor() as i32));
+    let bright = |l: i32| { let f = l as f32 / 15.0; 0.12 + 0.88 * f / (4.0 - 3.0 * f) };
+    bright(sky).max(bright(torch) / day.max(0.01)).min(1.0)
+}
+
+fn levels(w: &World, bl: &Blocks, start: [i32; 3]) -> (i32, i32) {
+    let solid = |id: u16| id != 0 && id != LEAVES && bl.get(id).opaque;
+    let mut tops: HashMap<(i32, i32), i32> = HashMap::new();   // bloco opaco mais alto de cada coluna
+    let (mut seen, mut q) = (HashSet::from([start]), VecDeque::from([(start, 0)]));
+    let (mut sky, mut torch) = (0, 0);
+    while let Some(([x, y, z], d)) = q.pop_front() {
+        if torch == 0 && (0..256).contains(&y) && is_torch(w.get(BlockPos::new(x, y, z))) { torch = 14 - d }
+        if sky == 0 {
+            let top = *tops.entry((x, z)).or_insert_with(|| (0..256).rev().find(|&h| solid(w.get(BlockPos::new(x, h, z)))).unwrap_or(-1));
+            if y > top { sky = 15 - d }
+        }
+        if d >= 13 || (sky > 0 && (torch > 0 || sky >= 14 - d)) { break }
+        for n in [[x + 1, y, z], [x - 1, y, z], [x, y + 1, z], [x, y - 1, z], [x, y, z + 1], [x, y, z - 1]] {
+            if (0..256).contains(&n[1]) && !seen.contains(&n) && !solid(w.get(BlockPos::new(n[0], n[1], n[2]))) { seen.insert(n); q.push_back((n, d + 1)) }
+        }
+    }
+    (sky, torch)
+}
