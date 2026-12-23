@@ -431,8 +431,13 @@ impl Game {
             bs.push(model::player_with(&o, &Anim::new(&o).at(1.0), false, item, &self.blocks));
         }
         let mut cl = clouds::mesh(e, self.ticks as f32 + self.alpha);
-        let k = sky::light((self.world.time % 24000) as f32);
-        for v in &mut cl.vertices { v.rgba = mesh::shade(v.rgba, k) }
+        // à noite as nuvens ficam bem escuras, azuladas e um pouco mais transparentes
+        let day = ((sky::light((self.world.time % 24000) as f32) - 0.24) / 0.76).clamp(0.0, 1.0);
+        for v in &mut cl.vertices {
+            let a = ((v.rgba & 255) as f32 * (0.7 + 0.3 * day)) as u32;
+            v.rgba = (((v.rgba >> 24) as f32 * (0.07 + 0.93 * day)) as u32) << 24
+                | ((((v.rgba >> 16) & 255) as f32 * (0.08 + 0.92 * day)) as u32) << 16 | ((((v.rgba >> 8) & 255) as f32 * (0.12 + 0.88 * day)) as u32) << 8 | a;
+        }
         bs.push(cl);
         let nworld = bs.len();
         if self.view == 0 { bs.push(hand::hand(&self.player, &an, self.anim.shown, &self.blocks)) }

@@ -31,7 +31,7 @@ fn tone(t: f32, k: f32, az: f32) -> [f32; 3] {
     let warm = (1.0 - c.abs() / 0.4).max(0.0) * (1.0 - k) * (0.55 + 0.45 * side);
     std::array::from_fn(|n| {
         let base = HORIZON[n] + (ZENITH[n] - HORIZON[n]) * k;
-        let x = [6.0, 8.0, 18.0][n] + (base - [6.0, 8.0, 18.0][n]) * day;
+        let x = [2.0, 3.0, 9.0][n] + (base - [2.0, 3.0, 9.0][n]) * day + [9.0, 13.0, 24.0][n] * (1.0 - k) * (1.0 - k) * (1.0 - day);
         x + ([240.0, 116.0, 50.0][n] - x) * warm
     })
 }
@@ -62,9 +62,7 @@ pub fn mesh(e: [f32; 3], ticks: f32) -> Batch {
     };
     square(1.0, 90.0, 0.0, 0.0, 11.0, 0xFFF4_B060);
     square(1.0, 90.0, 0.0, 0.0, 7.0, 0xFFFF_E8FF);
-    square(-1.0, 90.0, 0.0, 0.0, 5.0, 0xD8DC_E4FF);
-    square(-1.0, 89.5, -1.5, 1.0, 1.5, 0xA8AE_BCFF);
-    square(-1.0, 89.5, 2.0, -2.0, 1.0, 0xA8AE_BCFF);
+    moon(&mut b, e, [s, -c, 0.0]);
     b
 }
 
@@ -72,96 +70,166 @@ type D = [f32; 3];
 fn norm(v: D) -> D { let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-6); v.map(|x| x / l) }
 fn cross(a: D, b: D) -> D { [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] }
 fn mix(a: D, u: D, x: f32, v: D, y: f32) -> D { std::array::from_fn(|i| a[i] + u[i] * x + v[i] * y) }
+fn basis(d: D) -> (D, D) { let u = norm(cross(if d[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] }, d)); (u, cross(d, u)) }
+fn rgba(rgb: u32, a: f32) -> u32 { rgb << 8 | (a.clamp(0.0, 1.0) * 255.0) as u32 }
 /// Sorteio fixo em 0..1.
 fn rnd(i: u32, n: u32) -> f32 {
     let mut x = i.wrapping_mul(374761393) ^ n.wrapping_mul(668265263);
     x = (x ^ (x >> 13)).wrapping_mul(1274126177);
     ((x ^ (x >> 16)) & 0xFFFF) as f32 / 65535.0
 }
-fn sphere(i: u32, n: u32) -> D {
-    let (y, a) = (rnd(i, n) * 2.0 - 1.0, rnd(i, n + 1) * std::f32::consts::TAU);
-    let r = (1.0 - y * y).sqrt();
-    [r * a.cos(), y, r * a.sin()]
+/// Ruído fractal 3D (0..1): sem emendas na esfera.
+fn fbm(p: D) -> f32 {
+    let (mut sum, mut amp, mut f) = (0.0, 0.5, 1.0);
+    for _ in 0..4 {
+        let q = p.map(|x| x * f);
+        let i = q.map(|x| x.floor() as i32);
+        let w: D = std::array::from_fn(|k| { let t = q[k] - q[k].floor(); t * t * (3.0 - 2.0 * t) });
+        let mut v = 0.0;
+        for c in 0..8 {
+            let o = [c & 1, c >> 1 & 1, c >> 2 & 1];
+            let h = rnd((i[0] + o[0]) as u32, ((i[1] + o[1]) * 157 + (i[2] + o[2]) * 7919) as u32);
+            v += h * (0..3).map(|k| if o[k] == 1 { w[k] } else { 1.0 - w[k] }).product::<f32>();
+        }
+        sum += v * amp; amp *= 0.5; f *= 2.1;
+    }
+    sum / 0.9375
+}
+/// Disco com degradê do centro à borda; `square` deforma em quadrado de cantos suaves.
+fn disc(out: &mut Vec<[(D, u32); 4]>, d: D, dist: f32, r: f32, center: u32, edge: u32, square: bool) {
+    let d = norm(d);
+    let (u, v) = basis(d);
+    let c = d.map(|x| x * dist);
+    let rim = |i: u32| {
+        let (y, x) = (i as f32 / 16.0 * std::f32::consts::TAU).sin_cos();
+        let k = if square { r / x.abs().max(y.abs()).powf(0.8) } else { r };
+        (mix(c, u, x * k, v, y * k), edge)
+    };
+    for i in 0..16 { out.push([(c, center), rim(i), rim(i + 1), (c, center)]) }
+}
+fn point(out: &mut Vec<[(D, u32); 4]>, d: D, h: f32, col: u32) {
+    let d = norm(d);
+    let (u, v) = basis(d);
+    let p = |x: f32, y: f32| (mix(d.map(|k| k * 95.0), u, x * h, v, y * h), col);
+    out.push([p(-1.0, -1.0), p(1.0, -1.0), p(1.0, 1.0), p(-1.0, 1.0)]);
 }
 
-/// Céu noturno: via láctea, nebulosas, estrelas cintilantes, galáxias quadradas e estrelas cadentes.
-fn night(b: &mut Batch, e: D, t: f32, (s, c): (f32, f32), vis: f32) {
-    if vis <= 0.0 { return }
-    // quadrado de lado 2h voltado para a câmera, na direção celeste `d` (gira junto com o sol)
-    let mut dot = |d: D, h: f32, rgb: u32, alpha: f32| {
-        let d = norm(d);
-        let d = [c * d[0] - s * d[1], s * d[0] + c * d[1], d[2]];
-        let a = (alpha * vis * 255.0).min(255.0) as u32;
-        if d[1] < -0.08 || a == 0 { return }
-        let u = norm(cross(if d[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] }, d));
-        let v = cross(d, u);
-        let p = |x: f32, y: f32| (mix(d.map(|k| k * 95.0), u, x * h, v, y * h), rgb << 8 | a);
-        quad(b, e, [p(-1.0, -1.0), p(1.0, -1.0), p(1.0, 1.0), p(-1.0, 1.0)]);
-    };
-    // via láctea: faixa num grande círculo inclinado
+struct Night { glow: Vec<[(D, u32); 4]>, stars: Vec<[(D, u32); 4]> }
+
+/// Geometria fixa do céu noturno, gerada uma vez só (coordenadas celestes).
+fn build() -> Night {
+    let (mut glow, mut stars) = (vec![], vec![]);
     let (axis, side) = (norm([0.55, 0.25, 0.8]), norm([-0.8, 0.0, 0.55]));
     let fwd = cross(axis, side);
-    let band = |i: u32, n: u32, wide: f32| {
-        let a = rnd(i, n) * std::f32::consts::TAU;
-        let off = (rnd(i, n + 1) + rnd(i, n + 2) - 1.0) * wide;
-        mix(mix([0.0; 3], side, a.cos(), fwd, a.sin()), axis, off, axis, 0.0)
+    let on = |a: f32, off: f32| norm(mix(mix([0.0; 3], side, a.cos(), fwd, a.sin()), axis, off, axis, 0.0));
+    // densidade da via láctea: faixa irregular, núcleo mais forte e veios escuros de poeira
+    let milky = |a: f32, off: f32| {
+        let p = on(a, off);
+        let body = (-(off / 0.17).powi(2)).exp() * (fbm(p.map(|x| x * 6.0)) * 2.2 - 0.55).max(0.0);
+        let lane = (-((off - (fbm(p.map(|x| x * 4.0 + 9.0)) - 0.5) * 0.2) / 0.045).powi(2)).exp();
+        let dust = (lane * (fbm(p.map(|x| x * 14.0)) * 2.4 - 0.5)).clamp(0.0, 0.9);
+        let core = (0.5 + 0.5 * (a - 1.6).cos()).powi(3);
+        ((body * (0.6 + 0.8 * core) * (1.0 - dust)).min(1.0), core)
     };
-    for i in 0..110 { dot(band(i, 10, 0.22), 2.0 + rnd(i, 13) * 4.0, [0x5A4A9C, 0x3B5C9E, 0x7A4A8C, 0x2F6E86][i as usize % 4], 0.07) }
-    for i in 0..700 { dot(band(i, 20, 0.3), 0.09 + rnd(i, 23) * 0.08, 0xD6DCFF, 0.25 + rnd(i, 24) * 0.45) }
-    // estrelas: cores de temperatura, tamanhos variados, cintilação e brilho em cruz nas maiores
-    for i in 0..900 {
-        let d = sphere(i, 30);
-        let m = rnd(i, 33).powi(6);   // poucas grandes
-        let tw = 0.75 + 0.25 * (t * (0.08 + rnd(i, 34) * 0.18) + rnd(i, 35) * 6.3).sin();
-        let col = [0xFFFFFF, 0xFFFFFF, 0xAFC8FF, 0xCFE0FF, 0xFFF1C2, 0xFFCC99][(rnd(i, 36) * 5.99) as usize];
-        dot(d, 0.11 + m * 0.3, col, (0.5 + m) * tw);
-        if m > 0.6 {
-            dot(d, 0.95 * tw, col, 0.13);
-            let u = norm(cross([0.0, 1.0, 0.0], d));
-            let v = cross(d, u);
-            for k in [-2.0f32, -1.0, 1.0, 2.0] {
-                let g = k * 0.0055;
-                dot(mix(d, u, g, v, 0.0), 0.11, col, 0.5 * tw / k.abs());
-                dot(mix(d, u, 0.0, v, g), 0.11, col, 0.5 * tw / k.abs());
-            }
+    const NA: u32 = 120; const NO: u32 = 20;
+    let vert = |i: u32, j: u32| {
+        let (a, off) = (i as f32 / NA as f32 * std::f32::consts::TAU, (j as f32 / NO as f32 - 0.5) * 0.7);
+        let (m, core) = milky(a, off);
+        let col = if core > 0.45 { 0xB9A48C } else if fbm(on(a, off).map(|x| x * 3.0 + 4.0)) > 0.52 { 0x8D7FB0 } else { 0x7D93C4 };
+        let edge = if j == 0 || j == NO { 0.0 } else { 1.0 };
+        (on(a, off).map(|x| x * 96.0), rgba(col, m * 0.3 * edge))
+    };
+    for i in 0..NA { for j in 0..NO { glow.push([vert(i, j), vert(i + 1, j), vert(i + 1, j + 1), vert(i, j + 1)]) } }
+    // poeira de estrelas concentrada onde a via láctea é densa
+    for i in 0..6000 {
+        let (a, off) = (rnd(i, 20) * std::f32::consts::TAU, (rnd(i, 21) + rnd(i, 22) - 1.0) * 0.32);
+        if rnd(i, 23) > milky(a, off).0 * 1.3 { continue }
+        point(&mut stars, on(a, off), 0.055 + rnd(i, 24) * 0.04, rgba(0xDCE2FF, 0.3 + rnd(i, 25) * 0.45));
+    }
+    // estrelas do campo: muitas fracas, poucas brilhantes com halo redondo
+    for i in 0..2200 {
+        let (y, a) = (rnd(i, 30) * 2.0 - 1.0, rnd(i, 31) * std::f32::consts::TAU);
+        let d = [(1.0 - y * y).sqrt() * a.cos(), y, (1.0 - y * y).sqrt() * a.sin()];
+        let m = rnd(i, 33).powi(9);
+        let col = [0xFFFFFF, 0xF4F6FF, 0xB8CCFF, 0xD6E4FF, 0xFFF0CC, 0xFFD2A8][(rnd(i, 36) * 5.99) as usize];
+        point(&mut stars, d, 0.06 + m * 0.17 + rnd(i, 34) * 0.02, rgba(col, 0.2 + rnd(i, 35).powi(2) * 0.5 + m));
+        if m > 0.55 { disc(&mut glow, d, 95.0, 0.4 + m * 0.55, rgba(col, 0.28 * m), rgba(col, 0.0), false) }
+    }
+    // galáxias quadradas: espirais de estrelinhas com braços em quadrado
+    let galaxies: [(D, f32, u32, u32, f32); 5] = [
+        ([0.45, -0.75, -0.35], 7.0, 0xFFE9C0, 0x9DB4FF, 0.3),
+        ([-0.6, -0.55, 0.3], 4.8, 0xFFDCEC, 0xC592F0, 1.2),
+        ([0.1, -0.45, 0.85], 3.6, 0xE8FFFF, 0x7FD6E0, 2.1),
+        ([-0.25, -0.35, -0.9], 3.0, 0xFFE8D0, 0xF0A0A8, 0.8),
+        ([0.2, 0.7, 0.4], 5.0, 0xFFE9C0, 0x9DB4FF, 1.7),
+    ];
+    for (g, &(dir, size, core, arm, turn)) in galaxies.iter().enumerate() {
+        let d = norm(dir);
+        let (u, v) = basis(d);
+        let (ts, tc) = turn.sin_cos();
+        disc(&mut glow, d, 95.5, size * 1.1, rgba(arm, 0.13), rgba(arm, 0.0), true);
+        disc(&mut glow, d, 95.0, size * 0.3, rgba(core, 0.75), rgba(core, 0.0), true);
+        for i in 0..650u32 {
+            let k = i + g as u32 * 1000;
+            let r = rnd(k, 50).powf(1.2);
+            let th = (i % 2) as f32 * std::f32::consts::PI + r * 5.2 + (rnd(k, 51) - 0.5) * 0.7;
+            let (y, x) = th.sin_cos();
+            let q = r * size / x.abs().max(y.abs());
+            let (x, y) = (x * q + (rnd(k, 52) - 0.5) * size * 0.09, (y * q + (rnd(k, 53) - 0.5) * size * 0.09) * 0.65);
+            let col = if rnd(k, 54) > 0.93 { 0xFFFFFF } else if rnd(k, 54) < 0.04 { 0xFF7FA0 } else if r < 0.3 { core } else { arm };
+            point(&mut stars, mix(d.map(|x| x * 95.0), u, x * tc - y * ts, v, x * ts + y * tc), 0.055 + rnd(k, 55).powi(4) * 0.08, rgba(col, (1.0 - r * 0.75) * (0.5 + rnd(k, 56) * 0.5)));
         }
     }
-    // galáxias quadradas: (direção, tamanho do pixel, núcleo, braços, giro)
-    let galaxies: [(D, f32, u32, u32, f32); 5] = [
-        ([0.45, -0.75, -0.35], 0.85, 0xFFF0C8, 0x8FA8FF, 1.0),
-        ([-0.6, -0.55, 0.3], 0.6, 0xFFD6F2, 0xC66BFF, -1.0),
-        ([0.1, -0.45, 0.85], 0.45, 0xE0FFFF, 0x3FD8D0, 1.0),
-        ([-0.25, -0.35, -0.9], 0.38, 0xFFE8D0, 0xFF7A8A, -1.0),
-        ([0.2, 0.7, 0.4], 0.6, 0xFFF0C8, 0x8FA8FF, 1.0),
-    ];
-    for (g, &(dir, px, core, arm, spin)) in galaxies.iter().enumerate() {
-        let d = norm(dir);
-        let u = norm(cross([0.0, 1.0, 0.0], d));
-        let v = cross(d, u);
-        let step = px / 95.0;
-        let at = |x: f32, y: f32| mix(d, u, x * step, v, y * step);
-        for (k, a) in [(11.0, 0.035), (8.0, 0.05), (5.0, 0.07)] { dot(d, px * k, arm, a) }   // halo quadrado
-        for y in -10i32..=10 { for x in -10i32..=10 {
-            let r = x.abs().max(y.abs()) as f32;   // distância "quadrada"
-            let wave = (2.0 * (y as f32).atan2(x as f32) - spin * (r * 0.65 - t * 0.004)).cos();
-            let n = rnd((g * 1000) as u32 + ((y + 10) * 21 + x + 10) as u32, 50);
-            if r < 2.0 || wave < 0.25 || n < r / 16.0 { continue }
-            let col = if n > 0.93 { 0xFFFFFF } else if r < 4.0 { core } else { arm };
-            dot(at(x as f32, y as f32), px * 0.46, col, (1.0 - r / 12.0) * (0.45 + 0.55 * wave));
-        } }
-        for (k, a) in [(2.6, 0.25), (1.6, 0.6), (0.8, 1.0)] { dot(d, px * k, core, a) }   // núcleo
+    Night { glow, stars }
+}
+
+/// Emite o céu noturno girado junto com o sol, com cintilação e estrelas cadentes.
+fn night(b: &mut Batch, e: D, t: f32, (s, c): (f32, f32), vis: f32) {
+    if vis <= 0.0 { return }
+    static SKY: std::sync::OnceLock<Night> = std::sync::OnceLock::new();
+    let sky = SKY.get_or_init(build);
+    let mut emit = |q: &[(D, u32); 4], k: f32| {
+        let p = q.map(|(d, col)| {
+            let a = ((col & 255) as f32 * vis * k).min(255.0) as u32;
+            ([c * d[0] - s * d[1], s * d[0] + c * d[1], d[2]], col & !255 | a)
+        });
+        if p[0].0[1] > -8.0 { quad(b, e, p) }
+    };
+    for q in &sky.glow { emit(q, 1.0) }
+    for (i, q) in sky.stars.iter().enumerate() {
+        let tw = if i % 4 == 0 { 0.75 + 0.3 * (t * (0.08 + (i % 17) as f32 * 0.01) + i as f32).sin() } else { 1.0 };
+        emit(q, tw);
     }
-    // estrelas cadentes: uma a cada 7 s, com rastro
-    let n = (t / 140.0) as u32;
+    // estrela cadente a cada 7 s, com rastro fino
     let life = (t / 140.0).fract() * 6.0;
     if life < 1.0 {
-        let mut from = sphere(n, 60);
-        from[1] = -from[1].abs() - 0.35;
-        let to = sphere(n, 62);
-        for k in 0..18 {
-            let q = life * 0.45 - k as f32 * 0.012;
+        let n = (t / 140.0) as u32;
+        let from = norm([rnd(n, 60) - 0.5, -0.8, rnd(n, 61) - 0.5]);
+        let to = norm([rnd(n, 62) - 0.5, rnd(n, 63) - 0.5, rnd(n, 64) - 0.5]);
+        let mut trail = vec![];
+        for k in 0..40 {
+            let q = life * 0.45 - k as f32 * 0.004;
             if q < 0.0 { break }
-            dot(mix(norm(from), to, q * 0.6, to, 0.0), 0.28 - k as f32 * 0.012, 0xE8F4FF, (1.0 - k as f32 / 18.0) * (1.0 - life));
+            let f = 1.0 - k as f32 / 40.0;
+            point(&mut trail, mix(from, to, q * 0.5, to, 0.0), 0.14 * f, rgba(0xE8F4FF, f * (1.0 - life)));
         }
+        for q in &trail { emit(q, 1.0) }
     }
+}
+
+/// Lua redonda com halo, mares e crateras.
+fn moon(b: &mut Batch, e: D, d: D) {
+    let mut q = vec![];
+    disc(&mut q, d, 91.0, 15.0, 0x8FA6D830, 0x8FA6D800, false);
+    disc(&mut q, d, 90.6, 7.0, 0xC4D2F060, 0xC4D2F000, false);
+    disc(&mut q, d, 90.0, 4.4, 0xF2F1E8FF, 0xC9CCD4FF, false);
+    let (u, v) = basis(norm(d));
+    let at = |x: f32, y: f32| mix(d.map(|k| k * 89.8), u, x, v, y);
+    for (x, y, r) in [(-1.4, 1.2, 1.7), (0.3, 1.9, 1.1), (1.5, 0.4, 1.3), (-0.6, -0.5, 1.2), (-2.2, -0.6, 1.0)] { disc(&mut q, at(x, y), 89.8, r, 0x8C919FB0, 0x8C919F00, false) }
+    for i in 0..22 {
+        let (x, y, r) = ((rnd(i, 70) - 0.5) * 6.0, (rnd(i, 71) - 0.5) * 6.0, 0.1 + rnd(i, 72).powi(3) * 0.4);
+        if x * x + y * y > 13.0 { continue }
+        disc(&mut q, at(x, y), 89.6, r, 0x9A9EAAC0, 0xFFFFF8A0, false);
+    }
+    for p in q { quad(b, e, p) }
 }
