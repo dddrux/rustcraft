@@ -160,7 +160,7 @@ impl Game {
             Event::Button { btn: 0, down } => { self.attack = down; if down && self.grab { self.anim.punch() } }
             Event::Button { btn: 1, down: true } => {
                 let held = self.player.hotbar.held();
-                if self.player.place(&mut self.world) { self.anim.punch(); if let Some(s) = &self.sounds { s.block(held, sound::Kind::Place) } }
+                if self.player.place(&mut self.world) { self.anim.punch(); let from = self.heard(); if let Some(s) = &self.sounds { s.block(held, sound::Kind::Place, from) } }
             }
             Event::Key { code: c @ 49..=57, down: true } => self.player.hotbar.select((c - 49) as usize),
             Event::Key { code: 114, down: true } => self.debug = !self.debug,   // F3
@@ -247,13 +247,14 @@ impl Game {
         }
         self.player.tick_move(&self.world, &self.blocks, if self.inv_open || self.menu != 0 { &[false; 256] } else { &self.keys });
         let hit = self.attack && self.grab && self.player.target(&self.world).is_some();
+        let from = self.heard();   // bloco mirado antes de quebrar
         let aimed = self.player.target(&self.world).filter(|_| self.attack).map_or(0, |h| self.world.get(h.pos));
         let broke = self.player.tick_break(&mut self.world, &self.blocks, self.attack);
         let (p, ticks) = (&self.player, self.ticks);
         if let Some(s) = &mut self.sounds {
-            if broke { s.block(aimed, sound::Kind::Break) } else if aimed != 0 && ticks % 4 == 0 { s.block(aimed, sound::Kind::Dig) }
+            if broke { s.block(aimed, sound::Kind::Break, from) } else if aimed != 0 && ticks % 4 == 0 { s.block(aimed, sound::Kind::Dig, from) }
             let d = (p.pos[0] - p.prev[0]).hypot(p.pos[2] - p.prev[2]);
-            if p.ground && d < 1.0 && s.walk(d) { s.block(self.world.get(rc_core::BlockPos::new(p.pos[0].floor() as i32, (p.pos[1] - 0.05).floor() as i32, p.pos[2].floor() as i32)), sound::Kind::Step) }
+            if p.ground && d < 1.0 && s.walk(d) { s.block(self.world.get(rc_core::BlockPos::new(p.pos[0].floor() as i32, (p.pos[1] - 0.05).floor() as i32, p.pos[2].floor() as i32)), sound::Kind::Step, None) }
         }
         self.anim.tick(&self.player, hit);
     }
@@ -438,6 +439,11 @@ impl Game {
     }
 
     /// Escolhe o clima (menu, superfície, caverna = 3+ blocos de rocha/terra acima) e avança a música.
+    /// Posição do bloco mirado em relação ao jogador, para o som vir do lugar certo.
+    fn heard(&self) -> Option<([f32; 3], [f32; 3], f32)> {
+        let p = &self.player;
+        p.target(&self.world).map(|h| ([h.pos.x as f32 + 0.5, h.pos.y as f32 + 0.5, h.pos.z as f32 + 0.5], [p.pos[0], p.pos[1] + p.eye_h(), p.pos[2]], p.yaw))
+    }
     fn music_tick(&mut self) {
         let p = self.player.pos;
         let (x, y, z) = (p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32);

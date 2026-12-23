@@ -48,10 +48,11 @@ impl Sounds {
         let click = load("click".into()).pop().unwrap_or_else(|| Arc::new(synth::hit(1150.0, 0.12, 0.007, 3)));
         Some(Self { out: Output::open()?, mats, turn: Default::default(), last: Default::default(), click, walked: 0.0 })
     }
-    pub fn block(&self, id: u16, kind: Kind) {
+    /// `from` = (centro do bloco, olhos do jogador, yaw); `None` = som do próprio jogador (passos), no centro.
+    pub fn block(&self, id: u16, kind: Kind, from: Option<([f32; 3], [f32; 3], f32)>) {
         if id == AIR { return }
         let m = match id { PLANKS | LOG => 2, SAND => 3, GRAVEL => 4, DIRT => 5, LEAVES => 6, GRASS => 1, i if is_plant(i) => 1, _ => 0 };
-        let (k, v) = match kind { Kind::Step => (0, 0.22), Kind::Dig => (1, 0.3), Kind::Break => (2, 0.75), Kind::Place => (3, 0.65) };
+        let (k, v) = match kind { Kind::Step => (0, 0.15), Kind::Dig => (1, 0.25), Kind::Break => (2, 0.8), Kind::Place => (3, 0.7) };
         let set = &self.mats[m * 4 + k];
         let n = set.len() as u32;
         // variação sorteada (nunca a mesma duas vezes seguidas)
@@ -59,7 +60,15 @@ impl Sounds {
         self.turn.set(t);
         let pick = if n > 1 { (self.last.get() + 1 + (t >> 16) % (n - 1)) % n } else { 0 };
         self.last.set(pick);
-        self.out.play(&set[pick as usize], v);
+        // como no vanilla: some linearmente até 16 blocos e puxa para o lado de onde vem
+        let (mut gain, mut pan) = (v, 0.0);
+        if let Some((at, ear, yaw)) = from {
+            let d: [f32; 3] = std::array::from_fn(|i| at[i] - ear[i]);
+            let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(0.001);
+            gain *= (1.0 - len / 16.0).max(0.0);
+            pan = 0.6 * (-yaw.cos() * d[0] - yaw.sin() * d[2]) / len;
+        }
+        self.out.play_lr(&set[pick as usize], gain * (1.0 - pan.max(0.0)), gain * (1.0 + pan.min(0.0)));
     }
     /// Soma o que andou no chão; a cada 1,6 bloco é um passo.
     pub fn walk(&mut self, dist: f32) -> bool {
