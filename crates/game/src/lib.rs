@@ -35,7 +35,7 @@ use std::time::Duration;
 type HudKey = (u32, u32, usize, [u16; 9], [u8; 9], bool);
 /// FPS com a janela sem foco (os ticks seguem a 20 TPS; multiplayer não para).
 pub const UNFOCUSED_FPS: u32 = 10;
-pub struct Game { tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16)>, sent_at: u64, pub drops: Vec<drops::Item>, next_drop: u32, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
+pub struct Game { tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16)>, sent_at: u64, pub drops: Vec<drops::Item>, next_drop: u32, flying: Vec<drops::Fly>, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
     save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, fs: bool,
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
     named: (usize, u16, u64),
@@ -54,7 +54,7 @@ impl Game {
         player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
-        Self { tab: 0, music: None, sounds: None, chat: Default::default(), title: false, os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], next_drop: 0, saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false, named: (0, 0, 0),
+        Self { tab: 0, music: None, sounds: None, chat: Default::default(), title: false, os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], next_drop: 0, flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false, named: (0, 0, 0),
             save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), redo: Default::default() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
@@ -107,7 +107,7 @@ impl Game {
         self.gen = rc_world::Gen::new(seed, rc_world::gen::workers());
         self.mesher = mesher::Mesher::new(&self.blocks, rc_world::gen::workers());
         self.dead.extend(self.meshes.drain(..).map(|b| b.id)); self.dead.extend(self.reg.drain().map(|r| r.1.id));
-        self.mk.clear(); self.lodp.clear(); self.regdirty.clear(); self.pending.clear(); self.inflight.clear(); self.redo.clear(); self.others.clear(); self.drops.clear(); self.player.dropped = None;
+        self.mk.clear(); self.lodp.clear(); self.regdirty.clear(); self.pending.clear(); self.inflight.clear(); self.redo.clear(); self.others.clear(); self.drops.clear(); self.flying.clear(); self.player.dropped = None;
         self.loaded = false; self.save_path = None;
         let top = (0..256).rev().find(|&y| self.world.get(rc_core::BlockPos::new(0, y, 0)) != 0).unwrap_or(40);
         let (sens, fov) = (self.player.sens, self.player.fov_base);
@@ -432,7 +432,7 @@ impl Game {
             let mut o = Player::default(); o.pos = pos; o.prev = pos; o.cam = pos; o.yaw = yaw;
             bs.push(model::player_with(&o, &Anim::new(&o).at(1.0), false, item, &self.blocks));
         }
-        if !self.drops.is_empty() { bs.push(self.drop_batch()) }
+        if !self.drops.is_empty() || !self.flying.is_empty() { bs.push(self.drop_batch()) }
         let mut cl = clouds::mesh(e, self.ticks as f32 + self.alpha);
         // à noite as nuvens ficam bem escuras, azuladas e um pouco mais transparentes
         let day = ((sky::light((self.world.time % 24000) as f32) - 0.24) / 0.76).clamp(0.0, 1.0);

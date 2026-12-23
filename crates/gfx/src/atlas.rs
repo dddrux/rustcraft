@@ -3,12 +3,12 @@
 use std::sync::OnceLock;
 
 /// Nomes = `Block::tex` (textures/blocks/<nome>.png). `grass_side` é escolhido pelo mesher nas laterais da grama.
-pub const NAMES: [&str; 72] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
+pub const NAMES: [&str; 252] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
     "sand", "gravel", "log_oak", "log_oak_top", "leaves_oak", "brick", "coal_ore", "iron_ore", "gold_ore", "diamond_ore", "tallgrass", "flower_dandelion", "flower_rose", "torch",
     "planks_spruce", "planks_birch", "planks_jungle", "planks_acacia", "planks_big_oak",
     "log_spruce", "log_birch", "log_jungle", "log_acacia", "log_big_oak",
     "log_spruce_top", "log_birch_top", "log_jungle_top", "log_acacia_top", "log_big_oak_top",
-    "grass_top@0", "grass_side@0", "leaves_oak@0", "tallgrass@0", "grass_top@1", "grass_side@1", "leaves_oak@1", "tallgrass@1", "grass_top@2", "grass_side@2", "leaves_oak@2", "tallgrass@2", "grass_top@3", "grass_side@3", "leaves_oak@3", "tallgrass@3", "grass_top@4", "grass_side@4", "leaves_oak@4", "tallgrass@4", "grass_top@5", "grass_side@5", "leaves_oak@5", "tallgrass@5", "grass_top@6", "grass_side@6", "leaves_oak@6", "tallgrass@6", "grass_top@7", "grass_side@7", "leaves_oak@7", "tallgrass@7", "grass_top@8", "grass_side@8", "leaves_oak@8", "tallgrass@8"];
+    "grass_top@0", "grass_side@0", "leaves_oak@0", "tallgrass@0", "grass_top@1", "grass_side@1", "leaves_oak@1", "tallgrass@1", "grass_top@2", "grass_side@2", "leaves_oak@2", "tallgrass@2", "grass_top@3", "grass_side@3", "leaves_oak@3", "tallgrass@3", "grass_top@4", "grass_side@4", "leaves_oak@4", "tallgrass@4", "grass_top@5", "grass_side@5", "leaves_oak@5", "tallgrass@5", "grass_top@6", "grass_side@6", "leaves_oak@6", "tallgrass@6", "grass_top@7", "grass_side@7", "leaves_oak@7", "tallgrass@7", "grass_top@8", "grass_side@8", "leaves_oak@8", "tallgrass@8", "grass_top@9", "grass_side@9", "leaves_oak@9", "tallgrass@9", "grass_top@10", "grass_side@10", "leaves_oak@10", "tallgrass@10", "grass_top@11", "grass_side@11", "leaves_oak@11", "tallgrass@11", "grass_top@12", "grass_side@12", "leaves_oak@12", "tallgrass@12", "grass_top@13", "grass_side@13", "leaves_oak@13", "tallgrass@13", "grass_top@14", "grass_side@14", "leaves_oak@14", "tallgrass@14", "grass_top@15", "grass_side@15", "leaves_oak@15", "tallgrass@15", "grass_top@16", "grass_side@16", "leaves_oak@16", "tallgrass@16", "grass_top@17", "grass_side@17", "leaves_oak@17", "tallgrass@17", "grass_top@18", "grass_side@18", "leaves_oak@18", "tallgrass@18", "grass_top@19", "grass_side@19", "leaves_oak@19", "tallgrass@19", "grass_top@20", "grass_side@20", "leaves_oak@20", "tallgrass@20", "grass_top@21", "grass_side@21", "leaves_oak@21", "tallgrass@21", "grass_top@22", "grass_side@22", "leaves_oak@22", "tallgrass@22", "grass_top@23", "grass_side@23", "leaves_oak@23", "tallgrass@23", "grass_top@24", "grass_side@24", "leaves_oak@24", "tallgrass@24", "grass_top@25", "grass_side@25", "leaves_oak@25", "tallgrass@25", "grass_top@26", "grass_side@26", "leaves_oak@26", "tallgrass@26", "grass_top@27", "grass_side@27", "leaves_oak@27", "tallgrass@27", "grass_top@28", "grass_side@28", "leaves_oak@28", "tallgrass@28", "grass_top@29", "grass_side@29", "leaves_oak@29", "tallgrass@29", "grass_top@30", "grass_side@30", "leaves_oak@30", "tallgrass@30", "grass_top@31", "grass_side@31", "leaves_oak@31", "tallgrass@31", "grass_top@32", "grass_side@32", "leaves_oak@32", "tallgrass@32", "grass_top@33", "grass_side@33", "leaves_oak@33", "tallgrass@33", "grass_top@34", "grass_side@34", "leaves_oak@34", "tallgrass@34", "grass_top@35", "grass_side@35", "leaves_oak@35", "tallgrass@35", "grass_top@36", "grass_side@36", "leaves_oak@36", "tallgrass@36", "grass_top@37", "grass_side@37", "leaves_oak@37", "tallgrass@37", "grass_top@38", "grass_side@38", "leaves_oak@38", "tallgrass@38", "grass_top@39", "grass_side@39", "leaves_oak@39", "tallgrass@39", "grass_top@40", "grass_side@40", "leaves_oak@40", "tallgrass@40", "grass_top@41", "grass_side@41", "leaves_oak@41", "tallgrass@41", "grass_top@42", "grass_side@42", "leaves_oak@42", "tallgrass@42", "grass_top@43", "grass_side@43", "leaves_oak@43", "tallgrass@43", "grass_top@44", "grass_side@44", "leaves_oak@44", "tallgrass@44", "grass_top@45", "grass_side@45", "leaves_oak@45", "tallgrass@45", "grass_top@46", "grass_side@46", "leaves_oak@46", "tallgrass@46", "grass_top@47", "grass_side@47", "leaves_oak@47", "tallgrass@47", "grass_top@48", "grass_side@48", "leaves_oak@48", "tallgrass@48", "grass_top@49", "grass_side@49", "leaves_oak@49", "tallgrass@49", "grass_top@50", "grass_side@50", "leaves_oak@50", "tallgrass@50", "grass_top@51", "grass_side@51", "leaves_oak@51", "tallgrass@51", "grass_top@52", "grass_side@52", "leaves_oak@52", "tallgrass@52", "grass_top@53", "grass_side@53", "leaves_oak@53", "tallgrass@53"];
 /// Textura do topo de um tronco.
 pub fn top_of(log: &str) -> &'static str { NAMES.iter().position(|&n| n.strip_suffix("_top") == Some(log)).map_or("log_oak_top", |i| NAMES[i]) }
 
@@ -34,8 +34,20 @@ fn wood(name: &str) -> Option<[u32; 256]> {
 }
 /// Cor média de grama/folha por bioma, na ordem de `Biome` sem a planície (0 = floresta ... 8 = floresta escura).
 const TINTS: [u32; 9] = [0x59A83A, 0xBFB755, 0x86AE8A, 0x8FBF5A, 0x5E9C82, 0x66703A, 0xAFA443, 0x3FC322, 0x3F6B2A];
-/// Nome da textura no bioma `t` (0 = planície/original).
-pub fn tinted(name: &str, t: usize) -> &str { if t == 0 { name } else { NAMES.iter().find(|n| n.split_once('@').is_some_and(|(a, i)| a == name && i.parse() == Ok(t - 1))).copied().unwrap_or(name) } }
+/// Cor do tom `t`: 0 planície, 1..=9 `TINTS`, 10..55 = meio a meio de cada par (transição entre biomas).
+fn color(t: usize) -> u32 {
+    let base = |t: usize| if t == 0 { 0x6CA03A } else { TINTS[t - 1] };
+    if t < 10 { return base(t) }
+    let (a, b) = (0..10).flat_map(|a| (a + 1..10).map(move |b| (a, b))).nth(t - 10).unwrap_or((0, 0));
+    ((base(a) & 0xFEFEFE) >> 1) + ((base(b) & 0xFEFEFE) >> 1)
+}
+/// Tom intermediário entre os tons `a` e `b` (0..10).
+pub fn blend(a: usize, b: usize) -> usize { let (a, b) = (a.min(b), a.max(b)); if a == b { a } else { 10 + a * (19 - a) / 2 + b - a - 1 } }
+/// Nome da textura no tom `t` (0 = original).
+pub fn tinted(name: &str, t: usize) -> &str {
+    let k = ["grass_top", "grass_side", "leaves_oak", "tallgrass"].iter().position(|&n| n == name);
+    match k { Some(k) if t > 0 => NAMES.get(36 + (t - 1) * 4 + k).copied().unwrap_or(name), _ => name }
+}
 /// Repinta os pixels verdes mantendo o relevo (na lateral da grama a terra fica).
 fn tint(mut t: [u32; 256], col: u32, only_green: bool) -> [u32; 256] {
     let lum = |c: u32| ((c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255)) / 10;
@@ -57,7 +69,7 @@ use art::shade;
 
 /// Textura base (mip 0) por nome: 256 pixels 0xAARRGGBB.
 pub fn base(name: &str) -> Option<[u32; 256]> {
-    if let Some((n, i)) = name.split_once('@') { return Some(tint(base(n)?, TINTS[i.parse::<usize>().ok()?], n == "grass_side")) }
+    if let Some((n, i)) = name.split_once('@') { return Some(tint(base(n)?, color(i.parse::<usize>().ok()? + 1), n == "grass_side")) }
     if let Some(t) = wood(name) { return Some(t) }
     let f: fn() -> art::Tex = match name {
         "stone" => art::stone,

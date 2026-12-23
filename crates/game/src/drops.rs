@@ -6,7 +6,10 @@ use rc_gfx::{atlas, Batch, Pipeline};
 use rc_world::block::{self, AIR};
 
 #[derive(Clone, Copy, Debug)]
-pub struct Item { pub id: u32, pub item: u16, pub pos: [f32; 3], pub vy: f32, pub age: u32 }
+pub struct Item { pub id: u32, pub item: u16, pub pos: [f32; 3], pub vy: f32, pub age: u32, pub prev: [f32; 3] }
+/// Item indo até quem pegou (só visual). `to`: None = eu; Some = outro jogador.
+pub struct Fly { d: Item, to: Option<u32>, t: u32 }
+const FLY: u32 = 4;
 const MAX: usize = 512;
 const LIFE: u32 = 6000; // 5 min, como no vanilla
 const DELAY: u32 = 10;
@@ -23,13 +26,20 @@ impl Game {
         if self.guest() { if let Some(n) = &mut self.net { n.send(&format!("d {item} {} {} {}", p[0], p[1], p[2]), None) } return }
         if self.drops.len() >= MAX { self.remove_drop(0) }
         self.next_drop += 1;
-        let d = Item { id: self.next_drop, item, pos: p, vy: 0.15, age: 0 };
+        let d = Item { id: self.next_drop, item, pos: p, vy: 0.15, age: 0, prev: p };
         self.drops.push(d);
         if let Some(n) = &mut self.net { n.send(&line(&d), None) }
     }
     fn remove_drop(&mut self, i: usize) {
         let d = self.drops.remove(i);
+        self.fly(d);
         if let Some(n) = &mut self.net { n.send(&format!("R {}", d.id), None) }
+    }
+    /// Quem está mais perto do item que sumiu "puxa" ele (expirado longe de todos só some).
+    fn fly(&mut self, d: Item) {
+        let dist = |p: [f32; 3]| (0..3).map(|a| (p[a] - d.pos[a]).powi(2)).sum::<f32>();
+        let best = std::iter::once((None, self.player.pos)).chain(self.others.iter().map(|o| (Some(*o.0), o.1 .0))).min_by(|a, b| dist(a.1).total_cmp(&dist(b.1)));
+        if let Some((to, p)) = best { if dist(p) < 9.0 { self.flying.push(Fly { d, to, t: 0 }) } }
     }
     pub(crate) fn drop_lines(&self) -> Vec<String> { self.drops.iter().map(line).collect() }
     /// Mensagens de itens vindas da rede (`from` = id do remetente).
@@ -38,9 +48,9 @@ impl Game {
         match (w, host) {
             (["d", item, x, y, z], true) => if let (Ok(item), Some(x), Some(y), Some(z)) = (item.parse(), f(x), f(y), f(z)) { self.spawn_drop(item, [x, y, z]) },
             (["D", id, item, x, y, z], false) => if let (Ok(id), Ok(item), Some(x), Some(y), Some(z)) = (id.parse(), item.parse(), f(x), f(y), f(z)) {
-                if self.valid(item, [x, y, z]) && self.drops.len() < MAX { self.drops.push(Item { id, item, pos: [x, y, z], vy: 0.0, age: 0 }) }
+                if self.valid(item, [x, y, z]) && self.drops.len() < MAX { self.drops.push(Item { id, item, pos: [x, y, z], vy: 0.0, age: 0, prev: [x, y, z] }) }
             },
-            (["R", id], false) => if let Ok(id) = id.parse::<u32>() { self.drops.retain(|d| d.id != id) },
+            (["R", id], false) => if let Ok(id) = id.parse::<u32>() { if let Some(i) = self.drops.iter().position(|d| d.id == id) { let d = self.drops.remove(i); self.fly(d) } },
             (["A", item], false) => if let Ok(item) = item.parse::<u16>() {
                 let p = self.player.pos;
                 if !self.valid(item, p) { return }
@@ -52,8 +62,11 @@ impl Game {
     /// 1 tick: queda, coleta (só a autoridade) e expiração.
     pub(crate) fn tick_drops(&mut self) {
         if let Some((b, item)) = self.player.dropped.take() { self.spawn_drop(item, [b.x as f32 + 0.5, b.y as f32 + 0.3, b.z as f32 + 0.5]) }
+        for f in &mut self.flying { f.t += 1 }
+        self.flying.retain(|f| f.t < FLY);
         for d in &mut self.drops {
             d.age += 1;
+            d.prev = d.pos;
             d.vy = (d.vy - 0.04) * 0.98;
             let y = d.pos[1] + d.vy;
             let c = BlockPos::new(d.pos[0].floor() as i32, y.floor() as i32, d.pos[2].floor() as i32);
@@ -81,11 +94,20 @@ impl Game {
     pub(crate) fn drop_batch(&self) -> Batch {
         let mut b = Batch { pipeline: Pipeline::Cutout, vertices: vec![], indices: vec![], id: 0 };
         let time = self.ticks as f32 + self.alpha;
-        for d in &self.drops {
-            if (d.pos[0] - self.player.pos[0]).hypot(d.pos[2] - self.player.pos[2]) > 48.0 { continue }
+        let a = self.alpha;
+        let mix = |p: [f32; 3], q: [f32; 3], k: f32| -> [f32; 3] { std::array::from_fn(|i| p[i] + (q[i] - p[i]) * k) };
+        // (item, posição interpolada entre ticks, escala)
+        let ground = self.drops.iter().map(|d| (*d, mix(d.prev, d.pos, a), 1.0));
+        let flying = self.flying.iter().filter_map(|f| {
+            let p = match f.to { None => self.player.cam, Some(id) => self.others.get(&id)?.0 };
+            let k = ((f.t as f32 + a) / FLY as f32).min(1.0);
+            Some((f.d, mix(f.d.pos, [p[0], p[1] + 0.8, p[2]], k * k * (3.0 - 2.0 * k)), 1.0 - 0.5 * k))
+        });
+        for (d, pos, size) in ground.chain(flying) {
+            if (pos[0] - self.player.pos[0]).hypot(pos[2] - self.player.pos[2]) > 48.0 { continue }
             let (s, c) = (time * 0.08 + d.id as f32).sin_cos();
             let up = 0.08 + 0.05 * (time * 0.1 + d.id as f32).sin();
-            let tf = |v: [f32; 3]| { let (x, z) = ((v[0] - 0.5) * 0.25, (v[2] - 0.5) * 0.25); [d.pos[0] + x * c - z * s, d.pos[1] + up + v[1] * 0.25, d.pos[2] + x * s + z * c] };
+            let tf = |v: [f32; 3]| { let (x, z) = ((v[0] - 0.5) * 0.25 * size, (v[2] - 0.5) * 0.25 * size); [pos[0] + x * c - z * s, pos[1] + up + v[1] * 0.25 * size, pos[2] + x * s + z * c] };
             let name = self.blocks.get(if block::is_item(d.item) { block::STONE } else { d.item }).tex;
             let (bx, n) = block::boxes(d.item);
             for k in &bx[..n] {

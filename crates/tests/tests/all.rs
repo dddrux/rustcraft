@@ -631,3 +631,10 @@ fn drops_no_chao() {
     assert!(g.drops.is_empty());
 }
 fn planta(tile: u16) -> bool { let n = rc_gfx::atlas::NAMES[(tile as usize - 1) / 4]; ["tallgrass", "flower", "torch"].iter().any(|p| n.starts_with(p)) }
+
+#[test]
+fn cor_de_transicao() {
+    use rc_gfx::atlas::{blend, tile, tinted};
+    assert_eq!((blend(0, 1), blend(9, 8), blend(3, 3)), (10, 54, 3));
+    for t in 1..=54 { let n = tinted("grass_top", t); assert!(n.ends_with(&format!("@{}", t - 1)) && tile(n, 0) != 0, "{t}") }
+}
