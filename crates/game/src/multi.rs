@@ -28,7 +28,7 @@ impl Game {
                     if n.is_host() { n.send(&l, Some(from)) }
                 },
                 ["P", id, x, y, z, yaw, item] => if let (Ok(id), Ok(x), Ok(y), Ok(z), Ok(yaw), Ok(item)) = (id.parse::<u32>(), x.parse::<f32>(), y.parse::<f32>(), z.parse::<f32>(), yaw.parse::<f32>(), item.parse::<u16>()) {
-                    if ![x, y, z, yaw].iter().all(|v| v.is_finite()) || item as usize >= self.blocks.len() { continue }
+                    if ![x, y, z, yaw].iter().all(|v| v.is_finite()) || (item as usize >= self.blocks.len() && !rc_world::block::is_item(item)) { continue }
                     let id = if n.is_host() { from } else { id };
                     self.others.insert(id, ([x, y, z], yaw, item));
                     if n.is_host() { n.send(&format!("P {id} {x} {y} {z} {yaw} {item}"), Some(from)) }

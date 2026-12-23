@@ -3,8 +3,34 @@
 use std::sync::OnceLock;
 
 /// Nomes = `Block::tex` (textures/blocks/<nome>.png). `grass_side` é escolhido pelo mesher nas laterais da grama.
-pub const NAMES: [&str; 21] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
-    "sand", "gravel", "log_oak", "log_oak_top", "leaves_oak", "brick", "coal_ore", "iron_ore", "gold_ore", "diamond_ore", "tallgrass", "flower_dandelion", "flower_rose", "torch"];
+pub const NAMES: [&str; 36] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
+    "sand", "gravel", "log_oak", "log_oak_top", "leaves_oak", "brick", "coal_ore", "iron_ore", "gold_ore", "diamond_ore", "tallgrass", "flower_dandelion", "flower_rose", "torch",
+    "planks_spruce", "planks_birch", "planks_jungle", "planks_acacia", "planks_big_oak",
+    "log_spruce", "log_birch", "log_jungle", "log_acacia", "log_big_oak",
+    "log_spruce_top", "log_birch_top", "log_jungle_top", "log_acacia_top", "log_big_oak_top"];
+/// Textura do topo de um tronco.
+pub fn top_of(log: &str) -> &'static str { NAMES.iter().position(|&n| n.strip_suffix("_top") == Some(log)).map_or("log_oak_top", |i| NAMES[i]) }
+
+/// Madeiras: as texturas do carvalho repintadas (cor média alvo da casca e da tábua).
+fn wood(name: &str) -> Option<[u32; 256]> {
+    const W: [(&str, u32, u32); 5] = [("spruce", 0x6B4F30, 0x3A2817), ("birch", 0xC3B077, 0xD9D9D3), ("jungle", 0xA87654, 0x564519), ("acacia", 0xAD5D32, 0x69625A), ("big_oak", 0x432B14, 0x33261A)];
+    let (kind, rest) = name.strip_prefix("planks_").map(|r| (0, r)).or_else(|| name.strip_prefix("log_").map(|r| (1, r)))?;
+    let (kind, rest) = match rest.strip_suffix("_top") { Some(r) => (2, r), None => (kind, rest) };
+    let &(_, plank, bark) = W.iter().find(|w| w.0 == rest)?;
+    let mut t = match kind { 0 => art::planks(), 1 => art::log_side(), _ => art::log_top() };
+    let lum = |c: u32| ((c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255)) / 10;
+    let mean = t.iter().map(|&c| lum(c)).sum::<u32>() / 256;
+    for (i, c) in t.iter_mut().enumerate() {
+        let (x, y) = (i % 16, i / 16);
+        // no topo, o anel de fora é casca e o miolo tem a cor da tábua
+        let col = match kind { 0 => plank, 1 => bark, _ => if x == 0 || y == 0 || x == 15 || y == 15 { bark } else { plank } };
+        let k = lum(*c) * 100 / mean.max(1);
+        let f = |s: u32| ((col >> s & 255) * k / 100).min(255) << s;
+        *c = 0xFF00_0000 | f(16) | f(8) | f(0);
+        if kind == 1 && rest == "birch" && (x * 7 + y * 13) % 31 < 4 && y % 3 != 0 { *c = 0xFF2E2E2A }   // riscos escuros da bétula
+    }
+    Some(t)
+}
 /// Brilho por nível de face: 0 topo, 1 leste/oeste, 2 norte/sul, 3 base.
 pub const LEVELS: [f32; 4] = [1.0, 0.8, 0.65, 0.5];
 /// Pixels por (textura, nível): 256+64+16+4+1, e onde começa cada mip dentro dele.
@@ -17,6 +43,7 @@ use art::shade;
 
 /// Textura base (mip 0) por nome: 256 pixels 0xAARRGGBB.
 pub fn base(name: &str) -> Option<[u32; 256]> {
+    if let Some(t) = wood(name) { return Some(t) }
     let f: fn() -> art::Tex = match name {
         "stone" => art::stone,
         "dirt" => art::dirt,
@@ -70,7 +97,7 @@ pub fn pixels() -> &'static [u32] {
                 if s == 1 { break }
                 m = (0..s / 2).flat_map(|y| (0..s / 2).map(move |x| (x, y))).map(|(x, y)| { let i = |dx: usize, dy: usize| m[(y * 2 + dy) * s + x * 2 + dx]; avg([i(0, 0), i(1, 0), i(0, 1), i(1, 1)]) }).collect();
                 s /= 2;
-                if NAMES[PLANTS..].contains(&n) { keep_holes(&mut m, &o[o.len() - 4 * s * s..], s) }
+                if NAMES[PLANTS..PLANTS + 4].contains(&n) { keep_holes(&mut m, &o[o.len() - 4 * s * s..], s) }
             }
         } }
         o

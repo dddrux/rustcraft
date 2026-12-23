@@ -14,7 +14,7 @@ const CMDS: [(&str, &str); 11] = [("gamemode", "/gamemode <survival|creative>"),
 const NAMES: [&str; 19] = ["air", "stone", "grass", "dirt", "cobblestone", "planks", "bedrock", "sand", "gravel", "log", "leaves", "brick_block", "coal_ore", "iron_ore", "gold_ore", "diamond_ore", "tallgrass", "yellow_flower", "red_flower"];
 
 fn name() -> String { std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_else(|_| "Player".into()) }
-fn block(s: &str) -> Result<u16, String> { let n = s.strip_prefix("minecraft:").unwrap_or(s); NAMES.iter().position(|&x| x == n).map(|i| i as u16).ok_or_else(|| format!("There is no such block with ID {s}")) }
+fn block(s: &str) -> Result<u16, String> { let n = s.strip_prefix("minecraft:").unwrap_or(s); NAMES.iter().position(|&x| x == n).map(|i| i as u16).or_else(|| { let v = rc_world::block::vanilla(); v.id(n).or_else(|| v.id(&format!("{n}_2"))) }).ok_or_else(|| format!("There is no such block with ID {s}")) }
 fn coord(s: &str, base: f32, center: bool) -> Result<f32, String> {
     let bad = || format!("'{s}' is not a valid number");
     let v = match s.strip_prefix('~') {

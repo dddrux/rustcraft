@@ -67,19 +67,34 @@ impl Player {
         // mirando na grama alta, o bloco entra no lugar dela; planta só assenta em grama ou terra
         let c = if w.get(h.pos) == TALL_GRASS { h.pos } else { h.prev };
         if is_plant(id) && !matches!(w.get(BlockPos { y: c.y - 1, ..c }), GRASS | DIRT) { return false }
-        let p = self.pos;
-        let body = p[0] + 0.3 > c.x as f32 + 1e-4 && p[0] - 0.3 < c.x as f32 + 1.0 - 1e-4
-            && p[1] + self.h > c.y as f32 + 1e-4 && p[1] < c.y as f32 + 1.0 - 1e-4
-            && p[2] + 0.3 > c.z as f32 + 1e-4 && p[2] - 0.3 < c.z as f32 + 1.0 - 1e-4;
-        if id == AIR || is_item(id) || (body && !is_torch(id)) { return false }
+        if id == AIR || is_item(id) { return false }
         let n = [h.prev.x - h.pos.x, h.prev.y - h.pos.y, h.prev.z - h.pos.z];
-        let id = if is_log(id) { if n[0] != 0 { LOG_X } else if n[2] != 0 { LOG_Z } else { LOG } }
-            else if is_torch(id) {
-                let id = if n[1] > 0 { TORCH } else if let Some(t) = WALL_TORCHES.iter().find(|t| t.1 == n) { t.0 } else { return false };
-                let base = w.get(h.pos);
-                if w.get(c) != AIR || is_plant(base) || is_torch(base) { return false }
-                id
-            } else { id };
+        let (mut c, mut id) = (c, id);
+        if is_slab(id) {
+            // laje sobre a metade igual completa o bloco
+            let same = |t: u16| is_slab(t) && full_of(t) == full_of(id);
+            let t = w.get(h.pos);
+            if same(t) && n[1] == if (t - SLAB0) % 2 == 0 { 1 } else { -1 } { (c, id) = (h.pos, full_of(id)) }
+            else if same(w.get(c)) { id = full_of(id) }
+            else { id = id - (id - SLAB0) % 2 + (n[1] < 0 || (n[1] == 0 && h.fy > 0.5)) as u16 }
+        } else if is_stair(id) {
+            let (x, z) = (-self.yaw.sin(), self.yaw.cos());
+            let facing = if x.abs() > z.abs() { if x > 0.0 { 0 } else { 1 } } else if z > 0.0 { 2 } else { 3 };
+            id = id - (id - STAIR0) % 8 + facing + 4 * (n[1] < 0 || (n[1] == 0 && h.fy > 0.5)) as u16;
+        } else if is_log(id) { id = log_on_axis(id, if n[0] != 0 { 0 } else if n[2] != 0 { 2 } else { 1 }) }
+        else if is_torch(id) {
+            id = if n[1] > 0 { TORCH } else if let Some(t) = WALL_TORCHES.iter().find(|t| t.1 == n) { t.0 } else { return false };
+            let base = w.get(h.pos);
+            if w.get(c) != AIR || is_plant(base) || is_torch(base) || is_shaped(base) { return false }
+        }
+        let there = w.get(c);
+        if !(there == AIR || is_plant(there) || is_slab(there) && full_of(id) == id) { return false }
+        let (bx, count) = boxes(id);
+        let (p, half) = (self.pos, [0.3, self.h, 0.3]);
+        let lo = [p[0] - 0.3, p[1], p[2] - 0.3];
+        let hi = [p[0] + half[0], p[1] + half[1], p[2] + half[2]];
+        let cell = [c.x as f32, c.y as f32, c.z as f32];
+        if !is_torch(id) && !is_plant(id) && bx[..count].iter().any(|b| (0..3).all(|a| hi[a] > cell[a] + b[a] + 1e-4 && lo[a] < cell[a] + b[a + 3] - 1e-4)) { return false }
         w.set(c, id); if !self.creative { self.hotbar.inv.take_one(self.hotbar.sel); self.hotbar.sync() } true
     }
 }
@@ -93,12 +108,26 @@ impl Player {
     pub fn fov(&self, alpha: f32) -> f32 { self.fov_base * (self.fovm_prev + (self.fovm - self.fovm_prev) * alpha) }
     /// `alpha` 0..1 = fração do tick atual já decorrida: câmera suave a qualquer FPS.
     pub fn set_cam(&mut self, alpha: f32) { self.cam = std::array::from_fn(|i| self.prev[i] + (self.pos[i] - self.prev[i]) * alpha) }
-    /// Caixa 0.6×1.8×0.6 (pés em `pos`) intersecta algum bloco opaco?
-    fn solid(w: &World, bl: &Blocks, p: [f32; 3], h: f32) -> bool {
-        let (lo, hi) = (Self::LO, [0.3, h, 0.3]);
-        let r = |a: usize| ((p[a] + lo[a]).floor() as i32)..=((p[a] + hi[a] - 1e-4).floor() as i32);
-        r(0).any(|x| r(1).any(|y| r(2).any(|z| bl.get(w.get(BlockPos::new(x, y, z))).opaque)))
+    /// Caixa 0.6×1.8×0.6 (pés em `pos`): limites (mín, máx) do que ela intersecta (blocos opacos, lajes e escadas).
+    fn touching(w: &World, bl: &Blocks, p: [f32; 3], h: f32) -> Option<([f32; 3], [f32; 3])> {
+        let (lo, hi) = (std::array::from_fn::<f32, 3, _>(|a| p[a] + Self::LO[a]), [p[0] + 0.3, p[1] + h, p[2] + 0.3]);
+        let r = |a: usize| (lo[a].floor() as i32)..=((hi[a] - 1e-4).floor() as i32);
+        let mut out: Option<([f32; 3], [f32; 3])> = None;
+        for x in r(0) { for y in r(1) { for z in r(2) {
+            let id = w.get(BlockPos::new(x, y, z));
+            if !is_shaped(id) && !bl.get(id).opaque { continue }
+            let (bx, n) = boxes(id);
+            for b in &bx[..n] {
+                let c = [x as f32, y as f32, z as f32];
+                let (b0, b1): ([f32; 3], [f32; 3]) = (std::array::from_fn(|a| c[a] + b[a]), std::array::from_fn(|a| c[a] + b[a + 3]));
+                if !(0..3).all(|a| hi[a] - 1e-4 >= b0[a] && lo[a] < b1[a]) { continue }
+                let o = out.get_or_insert((b0, b1));
+                for a in 0..3 { o.0[a] = o.0[a].min(b0[a]); o.1[a] = o.1[a].max(b1[a]) }
+            }
+        } } }
+        out
     }
+    fn solid(w: &World, bl: &Blocks, p: [f32; 3], h: f32) -> bool { Self::touching(w, bl, p, h).is_some() }
     const LO: [f32; 3] = [-0.3, 0.0, -0.3];
     /// Move o corpo no eixo `a` por `s`, parando na face do bloco (passos de 0.25 p/ não atravessar). true = bateu.
     fn mv(&mut self, w: &World, bl: &Blocks, a: usize, s: f32) -> bool {
@@ -107,8 +136,8 @@ impl Player {
         let n = (s.abs() / 0.25).ceil() as i32; let st = s / n as f32;
         for _ in 0..n {
             let mut q = self.pos; q[a] += st;
-            if !Self::solid(w, bl, q, self.h) { self.pos = q; continue }
-            self.pos[a] = if st > 0.0 { (self.pos[a] + hi + st).floor() - hi - 1e-3 } else { (self.pos[a] + Self::LO[a] + st).floor() + 1.0 - Self::LO[a] + 1e-3 };
+            let Some((b0, b1)) = Self::touching(w, bl, q, self.h) else { self.pos = q; continue };
+            self.pos[a] = if st > 0.0 { b0[a] - hi - 1e-3 } else { b1[a] - Self::LO[a] + 1e-3 };
             return true;
         }
         false

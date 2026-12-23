@@ -1,5 +1,6 @@
 # PENDÊNCIAS (fonte da verdade — atualizar a cada patch; histórico em patches/INDEX.md)
 ## Próximo
+- blocos (63): falta folhas por madeira, laje dupla dropar 2, escada de canto, lajes/escadas deixam a luz do céu passar, receitas vanilla 3x3; `ITEM0` agora é 1000
 - gfx: DRI_PRIME=1 (HD 8600M) rende menos que a iGPU: patch 35 tirou `discard` do programa opaco; comparar FPS com RC_FPS=1 (VIS)
 - gfx: soft.rs:150 estoura índice no `glcheck.sh` (854x480)
 - build: cross precisa de linkers instalados (mingw-w64, gcc-aarch64-linux-gnu, gcc-arm-linux-gnueabihf, gcc-multilib, Android NDK via ANDROID_NDK_HOME); APK ainda via cargo-apk (VIS)

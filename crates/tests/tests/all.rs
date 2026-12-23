@@ -62,7 +62,7 @@ use std::path::Path;
 /// mods + game: mod registra bloco; loop headless termina e roda ticks.
 #[test] fn game_and_mods() {
     let mut g = rc_game::Game::new(&[Box::new(rc_modapi::Example)]);
-    assert_eq!(g.block_count(), 27);
+    assert_eq!(g.block_count(), rc_world::block::BLOCKS_END as usize + 1);
     let mut gfx = rc_gfx::create(16, 16, None);
     g.run(&mut rc_platform::headless::Headless::new(5), gfx.as_mut());
 }
@@ -527,7 +527,7 @@ fn folhas_transparentes() {
     use rc_gfx::atlas::{pixels, NAMES, STRIDE};
     for (i, p) in pixels().chunks(STRIDE).enumerate() {
         let n = NAMES[i / 4];
-        assert_eq!(p[..256].iter().any(|&c| c >> 24 == 0), n == "leaves_oak" || i / 4 >= 17, "alfa em {n}");
+        assert_eq!(p[..256].iter().any(|&c| c >> 24 == 0), n == "leaves_oak" || (17..21).contains(&(i / 4)), "alfa em {n}");
     }
 }
 
@@ -589,4 +589,25 @@ fn folhas_transparentes() {
         if is_plant(id) { assert_eq!(w.get(BlockPos::new(x, y - 1, z)), GRASS); seen[(id - TALL_GRASS) as usize] += 1 }
     } } }
     assert!(seen[0] > 100 && seen[1] + seen[2] > 0, "{seen:?}");
+}
+
+#[test] fn madeiras_lajes_escadas() {
+    use rc_world::block::*;
+    let bl = vanilla();
+    assert_eq!(bl.len() as u16, BLOCKS_END);
+    assert_eq!(bl.id("spruce_log"), Some(WOOD0));
+    assert_eq!(bl.id("oak_slab"), Some(SLAB0));
+    assert_eq!(bl.id("oak_stairs_0"), Some(STAIR0));
+    assert_eq!(bl.id("brick_stairs_7"), Some(BLOCKS_END - 1));
+    for id in WOOD0..BLOCKS_END { assert!(rc_gfx::atlas::tile(bl.get(id).tex, 0) != 0, "{id}"); assert!(!rc_game::hud::item_name(id).is_empty()) }
+    assert_eq!(rc_game::inv::drop_of(SLAB0 + 1), Some(SLAB0));
+    assert_eq!(rc_game::inv::drop_of(STAIR0 + 7), Some(STAIR0 + 2));
+    assert_eq!(rc_game::inv::drop_of(WOOD0 + 2), Some(WOOD0));
+    let mut w = rc_world::World::flat(1);
+    w.set(rc_core::BlockPos::new(0, 4, 0), SLAB0);
+    // raio passa por cima da laje e, vindo de cima, para na altura 4.5
+    assert!(w.raycast([-2.0, 4.8, 0.5], [1.0, 0.0, 0.0], 5.0).is_none());
+    let h = w.raycast([0.5, 6.0, 0.5], [0.0, -1.0, 0.0], 5.0).unwrap();
+    assert_eq!((h.pos.y, h.prev.y), (4, 5));
+    assert!((h.fy - 0.5).abs() < 0.01);
 }

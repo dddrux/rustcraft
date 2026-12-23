@@ -27,9 +27,9 @@ fn emit(b: &mut Batch, a: usize, s: i32, o: [f32; 3], w: usize, h: usize, tile: 
 /// (tile do atlas já com o brilho do nível, cor lisa se o bloco não tem textura)
 fn face(bl: &Blocks, id: u16, a: usize, lvl: usize) -> (u16, u32) {
     let name = bl.get(id).tex;
-    let name = match name { "grass_top" => if a == 1 { "grass_top" } else { "grass_side" }, "log_oak" if a == 1 => "log_oak_top", n => n };
+    let name = match name { "grass_top" => if a == 1 { "grass_top" } else { "grass_side" }, n if a == 1 && n.starts_with("log_") => atlas::top_of(n), n => n };
     let tile = atlas::tile(name, lvl);
-    (tile, if tile == 0 { shade(PAL.get(id as usize).copied().unwrap_or(0xFF00FFFF), atlas::LEVELS[lvl]) } else { 0xFFFF_FFFF })
+    (tile, if tile == 0 { shade(PAL.get(rc_world::block::like(id) as usize).copied().unwrap_or(0xFF00FFFF), atlas::LEVELS[lvl]) } else { 0xFFFF_FFFF })
 }
 
 /// `level` 1..=3. Devolve a malha do chunk `cp`.
@@ -44,7 +44,7 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos, level: u8) -> Batch {
         let c = ChunkPos { x: wx.div_euclid(16), z: wz.div_euclid(16) };
         if !w.has(c) { continue }
         let top = w.chunk_top(c) as i32;
-        let hit = (0..top).rev().map(|y| (y, w.get(BlockPos::new(wx, y, wz)))).find(|&(_, id)| id != 0 && !rc_world::block::is_plant(id) && !rc_world::block::is_torch(id) && (trees || !matches!(bl.get(id).tex, "leaves_oak" | "log_oak")));
+        let hit = (0..top).rev().map(|y| (y, w.get(BlockPos::new(wx, y, wz)))).find(|&(_, id)| id != 0 && !rc_world::block::is_plant(id) && !rc_world::block::is_torch(id) && (trees || !(bl.get(id).tex == "leaves_oak" || bl.get(id).tex.starts_with("log_"))));
         hm[((z + 1) * 18 + x + 1) as usize] = Some(hit.map_or((0, 0), |(y, id)| (y + 1, id)));
     } }
     let col = |x: i32, z: i32| hm[((z + 1) * 18 + x + 1) as usize];

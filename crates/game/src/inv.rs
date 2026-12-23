@@ -11,10 +11,19 @@ pub const ARMOR: usize = 36; pub const OFF: usize = 40; pub const CRAFT: usize =
 pub struct Stack { pub id: u16, pub n: u8 }
 impl Stack { pub fn is_empty(&self) -> bool { self.n == 0 || self.id == 0 } }
 
-/// Receitas sem forma (ingredientes → resultado). Dados puros: mods/patches só acrescentam linhas.
-const RECIPES: &[(&[u16], Stack)] = &[(&[LOG], Stack { id: PLANKS, n: 4 }), (&[COAL_ORE, PLANKS], Stack { id: TORCH, n: 4 })];
+/// Receita sem forma da grade 2x2 (`g` = ids ordenados): tronco → 4 tábuas; carvão + tábua → 4 tochas;
+/// 2 iguais → 4 lajes; 3 iguais → 4 escadas (a grade ainda não tem o formato 3x3 do vanilla).
+fn recipe(g: &[u16]) -> Stack {
+    if let [a] = *g { if is_log(a) { return Stack { id: if log_base(a) == LOG { PLANKS } else { log_base(a) + 3 }, n: 4 } } }
+    if let [a, b] = *g { if a == COAL_ORE && is_planks(b) || b == COAL_ORE && is_planks(a) { return Stack { id: TORCH, n: 4 } } }
+    if g.len() >= 2 && g.iter().all(|&i| i == g[0]) {
+        if g.len() == 2 { if let Some(m) = SLAB_MATS.iter().position(|&x| x == g[0]) { return Stack { id: SLAB0 + m as u16 * 2, n: 4 } } }
+        if g.len() == 3 { if let Some(m) = STAIR_MATS.iter().position(|&x| x == g[0]) { return Stack { id: STAIR0 + m as u16 * 8 + 2, n: 4 } } }
+    }
+    Stack::default()
+}
 /// O que quebrar um bloco entrega (None = nada).
-pub fn drop_of(id: u16) -> Option<u16> { match id { AIR | LEAVES | BEDROCK => None, STONE => Some(COBBLE), GRASS => Some(DIRT), LOG_X | LOG_Z => Some(LOG), i if is_torch(i) => Some(TORCH), i => Some(i) } }
+pub fn drop_of(id: u16) -> Option<u16> { match id { AIR | LEAVES | BEDROCK => None, STONE => Some(COBBLE), GRASS => Some(DIRT), i if is_log(i) => Some(log_base(i)), i if is_slab(i) => Some(i - (i - SLAB0) % 2), i if is_stair(i) => Some(i - (i - STAIR0) % 8 + 2), i if is_torch(i) => Some(TORCH), i => Some(i) } }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Inventory { pub s: [Stack; N], pub cursor: Stack }
@@ -35,7 +44,7 @@ impl Inventory {
     pub fn refresh(&mut self) {
         self.fix();
         let mut g: Vec<u16> = self.s[CRAFT..OUT].iter().filter(|s| !s.is_empty()).map(|s| s.id).collect(); g.sort();
-        self.s[OUT] = RECIPES.iter().find(|(r, _)| { let mut r = r.to_vec(); r.sort(); r == g }).map_or(Stack::default(), |r| r.1);
+        self.s[OUT] = recipe(&g);
     }
     /// Espaço livre p/ `id` no inventário principal (0..36).
     fn room(&self, id: u16) -> u32 { self.s[..36].iter().map(|s| if s.is_empty() { max_of(id) as u32 } else if s.id == id { max_of(id).saturating_sub(s.n) as u32 } else { 0 }).sum() }
@@ -190,18 +199,20 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
 pub const SURVIVAL: usize = 4;
 /// (nome, ícone, itens). A aba `SURVIVAL` mostra o inventário comum.
 const TOOL_IDS: [u16; 25] = { let mut a = [0; 25]; let mut i = 0; while i < 25 { a[i] = ITEM0 + i as u16; i += 1 } a };
-const TABS: [(&str, u16, &[u16]); 5] = [
+const WOOD_IDS: [u16; 27] = [29, 33, 37, 41, 45, 26, 30, 34, 38, 42, 46, 48, 50, 52, 54, 56, 58, 60, 62, 66, 74, 82, 90, 98, 106, 114, 122];
+const TABS: [(&str, u16, &[u16]); 6] = [
     ("Building Blocks", BRICK, &[STONE, GRASS, DIRT, COBBLE, PLANKS, BEDROCK, SAND, GRAVEL, LOG, BRICK]),
     ("Tools", ITEM0 + 21, &TOOL_IDS),
     ("Decorations", POPPY, &[TORCH, LEAVES, TALL_GRASS, DANDELION, POPPY]),
     ("Materials", DIAMOND_ORE, &[COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE]),
     ("Survival Inventory", PLANKS, &[]),
+    ("Wood, Slabs & Stairs", STAIR0 + 2, &WOOD_IDS),
 ];
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pick { Tab(usize), Item(u16), Slot(usize), Panel, Outside }
 
 /// Retângulo da aba `i` relativo a um painel `pw`x`ph`: três em cima e o inventário embaixo à direita.
-fn tab_xy(i: usize, pw: i32, ph: i32) -> (i32, i32) { if i == SURVIVAL { (pw - 28, ph - 3) } else { (29 * i as i32, -27) } }
+fn tab_xy(i: usize, pw: i32, ph: i32) -> (i32, i32) { if i == SURVIVAL { (pw - 28, ph - 3) } else { (29 * (i - (i > SURVIVAL) as usize) as i32, -27) } }
 fn cell(k: usize) -> (i32, i32) { if k < 45 { (8 + 18 * (k % 9) as i32, 17 + 18 * (k / 9) as i32) } else { (8 + 18 * (k - 45) as i32, 111) } }
 
 pub fn creative_at(w: u32, h: u32, tab: usize, x: f32, y: f32) -> Pick {

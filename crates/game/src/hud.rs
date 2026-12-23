@@ -48,10 +48,11 @@ pub fn icon(b: &mut Batch, x: f32, y: f32, s: f32, id: u16, bl: &Blocks) {
         } }
         return;
     }
-    if !rc_core::settings::get().icons3d { quad(b, x + s, y + s, x + 15.0 * s, y + 15.0 * s, PAL[(id as usize).min(PAL.len() - 1)]); return }   // modo plano
+    if !rc_core::settings::get().icons3d { quad(b, x + s, y + s, x + 15.0 * s, y + 15.0 * s, PAL[(rc_world::block::like(id) as usize).min(PAL.len() - 1)]); return }   // modo plano
     let name = bl.get(id).tex;
-    let (top, side) = match name { "grass_top" => ("grass_top", "grass_side"), "log_oak" => ("log_oak_top", "log_oak"), n => (n, n) };
-    let fb = PAL[(id as usize).min(PAL.len() - 1)];
+    let (top, side) = match name { "grass_top" => ("grass_top", "grass_side"), n if n.starts_with("log_") => (atlas::top_of(n), n), n => (n, n) };
+    if rc_world::block::is_shaped(id) { return shaped_icon(b, x, y, s, id, name) }
+    let fb = PAL[(rc_world::block::like(id) as usize).min(PAL.len() - 1)];
     let (l, m) = ((1.0, 4.0), (8.0, 8.0));
     for (nm, o, eu, ev, k) in [(top, l, (7.0, -4.0), (7.0, 4.0), 1.0), (side, l, (7.0, 4.0), (0.0, 8.0), 0.8), (side, m, (7.0, -4.0), (0.0, 8.0), 0.65)] {
         let (tile, px) = (atlas::tile(nm, 0) as usize, atlas::pixels());
@@ -69,6 +70,30 @@ pub fn icon(b: &mut Batch, x: f32, y: f32, s: f32, id: u16, bl: &Blocks) {
             let (u0, u1, v0, v1) = (i as f32 / N as f32, (i + 1) as f32 / N as f32, j as f32 / N as f32, (j + 1) as f32 / N as f32);
             pq(b, [p(u0, v0), p(u1, v0), p(u1, v1), p(u0, v1)], c);
         } }
+    }
+}
+
+/// Laje/escada em isométrico: cada caixa mostra topo, frente (z=0) e direita (x=1), amostrando o trecho certo da textura.
+fn shaped_icon(b: &mut Batch, x: f32, y: f32, s: f32, id: u16, tex: &str) {
+    let (bx, n) = rc_world::block::boxes(id);
+    let (tile, px) = (atlas::tile(tex, 0) as usize, atlas::pixels());
+    let iso = |p: [f32; 3]| (x + (1.0 + 7.0 * p[0] + 7.0 * p[2]) * s, y + (4.0 + 4.0 * p[0] - 4.0 * p[2] + 8.0 * (1.0 - p[1])) * s);
+    for c in &bx[..n] {
+        for (face, k) in [(0, 1.0), (1, 0.8), (2, 0.65)] {
+            const N: usize = 6;
+            for j in 0..N { for i in 0..N {
+                let at = |i: usize, j: usize| {
+                    let (u, v) = (i as f32 / N as f32, j as f32 / N as f32);
+                    let l = |a: usize, t: f32| c[a] + (c[a + 3] - c[a]) * t;
+                    match face { 0 => [l(0, u), c[4], l(2, 1.0 - v)], 1 => [l(0, u), l(1, 1.0 - v), c[2]], _ => [c[3], l(1, 1.0 - v), l(2, u)] }
+                };
+                let q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+                let m = [0, 1, 2].map(|a| (q[0][a] + q[2][a]) / 2.0);
+                let (tu, tv) = match face { 0 => (m[0], m[2]), 1 => (m[0], 1.0 - m[1]), _ => (m[2], 1.0 - m[1]) };
+                let t = px[(tile - 1) * atlas::STRIDE + (tv * 15.99) as usize * 16 + (tu * 15.99) as usize];
+                pq(b, q.map(iso), shade(t << 8 | 255, k));
+            } }
+        }
     }
 }
 
@@ -145,7 +170,17 @@ pub fn item_name(id: u16) -> &'static str {
         return &N.get_or_init(|| MATERIALS.iter().flat_map(|m| TOOLS.iter().map(move |t| format!("{} {}", m.1, t.1))).collect())[(id - ITEM0) as usize];
     }
     if is_torch(id) { return "Torch" }
-    if is_log(id) { return "Oak Wood" }
+    if id == LOG || id == LOG_X || id == LOG_Z { return "Oak Wood" }
+    if id >= WOOD0 && id < BLOCKS_END {
+        static N: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+        return &N.get_or_init(|| {
+            let wood = ["Spruce", "Birch", "Jungle", "Acacia", "Dark Oak"];
+            let mat = ["Oak", "Spruce", "Birch", "Jungle", "Acacia", "Dark Oak", "Cobblestone", "Stone", "Brick"];
+            (WOOD0..BLOCKS_END).map(|id| if is_slab(id) { format!("{} Slab", mat[((id - SLAB0) / 2) as usize]) }
+                else if is_stair(id) { let m = ((id - STAIR0) / 8) as usize; format!("{} Stairs", mat[if m == 7 { 8 } else { m }]) }
+                else { format!("{} {}", wood[((id - WOOD0) / 4) as usize], if is_planks(id) { "Planks" } else { "Wood" }) }).collect()
+        })[(id - WOOD0) as usize];
+    }
     ["", "Stone", "Grass Block", "Dirt", "Cobblestone", "Oak Wood Planks", "Bedrock", "Sand", "Gravel", "Oak Wood", "Oak Leaves",
         "Bricks", "Coal Ore", "Iron Ore", "Gold Ore", "Diamond Ore", "Grass", "Dandelion", "Poppy"].get(id as usize).copied().unwrap_or("")
 }

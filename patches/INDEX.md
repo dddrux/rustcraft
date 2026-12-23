@@ -52,3 +52,4 @@
 | 48 | build | `build.sh windows|linux|android` (menu numerado 1–5) seleciona a plataforma inteira, 32 e 64 bits | aplicado (só linux64 compilado aqui; cross: VIS) |
 | 49 | game/platform/world | lista de mundos (jogar, criar com semente, excluir), lista de servidores, conexão direta, Open to LAN na pausa, semente enviada ao convidado | aplicado (testes e Xvfb; 2 PCs: VIS) |
 | 50 | world/gfx/game | grama alta, dente-de-leão e papoula (planos em X, sem colisão, somem sem apoio), geradas por bioma; ids 16-18 | aplicado (testes e Xvfb soft/GL; Vulkan: VIS) |
+| 63 | world/game/gfx | patch-01.zip: 5 madeiras (tronco, tábuas, texturas), 9 lajes e 8 escadas (colisão, raycast, colocação, save Anvil, ícones), aba criativa e receitas sem forma | aplicado (testes headless; jogo real: VIS) |

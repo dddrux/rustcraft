@@ -3,7 +3,7 @@
 use crate::hud::PAL;
 use rc_core::{BlockPos, ChunkPos};
 use rc_gfx::{atlas, Batch, Pipeline, Vertex};
-use rc_world::{block::{is_log, is_plant, is_torch, LEAVES, LOG_X, LOG_Z, WALL_TORCHES}, Blocks, World};
+use rc_world::{block::{boxes, is_log, is_plant, is_shaped, is_torch, log_axis, LEAVES, WALL_TORCHES}, Blocks, World};
 
 pub(crate) fn shade(c: u32, k: f32) -> u32 { let f = |s: u32| (((c >> s) & 255) as f32 * k) as u32; f(24) << 24 | f(16) << 16 | f(8) << 8 | (c & 255) }
 
@@ -97,7 +97,7 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                 let mut p = [0usize; 3];
                 p[a] = l + 1; p[u] = i + 1; p[v] = j + 1; let mut n = p; n[a] = (l as i32 + 1 + s) as usize;
                 let id = ids[at(p[0], p[1], p[2])];
-                if id != 0 && !is_plant(id) && !is_torch(id) && !opq[at(n[0], n[1], n[2])] { mask[j * nu + i] = (id, corners(n, u, v)); if id == LEAVES { b.pipeline = Pipeline::Cutout } }
+                if id != 0 && !is_plant(id) && !is_torch(id) && !is_shaped(id) && !opq[at(n[0], n[1], n[2])] { mask[j * nu + i] = (id, corners(n, u, v)); if id == LEAVES { b.pipeline = Pipeline::Cutout } }
             } }
             for j in 0..nv { let mut i = 0; while i < nu {
                 let key = mask[j * nu + i]; let (id, li) = key;
@@ -109,13 +109,13 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                 for y in j..j + h_ { for x in i..i + w_ { mask[y * nu + x] = (0, [0; 4]) } }
                 // textura do atlas (grama: topo / lateral / terra embaixo); sem textura no atlas -> cor lisa
                 let name = bl.get(id).tex;
-                let name = match name { "grass_top" => match (a, s) { (1, 1) => "grass_top", (1, _) => "dirt", _ => "grass_side" }, "log_oak" if a == 1 => "log_oak_top", n => n };
+                let name = match name { "grass_top" => match (a, s) { (1, 1) => "grass_top", (1, _) => "dirt", _ => "grass_side" }, n => n };
                 // tronco deitado: topo nas pontas do eixo, casca acompanhando o eixo
-                let axis = if !is_log(id) { 1 } else if id == LOG_X { 0 } else if id == LOG_Z { 2 } else { 1 };
-                let name = if is_log(id) { if a == axis { "log_oak_top" } else { "log_oak" } } else { name };
+                let axis = if is_log(id) { log_axis(id) } else { 1 };
+                let name = if is_log(id) && a == axis { atlas::top_of(name) } else { name };
                 let turn = (axis == 0 && a != 0) || (axis == 2 && a == 0);
                 let tile = atlas::tile(name, lvl);
-                let c = if tile == 0 { shade(PAL.get(id as usize).copied().unwrap_or(0xFF00FFFF), k) } else { 0xFFFF_FFFF };
+                let c = if tile == 0 { shade(PAL.get(rc_world::block::like(id) as usize).copied().unwrap_or(0xFF00FFFF), k) } else { 0xFFFF_FFFF };
                 let mut o = [cp.x as f32 * 16.0, 0.0, cp.z as f32 * 16.0];
                 o[a] += (l + (s > 0) as usize) as f32; o[u] += i as f32; o[v] += j as f32;
                 let q = b.vertices.len() as u32;
@@ -134,6 +134,35 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
             } }
         }
     } }
+    // lajes e escadas: caixas com a textura recortada, iluminadas pelo próprio espaço
+    for y in 1..dy - 1 { for z in 1..17 { for x in 1..17 {
+        let id = ids[at(x, y, z)];
+        if !is_shaped(id) { continue }
+        let (bx, n) = boxes(id);
+        let o = [(cp.x * 16) as f32 + x as f32 - 1.0, y as f32 - 1.0, (cp.z * 16) as f32 + z as f32 - 1.0];
+        let sky_v = (bright(light([x, y, z])) * 255.0).round() as u8;
+        let torch_v = if torch([x, y, z]) > 0.0 { (bright(torch([x, y, z])) * 255.0).round() as u8 } else { 0 };
+        for (bi, bb) in bx[..n].iter().enumerate() {
+            for a in 0..3usize { for s in [-1i32, 1] {
+                let (u, v) = ((a + 1) % 3, (a + 2) % 3);
+                let plane = bb[a + if s > 0 { 3 } else { 0 }];
+                if plane == if s > 0 { 1.0 } else { 0.0 } {
+                    let mut q = [x, y, z]; q[a] = (q[a] as i32 + s) as usize;
+                    if opq[at(q[0], q[1], q[2])] { continue }
+                } else if bi == 1 && a == 1 { continue }   // junção do degrau com a metade cheia
+                let lvl = match (a, s) { (1, 1) => 0, (0, _) => 1, (1, _) => 3, _ => 2 };
+                let tile = atlas::tile(bl.get(id).tex, lvl);
+                let q = b.vertices.len() as u32;
+                for (du, dv) in [(0, 0), (1, 0), (1, 1), (0, 1)] {
+                    let mut p = [0.0f32; 3];
+                    p[a] = plane; p[u] = bb[u + du * 3]; p[v] = bb[v + dv * 3];
+                    let (tx, ty) = match a { 0 => (if s > 0 { 1.0 - p[2] } else { p[2] }, 1.0 - p[1]), 1 => (p[0], p[2]), _ => (if s > 0 { p[0] } else { 1.0 - p[0] }, 1.0 - p[1]) };
+                    b.vertices.push(Vertex { pos: [o[0] + p[0], o[1] + p[1], o[2] + p[2]], uv: [(tx * 256.0) as u16, (ty * 256.0) as u16], rgba: lit(sky_v, torch_v), tile });
+                }
+                b.indices.extend(if s > 0 { [q, q + 1, q + 2, q, q + 2, q + 3] } else { [q, q + 2, q + 1, q, q + 3, q + 2] });
+            } }
+        }
+    } } }
     // plantas: dois planos em diagonal, visíveis dos dois lados
     for y in 1..dy - 1 { for z in 1..17 { for x in 1..17 {
         let id = ids[at(x, y, z)];

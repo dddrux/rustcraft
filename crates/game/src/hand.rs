@@ -74,10 +74,13 @@ pub fn block_item(b: &mut Batch, tf: &dyn Fn(V3) -> V3, item: u16, bl: &Blocks, 
     }
     let name = bl.get(item).tex;
     let grass = name == "grass_top";
-    cuboid(b, [0.0; 3], [1.0; 3], tf, &|i, n| {
-        let lvl = lvl_of(i, n);
-        let nm = match i { 3 => name, 2 => if grass { "dirt" } else { name }, _ => if grass { "grass_side" } else { name } };
-        let tile = atlas::tile(nm, lvl);
-        Some((if tile == 0 { shade(PAL.get(item as usize).copied().unwrap_or(0xFF00FFFF), atlas::LEVELS[lvl]) } else { 0xFFFF_FFFF }, tile))
-    });
+    let (bx, count) = rc_world::block::boxes(item);
+    for c in &bx[..count] {
+        cuboid(b, [c[0], c[1], c[2]], [c[3], c[4], c[5]], tf, &|i, n| {
+            let lvl = lvl_of(i, n);
+            let nm = match i { 3 if grass => name, 2 if grass => "dirt", _ if grass => "grass_side", 2 | 3 if name.starts_with("log_") => atlas::top_of(name), _ => name };
+            let tile = atlas::tile(nm, lvl);
+            Some((if tile == 0 { shade(PAL.get(rc_world::block::like(item) as usize).copied().unwrap_or(0xFF00FFFF), atlas::LEVELS[lvl]) } else { 0xFFFF_FFFF }, tile))
+        });
+    }
 }
