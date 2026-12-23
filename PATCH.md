@@ -1,3 +1,8 @@
+# Patch 82
+Mudou: partícula de pena usa o sprite do item de pena (tingido pela ave, balança)
+Testado: compila; teste da galinha passa
+Conferir (VIS): tamanho e aparência
+
 # Patch 76
 Mudou: galinha com sons reais (gravações CC0): 6 cacarejos, 3 gritos; cacareja ao decolar
 Testado: compila; testes da galinha passam

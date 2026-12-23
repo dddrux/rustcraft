@@ -109,29 +109,35 @@ impl Game {
         let len = d[0].hypot(d[2]).max(0.001);
         let right = [-d[2] / len, 0.0, d[0] / len];
         let up = [-right[2] * d[1], right[2] * d[0] - right[0] * d[2], right[0] * d[1]];
+        let art = crate::hud::sprite(rc_world::block::FEATHER);
         for p in &self.parts {
-            let c: [f32; 3] = std::array::from_fn(|i| p.prev[i] + (p.pos[i] - p.prev[i]) * self.alpha);
+            let c_: [f32; 3] = std::array::from_fn(|i| p.prev[i] + (p.pos[i] - p.prev[i]) * self.alpha);
             let h = p.size * ((p.life as f32 - p.age as f32 + 1.0 - self.alpha) / (p.life as f32 * 0.4)).clamp(0.0, 1.0);
             if p.spin != 0.0 {
-                // pena: duas metades da lâmina (tons diferentes) e a haste por cima, inclinando com o balanço
-                let t = p.age as f32 + self.alpha;
-                let (sn, cs) = ((t * 0.22 + p.spin).sin() * 0.9 + if p.spin > 3.2 { 1.57 } else { -1.57 }).sin_cos();
-                let mut quad = |pts: [[f32; 2]; 4], color: u32, front: f32| {
-                    let q = b.vertices.len() as u32;
-                    for [u, v] in pts { let (x, y) = ((u * cs - v * sn) * h, (u * sn + v * cs) * h); b.vertices.push(Vertex { pos: std::array::from_fn(|i| c[i] + right[i] * x + up[i] * y - d[i] * front), uv: [0, 0], rgba: color, tile: 0 }) }
-                    b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2]);
-                };
-                const EDGE: [[f32; 2]; 6] = [[-0.6, 0.06], [-0.35, 0.3], [0.0, 0.38], [0.4, 0.33], [0.75, 0.2], [1.0, 0.0]];
-                for w in EDGE.windows(2) {
-                    let ([u0, a], [u1, e]) = (w[0], w[1]);
-                    quad([[u0, 0.0], [u1, 0.0], [u1, e], [u0, a]], p.color, 0.0);
-                    quad([[u0, -a * 0.75], [u1, -e * 0.75], [u1, 0.0], [u0, 0.0]], shade(p.color, 0.82), 0.0);
+                // pena: o próprio sprite do item (pixels), tingido pela ave e balançando
+                let sway = ((p.age as f32 + self.alpha) * 0.22 + p.spin).sin() * 0.5;
+                let (sn, cs) = sway.sin_cos();
+                let (flip, k) = (if p.spin > 3.2 { -1.0 } else { 1.0 }, h / 6.0);
+                let tint = |c: u32| [24, 16, 8].iter().fold(255, |o, &s| o | (((c >> s & 255) * (p.color >> s & 255) / 0xF4).min(255)) << s);
+                for (row, line) in art.chunks(16).enumerate() {
+                    let mut x = 0;
+                    while x < 16 {
+                        let (start, c) = (x, line[x]);
+                        while x < 16 && line[x] == c { x += 1 }
+                        if c & 255 == 0 { continue }
+                        let (u0, u1, v1) = (start as f32 - 8.0, x as f32 - 8.0, 8.0 - row as f32);
+                        let q = b.vertices.len() as u32;
+                        for (u, v) in [(u0, v1 - 1.0), (u1, v1 - 1.0), (u1, v1), (u0, v1)] {
+                            let (x, y) = ((u * flip * cs - v * sn) * k, (u * flip * sn + v * cs) * k);
+                            b.vertices.push(Vertex { pos: std::array::from_fn(|i| c_[i] + right[i] * x + up[i] * y), uv: [0, 0], rgba: tint(c), tile: 0 });
+                        }
+                        b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2]);
+                    }
                 }
-                quad([[-1.0, -0.04], [0.8, -0.015], [0.8, 0.015], [-1.0, 0.04]], shade(p.color, 0.6), 0.003);
                 continue;
             }
             let q = b.vertices.len() as u32;
-            for (x, y) in [(-h, -h), (h, -h), (h, h), (-h, h)] { b.vertices.push(Vertex { pos: std::array::from_fn(|i| c[i] + right[i] * x + up[i] * y), uv: [0, 0], rgba: p.color, tile: 0 }) }
+            for (x, y) in [(-h, -h), (h, -h), (h, h), (-h, h)] { b.vertices.push(Vertex { pos: std::array::from_fn(|i| c_[i] + right[i] * x + up[i] * y), uv: [0, 0], rgba: p.color, tile: 0 }) }
             b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2]);
         }
         b

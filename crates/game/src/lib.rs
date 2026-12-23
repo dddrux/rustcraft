@@ -221,7 +221,8 @@ impl Game {
             Event::Button { btn: 0, down } => { self.attack = down; if down && self.grab { self.anim.punch() } }
             Event::Button { btn: 1, down: true } => {
                 let held = self.player.hotbar.held();
-                if held == rc_world::block::CHICKEN_EGG { self.use_egg() }
+                if self.use_corpse() { self.anim.punch() }
+                else if held == rc_world::block::CHICKEN_EGG { self.use_egg() }
                 else if self.player.place(&mut self.world) { self.anim.punch(); let from = self.heard(); if let Some(s) = &self.sounds { s.block(held, sound::Kind::Place, from) } }
             }
             Event::Key { code: c @ 49..=57, down: true } => self.player.hotbar.select((c - 49) as usize),

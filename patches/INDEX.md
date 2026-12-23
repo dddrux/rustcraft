@@ -84,3 +84,5 @@
 | 92 | game | patch-78.zip: penas ao bater e matar galinhas | compila; testes: só rust_only (antiga); penas: VIS |
 | 93 | game | patch-79.zip: galinhas nadam (boiam, remam, saem pela margem) | compila; teste novo passa; só rust_only (antiga); visual: VIS |
 | 94 | game | patch-80.zip: penas com formato (lâmina e haste), balançam ao cair | compila; só rust_only (antiga); visual: VIS |
+| 95 | game | patch-81.zip: colocar corpo de ave no chão (clique direito); mão vazia libera p/ pegar | compila; só rust_only (antiga); VIS |
+| 96 | game | patch-82.zip: partícula de pena usa o sprite do item | compila; VIS |

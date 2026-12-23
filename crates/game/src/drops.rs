@@ -172,6 +172,24 @@ impl Game {
             i += 1;
         }
     }
+    /// Clique direito. Com um corpo na mão: deita no chão (não volta sozinho ao inventário).
+    /// De mão vazia, mirando um corpo no chão: libera para pegar. true = fez algo.
+    pub fn use_corpse(&mut self) -> bool {
+        let held = self.player.hotbar.held();
+        if block::is_corpse(held) {
+            let Some(h) = self.player.target(&self.world) else { return false };
+            self.spawn(held, [h.prev.x as f32 + 0.5, h.prev.y as f32, h.prev.z as f32 + 0.5], [0.0; 2], u32::MAX, 1);
+            if !self.player.creative { self.player.hotbar.inv.take_one(self.player.hotbar.sel); self.player.hotbar.sync() }
+            return true;
+        }
+        if held != block::AIR || self.guest() { return false }
+        let p = &self.player;
+        let (eye, dir) = ([p.pos[0], p.pos[1] + p.eye_h(), p.pos[2]], p.dir());
+        let Some(d) = self.drops.iter_mut().filter(|d| block::is_corpse(d.item))
+            .find(|d| crate::chicken::ray_box(eye, dir, [d.pos[0] - 0.45, d.pos[1], d.pos[2] - 0.45], [d.pos[0] + 0.45, d.pos[1] + 0.45, d.pos[2] + 0.45]).is_some_and(|t| t < 3.5)) else { return false };
+        d.delay = 0;
+        true
+    }
     /// Golpe de espada no corpo na mira: depena e, no 3º, vira frango inteiro + penas. true = acertou.
     pub fn dress(&mut self) -> bool {
         let p = &self.player;
