@@ -556,8 +556,8 @@ impl Game {
                 | ((((v.rgba >> 16) & 255) as f32 * (0.12 + 0.88 * day)) as u32) << 16 | ((((v.rgba >> 8) & 255) as f32 * (0.17 + 0.83 * day)) as u32) << 8 | a;
         }
         bs.push(cl);
-        // em 1ª pessoa só o corpo é desenhado (sem mão flutuante); some nos emotes (ficaria na frente da câmera)
-        if self.view != 0 || self.player.pose == 0 {
+        // em 1ª pessoa é o mesmo corpo da 3ª, sem a cabeça (sem mão flutuante)
+        {
             let mut m = if self.view == 0 { model::first_person(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks) }
                 else { model::player_with(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks) };
             let dark = shadow::factor(&self.world, &self.blocks, self.player.eye(), sky::light((self.world.time % 24000) as f32));
