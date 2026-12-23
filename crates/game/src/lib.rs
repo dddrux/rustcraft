@@ -355,6 +355,16 @@ impl Game {
                 if landed && vy < -0.6 { s.land(under, -vy) }
             }
         }
+        // poeira: impulso, aterrissagem (mais forte quanto maior a queda) e passadas
+        let (pl, ticks) = (&self.player, self.ticks);
+        if !pl.wet && !pl.flying {
+            let moving = (pl.pos[0] - pl.prev[0]).hypot(pl.pos[2] - pl.prev[2]) > 0.08;
+            if jumped { self.dust(6, 0.05) }
+            else if landed { self.dust(6 + (-vy * 14.0).min(20.0) as u32, 0.04 - vy * 0.08) }
+            else if was && pl.ground && moving && !pl.sneak {
+                if pl.sprint { if ticks % 2 == 0 { self.dust(2, 0.03) } } else if ticks % 5 == 0 { self.dust(1, 0.02) }
+            }
+        }
         self.anim.tick(&self.player, hit);
         self.tick_peers();
     }

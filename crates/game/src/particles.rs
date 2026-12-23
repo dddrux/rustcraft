@@ -1,62 +1,94 @@
-//! Partículas de quebra e respingo (só visuais, não vão para a rede nem para o save).
+//! Partículas de quebra, respingo e poeira dos pés (só visuais, não vão para a rede nem para o save).
 use crate::Game;
 use rc_core::BlockPos;
 use rc_gfx::{atlas, Batch, Pipeline, Vertex};
 use rc_world::block::WATER;
 
 #[derive(Clone, Copy)]
-pub struct Particle { pos: [f32; 3], prev: [f32; 3], vel: [f32; 3], age: u32, life: u32, color: u32 }
+pub struct Particle { pos: [f32; 3], prev: [f32; 3], vel: [f32; 3], age: u32, life: u32, color: u32, size: f32, grav: f32 }
 
 fn noise(n: u32, k: u32) -> f32 { let h = (n.wrapping_mul(2_654_435_761) ^ k.wrapping_mul(1_013_904_223)).wrapping_mul(1_664_525); (h >> 24) as f32 / 255.0 }
 
+/// Clareia/escurece um RGBA (mantém o alfa) para os pedaços não ficarem chapados.
+fn shade(c: u32, f: f32) -> u32 { [24, 16, 8].iter().fold(c & 255, |o, &s| o | (((c >> s & 255) as f32 * f).min(255.0) as u32) << s) }
+
 impl Game {
-    fn particle(&mut self, pos: [f32; 3], vel: [f32; 3], life: u32, color: u32) {
-        if self.parts.len() >= 256 { self.parts.remove(0); }
-        self.parts.push(Particle { pos, prev: pos, vel, age: 0, life, color });
+    /// `size` = meia largura em blocos; `grav` = queda por tick.
+    fn particle(&mut self, pos: [f32; 3], vel: [f32; 3], life: u32, color: u32, size: f32, grav: f32) {
+        if self.parts.len() >= 512 { self.parts.remove(0); }
+        self.parts.push(Particle { pos, prev: pos, vel, age: 0, life, color, size, grav });
     }
-    /// 3x3x3 pedacinhos com cores da textura do bloco.
-    pub(crate) fn burst(&mut self, id: u16, p: BlockPos) {
+    /// Cor de um ponto sorteado da textura do bloco (`None` = sem textura ou pixel transparente).
+    fn texel(&self, id: u16, n: u32) -> Option<u32> {
         let tile = atlas::tile(self.blocks.get(id).tex, 0) as usize;
-        if tile == 0 { return }
-        for i in 0..27u32 {
-            let n = i.wrapping_add(self.ticks as u32 * 31);
-            let c = atlas::pixels()[(tile - 1) * atlas::STRIDE + (noise(n, 1) * 255.0) as usize];
-            if c >> 24 == 0 { continue }
-            let at = [p.x as f32 + (i % 3) as f32 * 0.3 + 0.2, p.y as f32 + (i / 3 % 3) as f32 * 0.3 + 0.2, p.z as f32 + (i / 9) as f32 * 0.3 + 0.2];
-            let v = [(noise(n, 2) - 0.5) * 0.16, noise(n, 3) * 0.16, (noise(n, 4) - 0.5) * 0.16];
-            self.particle(at, v, 8 + (noise(n, 5) * 16.0) as u32, c << 8 | 255);
+        if tile == 0 { return None }
+        let c = atlas::pixels()[(tile - 1) * atlas::STRIDE + (noise(n, 1) * 255.0) as usize];
+        (c >> 24 != 0).then(|| shade(c << 8 | 255, 0.8 + noise(n, 7) * 0.35))
+    }
+    /// 4x4x4 pedacinhos de tamanhos variados que saltam a partir do centro do bloco.
+    pub(crate) fn burst(&mut self, id: u16, p: BlockPos) {
+        for i in 0..64u32 {
+            let n = i.wrapping_add((self.ticks as u32).wrapping_mul(97));
+            let Some(color) = self.texel(id, n) else { continue };
+            let o = [i % 4, i / 4 % 4, i / 16].map(|k| k as f32 * 0.22 + 0.17);
+            let at = [p.x as f32 + o[0], p.y as f32 + o[1], p.z as f32 + o[2]];
+            let v = [(o[0] - 0.5) * 0.18 + (noise(n, 2) - 0.5) * 0.08, noise(n, 3) * 0.18, (o[2] - 0.5) * 0.18 + (noise(n, 4) - 0.5) * 0.08];
+            self.particle(at, v, 10 + (noise(n, 5) * 18.0) as u32, color, 0.025 + noise(n, 6) * 0.035, 0.04);
+        }
+    }
+    /// Poeira nos pés, com as cores do chão. `force` espalha mais; a sobra da velocidade vai para trás.
+    pub(crate) fn dust(&mut self, count: u32, force: f32) {
+        let (pos, prev) = (self.player.pos, self.player.prev);
+        let id = self.world.get(BlockPos::new(pos[0].floor() as i32, (pos[1] - 0.05).floor() as i32, pos[2].floor() as i32));
+        for i in 0..count {
+            let n = i.wrapping_add((self.ticks as u32).wrapping_mul(53));
+            let Some(color) = self.texel(id, n) else { continue };
+            let a = noise(n, 2) * std::f32::consts::TAU;
+            let (s, c) = a.sin_cos();
+            let r = 0.15 + noise(n, 3) * 0.2;
+            let at = [pos[0] + c * r, pos[1] + 0.06, pos[2] + s * r];
+            let out = force * (0.4 + noise(n, 4) * 0.6);
+            let v = [c * out - (pos[0] - prev[0]) * 0.2, 0.04 + noise(n, 5) * 0.07, s * out - (pos[2] - prev[2]) * 0.2];
+            self.particle(at, v, 7 + (noise(n, 6) * 9.0) as u32, color, 0.025 + noise(n, 8) * 0.03, 0.018);
         }
     }
     /// Gotas ao cair na água.
     pub(crate) fn splash(&mut self, p: [f32; 3]) {
-        for i in 0..24u32 {
-            let n = i.wrapping_add(self.ticks as u32 * 17);
+        for i in 0..40u32 {
+            let n = i.wrapping_add((self.ticks as u32).wrapping_mul(17));
             let at = [p[0] + (noise(n, 1) - 0.5) * 0.6, p[1].floor() + 1.0, p[2] + (noise(n, 2) - 0.5) * 0.6];
-            let v = [(noise(n, 3) - 0.5) * 0.15, 0.1 + noise(n, 4) * 0.2, (noise(n, 5) - 0.5) * 0.15];
-            self.particle(at, v, 12 + (noise(n, 6) * 10.0) as u32, if i % 3 == 0 { 0xC8E4FFFF } else { 0x5A8FE0FF });
+            let v = [(noise(n, 3) - 0.5) * 0.18, 0.1 + noise(n, 4) * 0.22, (noise(n, 5) - 0.5) * 0.18];
+            let color = if i % 3 == 0 { 0xC8E4FFFF } else { 0x5A8FE0FF };
+            self.particle(at, v, 12 + (noise(n, 6) * 10.0) as u32, color, 0.02 + noise(n, 7) * 0.03, 0.04);
         }
     }
     pub(crate) fn tick_particles(&mut self) {
         let (w, bl) = (&self.world, &self.blocks);
+        let solid = |p: [f32; 3]| { let id = w.get(BlockPos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32)); id != WATER && bl.get(id).opaque };
         for q in &mut self.parts {
-            q.prev = q.pos; q.age += 1; q.vel[1] -= 0.04;
-            let next: [f32; 3] = std::array::from_fn(|i| q.pos[i] + q.vel[i]);
-            let id = w.get(BlockPos::new(next[0].floor() as i32, next[1].floor() as i32, next[2].floor() as i32));
-            if id != WATER && bl.get(id).opaque { q.vel = [0.0; 3] } else { q.pos = next }
-            for v in &mut q.vel { *v *= 0.98 }
+            q.prev = q.pos; q.age += 1; q.vel[1] -= q.grav;
+            // um eixo por vez: desliza nas paredes e quica de leve no chão
+            for i in 0..3 {
+                let mut next = q.pos; next[i] += q.vel[i];
+                if !solid(next) { q.pos = next; continue }
+                if i == 1 { q.vel[0] *= 0.7; q.vel[2] *= 0.7; q.vel[1] *= -0.3 } else { q.vel[i] = 0.0 }
+            }
+            for v in &mut q.vel { *v *= 0.96 }
         }
         self.parts.retain(|q| q.age < q.life);
     }
-    /// Quadradinhos virados para a câmera.
+    /// Quadradinhos virados para a câmera (também ao olhar para baixo), que encolhem no fim da vida.
     pub(crate) fn particle_batch(&self) -> Batch {
         let mut b = Batch { pipeline: Pipeline::Cutout, vertices: vec![], indices: vec![], id: 0 };
         let d = self.player.dir();
         let len = d[0].hypot(d[2]).max(0.001);
-        let (rx, rz, h) = (-d[2] / len * 0.05, d[0] / len * 0.05, 0.05);
+        let right = [-d[2] / len, 0.0, d[0] / len];
+        let up = [-right[2] * d[1], right[2] * d[0] - right[0] * d[2], right[0] * d[1]];
         for p in &self.parts {
             let c: [f32; 3] = std::array::from_fn(|i| p.prev[i] + (p.pos[i] - p.prev[i]) * self.alpha);
+            let h = p.size * ((p.life as f32 - p.age as f32 + 1.0 - self.alpha) / (p.life as f32 * 0.4)).clamp(0.0, 1.0);
             let q = b.vertices.len() as u32;
-            for (a, y) in [(-1.0, -h), (1.0, -h), (1.0, h), (-1.0, h)] { b.vertices.push(Vertex { pos: [c[0] + a * rx, c[1] + y, c[2] + a * rz], uv: [0, 0], rgba: p.color, tile: 0 }) }
+            for (x, y) in [(-h, -h), (h, -h), (h, h), (-h, h)] { b.vertices.push(Vertex { pos: std::array::from_fn(|i| c[i] + right[i] * x + up[i] * y), uv: [0, 0], rgba: p.color, tile: 0 }) }
             b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2]);
         }
         b
