@@ -1,14 +1,15 @@
-//! Galinha: perambula, cisca, olha em volta, apanha (foge e morre), pula degraus, bate as asas ao cair e boia. Só nasce pelo ovo (sem spawn natural).
-use crate::{mesh::shade, model::{cuboid, V3}};
+//! Galinha com textura 16x: perambula, cisca, senta, olha em volta, apanha (foge e morre), pula degraus de 1 bloco, dá voos curtos (sai de buracos de até 3) e boia. Só nasce pelo ovo (sem spawn natural).
+use crate::{mesh::shade, model::{quad, V3}};
 use rc_gfx::{Batch, Pipeline};
 
 pub struct Chicken { pub pos: [f32; 3], prev: [f32; 3], vy: f32, yaw: f32, prev_yaw: f32, turn: f32, ground: bool, moving: bool, timer: u32, rng: u32, step: f32, prev_step: f32, age: u32,
-    speed: f32, peck: u32, look: f32, head_yaw: f32, prev_head: f32, hp: i32, hurt: u32, panic: u32, pub dead: u32, push: [f32; 2], pub voice: Option<bool> }
+    speed: f32, peck: u32, look: f32, head_yaw: f32, prev_head: f32, hp: i32, hurt: u32, panic: u32, pub dead: u32, push: [f32; 2], pub voice: Option<bool>,
+    fly: u32, sit: u32, land: u32, air: f32, prev_air: f32, sat: f32, prev_sat: f32 }
 
 impl Chicken {
     pub fn new(pos: [f32; 3], seed: u32) -> Self {
         let yaw = (seed % 628) as f32 / 100.0;
-        Self { pos, prev: pos, vy: 0.0, yaw, prev_yaw: yaw, turn: yaw, ground: false, moving: false, timer: 20, rng: seed | 1, step: 0.0, prev_step: 0.0, age: 0, speed: 0.0, peck: 0, look: 0.0, head_yaw: 0.0, prev_head: 0.0, hp: 4, hurt: 0, panic: 0, dead: 0, push: [0.0; 2], voice: None }
+        Self { pos, prev: pos, vy: 0.0, yaw, prev_yaw: yaw, turn: yaw, ground: false, moving: false, timer: 20, rng: seed | 1, step: 0.0, prev_step: 0.0, age: 0, speed: 0.0, peck: 0, look: 0.0, head_yaw: 0.0, prev_head: 0.0, hp: 4, hurt: 0, panic: 0, dead: 0, push: [0.0; 2], voice: None, fly: 0, sit: 0, land: 0, air: 0.0, prev_air: 0.0, sat: 0.0, prev_sat: 0.0 }
     }
     fn rand(&mut self) -> u32 { self.rng ^= self.rng << 13; self.rng ^= self.rng >> 17; self.rng ^= self.rng << 5; self.rng }
     /// Distância ao longo do raio (`dir` unitário) até a galinha viva, se ele a atravessa.
@@ -21,6 +22,7 @@ impl Chicken {
         if self.hurt > 0 || self.dead > 0 { return false }
         let n = dir[0].hypot(dir[1]).max(0.001);
         (self.hp, self.hurt, self.panic, self.peck, self.timer) = (self.hp - damage, 10, 80, 0, 0);
+        self.sit = 0;
         (self.push, self.vy, self.ground, self.voice) = ([dir[0] / n * 0.22, dir[1] / n * 0.22], 0.3, false, Some(true));
         if self.hp <= 0 { self.dead = 1 }
         true
@@ -30,33 +32,52 @@ impl Chicken {
         (self.prev, self.prev_yaw, self.prev_step) = (self.pos, self.yaw, self.step);
         self.age += 1;
         self.prev_head = self.head_yaw;
+        (self.prev_air, self.prev_sat) = (self.air, self.sat);
+        (self.fly, self.sit, self.land) = (self.fly.saturating_sub(1), self.sit.saturating_sub(1), self.land.saturating_sub(1));
+        let water = at([self.pos[0], self.pos[1] + 0.1, self.pos[2]]).1;
+        let firm = self.ground || water;   // no ar não muda de ideia
         (self.hurt, self.peck, self.panic) = (self.hurt.saturating_sub(1), self.peck.saturating_sub(1), self.panic.saturating_sub(1));
         if self.dead > 0 { self.dead += 1; self.moving = false; self.peck = 0 }
         else if self.panic > 0 {   // fuga: corre e muda de rumo toda hora
             if self.timer == 0 { self.timer = 8 + self.rand() % 10; self.turn = (self.rand() % 628) as f32 / 100.0 }
             (self.moving, self.look) = (true, 0.0);
-        } else if self.timer == 0 {
+        } else if self.timer == 0 && firm {
             let r = self.rand() % 10;
-            self.moving = r < 5;
+            (self.moving, self.sit) = (r < 5, 0);
             self.timer = 20 + self.rand() % 70;
             self.look = 0.0;
             if self.moving { self.turn = (self.rand() % 628) as f32 / 100.0 }
             else if r < 7 { self.peck = 36; self.timer = self.timer.max(40) }
+            else if r == 9 { self.sit = 100 + self.rand() % 120; self.timer = self.sit }
             else { self.look = (self.rand() % 200) as f32 / 100.0 - 1.0 }
+            if self.moving && self.ground && self.rand() % 8 == 0 { self.fly = 9; self.vy = 0.3; self.ground = false; self.timer = self.timer.max(30) }   // voinho
             if self.rand() % 6 == 0 { self.voice = Some(false) }
         }
         self.timer = self.timer.saturating_sub(1);
         self.head_yaw += (self.look - self.head_yaw).clamp(-0.3, 0.3);   // vira a cabeça em estalos curtos
         let d = (self.turn - self.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
         if self.dead == 0 { self.yaw += d.clamp(-0.25, 0.25) }
-        let goal = if !self.moving { 0.0 } else if self.panic > 0 { 0.13 } else { 0.045 };
+        // cercada (buraco): vira para o lado de saída mais baixo
+        if self.ground && self.dead == 0 && self.sit == 0 && self.fly == 0 {
+            let [x, y, z] = self.pos;
+            let side = |k: usize, h: f32| { let (dx, dz) = [(0.0, 1.0), (-1.0, 0.0), (0.0, -1.0), (1.0, 0.0)][k % 4]; at([x + dx * 0.6, y + h, z + dz * 0.6]).0 };
+            let walled = (0..4).all(|k| side(k, 0.1));
+            let k0 = (self.rng % 4) as usize;
+            let way = |k: usize| (k as f32) * std::f32::consts::FRAC_PI_2;
+            if walled && !(self.moving && (0..4).any(|k| (self.turn - way(k)).abs() < 0.01)) {
+                if let Some(k) = [1.1, 2.1, 3.1].iter().find_map(|&h| (k0..k0 + 4).find(|&k| !side(k, h))) {
+                    (self.turn, self.moving, self.timer) = (way(k % 4), true, 40);
+                }
+            }
+        }
+        let goal = if !self.moving { 0.0 } else if !self.ground && !water { 0.11 } else if self.panic > 0 { 0.13 } else { 0.045 };
         self.speed += (goal - self.speed) * 0.3;
-        let water = at([self.pos[0], self.pos[1] + 0.1, self.pos[2]]).1;
         // cai devagar (asas); na água sobe até boiar
-        self.vy = if water { (self.vy + 0.02).min(0.06) } else { (self.vy - 0.08) * if self.vy < 0.0 { 0.6 } else { 0.98 } };
+        self.vy = if water { (self.vy + 0.02).min(0.06) } else if self.fly > 0 { (self.vy + 0.08).min(0.17) } else { (self.vy - 0.08) * if self.vy < 0.0 { 0.6 } else { 0.98 } };
         let y = self.pos[1] + self.vy;
+        let was = self.ground;
         self.ground = false;
-        if self.vy <= 0.0 && at([self.pos[0], y, self.pos[2]]).0 { self.pos[1] = y.floor() + 1.0; self.vy = 0.0; self.ground = true }
+        if self.vy <= 0.0 && at([self.pos[0], y, self.pos[2]]).0 { self.pos[1] = y.floor() + 1.0; self.vy = 0.0; self.ground = true; if !was { self.land = 5 } }
         else if self.vy > 0.0 && at([self.pos[0], y + 0.8, self.pos[2]]).0 { self.vy = 0.0 }
         else { self.pos[1] = y }
         // empurrão do golpe, parando na parede
@@ -69,10 +90,17 @@ impl Chicken {
             let (dx, dz) = (-self.yaw.sin(), self.yaw.cos());
             let ahead = [self.pos[0] + dx * (v + 0.25), self.pos[1] + 0.1, self.pos[2] + dz * (v + 0.25)];   // inclui o bico
             if !at(ahead).0 { self.pos[0] += dx * v; self.pos[2] += dz * v; walked = v }
-            else if !at([ahead[0], ahead[1] + 1.0, ahead[2]]).0 { if self.ground || water { self.vy = 0.42 } }
-            else { self.timer = 0 }
+            else if (self.ground || water) && self.fly == 0 && d.abs() < 0.3 {
+                let free = |h: f32| !at([ahead[0], ahead[1] + h, ahead[2]]).0;
+                if free(1.0) { self.vy = 0.5; self.ground = false; self.timer = self.timer.max(20) }   // pulo de 1 bloco
+                else if free(2.0) || free(3.0) { self.fly = if free(2.0) { 15 } else { 22 }; self.vy = 0.17; self.ground = false; self.timer = self.timer.max(40) }
+                else { self.timer = 0 }
+            }
         }
-        self.step += walked * 12.0;
+        if self.ground { self.step += walked * 12.0 }
+        let air = if self.ground || water || self.dead > 0 { 0.0 } else { 1.0 };
+        self.air += (air - self.air) * 0.4;
+        self.sat += (if self.sit > 0 { 1.0 } else { 0.0 } - self.sat) * 0.2;
     }
     /// Malha interpolada (px do modelo: x lado, y cima, z frente).
     pub fn mesh(&self, b: &mut Batch, t: f32, light: f32) {
@@ -83,20 +111,23 @@ impl Chicken {
         let age = self.age as f32 + t;
         let go = ((self.step - self.prev_step) * 2.0).min(1.0);   // 0 parada .. 1 andando
         let step = l(self.prev_step, self.step);
-        let flap = if self.dead > 0 { 0.3 } else if !self.ground { (age * 2.2).sin().abs() * 1.4 } else if self.panic > 0 { (age * 2.6).sin().abs() * 0.7 }
+        let (air, sat) = (l(self.prev_air, self.air), l(self.prev_sat, self.sat));
+        let squash = (self.land as f32 - t).max(0.0) * 0.3;
+        let flap = if self.dead > 0 { 0.3 } else if air > 0.1 { air * (1.3 + 0.75 * (age * 2.4).sin()) } else if self.panic > 0 { (age * 2.6).sin().abs() * 0.7 }
             else if self.age % 230 < 12 { (age * 2.0).sin().abs() * 0.9 } else { 0.0 };   // de vez em quando se sacode
         // ciscada: desce rápido e dá 3 bicadas no chão
         let pk = if self.peck > 0 { let u = 36.0 - self.peck as f32 + t; (u / 6.0).min(1.0).min((36.0 - u).max(0.0) / 6.0) } else { 0.0 };
-        let neck = pk * (1.75 + 0.3 * (age * 1.4).sin());
+        let neck = pk * (1.75 + 0.3 * (age * 1.4).sin()) + air * 0.35 - sat * 0.15;
         // cabeça "parada no ar" enquanto o corpo passa por baixo, depois um bote para a frente
         let u = (step / std::f32::consts::PI).rem_euclid(1.0);
         let thrust = if u < 0.72 { 1.0 - 2.0 * u / 0.72 } else { let k = (u - 0.72) / 0.28; k * k * (6.0 - 4.0 * k) - 1.0 };
         let fall = ((self.dead as f32 + t - 1.0).max(0.0) / 9.0).min(1.0) * (self.dead > 0) as u8 as f32;
         let (rs, rc) = (fall * fall * 1.57 + step.sin() * 0.07 * go).sin_cos();   // ginga e tombo ao morrer
-        let tip = pk * 0.45;
+        let tip = pk * 0.45 + air * 0.22;
         let (ts, tc) = tip.sin_cos();
         let breath = (age * 0.2).sin() * 0.12;
-        let up = step.sin().abs() * 0.5 * go;
+        let up = step.sin().abs() * 0.5 * go - sat * 4.5 - squash;
+        let wag = (age * 0.45).sin() * 0.09 + step.sin() * 0.2 * go;
         let world = |p: V3| -> V3 {
             let (x, y) = (p[0] * rc - p[1] * rs, p[0] * rs + p[1] * rc + 3.0 * fall);
             let p = [x / 16.0, y / 16.0, p[2] / 16.0];
@@ -104,54 +135,87 @@ impl Chicken {
         };
         let lit = |n: V3| { let y = n[1] / n[0].hypot(n[1]).hypot(n[2]).max(1e-6); if y > 0.5 { 1.0 } else if y < -0.5 { 0.6 } else { 0.82 } };
         let red = self.hurt > 0 || self.dead > 0;
-        let mut part = |min: V3, max: V3, tf: &dyn Fn(V3) -> V3, col: u32| {
+        // cada face é fatiada em texels de 1 px do modelo (16 por bloco), com tom próprio e fixo
+        let mut id = 0u32;
+        let mut part = |min: V3, max: V3, tf: &dyn Fn(V3) -> V3, col: u32, skin: Skin| {
+            id += 1;
             let col = if red { col & 0xFF00_00FF | (col >> 1) & 0x007F_7F00 } else { col };
-            cuboid(b, min, max, &|p| world(tf(p)), &|_, n| Some((shade(col, light * lit(n)), 0)))
+            let mid = world(tf([0, 1, 2].map(|i| (min[i] + max[i]) * 0.5)));
+            for a in 0..3usize { for s in [0u32, 1] {
+                let (u, v) = ((a + 1) % 3, (a + 2) % 3);
+                let n = [u, v].map(|i| (max[i] - min[i] - 0.05).ceil().max(1.0) as u32);
+                for i in 0..n[0] { for j in 0..n[1] {
+                    let at = |i: u32, j: u32| { let mut p = [0.0; 3]; p[a] = if s == 1 { max[a] } else { min[a] };
+                        p[u] = min[u] + (max[u] - min[u]) * i as f32 / n[0] as f32; p[v] = min[v] + (max[v] - min[v]) * j as f32 / n[1] as f32; world(tf(p)) };
+                    let pts = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+                    let out: V3 = std::array::from_fn(|k| (pts[0][k] + pts[2][k]) * 0.5 - mid[k]);
+                    // z (ao longo do corpo) e y de cada texel, qualquer que seja a face
+                    let (y, z) = match a { 0 => (i, j), 1 => (j, i), _ => (j, 0) };
+                    let h = (id * 7919 + (a as u32 * 2 + s) * 631 + i * 157 + j * 37).wrapping_mul(2654435761) >> 24;
+                    let k = match skin {
+                        Skin::Flat => 1.0,
+                        Skin::Skin => 1.0 - (h % 3) as f32 * 0.055,
+                        Skin::Feather => 1.0 - (h % 3) as f32 * 0.03 - if (z + 2 * y) % 4 == 0 { 0.09 } else { 0.0 } - if a != 1 && y == 0 { 0.06 } else { 0.0 },
+                    };
+                    let uv = [[0, 0], [256, 0], [256, 256], [0, 256]];
+                    quad(b, pts, uv, 0, shade(col, light * lit(out) * k), out);
+                } }
+            } }
         };
         // tronco: inclina para a frente em torno do quadril (ciscar)
         let body = |p: V3| { let (y, z) = (p[1] - 6.0, p[2]); [p[0], 6.0 + y * tc - z * ts + up, y * ts + z * tc] };
-        part([-3.0, 5.0, -4.0], [3.0, 11.0 + breath, 3.5], &body, 0xF2F2F2FF);
-        part([-2.0, 8.0, -5.5], [2.0, 12.0, -4.0], &body, 0xE8E8E8FF);   // rabo
-        part([-1.0, 11.0, -6.0], [1.0, 13.5, -4.5], &body, 0xDCDCDCFF);
+        part([-3.0, 5.0, -4.0], [3.0, 11.0 + breath, 4.0], &body, 0xF2F2F2FF, Skin::Feather);
+        part([-2.0, 6.0, 4.0], [2.0, 10.0, 5.0], &body, 0xF8F8F8FF, Skin::Feather);   // peito
+        let tail = |p: V3| body([p[0] - wag * (p[2] + 4.0) * 2.0, p[1], p[2]]);
+        part([-2.0, 8.0, -6.0], [2.0, 12.0, -4.0], &tail, 0xE8E8E8FF, Skin::Feather);   // rabo
+        part([-1.0, 11.0, -7.0], [1.0, 14.0, -5.0], &tail, 0xD4D4D4FF, Skin::Feather);
         // pescoço e cabeça
         let (ns, nc) = neck.sin_cos();
         let (hs, hc) = l(self.prev_head, self.head_yaw).sin_cos();
         let base = body([0.0, 9.5, 3.0]);
+        let (qs, qc) = (l(self.prev_head, self.head_yaw) * 0.3).sin_cos();   // inclina a cabeça, curiosa
         let head = |p: V3| {
-            let (x, z) = (p[0] * hc - (p[2] - 4.0) * hs, p[0] * hs + (p[2] - 4.0) * hc + 4.0);
-            let (y, z) = (p[1] - 9.5, z - 3.0);
+            let (px, py) = (p[0] * qc - (p[1] - 12.0) * qs, p[0] * qs + (p[1] - 12.0) * qc + 12.0);
+            let (x, z) = (px * hc - (p[2] - 4.0) * hs, px * hs + (p[2] - 4.0) * hc + 4.0);
+            let (y, z) = (py - 9.5, z - 3.0);
             [x, base[1] + y * nc - z * ns, base[2] + y * ns + z * nc + thrust * 1.6 * go]
         };
-        part([-1.5, 8.5, 2.5], [1.5, 12.0, 4.5], &head, 0xEEEEEEFF);
-        part([-2.0, 11.0, 3.0], [2.0, 15.0, 6.0], &head, 0xFFFFFFFF);
-        part([-1.5, 12.0, 6.0], [1.5, 13.5, 8.0], &head, 0xE8A33DFF);
-        part([-1.0, 10.0, 5.8], [1.0, 12.0, 6.8], &head, 0xC8302AFF);   // barbela
-        part([-0.5, 15.0, 3.5], [0.5, 16.2, 5.5], &head, 0xC8302AFF);   // crista
+        part([-1.5, 8.5, 2.5], [1.5, 11.5, 4.5], &head, 0xEEEEEEFF, Skin::Feather);
+        part([-2.0, 11.0, 3.0], [2.0, 15.0, 6.0], &head, 0xFFFFFFFF, Skin::Feather);
+        part([-1.5, 12.0, 6.0], [1.5, 13.0, 8.0], &head, 0xF0AC40FF, Skin::Skin);   // bico de cima
+        part([-1.0, 11.4, 6.0], [1.0, 12.0, 7.4], &head, 0xC9862BFF, Skin::Skin);
+        part([-1.0, 9.6, 5.8], [1.0, 11.4, 6.8], &head, 0xC8302AFF, Skin::Skin);   // barbela
+        part([-0.5, 15.0, 3.5], [0.5, 16.0, 5.5], &head, 0xD23830FF, Skin::Skin);   // crista
+        part([-0.5, 16.0, 4.0], [0.5, 17.0, 5.0], &head, 0xC8302AFF, Skin::Skin);
         let eye = if self.dead > 0 || self.age % 70 < 3 { 0xB8B8B8FF } else { 0x151515FF };   // pisca
         for side in [-1.0f32, 1.0] {
-            part([side * 2.0 - 0.1, 13.0, 4.0], [side * 2.0 + 0.1, 14.0, 5.0], &head, eye);
+            part([side * 2.0 - 0.1, 13.0, 4.0], [side * 2.0 + 0.1, 14.0, 5.0], &head, eye, Skin::Flat);
             let (fs, fc) = (flap * side).sin_cos();
             let wing = |p: V3| { let (x, y) = (p[0] - side * 3.0, p[1] - 10.0); body([side * 3.0 + x * fc - y * fs, 10.0 + x * fs + y * fc, p[2]]) };
-            part([side * 3.5 - 0.5, 6.5, -3.0], [side * 3.5 + 0.5, 10.0, 2.5], &wing, 0xD8D8D8FF);
-            part([side * 3.5 - 0.4, 7.0, -4.8], [side * 3.5 + 0.4, 9.0, -3.0], &wing, 0xC4C4C4FF);
+            part([side * 3.5 - 0.5, 6.5, -3.0], [side * 3.5 + 0.5, 10.0, 3.0], &wing, 0xDCDCDCFF, Skin::Feather);
+            part([side * 3.5 - 0.4, 7.0, -5.0], [side * 3.5 + 0.4, 9.0, -3.0], &wing, 0xC0C0C0FF, Skin::Feather);
+            if sat > 0.5 { continue }   // sentada: pernas recolhidas
             // perna em 2 partes: a coxa balança e, no ar, a canela dobra para trás e o pé sai do chão
             let ph = step + if side > 0.0 { std::f32::consts::PI } else { 0.0 };
-            let (a, lift) = if self.ground { (ph.sin() * 0.45 * go, ph.cos().max(0.0) * go) } else { (-0.4, 0.6) };
+            let (a, lift) = (ph.sin() * 0.45 * go * (1.0 - air) - 0.8 * air, ph.cos().max(0.0) * go * (1.0 - air) + 0.8 * air);
             let turn = |p: V3, y0: f32, a: f32| { let (s, c) = a.sin_cos(); let (y, z) = (p[1] - y0, p[2]); [p[0], y0 + y * c + z * s, z * c - y * s] };
             let drop = 5.5 * (1.0 - a.cos());   // o pé de apoio não sai do chão
             let thigh = |p: V3| { let q = turn(p, 5.5, a); [q[0], q[1] - drop, q[2]] };
             let knee = thigh([side * 1.5, 3.0, 0.0]);
             let shin = |p: V3| { let q = turn(p, 3.0, a - lift * 0.9); [q[0], q[1] - 3.0 + knee[1], q[2] + knee[2]] };
-            part([side * 1.5 - 0.8, 3.0, -0.8], [side * 1.5 + 0.8, 6.0, 0.8], &thigh, 0xE4E4E4FF);
-            part([side * 1.5 - 0.4, 0.0, -0.4], [side * 1.5 + 0.4, 3.2, 0.4], &shin, 0xE8A33DFF);
+            part([side * 1.5 - 0.8, 3.0, -0.8], [side * 1.5 + 0.8, 6.0, 0.8], &thigh, 0xE4E4E4FF, Skin::Feather);
+            part([side * 1.5 - 0.4, 0.0, -0.4], [side * 1.5 + 0.4, 3.2, 0.4], &shin, 0xE8A33DFF, Skin::Skin);
             // pé sempre deitado, preso na ponta da canela
             let tip = shin([side * 1.5, 0.0, 0.0]);
             let foot = |p: V3| [p[0], p[1] + tip[1].max(0.0), p[2] + tip[2]];
-            part([side * 1.5 - 1.1, 0.0, -0.4], [side * 1.5 + 1.1, 0.5, 0.6], &foot, 0xD8922FFF);
-            for toe in [-0.8f32, 0.0, 0.8] { part([side * 1.5 + toe - 0.3, 0.0, 0.6], [side * 1.5 + toe + 0.3, 0.5, 2.0], &foot, 0xD8922FFF) }
+            part([side * 1.5 - 1.1, 0.0, -0.4], [side * 1.5 + 1.1, 0.5, 0.6], &foot, 0xD8922FFF, Skin::Skin);
+            for toe in [-0.8f32, 0.0, 0.8] { part([side * 1.5 + toe - 0.3, 0.0, 0.6], [side * 1.5 + toe + 0.3, 0.5, 2.0], &foot, 0xD8922FFF, Skin::Skin) }
         }
     }
 }
+
+#[derive(Clone, Copy)]
+enum Skin { Feather, Skin, Flat }
 
 /// Entrada do raio na caixa (método das fatias).
 pub fn ray_box(o: [f32; 3], d: [f32; 3], lo: [f32; 3], hi: [f32; 3]) -> Option<f32> {
@@ -178,6 +242,16 @@ mod tests {
         for _ in 0..400 { c.tick(&|p| (p[1] < 4.0, false)) }
         assert_eq!(c.pos[1], 4.0);
         assert!(c.pos[0] != 0.5 || c.pos[2] != 0.5, "não andou");
+    }
+    #[test]
+    fn galinha_sai_de_buracos_e_sobe_degrau() {
+        // buraco 1×1 com 1, 2 e 3 blocos de fundo (chão em y=4)
+        for depth in 1..=3 { for seed in [3, 7, 99, 1234] {
+            let floor = 4.0 - depth as f32;
+            let mut c = super::Chicken::new([0.5, floor, 0.5], seed);
+            let at = |p: [f32; 3]| (p[1] < floor || (p[1] < 4.0 && !(p[0].floor() == 0.0 && p[2].floor() == 0.0)), false);
+            assert!((0..600).any(|_| { c.tick(&at); c.pos[1] >= 4.0 && (c.pos[0].floor() != 0.0 || c.pos[2].floor() != 0.0) }), "presa: fundo {depth}, semente {seed}");
+        } }
     }
     #[test]
     fn galinha_apanha_e_morre() {

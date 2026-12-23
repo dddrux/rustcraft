@@ -78,3 +78,4 @@
 | 86 | game | patch-71.zip: hotbar minimalista | testes: só rust_only (antiga); visual: VIS |
 | 87 | game | patch-72.zip: golpe/morte da galinha, animações e cacarejo | testes: só rust_only (antiga); visual/som: VIS |
 | 88 | game | patch-74.zip: corrige frestas e pernas da galinha | testes: só rust_only (antiga); visual: VIS |
+| 89 | game | patch-75.zip: galinha 16x, voos curtos, pulo/buracos, animações | testes: galinha ok; visual: VIS |
