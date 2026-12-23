@@ -165,7 +165,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     let (tilt_e, low_e) = match k_e { 1 => (-0.12, 0.586), 2 => (1.5, 0.6), 3 | 4 => (-PI / 2.0, 0.61), _ => (0.0, 0.0) };
     let crawl_a = (s.amt * 5.0).min(1.0);
     let cph = s.limb * 1.3;
-    let lean = (swim * (0.2 + 1.2 * go_w) + (1.0 - swim) * (s.run * 0.26 * (1.0 - fly) + amt * 0.05) + go * 1.2 - (s.vy * 0.9).clamp(-0.35, 0.35) * fly) * (1.0 - w_e) + tilt_e * w_e;
+    let lean = (swim * (0.2 + 1.2 * go_w) + (1.0 - swim) * (s.run * 0.26 * (1.0 - fly) + amt * (0.05 - 0.14 * s.back)) + go * 1.2 - (s.vy * 0.9).clamp(-0.35, 0.35) * fly) * (1.0 - w_e) + tilt_e * w_e;
     let run = s.run;
     let head_rx = p.pitch - lean * 0.85;
     // parado: respiração (~4 s por ciclo, inspira mais rápido do que solta) e peso trocando de um lado para o outro
@@ -198,6 +198,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         ra[0] -= (f * PI).sin() * 1.2 + (sp * PI).sin() * -(head_rx - 0.7) * 0.75;
         ra[1] += by * 2.0; ra[2] += (sp * PI).sin() * -0.4;
     }
+    for arm in [&mut ra, &mut la] { arm[0] *= 1.0 - 0.45 * s.back * (1.0 - swim) * if sp > 0.0 { 0.0 } else { 1.0 } }   // de costas os braços balançam menos
     ra[0] += 0.4 * ck; la[0] += 0.4 * ck;
     // o braço de fora abre para equilibrar
     ra[2] += (-s.bank).max(0.0) * 0.3; la[2] -= s.bank.max(0.0) * 0.3;
@@ -261,7 +262,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     }
     // pernas: o joelho dobra quando a perna vem para a frente
     let (ly, lz) = (mix_c(12.0 * bend_t.cos(), 9.0), mix_c(0.1 + 12.0 * bend_t.sin(), 4.0));
-    let walk_l = |v: f32, side: f32| (v * (0.72 + 0.28 * run) * amt) * (1.0 - s.air * 0.7) + s.air * 0.45 * side;
+    let walk_l = |v: f32, side: f32| (v * (0.72 + 0.28 * run) * (1.0 - 0.3 * s.back) * amt) * (1.0 - s.air * 0.7) + s.air * 0.45 * side;
     let mut reach = 0f32;   // altura (px) da perna de apoio: o quadril desce até o pé tocar o chão
     for (x, ph, side) in [(-1.9f32, ph, -1.0), (1.9, ph + PI, 1.0)] {
         // de lado: a perna do lado do movimento abre o passo e a outra empurra
