@@ -76,5 +76,12 @@ impl Sounds {
         if self.walked < 1.6 { return false }
         self.walked = 0.0; true
     }
+    /// Impulso do pulo: o passo do bloco de baixo, mais um sopro grave curto.
+    pub fn jump(&self, under: u16) { self.block(under, Kind::Step, None); self.out.play(&Arc::new(synth::hit(240.0, 0.25, 0.025, 11)), 0.25) }
+    /// Aterrissagem amortecida: baque surdo, mais forte quanto maior a queda.
+    pub fn land(&self, under: u16, speed: f32) {
+        self.block(under, Kind::Dig, None);
+        self.out.play(&Arc::new(synth::hit(85.0, 0.5, 0.05, 5)), (speed * 0.8).min(0.9));
+    }
     pub fn click(&self) { self.out.play(&self.click, 0.5) }
 }

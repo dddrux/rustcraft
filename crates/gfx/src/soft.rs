@@ -36,7 +36,7 @@ fn threads() -> usize {
 
 fn clip(m: &[[f32; 4]; 4], v: &Vertex, day: f32) -> CV {
     let p = [v.pos[0], v.pos[1], v.pos[2], 1.0];
-    let attr = if v.tile != 0 { [v.uv[0] as f32 / 16.0, v.uv[1] as f32 / 16.0, (v.rgba >> 24) as f32 * day, 0.0] } else { let c = rgba(v.rgba); [c[0] * day, c[1] * day, c[2] * day, c[3]] };
+    let attr = if v.tile != 0 { [v.uv[0] as f32 / 16.0, v.uv[1] as f32 / 16.0, { let (r, g) = ((v.rgba >> 24) as f32, ((v.rgba >> 16) & 255) as f32); if r != g { (r * day).max(g) } else { r * day } }, 0.0] } else { let c = rgba(v.rgba); [c[0] * day, c[1] * day, c[2] * day, c[3]] };
     (std::array::from_fn(|r| (0..4).map(|j| m[r][j] * p[j]).sum()), attr)
 }
 

@@ -236,3 +236,9 @@ pub fn poppy() -> Tex { flower(&[
     ".......g........", ".......g........", "........g.......", "....hh..g.......",
     ".....hg.g.hh....", "......hggh......", ".......g........", ".......g........"],
     [0xE8453A, 0xB7232A, 0x3B1316]) }
+
+/// Tocha: cabo nas colunas 7-8, chama no alto.
+pub fn torch() -> Tex { each(|x, y| {
+    if !(7..=8).contains(&x) || y < 6 { return 0 }
+    op(match (x, y) { (7, 6) => 0xFFF6B0, (8, 6) => 0xFFD33A, (7, 7) => 0xFFB11E, (8, 7) => 0xF27A12, (7, _) => 0x8A6433, _ => 0x5E4220 })
+}) }

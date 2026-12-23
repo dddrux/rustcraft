@@ -3,8 +3,8 @@
 use std::sync::OnceLock;
 
 /// Nomes = `Block::tex` (textures/blocks/<nome>.png). `grass_side` é escolhido pelo mesher nas laterais da grama.
-pub const NAMES: [&str; 20] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
-    "sand", "gravel", "log_oak", "log_oak_top", "leaves_oak", "brick", "coal_ore", "iron_ore", "gold_ore", "diamond_ore", "tallgrass", "flower_dandelion", "flower_rose"];
+pub const NAMES: [&str; 21] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
+    "sand", "gravel", "log_oak", "log_oak_top", "leaves_oak", "brick", "coal_ore", "iron_ore", "gold_ore", "diamond_ore", "tallgrass", "flower_dandelion", "flower_rose", "torch"];
 /// Brilho por nível de face: 0 topo, 1 leste/oeste, 2 norte/sul, 3 base.
 pub const LEVELS: [f32; 4] = [1.0, 0.8, 0.65, 0.5];
 /// Pixels por (textura, nível): 256+64+16+4+1, e onde começa cada mip dentro dele.
@@ -38,6 +38,7 @@ pub fn base(name: &str) -> Option<[u32; 256]> {
         "tallgrass" => art::tall_grass,
         "flower_dandelion" => art::dandelion,
         "flower_rose" => art::poppy,
+        "torch" => art::torch,
         _ => return None,
     };
     Some(f())

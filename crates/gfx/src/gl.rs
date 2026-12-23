@@ -44,7 +44,7 @@ pub fn sources(es: bool, ui: bool, atlas: (usize, usize)) -> (String, String) {
     let pos = if ui { "uniform vec2 vp;\nvoid main(){ gl_Position = vec4(p.x/vp.x*2.0-1.0, 1.0-p.y/vp.y*2.0, 0.0, 1.0);" }
               else { "uniform mat4 m; uniform float day;\nvoid main(){ gl_Position = m*vec4(p,1.0);" };
     let view = if ui { "vv = vec3(0.0);" } else { "vv = vec3(gl_Position.x / length(vec3(m[0][0], m[1][0], m[2][0])), gl_Position.y / length(vec3(m[0][1], m[1][1], m[2][1])), gl_Position.w);" };
-    let dim = if ui { "" } else { " vc.rgb *= day;" };
+    let dim = if ui { "" } else { " if (t > 0.5 && abs(vc.r - vc.g) > 0.001) vc.rgb = vec3(max(vc.r * day, vc.g)); else vc.rgb *= day;" };
     let v = format!("{head}attribute vec3 p; attribute vec2 uv; attribute vec4 c; attribute float t;\nvarying highp vec2 vuv; varying vec4 vc; varying float vt; varying vec3 vv;\n{pos} vuv = uv/256.0; vc = c.wzyx; vt = t; {view}{dim} }}\n");
     let prec = if es { "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n" } else { "" };
     let dx = "#ifdef GL_OES_standard_derivatives\n#extension GL_OES_standard_derivatives : enable\n#endif\n";

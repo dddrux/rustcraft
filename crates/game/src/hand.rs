@@ -64,6 +64,14 @@ pub fn hand(p: &Player, s: &Snap, item: u16, bl: &Blocks) -> Batch {
 
 /// Bloco 1×1×1 do modelo vanilla (grama = topo/lado/terra). `lvl_of(face, normal)` escolhe o nível de brilho do atlas.
 pub fn block_item(b: &mut Batch, tf: &dyn Fn(V3) -> V3, item: u16, bl: &Blocks, lvl_of: &dyn Fn(usize, V3) -> usize) {
+    if rc_world::block::is_item(item) || rc_world::block::is_torch(item) {
+        for (k, c) in crate::hud::sprite(item).into_iter().enumerate() {
+            if c == 0 { continue }
+            let (x, y) = ((k % 16) as f32 / 16.0, 1.0 - (k / 16 + 1) as f32 / 16.0);
+            cuboid(b, [x, y, 0.47], [x + 0.0625, y + 0.0625, 0.53], tf, &|i, n| Some((shade(c, atlas::LEVELS[lvl_of(i, n)]), 0)));
+        }
+        return;
+    }
     let name = bl.get(item).tex;
     let grass = name == "grass_top";
     cuboid(b, [0.0; 3], [1.0; 3], tf, &|i, n| {

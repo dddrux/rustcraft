@@ -154,7 +154,7 @@ impl Game {
                 if let Event::Key { code: c @ 49..=57, down: true } = e {
                     let k = (c - 49) as usize;
                     match inv::creative_at(self.size.0, self.size.1, self.tab, self.cur.0, self.cur.1) {
-                        inv::Pick::Item(id) => self.player.hotbar.inv.s[k] = inv::Stack { id, n: inv::MAX },
+                        inv::Pick::Item(id) => self.player.hotbar.inv.s[k] = inv::Stack { id, n: inv::max_of(id) },
                         inv::Pick::Slot(i) => self.player.hotbar.inv.swap_hotbar(i, k),
                         _ => {}
                     }
@@ -279,6 +279,7 @@ impl Game {
             let ch: Vec<ChunkPos> = self.mk.iter().copied().chain(self.lodp.keys().copied()).filter(|&k| self.want_lod(k) != self.lodp.get(&k).map_or(0, |x| x.0)).collect();
             for cp in ch { if !self.pending.contains(&cp) { self.pending.push(cp) } }
         }
+        let (was, vy) = (self.player.ground, self.player.vel[1]);
         self.player.tick_move(&self.world, &self.blocks, if self.inv_open || self.menu != 0 { &[false; 256] } else { &self.keys });
         let hit = self.attack && self.grab && self.player.target(&self.world).is_some();
         let from = self.heard();   // bloco mirado antes de quebrar
@@ -289,6 +290,13 @@ impl Game {
             if broke { s.block(aimed, sound::Kind::Break, from) } else if aimed != 0 && ticks % 4 == 0 { s.block(aimed, sound::Kind::Dig, from) }
             let d = (p.pos[0] - p.prev[0]).hypot(p.pos[2] - p.prev[2]);
             if p.ground && d < 1.0 && s.walk(d) { s.block(self.world.get(rc_core::BlockPos::new(p.pos[0].floor() as i32, (p.pos[1] - 0.05).floor() as i32, p.pos[2].floor() as i32)), sound::Kind::Step, None) }
+        }
+        let p = &mut self.player;
+        let (jumped, landed) = (was && !p.ground && p.vel[1] > 0.2, !was && p.ground && vy < -0.2 && !p.flying);
+        if landed { p.dip = (-vy * 0.3).min(0.35) }   // amortece: a câmera afunda e volta
+        if jumped || landed {
+            let under = self.world.get(rc_core::BlockPos::new(p.pos[0].floor() as i32, (p.pos[1] - if jumped { 0.6 } else { 0.05 }).floor() as i32, p.pos[2].floor() as i32));
+            if let Some(s) = &self.sounds { if jumped { s.jump(under) } else { s.land(under, -vy) } }
         }
         self.anim.tick(&self.player, hit);
     }

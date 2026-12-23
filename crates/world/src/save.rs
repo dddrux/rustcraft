@@ -15,8 +15,10 @@ const MAX_CHUNK: usize = 16 << 20;
 pub struct SavedPlayer { pub pos: [f32; 3], pub yaw: f32, pub pitch: f32, pub flying: bool, pub creative: bool }
 
 /// id interno -> (id vanilla, data), na ordem de `block::vanilla()`.
-const VANILLA: [(u8, u8); 19] = [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0), (7, 0), (12, 0), (13, 0), (17, 0), (18, 0), (45, 0), (16, 0), (15, 0), (14, 0), (56, 0), (31, 1), (37, 0), (38, 0)];
-fn from_vanilla(id: u16) -> u16 { VANILLA.iter().position(|v| v.0 as u16 == id).unwrap_or(0) as u16 }   // variantes (data) viram o bloco base
+const VANILLA: [(u8, u8); 26] = [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0), (7, 0), (12, 0), (13, 0), (17, 0), (18, 0), (45, 0), (16, 0), (15, 0), (14, 0), (56, 0), (31, 1), (37, 0), (38, 0), (17, 4), (17, 8), (50, 5), (50, 1), (50, 2), (50, 3), (50, 4)];
+fn from_vanilla(id: u16, data: u8) -> u16 {
+    VANILLA.iter().position(|v| v.0 as u16 == id && v.1 == data).or_else(|| VANILLA.iter().position(|v| v.0 as u16 == id)).unwrap_or(0) as u16
+}   // variantes (data) viram o bloco base
 
 fn bad(m: &str) -> io::Error { io::Error::new(io::ErrorKind::InvalidData, m.to_string()) }
 
@@ -58,10 +60,12 @@ fn decode_chunk(payload: &[u8]) -> io::Result<(Option<(i32, i32)>, Chunk)> {
         if !(0..16).contains(&y) { continue }
         let blocks = s.get("Blocks").and_then(Tag::bytes).filter(|b| b.len() == 4096).ok_or_else(|| bad("Blocks inválido"))?;
         let add = s.get("Add").and_then(Tag::bytes).filter(|b| b.len() == 2048);
+        let data = s.get("Data").and_then(Tag::bytes).filter(|b| b.len() == 2048);
         let mut sec = Box::new([0u16; 4096]);
         for i in 0..4096 {
             let hi = add.map_or(0, |a| (a[i / 2] >> (4 * (i & 1)) & 15) as u16);
-            sec[i] = from_vanilla(blocks[i] as u16 | hi << 8);
+            let d = data.map_or(0, |a| a[i / 2] >> (4 * (i & 1)) & 15);
+            sec[i] = from_vanilla(blocks[i] as u16 | hi << 8, d);
         }
         if sec.iter().any(|&b| b != 0) { c.sections[y as usize] = Some(sec) }
     }

@@ -3,6 +3,8 @@
 use rc_world::block::*;
 
 pub const MAX: u8 = 64;
+/// Pilha máxima do item (ferramentas não empilham).
+pub fn max_of(id: u16) -> u8 { if is_item(id) { 1 } else { MAX } }
 pub const ARMOR: usize = 36; pub const OFF: usize = 40; pub const CRAFT: usize = 41; pub const OUT: usize = 45; pub const N: usize = 46;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -12,7 +14,7 @@ impl Stack { pub fn is_empty(&self) -> bool { self.n == 0 || self.id == 0 } }
 /// Receitas sem forma (ingredientes → resultado). Dados puros: mods/patches só acrescentam linhas.
 const RECIPES: &[(&[u16], Stack)] = &[(&[LOG], Stack { id: PLANKS, n: 4 })];
 /// O que quebrar um bloco entrega (None = nada).
-pub fn drop_of(id: u16) -> Option<u16> { match id { AIR | LEAVES | BEDROCK => None, STONE => Some(COBBLE), GRASS => Some(DIRT), i => Some(i) } }
+pub fn drop_of(id: u16) -> Option<u16> { match id { AIR | LEAVES | BEDROCK => None, STONE => Some(COBBLE), GRASS => Some(DIRT), LOG_X | LOG_Z => Some(LOG), i if is_torch(i) => Some(TORCH), i => Some(i) } }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Inventory { pub s: [Stack; N], pub cursor: Stack }
@@ -36,7 +38,7 @@ impl Inventory {
         self.s[OUT] = RECIPES.iter().find(|(r, _)| { let mut r = r.to_vec(); r.sort(); r == g }).map_or(Stack::default(), |r| r.1);
     }
     /// Espaço livre p/ `id` no inventário principal (0..36).
-    fn room(&self, id: u16) -> u32 { self.s[..36].iter().map(|s| if s.is_empty() { MAX as u32 } else if s.id == id { (MAX - s.n) as u32 } else { 0 }).sum() }
+    fn room(&self, id: u16) -> u32 { self.s[..36].iter().map(|s| if s.is_empty() { max_of(id) as u32 } else if s.id == id { max_of(id).saturating_sub(s.n) as u32 } else { 0 }).sum() }
     /// Junta `st` nos slots `order` (primeiro completa pilhas iguais, depois vazios); devolve o que sobrou.
     fn merge(&mut self, mut st: Stack, order: &[usize]) -> Stack {
         for pass in 0..2 { for &k in order {
@@ -44,7 +46,7 @@ impl Inventory {
             let t = &mut self.s[k];
             if (pass == 0 && !t.is_empty() && t.id == st.id) || (pass == 1 && t.is_empty()) {
                 if t.is_empty() { t.id = st.id }
-                let m = (MAX - t.n).min(st.n); t.n += m; st.n -= m;
+                let m = max_of(st.id).saturating_sub(t.n).min(st.n); t.n += m; st.n -= m;
             }
         } }
         if st.is_empty() { Stack::default() } else { st }
@@ -63,7 +65,7 @@ impl Inventory {
             if o.is_empty() { break }
             if shift { if self.room(o.id) < o.n as u32 { break } let order: Vec<usize> = (0..36).collect(); self.merge(o, &order); }
             else if self.cursor.is_empty() { self.cursor = o }
-            else if self.cursor.id == o.id && self.cursor.n + o.n <= MAX { self.cursor.n += o.n }
+            else if self.cursor.id == o.id && self.cursor.n + o.n <= max_of(o.id) { self.cursor.n += o.n }
             else { break }
             for c in &mut self.s[CRAFT..OUT] { c.n = c.n.saturating_sub(1) }
             self.refresh();
@@ -84,26 +86,26 @@ impl Inventory {
         else if !c.is_empty() && !Self::accepts(i, c.id) {}
         else if !right {
             if c.is_empty() || s.is_empty() || s.id != c.id { self.cursor = s; self.s[i] = c }
-            else { let m = (MAX - s.n).min(c.n); self.s[i].n += m; self.cursor.n -= m }
+            else { let m = max_of(s.id).saturating_sub(s.n).min(c.n); self.s[i].n += m; self.cursor.n -= m }
         } else if c.is_empty() {
             let h = (s.n + 1) / 2; if !s.is_empty() { self.cursor = Stack { id: s.id, n: h }; self.s[i].n -= h }
         } else if s.is_empty() { self.s[i] = Stack { id: c.id, n: 1 }; self.cursor.n -= 1 }
-        else if s.id == c.id { if s.n < MAX { self.s[i].n += 1; self.cursor.n -= 1 } }
+        else if s.id == c.id { if s.n < max_of(s.id) { self.s[i].n += 1; self.cursor.n -= 1 } }
         else { self.cursor = s; self.s[i] = c }
         self.refresh();
     }
     /// Clique num item do catálogo criativo: pega 1 (shift = pilha na hotbar); outro item no cursor é descartado.
     pub fn pick(&mut self, id: u16, shift: bool) {
-        if shift { let k = (0..9).find(|&k| self.s[k].is_empty()); if let Some(k) = k { self.s[k] = Stack { id, n: MAX } } }
+        if shift { let k = (0..9).find(|&k| self.s[k].is_empty()); if let Some(k) = k { self.s[k] = Stack { id, n: max_of(id) } } }
         else if self.cursor.is_empty() { self.cursor = Stack { id, n: 1 } }
-        else if self.cursor.id == id { self.cursor.n = (self.cursor.n + 1).min(MAX) }
+        else if self.cursor.id == id { self.cursor.n = (self.cursor.n + 1).min(max_of(id)) }
         else { self.cursor = Stack::default() }
     }
     /// Duplo clique: reúne no cursor todas as pilhas do mesmo item.
     pub fn collect(&mut self) {
         if self.cursor.is_empty() { return }
         for k in (0..36).chain(CRAFT..OUT) {
-            if self.s[k].id == self.cursor.id { let m = (MAX - self.cursor.n).min(self.s[k].n); self.s[k].n -= m; self.cursor.n += m }
+            if self.s[k].id == self.cursor.id { let m = max_of(self.cursor.id).saturating_sub(self.cursor.n).min(self.s[k].n); self.s[k].n -= m; self.cursor.n += m }
         }
         self.refresh();
     }
@@ -185,11 +187,13 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
 }
 
 // ---------- Criativo (195x136): catálogo 9x5, hotbar e abas ----------
-pub const SURVIVAL: usize = 3;
+pub const SURVIVAL: usize = 4;
 /// (nome, ícone, itens). A aba `SURVIVAL` mostra o inventário comum.
-const TABS: [(&str, u16, &[u16]); 4] = [
+const TOOL_IDS: [u16; 25] = { let mut a = [0; 25]; let mut i = 0; while i < 25 { a[i] = ITEM0 + i as u16; i += 1 } a };
+const TABS: [(&str, u16, &[u16]); 5] = [
     ("Building Blocks", BRICK, &[STONE, GRASS, DIRT, COBBLE, PLANKS, BEDROCK, SAND, GRAVEL, LOG, BRICK]),
-    ("Decorations", POPPY, &[LEAVES, TALL_GRASS, DANDELION, POPPY]),
+    ("Tools", ITEM0 + 21, &TOOL_IDS),
+    ("Decorations", POPPY, &[TORCH, LEAVES, TALL_GRASS, DANDELION, POPPY]),
     ("Materials", DIAMOND_ORE, &[COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE]),
     ("Survival Inventory", PLANKS, &[]),
 ];

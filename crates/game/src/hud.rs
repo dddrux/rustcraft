@@ -20,7 +20,7 @@ pub(crate) fn grain(b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32, t: f32, a
 }
 
 /// Cor provisória por id de bloco (RGBA) até existir atlas de texturas.
-pub const PAL: [u32; 19] = [0, 0x808080FF, 0x5D9C3CFF, 0x866043FF, 0x7A7A7AFF, 0x9C7F4EFF, 0x333333FF, 0xDBCB8EFF, 0x7F7B77FF, 0x5A4421FF, 0x377F1FFF, 0xA84F3BFF, 0x3A3A3AFF, 0xC49A7CFF, 0xE6C93AFF, 0x3CC8D4FF, 0x5D9C3CFF, 0xF5D93AFF, 0xD33A2CFF];
+pub const PAL: [u32; 26] = [0, 0x808080FF, 0x5D9C3CFF, 0x866043FF, 0x7A7A7AFF, 0x9C7F4EFF, 0x333333FF, 0xDBCB8EFF, 0x7F7B77FF, 0x5A4421FF, 0x377F1FFF, 0xA84F3BFF, 0x3A3A3AFF, 0xC49A7CFF, 0xE6C93AFF, 0x3CC8D4FF, 0x5D9C3CFF, 0xF5D93AFF, 0xD33A2CFF, 0x9C7F4EFF, 0x9C7F4EFF, 0xFFB11EFF, 0xFFB11EFF, 0xFFB11EFF, 0xFFB11EFF, 0xFFB11EFF];
 
 /// Quadrilátero qualquer (paralelogramo do cubo isométrico), cor RGBA.
 fn pq(b: &mut Batch, p: [(f32, f32); 4], c: u32) {
@@ -36,6 +36,10 @@ fn ring(b: &mut Batch, x: f32, y: f32, w: f32, h: f32, t: f32, c: u32) {
 /// (8x8 amostras por face) e brilho 1.0 / 0.8 / 0.65. `(x, y)` = canto da área 16x16 (em pixels), `s` = escala.
 pub fn icon(b: &mut Batch, x: f32, y: f32, s: f32, id: u16, bl: &Blocks) {
     if id == 0 { return }
+    if rc_world::block::is_item(id) || rc_world::block::is_torch(id) {
+        for (k, c) in sprite(id).into_iter().enumerate() { if c != 0 { let (qx, qy) = (x + (k % 16) as f32 * s, y + (k / 16) as f32 * s); quad(b, qx, qy, qx + s, qy + s, c) } }
+        return;
+    }
     if rc_world::block::is_plant(id) {   // item plano, como no vanilla
         let (tile, px) = (atlas::tile(bl.get(id).tex, 0) as usize, atlas::pixels());
         for j in 0..16 { for i in 0..16 {
@@ -78,21 +82,21 @@ pub fn hud(w: u32, h: u32, sel: usize, items: &[u16; 9], bl: &Blocks) -> Batch {
     let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
     quad(&mut b, cx - 4.0 * s, cy - s / 2.0, cx + 4.0 * s, cy + s / 2.0, 0xFFFFFFC0);   // mira: horizontal
     quad(&mut b, cx - s / 2.0, cy - 4.0 * s, cx + s / 2.0, cy + 4.0 * s, 0xFFFFFFC0);   // mira: vertical
-    // barra 182x22 em pixels de GUI: contorno escuro, moldura de pedra translúcida e 9 poços de 16x16
-    ring(&mut b, x0, y0, 182.0 * s, 22.0 * s, s, 0x101010E0);
-    quad(&mut b, x0 + s, y0 + s, x0 + 181.0 * s, y0 + 21.0 * s, 0x8A8A8AB0);
-    grain(&mut b, x0 + s, y0 + s, x0 + 181.0 * s, y0 + 21.0 * s, s, 0x30);
+    // barra escura de cantos arredondados, slots em baixo-relevo e seletor claro com brilho
+    let round = |b: &mut Batch, x: f32, y: f32, w: f32, h: f32, c: u32| { quad(b, x + s, y, x + w - s, y + h, c); quad(b, x, y + s, x + s, y + h - s, c); quad(b, x + w - s, y + s, x + w, y + h - s, c) };
+    round(&mut b, x0 - s, y0 - s, 184.0 * s, 23.0 * s, 0x000000A0);
+    round(&mut b, x0, y0, 182.0 * s, 21.0 * s, 0x2B2F36D8);
+    quad(&mut b, x0 + 2.0 * s, y0, x0 + 180.0 * s, y0 + s, 0xFFFFFF40);
     for i in 0..9 {
         let (sx, sy) = (x0 + s * (3.0 + 20.0 * i as f32), y0 + 3.0 * s);
-        quad(&mut b, sx - s, sy - s, sx + 17.0 * s, sy + 17.0 * s, 0xC8C8C8A0);   // luz (baixo/direita)
-        quad(&mut b, sx - s, sy - s, sx + 16.0 * s, sy + 16.0 * s, 0x2A2A2AC0);   // sombra (cima/esquerda)
-        quad(&mut b, sx, sy, sx + 16.0 * s, sy + 16.0 * s, 0x50505090);
+        round(&mut b, sx - s, sy - 2.0 * s, 18.0 * s, 19.0 * s, 0x00000070);
+        quad(&mut b, sx, sy + 16.0 * s, sx + 16.0 * s, sy + 17.0 * s, 0xFFFFFF28);
     }
-    let (a, c) = (x0 + s * (20.0 * sel as f32 - 1.0), y0 - s);   // seletor 24x24 em relevo
-    ring(&mut b, a, c, 24.0 * s, 24.0 * s, s, 0x101010FF);
-    ring(&mut b, a + s, c + s, 22.0 * s, 22.0 * s, s, 0xFFFFFFFF);
-    ring(&mut b, a + 2.0 * s, c + 2.0 * s, 20.0 * s, 20.0 * s, s, 0xB4B4B4FF);
-    ring(&mut b, a + 3.0 * s, c + 3.0 * s, 18.0 * s, 18.0 * s, s, 0x303030FF);
+    let (a, c) = (x0 + s * (20.0 * sel as f32), y0 - s);
+    round(&mut b, a, c - s, 22.0 * s, 24.0 * s, 0xFFD96640);
+    ring(&mut b, a + s, c, 20.0 * s, 22.0 * s, s, 0xFFE9A8FF);
+    ring(&mut b, a + 2.0 * s, c + s, 18.0 * s, 20.0 * s, s, 0xC89B3CFF);
+    quad(&mut b, a + 3.0 * s, c + 2.0 * s, a + 19.0 * s, c + 20.0 * s, 0xFFFFFF20);
     for (i, &id) in items.iter().enumerate() { icon(&mut b, x0 + s * (3.0 + 20.0 * i as f32), y0 + 3.0 * s, s, id, bl) }
     b
 }
@@ -137,8 +141,39 @@ pub fn counts(w: u32, h: u32, n: &[u8; 9]) -> Batch {
 
 /// Nome exibido do item (en_us do 1.12.2); "" para vazio.
 pub fn item_name(id: u16) -> &'static str {
+    use rc_world::block::*;
+    if is_item(id) {
+        static N: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+        return &N.get_or_init(|| MATERIALS.iter().flat_map(|m| TOOLS.iter().map(move |t| format!("{} {}", m.1, t.1))).collect())[(id - ITEM0) as usize];
+    }
+    if is_torch(id) { return "Torch" }
+    if is_log(id) { return "Oak Wood" }
     ["", "Stone", "Grass Block", "Dirt", "Cobblestone", "Oak Wood Planks", "Bedrock", "Sand", "Gravel", "Oak Wood", "Oak Leaves",
         "Bricks", "Coal Ore", "Iron Ore", "Gold Ore", "Diamond Ore", "Grass", "Dandelion", "Poppy"].get(id as usize).copied().unwrap_or("")
+}
+
+/// Desenho 16x16 próprio das ferramentas e da tocha (RGBA; 0 = vazio).
+pub fn sprite(id: u16) -> [u32; 256] {
+    use rc_world::block::*;
+    let mut p = [0u32; 256];
+    let mut set = |x: i32, y: i32, c: u32| if (0..16).contains(&x) && (0..16).contains(&y) { p[(y * 16 + x) as usize] = c };
+    if is_torch(id) {
+        for y in 4..15 { for x in 7..9 { set(x, y, if y < 6 { if x == 7 { 0xFFF6B0FF } else { 0xFFB11EFF } } else if x == 7 { 0x8A6433FF } else { 0x5E4220FF }) } }
+        return p;
+    }
+    let (m, t) = (((id - ITEM0) / 5) as usize, (id - ITEM0) % 5);
+    let (hi, lo) = [(0xB8945AFF, 0x6B5230FF), (0x9A9A9AFF, 0x585858FF), (0xEDEDEDFF, 0x8C8C8CFF), (0xFFE14DFF, 0xB8860BFF), (0x5CF0E0FF, 0x1F9C93FF)][m];
+    // cabo na diagonal
+    for k in 0..if t == 0 { 5 } else { 11 } { set(2 + k, 13 - k, 0x8A6433FF); set(3 + k, 13 - k, 0x4A3418FF) }
+    match t {
+        0 => { for k in 0..8 { set(6 + k, 9 - k, hi); set(7 + k, 9 - k, lo); set(6 + k, 8 - k, hi) }
+               for k in -2..=2 { set(6 + k, 10 + k, lo); set(5 + k, 9 + k, hi) } }
+        1 => for (x, y) in [(5, 3), (6, 2), (7, 2), (8, 2), (9, 2), (10, 3), (11, 3), (12, 4), (12, 5), (13, 6), (13, 7), (13, 8), (12, 9)] { set(x, y, hi); set(x, y + 1, lo) },
+        2 => for y in 1..8 { for x in 7..13 { if x + y >= 10 && x - y <= 8 && !(x > 10 && y > 5) { set(x, y, if x < 9 || y < 3 { hi } else { lo }) } } },
+        3 => for y in 1..6 { for x in 10..15 { if (x as i32 - 12).abs() + (y as i32 - 3).abs() <= 3 { set(x, y, if x + y < 16 { hi } else { lo }) } } },
+        _ => for (x, y) in [(7, 3), (8, 2), (9, 2), (10, 2), (11, 3), (12, 3), (13, 4)] { set(x, y, hi); set(x, y + 1, lo) },
+    }
+    p
 }
 
 /// Nome do item selecionado, centralizado acima da hotbar (como no vanilla): 40 ticks, sumindo nos últimos 10.

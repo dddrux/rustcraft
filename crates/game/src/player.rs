@@ -21,10 +21,10 @@ const STEP: f32 = 0.6;   // altura de degrau automático
 
 /// Jogador: posição dos pés, olhar (radianos), hotbar e progresso de quebra.
 /// Movimento em TICKS de 50 ms como no vanilla 1.12.2: `vel` em blocos/tick; `prev`/`cam` servem à interpolação de câmera.
-pub struct Player { pub creative: bool, dig_cd: u8, pub sens: f32, pub fov_base: f32, pub pos: [f32; 3], pub prev: [f32; 3], pub cam: [f32; 3], pub yaw: f32, pub pitch: f32, pub hotbar: Hotbar, breaking: Option<(BlockPos, u32)>,
+pub struct Player { pub creative: bool, dig_cd: u8, pub dip: f32, pub sens: f32, pub fov_base: f32, pub pos: [f32; 3], pub prev: [f32; 3], pub cam: [f32; 3], pub yaw: f32, pub pitch: f32, pub hotbar: Hotbar, breaking: Option<(BlockPos, u32)>,
     pub vel: [f32; 3], pub ground: bool, pub flying: bool, pub sprint: bool, pub sneak: bool, /// altura da caixa (1.8 em pé, 1.65 agachado)
     pub h: f32, jump_cd: u8, hcol: bool, fly_t: u8, spr_t: u8, jump_prev: bool, fwd_prev: bool, sneak_prev: bool, fovm: f32, fovm_prev: f32 }
-impl Default for Player { fn default() -> Self { Self { creative: false, dig_cd: 0, sens: 1.0, fov_base: 70.0, pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0 } } }
+impl Default for Player { fn default() -> Self { Self { creative: false, dig_cd: 0, dip: 0.0, sens: 1.0, fov_base: 70.0, pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0 } } }
 
 impl Player {
     pub fn look(&mut self, dx: f32, dy: f32) {
@@ -46,18 +46,16 @@ impl Player {
         if self.creative {   // quebra na hora (inclusive rocha-mãe), sem drop; segurando, um a cada 6 ticks
             if self.dig_cd > 0 { self.dig_cd -= 1; return false }
             self.dig_cd = 5; w.set(h.pos, AIR);
-            let up = BlockPos { y: h.pos.y + 1, ..h.pos };
-            if is_plant(w.get(up)) { w.set(up, AIR) }
+            unsupported(w, h.pos);
             return true
         }
         let hard = blocks.get(w.get(h.pos)).hardness;
         if hard < 0.0 { return false }
         let n = match self.breaking { Some((p, n)) if p == h.pos => n + 1, _ => 1 };
-        if n >= ((hard * 30.0).round() as u32).max(1) {
+        if n >= ((hard * 30.0 / mine_speed(self.hotbar.held(), w.get(h.pos))).round() as u32).max(1) {
             if let Some(d) = crate::inv::drop_of(w.get(h.pos)) { self.hotbar.inv.give(d); self.hotbar.sync() }
             w.set(h.pos, AIR); self.breaking = None;
-            let up = BlockPos { y: h.pos.y + 1, ..h.pos };
-            if is_plant(w.get(up)) { w.set(up, AIR) }   // sem apoio a planta some
+            unsupported(w, h.pos);
             true }
         else { self.breaking = Some((h.pos, n)); false }
     }
@@ -73,7 +71,15 @@ impl Player {
         let body = p[0] + 0.3 > c.x as f32 + 1e-4 && p[0] - 0.3 < c.x as f32 + 1.0 - 1e-4
             && p[1] + self.h > c.y as f32 + 1e-4 && p[1] < c.y as f32 + 1.0 - 1e-4
             && p[2] + 0.3 > c.z as f32 + 1e-4 && p[2] - 0.3 < c.z as f32 + 1.0 - 1e-4;
-        if id == AIR || body { return false }
+        if id == AIR || is_item(id) || (body && !is_torch(id)) { return false }
+        let n = [h.prev.x - h.pos.x, h.prev.y - h.pos.y, h.prev.z - h.pos.z];
+        let id = if is_log(id) { if n[0] != 0 { LOG_X } else if n[2] != 0 { LOG_Z } else { LOG } }
+            else if is_torch(id) {
+                let id = if n[1] > 0 { TORCH } else if let Some(t) = WALL_TORCHES.iter().find(|t| t.1 == n) { t.0 } else { return false };
+                let base = w.get(h.pos);
+                if w.get(c) != AIR || is_plant(base) || is_torch(base) { return false }
+                id
+            } else { id };
         w.set(c, id); if !self.creative { self.hotbar.inv.take_one(self.hotbar.sel); self.hotbar.sync() } true
     }
 }
@@ -82,7 +88,7 @@ impl Player {
     /// Olho da câmera (posição interpolada entre ticks).
     pub fn eye(&self) -> [f32; 3] { [self.cam[0], self.cam[1] + self.eye_h(), self.cam[2]] }
     /// Altura do olho: 1.62, agachado 1.54 (troca instantânea no 1.12.2).
-    pub fn eye_h(&self) -> f32 { if self.sneak { EYE - 0.08 } else { EYE } }
+    pub fn eye_h(&self) -> f32 { (if self.sneak { EYE - 0.08 } else { EYE }) - self.dip }
     /// FOV vertical em graus: 70 × modificador suavizado (correr 1.15, voar 1.1), interpolado entre ticks.
     pub fn fov(&self, alpha: f32) -> f32 { self.fov_base * (self.fovm_prev + (self.fovm - self.fovm_prev) * alpha) }
     /// `alpha` 0..1 = fração do tick atual já decorrida: câmera suave a qualquer FPS.
@@ -113,6 +119,7 @@ impl Player {
     pub fn tick_move(&mut self, w: &World, bl: &Blocks, k: &[bool; 256]) {
         self.prev = self.pos;
         let g = |c: usize| k[c] as i32 as f32;
+        self.dip = if self.dip < 0.01 { 0.0 } else { self.dip * 0.6 };
         self.spr_t = self.spr_t.saturating_sub(1); self.fly_t = self.fly_t.saturating_sub(1);
         let jump = g(32) > 0.0;
         if jump && !self.jump_prev && self.creative { if self.fly_t == 0 { self.fly_t = 7 } else { self.flying = !self.flying; self.fly_t = 0 } }
@@ -205,4 +212,10 @@ impl Player {
         let (a, b, tx) = (fa / (fa - n), -fa * n / (fa - n), t / aspect);
         [m[0].map(|v| v * tx), m[1].map(|v| v * t), [m[2][0] * a, m[2][1] * a, m[2][2] * a, m[2][3] * a + b], m[2]]
     }
+}
+
+fn unsupported(w: &mut World, p: BlockPos) {
+    let up = BlockPos { y: p.y + 1, ..p };
+    if is_plant(w.get(up)) || w.get(up) == TORCH { w.set(up, AIR) }
+    for (id, n) in WALL_TORCHES { let q = BlockPos::new(p.x + n[0], p.y, p.z + n[2]); if w.get(q) == id { w.set(q, AIR) } }
 }

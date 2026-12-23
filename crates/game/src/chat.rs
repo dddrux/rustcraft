@@ -102,14 +102,15 @@ impl Game {
             }
             ("give", 2..=3) => {
                 me(a[0])?;
-                let id = block(a[1])?;
+                let id = match a[1].strip_prefix("minecraft:").unwrap_or(a[1]).split_once('_').and_then(|(m, t)| Some(rc_world::block::MATERIALS.iter().position(|x| x.0 == m)? * 5 + rc_world::block::TOOLS.iter().position(|x| x.0 == t)?)) {
+                    Some(k) => rc_world::block::ITEM0 + k as u16, None => block(a[1])? };
                 if id == 0 { return Err(format!("There is no such item with name {}", a[1])) }
                 let total: u32 = a.get(2).map_or(Ok(1), |n| n.parse().ok().filter(|n| (1..=64).contains(n)).ok_or(format!("'{n}' is not a valid number")))?;
                 let mut left = total as u8;
                 for empty in [false, true] { for s in self.player.hotbar.inv.s[..36].iter_mut() {
                     if left > 0 && (if empty { s.is_empty() } else { !s.is_empty() && s.id == id }) {
                         let have = if empty { 0 } else { s.n };
-                        let n = left.min(MAX.saturating_sub(have));
+                        let n = left.min(crate::inv::max_of(id).saturating_sub(have));
                         if n > 0 { *s = Stack { id, n: have + n }; left -= n }
                     }
                 } }
