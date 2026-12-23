@@ -119,7 +119,7 @@ pub fn pixels() -> &'static [u32] {
     static A: OnceLock<Vec<u32>> = OnceLock::new();
     A.get_or_init(|| {
         let mut o = Vec::with_capacity(NAMES.len() * 4 * STRIDE);
-        for n in NAMES { let b = base(n).unwrap(); for k in LEVELS {
+        for n in NAMES { let b = base(n).unwrap(); let from = o.len(); for k in LEVELS {
             let mut m: Vec<u32> = b.iter().map(|&c| if c >> 24 == 0 { shade(c, k) & 0x00FF_FFFF } else { shade(c, k) }).collect(); // vão continua com alfa 0
             let mut s: usize = 16;
             while s >= 1 {
@@ -129,7 +129,9 @@ pub fn pixels() -> &'static [u32] {
                 s /= 2;
                 if NAMES[PLANTS..PLANTS + 4].contains(&n) || n.starts_with("tallgrass@") { keep_holes(&mut m, &o[o.len() - 4 * s * s..], s) }
             }
-        } }
+        }
+            if n == "water" { for c in &mut o[from..] { *c = *c & 0x00FF_FFFF | 0xB000_0000 } }
+        }
         o
     })
 }

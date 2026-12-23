@@ -97,6 +97,13 @@ fn shaped_icon(b: &mut Batch, x: f32, y: f32, s: f32, id: u16, tex: &str) {
     }
 }
 
+/// Véu azul com a cabeça dentro d'água.
+pub(crate) fn underwater(w: u32, h: u32) -> Batch {
+    let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
+    quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x1A3C9C50);
+    b
+}
+
 /// Origem da hotbar vanilla (182x22, colada embaixo): (escala, x0, y0).
 fn bar(w: u32, h: u32) -> (f32, f32, f32) { let s = (h / 240).max(1) as f32; (s, w as f32 / 2.0 - 91.0 * s, h as f32 - 24.0 * s) }
 

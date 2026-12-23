@@ -49,7 +49,7 @@ impl Anim {
         let airborne = !p.ground && !p.wet && !p.flying;
         c.land = if p.ground && c.air > 0.5 { 1.0 } else if c.land < 0.05 { 0.0 } else { c.land * 0.65 };
         c.air += ((airborne as u8 as f32) - c.air) * 0.45;
-        c.swim += ((p.wet as u8 as f32) - c.swim) * 0.25;
+        c.swim = 0.0;   // 1.12.2 não tem pose de nado: na água o corpo anima como andando
         c.walk += d * 0.6; c.bob += ((if p.ground { d.min(0.1) } else { 0.0 }) - c.bob) * 0.4;
         // yaw do corpo: segue a direção do movimento (ou da cabeça se golpeando); cabeça limitada a ±75° do corpo
         let mut f = c.body;

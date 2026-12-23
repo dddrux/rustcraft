@@ -400,7 +400,7 @@ impl Backend for Vk {
         for b in &l.batches {
             let cm = if b.id != 0 { self.meshes.get(&b.id).copied() } else { None };
             let n = cm.map_or(b.indices.len() / 3 * 3, |m| m.n); if (cm.is_none() && b.vertices.is_empty()) || n == 0 { continue }
-            let k = match b.pipeline { Pipeline::Translucent => 1, Pipeline::Ui => 2, _ => 0 };
+            let k = match b.pipeline { Pipeline::Translucent | Pipeline::Water => 1, Pipeline::Ui => 2, _ => 0 };
             if k != last { (d.cmd_bind_pipe)(f.cmd, 0, self.pipes[k]); last = k }
             let (buf, vb, ib) = if let Some(m) = cm { (self.blocks[m.blk].buf, m.off, m.off + m.vlen) } else {
                 let (vb, vlen) = (off, b.vertices.len() * 24); let ib = vb + vlen;   // 24·n é múltiplo de 4: índices u32 alinhados
@@ -410,7 +410,7 @@ impl Backend for Vk {
             let mut pc = [0f32; 21];
             if k == 2 { pc[..16].copy_from_slice(&ident) } else {
                 let mut m = *(if b.pipeline == Pipeline::Hand { &l.hand_proj } else { &l.view_proj }); m[1] = m[1].map(|v| -v); pc[..16].copy_from_slice(&colmajor(&m)) }
-            pc[16] = w as f32; pc[17] = h as f32; pc[18] = (k == 2) as u8 as f32; pc[19] = (k == 0) as u8 as f32; pc[20] = (b.pipeline == Pipeline::Cutout) as u8 as f32;
+            pc[16] = w as f32; pc[17] = h as f32; pc[18] = (k == 2) as u8 as f32; pc[19] = (k == 0 || b.pipeline == Pipeline::Water) as u8 as f32; pc[20] = (b.pipeline == Pipeline::Cutout) as u8 as f32;
             (d.cmd_push)(f.cmd, self.lay, 0x11, 0, 84, pc.as_ptr() as *const c_void);
             (d.cmd_bind_vb)(f.cmd, 0, 1, &buf, &(vb as u64)); (d.cmd_bind_ib)(f.cmd, buf, ib as u64, 1);
             (d.cmd_draw)(f.cmd, n as u32, 1, 0, 0, 0); tris += n / 3;

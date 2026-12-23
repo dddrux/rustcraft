@@ -39,7 +39,7 @@ pub struct Game { tab: usize, music: Option<music::Music>, sounds: Option<sound:
     save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, fs: bool,
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
     named: (usize, u16, u64),
-    drag: Option<usize>, gen: rc_world::Gen, mesher: mesher::Mesher, inflight: std::collections::HashSet<ChunkPos>, redo: std::collections::HashSet<ChunkPos> }
+    drag: Option<usize>, gen: rc_world::Gen, mesher: mesher::Mesher, inflight: std::collections::HashSet<ChunkPos>, water: std::collections::HashMap<ChunkPos, Batch>, redo: std::collections::HashSet<ChunkPos> }
 const SEED: u32 = 1337;
 
 impl Game {
@@ -55,7 +55,7 @@ impl Game {
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
         Self { tab: 0, music: None, sounds: None, chat: Default::default(), title: false, os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false, named: (0, 0, 0),
-            save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), redo: Default::default() }
+            save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), water: Default::default(), redo: Default::default() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
     /// Save ilegível é renomeado para `.bak`, para nunca ser sobrescrito.
@@ -109,7 +109,7 @@ impl Game {
         self.world = World::terrain(4, seed);
         self.gen = rc_world::Gen::new(seed, rc_world::gen::workers());
         self.mesher = mesher::Mesher::new(&self.blocks, rc_world::gen::workers());
-        self.dead.extend(self.meshes.drain(..).map(|b| b.id)); self.dead.extend(self.reg.drain().map(|r| r.1.id));
+        self.dead.extend(self.meshes.drain(..).map(|b| b.id)); self.dead.extend(self.water.drain().map(|w| w.1.id)); self.dead.extend(self.reg.drain().map(|r| r.1.id));
         self.mk.clear(); self.lodp.clear(); self.regdirty.clear(); self.pending.clear(); self.inflight.clear(); self.redo.clear(); self.others.clear(); self.peers.clear(); self.drops.clear(); self.flying.clear(); self.player.dropped = None;
         self.loaded = false; self.save_path = None;
         let top = (0..256).rev().find(|&y| self.world.get(rc_core::BlockPos::new(0, y, 0)) != 0).unwrap_or(40);
@@ -287,7 +287,7 @@ impl Game {
             p.pos = std::array::from_fn(|i| if far { pos[i] } else { p.pos[i] + (pos[i] - p.pos[i]) * 0.6 });
             p.yaw = yaw;
             let at = |dy: f32| rc_core::BlockPos::new(p.pos[0].floor() as i32, (p.pos[1] + dy).floor() as i32, p.pos[2].floor() as i32);
-            p.wet = self.world.get(at(0.4)) == rc_world::block::WATER;
+            p.wet = p.in_water(&self.world);
             let under = self.world.get(at(-0.1));
             p.ground = rc_world::block::is_shaped(under) || self.blocks.get(under).opaque;
             p.vel[1] = p.pos[1] - p.prev[1];
@@ -338,7 +338,7 @@ impl Game {
         }
         for cp in self.world.drop_far(c, self.vr + 1) {
             self.pending.retain(|&k| k != cp); self.redo.remove(&cp);
-            if let Some(i) = self.mk.iter().position(|&k| k == cp) { self.mk.swap_remove(i); self.dead.push(self.meshes.swap_remove(i).id); }
+            if let Some(i) = self.mk.iter().position(|&k| k == cp) { self.mk.swap_remove(i); self.dead.push(self.meshes.swap_remove(i).id); } self.put_water(cp, None);
             if self.lodp.remove(&cp).is_some() { self.regdirty.insert((cp.x.div_euclid(4), cp.z.div_euclid(4))); }
         }
     }
@@ -361,6 +361,11 @@ impl Game {
     }
 
     /// Refaz a malha dos chunks alterados e desenha mundo + HUD.
+    /// Troca a malha de água do chunk (None = LOD/descarregado).
+    fn put_water(&mut self, cp: ChunkPos, wa: Option<Batch>) {
+        if let Some(old) = self.water.remove(&cp) { self.dead.push(old.id) }
+        if let Some(mut b) = wa.filter(|b| !b.vertices.is_empty()) { b.id = Batch::fresh_id(); self.water.insert(cp, b); }
+    }
     fn put_mesh(&mut self, cp: ChunkPos, mut b: Batch, lod: u8) {
         let rk = (cp.x.div_euclid(4), cp.z.div_euclid(4));   // região 4x4 chunks: as malhas LOD de uma região viram 1 desenho só
         let i = self.mk.iter().position(|&k| k == cp);
@@ -391,13 +396,13 @@ impl Game {
         self.pending.sort_unstable_by(|a, b| dist(b).total_cmp(&dist(a)));
         if !self.loaded {   // carga inicial síncrona: o mundo aparece completo no primeiro quadro
             let all = std::mem::take(&mut self.pending);
-            for (cp, b) in mesher::batch_par(&self.world, &self.blocks, all) { self.put_mesh(cp, b, 0) }
+            for (cp, b, wa) in mesher::batch_par(&self.world, &self.blocks, all) { self.put_water(cp, Some(wa)); self.put_mesh(cp, b, 0) }
         } else {   // depois: threads de CPU malham em paralelo; aqui só instalamos o que ficou pronto e enviamos poucos chunks por quadro
             let t0 = std::time::Instant::now(); let mut got = 0;
-            while let Some((cp, b, lo)) = self.mesher.try_recv() {
+            while let Some((cp, b, wa, lo)) = self.mesher.try_recv() {
                 got += 1;
                 self.inflight.remove(&cp); if !self.world.has(cp) { continue }   // descarregado enquanto era malhado
-                self.put_mesh(cp, b, lo);
+                self.put_water(cp, wa); self.put_mesh(cp, b, lo);
                 if self.redo.remove(&cp) && !self.pending.contains(&cp) { self.pending.push(cp) }   // mudou enquanto era malhado
                 if got >= 96 || t0.elapsed().as_secs_f32() > 0.004 { break }   // orçamento por quadro: o resto fica na fila p/ o próximo (sem pico de upload)
             }
@@ -467,6 +472,13 @@ impl Game {
                 | ((((v.rgba >> 16) & 255) as f32 * (0.12 + 0.88 * day)) as u32) << 16 | ((((v.rgba >> 8) & 255) as f32 * (0.17 + 0.83 * day)) as u32) << 8 | a;
         }
         bs.push(cl);
+        // água: depois do mundo opaco, de trás para frente
+        let mut wk: Vec<ChunkPos> = vis.iter().map(|&i| self.mk[i]).filter(|c| self.water.contains_key(c)).collect();
+        wk.reverse();
+        let (wat_at, wat_n) = (bs.len(), wk.len());
+        for c in &wk { bs.push(self.water.remove(c).unwrap()) }
+        let under = Player::submerged(&self.world, e);
+        if under { bs.push(hud::underwater(self.size.0, self.size.1)) }
         let nworld = bs.len();
         if self.view == 0 { bs.push(hand::hand(&self.player, &an, self.anim.shown, &self.blocks)) }
         else { bs.push(model::player_with(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks)) }
@@ -502,10 +514,10 @@ impl Game {
             let mut l = l.to_vec(); l.push(format!("GPU: {}", rc_gfx::short(&gfx.info(), 46)));
             bs.push(hud::debug(self.size.1, &l));
         }
-        let fog = if st.fog { [fend * 0.55, fend] } else { [0.0, 0.0] };
+        let fog = if under { [2.0, 32.0] } else if st.fog { [fend * 0.55, fend] } else { [0.0, 0.0] };
         let time = (self.world.time % 24000) as f32 + self.alpha;
         bs.insert(0, sky::mesh(e, time));   // o céu vem primeiro
-        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog, fog_rgb: sky::fog_color(time, yaw), day: sky::light(time) };
+        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog, fog_rgb: if under { [0.05, 0.1, 0.3] } else { sky::fog_color(time, yaw) }, day: sky::light(time) };
         self.tris = gfx.render(&list);
         list.batches.remove(0);   // céu: refeito a cada quadro
         let mut rest = list.batches.split_off(nworld);   // [mão, HUD, contagens, ...]: HUD volta pro cache, o resto morre
@@ -513,6 +525,7 @@ impl Game {
         // malhas que já estão na GPU não precisam da cópia na RAM: solta (o id fica; o backend desenha pelo buffer)
         let gone = |b: &mut Batch| if b.id != 0 && !b.vertices.is_empty() && gfx.resident(b.id) { b.vertices = Vec::new(); b.indices = Vec::new() };
         if let Some((_, h, c)) = &mut self.hudc { gone(h); gone(c) }
+        for (c, mut b) in wk.into_iter().zip(list.batches.drain(wat_at..wat_at + wat_n)) { gone(&mut b); self.water.insert(c, b); }
         let mut it = list.batches.into_iter();
         for i in vis { let mut b = it.next().unwrap(); gone(&mut b); self.meshes[i] = b }
         for k in rkeys { let mut b = it.next().unwrap(); gone(&mut b); self.reg.insert(k, b); }

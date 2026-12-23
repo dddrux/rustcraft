@@ -114,7 +114,7 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                 let mut p = [0usize; 3];
                 p[a] = l + 1; p[u] = i + 1; p[v] = j + 1; let mut n = p; n[a] = (l as i32 + 1 + s) as usize;
                 let id = ids[at(p[0], p[1], p[2])];
-                if id != 0 && !is_plant(id) && !is_torch(id) && !is_shaped(id) && !opq[at(n[0], n[1], n[2])] && !(id == WATER && ids[at(n[0], n[1], n[2])] == WATER) { let t = if id == GRASS || id == LEAVES { tints[(p[2] - 1) * 16 + p[0] - 1] } else { 0 };
+                if id != 0 && id != WATER && !is_plant(id) && !is_torch(id) && !is_shaped(id) && !opq[at(n[0], n[1], n[2])] { let t = if id == GRASS || id == LEAVES { tints[(p[2] - 1) * 16 + p[0] - 1] } else { 0 };
                     mask[j * nu + i] = (id | (t as u16) << 10, corners(n, u, v)); if id == LEAVES { b.pipeline = Pipeline::Cutout } }
             } }
             for j in 0..nv { let mut i = 0; while i < nu {
@@ -218,5 +218,47 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
         for [(x0, z0), (x1, z1)] in faces { quad([at_(x0, 0.0, z0), at_(x1, 0.0, z1), at_(x1, t, z1), at_(x0, t, z0)], [[113, 255], [143, 255], [143, 97], [113, 97]]) }
         quad([at_(-e, t, -e), at_(e, t, -e), at_(e, t, e), at_(-e, t, e)], [[113, 97], [143, 97], [143, 127], [113, 127]]);
     } } }
+    b
+}
+
+/// Faces de água (lote separado, translúcido): superfície a 8/9 do bloco, só faces que dão para fora da água.
+pub fn water(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
+    let mut b = Batch { pipeline: Pipeline::Water, vertices: vec![], indices: vec![], id: 0 };
+    let top = w.chunk_top(cp) as i32;
+    let get = |x: i32, y: i32, z: i32| w.get(BlockPos::new(x, y, z));
+    let opaque = |id: u16| id != 0 && id != LEAVES && bl.get(id).opaque;
+    for z in cp.z * 16..cp.z * 16 + 16 { for x in cp.x * 16..cp.x * 16 + 16 {
+        let mut sky = 15u8;   // escurece sob teto e 1 nível por bloco de água
+        for y in (0..top).rev() {
+            let id = get(x, y, z);
+            if id != WATER { if opaque(id) { sky = sky.min(8) } continue }
+            let above = get(x, y + 1, z);
+            let h = if above == WATER { 1.0 } else { crate::player::WATER_H };
+            let light = (bright(sky as f32) * 255.0).round() as u8;
+            sky = sky.saturating_sub(1);
+            for (a, s) in [(0usize, -1i32), (0, 1), (1, -1), (1, 1), (2, -1), (2, 1)] {
+                let mut n = [x, y, z]; n[a] += s;
+                if a == 1 && s < 0 && y == 0 { continue }
+                let o = get(n[0], n[1], n[2]);
+                let (mut y0, y1) = (0.0f32, h);
+                if o == WATER {   // degrau: coluna cheia ao lado de uma superfície
+                    if a == 1 || above != WATER || get(n[0], y + 1, n[2]) == WATER { continue }
+                    y0 = crate::player::WATER_H;
+                } else if opaque(o) && !(a == 1 && s > 0) { continue }
+                let lvl = match (a, s) { (1, 1) => 0, (0, _) => 1, (1, _) => 3, _ => 2 };
+                let tile = atlas::tile("water", lvl);
+                let (u, v) = ((a + 1) % 3, (a + 2) % 3);
+                let q = b.vertices.len() as u32;
+                for (du, dv) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
+                    let mut p = [0.0f32; 3];
+                    p[a] = if s > 0 { 1.0 } else { 0.0 }; p[u] = du; p[v] = dv;
+                    p[1] = if p[1] > 0.5 { y1 } else { y0 };
+                    let (tx, ty) = match a { 0 => (p[2], 1.0 - p[1]), 1 => (p[0], p[2]), _ => (p[0], 1.0 - p[1]) };
+                    b.vertices.push(Vertex { pos: [x as f32 + p[0], y as f32 + p[1], z as f32 + p[2]], uv: [(tx * 256.0) as u16, (ty * 256.0) as u16], rgba: gray(light), tile });
+                }
+                b.indices.extend(if s > 0 { [q, q + 1, q + 2, q, q + 2, q + 3] } else { [q, q + 2, q + 1, q, q + 3, q + 2] });
+            }
+        }
+    } }
     b
 }

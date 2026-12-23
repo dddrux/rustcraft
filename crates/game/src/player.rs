@@ -15,6 +15,8 @@ impl Hotbar {
 }
 
 const EYE: f32 = 1.62;
+/// Altura da superfície da água dentro do bloco (vanilla: 1 - 1/9).
+pub const WATER_H: f32 = 8.0 / 9.0;
 const REACH: f32 = 5.0;
 const SENS: f32 = 0.0026179938;   // 0.15° em radianos
 const STEP: f32 = 0.6;   // altura de degrau automático
@@ -52,7 +54,9 @@ impl Player {
         let hard = blocks.get(w.get(h.pos)).hardness;
         if hard < 0.0 { return false }
         let n = match self.breaking { Some((p, n)) if p == h.pos => n + 1, _ => 1 };
-        if n >= ((hard * 30.0 / mine_speed(self.hotbar.held(), w.get(h.pos))).round() as u32).max(1) {
+        // como no vanilla: 5x mais lento com a cabeça na água e 5x fora do chão
+        let slow = if Self::submerged(w, [self.pos[0], self.pos[1] + self.eye_h(), self.pos[2]]) { 5.0 } else { 1.0 } * if self.wet && !self.ground { 5.0 } else { 1.0 };
+        if n >= ((hard * 30.0 * slow / mine_speed(self.hotbar.held(), w.get(h.pos))).round() as u32).max(1) {
             self.dropped = crate::inv::drop_of(w.get(h.pos)).map(|d| (h.pos, d));
             w.set(h.pos, AIR); self.breaking = None;
             unsupported(w, h.pos);
@@ -165,22 +169,22 @@ impl Player {
         (self.fwd_prev, self.sneak_prev) = (ok, self.sneak);
         let want = if self.sneak { 1.65 } else { 1.8 };
         if want != self.h && !Self::solid(w, bl, self.pos, want) { self.h = want }
-        let feet = BlockPos::new(self.pos[0].floor() as i32, (self.pos[1] + 0.4).floor() as i32, self.pos[2].floor() as i32);
-        let wet = !self.flying && w.get(feet) == rc_world::block::WATER;
+        let wet = !self.flying && self.in_water(w);
         self.wet = wet;
         let (sy, cy) = (self.yaw.sin(), self.yaw.cos());
         if self.flying { self.vel[1] += (g(32) - g(16)) * 0.15 }
         for v in &mut self.vel { if v.abs() < 0.003 { *v = 0.0 } }
         self.jump_cd = self.jump_cd.saturating_sub(1);
         if !jump { self.jump_cd = 0 }
-        else if !self.flying && !wet && self.ground && self.jump_cd == 0 {
+        else if wet { self.vel[1] += 0.04 }
+        else if !self.flying && self.ground && self.jump_cd == 0 {
             self.vel[1] = 0.42; self.jump_cd = 10;
             if self.sprint { self.vel[0] -= sy * 0.2; self.vel[2] += cy * 0.2 }
         }
         // aceleração relativa ao olhar (entrada ×0.98, normalizada se > 1)
         let (fw, st) = (fw * 0.98, st * 0.98);
         let f4 = if self.ground { 0.546 } else { 0.91 };
-        let fr = if self.ground { 0.1 * if self.sprint { 1.3 } else { 1.0 } } else if self.flying { 0.05 * if self.sprint { 2.0 } else { 1.0 } } else if self.sprint { 0.026 } else { 0.02 };
+        let fr = if wet { 0.02 } else if self.ground { 0.1 * if self.sprint { 1.3 } else { 1.0 } } else if self.flying { 0.05 * if self.sprint { 2.0 } else { 1.0 } } else if self.sprint { 0.026 } else { 0.02 };
         let l = (fw * fw + st * st).sqrt();
         if l >= 0.01 { let k = fr / l.max(1.0); self.vel[0] += (-sy * fw - cy * st) * k; self.vel[2] += (cy * fw - sy * st) * k }
         // colisão: y, depois x e z; se bateu de lado no chão (ou caindo) tenta subir degrau de 0.6
@@ -206,17 +210,30 @@ impl Player {
         }
         self.ground = gr; self.hcol = hit[0] || hit[2];
         for a in 0..3 { if hit[a] { self.vel[a] = 0.0 } }
-        if wet {
-            // nadar: afunda devagar, espaço sobe, perto da margem dá o impulso p/ sair
-            self.vel[1] = self.vel[1] * 0.8 - 0.02 + if jump { 0.06 } else { 0.0 };
-            if jump && self.hcol { self.vel[1] = 0.3 }
-            self.vel[0] *= 0.85; self.vel[2] *= 0.85;
-        } else if self.flying { self.vel[1] *= 0.6 } else { self.vel[1] = (self.vel[1] - 0.08) * 0.98 }
-        self.vel[0] *= f4; self.vel[2] *= f4;
+        if wet {   // vanilla 1.12.2 (travel na água): arrasto 0.8 nos 3 eixos, afunda 0.02/tick, sem atrito de chão
+            for v in &mut self.vel { *v *= 0.8 }
+            self.vel[1] -= 0.02;
+            let out = [self.pos[0] + self.vel[0], self.pos[1] + self.vel[1] + 0.6, self.pos[2] + self.vel[2]];
+            if self.hcol && !Self::solid(w, bl, out, self.h) && !self.in_water_at(w, out) { self.vel[1] = 0.3 }   // sobe na margem
+        } else {
+            if self.flying { self.vel[1] *= 0.6 } else { self.vel[1] = (self.vel[1] - 0.08) * 0.98 }
+            self.vel[0] *= f4; self.vel[2] *= f4;
+        }
         // modificador de FOV (EntityPlayerSP.getFovModifier + EntityRenderer.updateFovModifierHand): suaviza 0.5 por tick
         let tgt = (if self.flying { 1.1 } else { 1.0 }) * ((if self.sprint { 0.13 } else { 0.1 }) / 0.1 + 1.0) / 2.0;
         self.fovm_prev = self.fovm; self.fovm = (self.fovm + (tgt - self.fovm) * 0.5).clamp(0.1, 1.5);
         if self.pos[1] < -64.0 { self.pos = [0.5, 80.0, 0.5]; self.prev = self.pos; self.vel = [0.0; 3] }
+    }
+    /// Caixa do corpo (encolhida 0.4 em cima e embaixo, como no vanilla) tocando água.
+    pub fn in_water(&self, w: &World) -> bool { self.in_water_at(w, self.pos) }
+    fn in_water_at(&self, w: &World, p: [f32; 3]) -> bool {
+        let r = |a: f32, b: f32| (a.floor() as i32)..=(b.floor() as i32);
+        r(p[0] - 0.299, p[0] + 0.299).any(|x| r(p[1] + 0.401, p[1] + self.h - 0.401).any(|y| r(p[2] - 0.299, p[2] + 0.299).any(|z| w.get(BlockPos::new(x, y, z)) == WATER)))
+    }
+    /// Olho abaixo da superfície (a fonte tem 8/9 de altura; cheia se houver água em cima).
+    pub fn submerged(w: &World, e: [f32; 3]) -> bool {
+        let c = BlockPos::new(e[0].floor() as i32, e[1].floor() as i32, e[2].floor() as i32);
+        w.get(c) == WATER && (e[1] - (c.y as f32) < WATER_H || w.get(BlockPos { y: c.y + 1, ..c }) == WATER)
     }
     /// Matriz projeção×visão (linhas; clip = M·p). Visão: x direita, y cima, z frente; z de 0 (near) a 1 (far).
     pub fn view_proj(&self, aspect: f32) -> [[f32; 4]; 4] { Self::view_proj_from(aspect, self.eye(), self.yaw, self.pitch) }

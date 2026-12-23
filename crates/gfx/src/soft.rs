@@ -82,12 +82,16 @@ fn culled(m: &[[f32; 4]; 4], b: &[f32; 6]) -> bool {
     out.iter().any(|&o| o)
 }
 
+/// O soft não amostra textura em lotes com mistura: água = azul liso × luz, com o alfa da textura.
+fn water_rgba(c: u32) -> u32 { let l = c >> 24; (0x3A * l / 255) << 24 | (0x72 * l / 255) << 16 | (0xCF * l / 255) << 8 | 0xB4 }
+
 fn collect(m: &[[f32; 4]; 4], hm: &[[f32; 4]; 4], b: &Batch, bb: Option<&[f32; 6]>, sz: (f32, f32), day: f32, out: &mut Vec<T>) {
     let m = if b.pipeline == Pipeline::Hand { hm } else { m };
     if let Some(bb) = bb { if b.pipeline != Pipeline::Hand && culled(m, bb) { return } }
     let ui = b.pipeline == Pipeline::Ui;
-    let blend = matches!(b.pipeline, Pipeline::Ui | Pipeline::Translucent);
-    let cv: Vec<CV> = if ui { vec![] } else { b.vertices.iter().map(|v| clip(m, v, if b.pipeline == Pipeline::Translucent { 1.0 } else { day })).collect() };   // 1 transformação por vértice
+    let blend = matches!(b.pipeline, Pipeline::Ui | Pipeline::Translucent | Pipeline::Water);
+    let water = b.pipeline == Pipeline::Water;
+    let cv: Vec<CV> = if ui { vec![] } else { b.vertices.iter().map(|v| { let mut v = *v; if water { v.rgba = water_rgba(v.rgba) } clip(m, &v, if b.pipeline == Pipeline::Translucent { 1.0 } else { day }) }).collect() };   // 1 transformação por vértice
     for t in b.indices.chunks_exact(3) {
         if ui {
             let g = |k: usize| b.vertices.get(t[k] as usize);
@@ -97,7 +101,7 @@ fn collect(m: &[[f32; 4]; 4], hm: &[[f32; 4]; 4], b: &Batch, bb: Option<&[f32; 6
         } else {
             let g = |k: usize| cv.get(t[k] as usize).copied();
             let (Some(a), Some(c), Some(d)) = (g(0), g(1), g(2)) else { continue };
-            world_tri([a, c, d], blend, b.vertices[t[0] as usize].tile, sz, out)
+            world_tri([a, c, d], blend, if water { 0 } else { b.vertices[t[0] as usize].tile }, sz, out)
         }
     }
 }

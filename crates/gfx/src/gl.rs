@@ -153,7 +153,7 @@ impl Backend for Gl {
                         if ui { (g.uniform_2f)(p.vp, self.w as f32, self.h as f32) }
                     }
                     // estados por pipeline (iguais ao soft): Opaque/Cutout/Hand = z-test+z-write+cull · Translucent = z-test, sem z-write, blend · Ui = só blend
-                    let (blend, ztest) = (matches!(b.pipeline, Pipeline::Ui | Pipeline::Translucent), !ui);
+                    let (blend, ztest) = (matches!(b.pipeline, Pipeline::Ui | Pipeline::Translucent | Pipeline::Water), !ui);
                     for (cap, on) in [(0x0BE2, blend), (0x0B71, ztest), (0x0B44, !blend)] { if on { (g.enable)(cap) } else { (g.disable)(cap) } }
                     (g.depth_mask)((!blend) as u8);
                     if !ui {
