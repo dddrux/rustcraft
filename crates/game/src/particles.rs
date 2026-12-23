@@ -5,7 +5,7 @@ use rc_gfx::{atlas, Batch, Pipeline, Vertex};
 use rc_world::block::WATER;
 
 #[derive(Clone, Copy)]
-pub struct Particle { pos: [f32; 3], prev: [f32; 3], vel: [f32; 3], age: u32, life: u32, color: u32, size: f32, grav: f32 }
+pub struct Particle { pos: [f32; 3], prev: [f32; 3], vel: [f32; 3], age: u32, life: u32, color: u32, size: f32, grav: f32, spin: f32 }   // spin != 0: pena (fase do balanço)
 
 fn noise(n: u32, k: u32) -> f32 { let h = (n.wrapping_mul(2_654_435_761) ^ k.wrapping_mul(1_013_904_223)).wrapping_mul(1_664_525); (h >> 24) as f32 / 255.0 }
 
@@ -16,7 +16,7 @@ impl Game {
     /// `size` = meia largura em blocos; `grav` = queda por tick.
     pub(crate) fn particle(&mut self, pos: [f32; 3], vel: [f32; 3], life: u32, color: u32, size: f32, grav: f32) {
         if self.parts.len() >= 512 { self.parts.remove(0); }
-        self.parts.push(Particle { pos, prev: pos, vel, age: 0, life, color, size, grav });
+        self.parts.push(Particle { pos, prev: pos, vel, age: 0, life, color, size, grav, spin: 0.0 });
     }
     /// Penas da galinha (`kind`: 0 galinha, 1 galo, 2 pintinho): saltam e caem devagar.
     pub(crate) fn feathers(&mut self, p: [f32; 3], kind: u8, count: u32) {
@@ -26,7 +26,8 @@ impl Game {
             let (a, s) = (noise(n, 1) * std::f32::consts::TAU, 0.03 + noise(n, 2) * 0.08);
             let at = [p[0] + (noise(n, 3) - 0.5) * 0.3, p[1] + 0.2 + noise(n, 4) * 0.3, p[2] + (noise(n, 5) - 0.5) * 0.3];
             let color = shade(base, 0.8 + noise(n, 6) * 0.3);
-            self.particle(at, [a.cos() * s, 0.03 + noise(n, 7) * 0.09, a.sin() * s], 22 + (noise(n, 8) * 22.0) as u32, color, 0.03 + noise(n, 9) * 0.03, 0.006);
+            self.particle(at, [a.cos() * s, 0.03 + noise(n, 7) * 0.09, a.sin() * s], 45 + (noise(n, 8) * 40.0) as u32, color, 0.09 + noise(n, 9) * 0.05, 0.005);
+            if let Some(q) = self.parts.last_mut() { q.spin = 0.1 + noise(n, 10) * std::f32::consts::TAU }
         }
     }
     /// Cor de um ponto sorteado da textura do bloco (`None` = sem textura ou pixel transparente).
@@ -92,6 +93,12 @@ impl Game {
                 if i == 1 { q.vel[0] *= 0.7; q.vel[2] *= 0.7; q.vel[1] *= -0.3 } else { q.vel[i] = 0.0 }
             }
             for v in &mut q.vel { *v *= 0.96 }
+            if q.spin != 0.0 {   // pena: o ar freia o salto e ela desce devagar, balançando
+                q.vel[0] *= 0.9; q.vel[2] *= 0.9; q.vel[1] = q.vel[1].max(-0.028);
+                let sway = (q.age as f32 * 0.22 + q.spin).cos() * 0.014;
+                let next = [q.pos[0] + sway * q.spin.cos(), q.pos[1], q.pos[2] + sway * q.spin.sin()];
+                if q.vel[1] < 0.0 && !solid([next[0], next[1] - 0.05, next[2]]) { q.pos = next }
+            }
         }
         self.parts.retain(|q| q.age < q.life);
     }
@@ -105,6 +112,24 @@ impl Game {
         for p in &self.parts {
             let c: [f32; 3] = std::array::from_fn(|i| p.prev[i] + (p.pos[i] - p.prev[i]) * self.alpha);
             let h = p.size * ((p.life as f32 - p.age as f32 + 1.0 - self.alpha) / (p.life as f32 * 0.4)).clamp(0.0, 1.0);
+            if p.spin != 0.0 {
+                // pena: duas metades da lâmina (tons diferentes) e a haste por cima, inclinando com o balanço
+                let t = p.age as f32 + self.alpha;
+                let (sn, cs) = ((t * 0.22 + p.spin).sin() * 0.9 + if p.spin > 3.2 { 1.57 } else { -1.57 }).sin_cos();
+                let mut quad = |pts: [[f32; 2]; 4], color: u32, front: f32| {
+                    let q = b.vertices.len() as u32;
+                    for [u, v] in pts { let (x, y) = ((u * cs - v * sn) * h, (u * sn + v * cs) * h); b.vertices.push(Vertex { pos: std::array::from_fn(|i| c[i] + right[i] * x + up[i] * y - d[i] * front), uv: [0, 0], rgba: color, tile: 0 }) }
+                    b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2]);
+                };
+                const EDGE: [[f32; 2]; 6] = [[-0.6, 0.06], [-0.35, 0.3], [0.0, 0.38], [0.4, 0.33], [0.75, 0.2], [1.0, 0.0]];
+                for w in EDGE.windows(2) {
+                    let ([u0, a], [u1, e]) = (w[0], w[1]);
+                    quad([[u0, 0.0], [u1, 0.0], [u1, e], [u0, a]], p.color, 0.0);
+                    quad([[u0, -a * 0.75], [u1, -e * 0.75], [u1, 0.0], [u0, 0.0]], shade(p.color, 0.82), 0.0);
+                }
+                quad([[-1.0, -0.04], [0.8, -0.015], [0.8, 0.015], [-1.0, 0.04]], shade(p.color, 0.6), 0.003);
+                continue;
+            }
             let q = b.vertices.len() as u32;
             for (x, y) in [(-h, -h), (h, -h), (h, h), (-h, h)] { b.vertices.push(Vertex { pos: std::array::from_fn(|i| c[i] + right[i] * x + up[i] * y), uv: [0, 0], rgba: p.color, tile: 0 }) }
             b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2]);

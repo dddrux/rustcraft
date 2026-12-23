@@ -42,7 +42,8 @@ impl Chicken {
         self.prev_head = self.head_yaw;
         (self.prev_air, self.prev_sat) = (self.air, self.sat);
         (self.fly, self.sit, self.land) = (self.fly.saturating_sub(1), self.sit.saturating_sub(1), self.land.saturating_sub(1));
-        let water = at([self.pos[0], self.pos[1] + 0.1, self.pos[2]]).1;
+        let water = at([self.pos[0], self.pos[1] + 0.2, self.pos[2]]).1;   // nadando
+        let deep = at([self.pos[0], self.pos[1] + 0.35, self.pos[2]]).1;   // abaixo da linha de boiar
         let firm = self.ground || water;   // no ar não muda de ideia
         (self.hurt, self.peck, self.panic) = (self.hurt.saturating_sub(1), self.peck.saturating_sub(1), self.panic.saturating_sub(1));
         if self.dead > 0 { self.dead += 1; self.moving = false; self.peck = 0 }
@@ -61,6 +62,7 @@ impl Chicken {
             if self.moving && self.ground && self.rand() % 8 == 0 { self.fly = 9; self.voice = Some(false); self.vy = 0.3; self.ground = false; self.timer = self.timer.max(30) }   // voinho
             if self.rand() % 6 == 0 { self.voice = Some(false) }
         }
+        if water && self.dead == 0 { (self.moving, self.sit, self.peck) = (true, 0, 0) }   // na água não para: rema até a margem
         self.timer = self.timer.saturating_sub(1);
         self.head_yaw += (self.look - self.head_yaw).clamp(-0.3, 0.3);   // vira a cabeça em estalos curtos
         let d = (self.turn - self.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
@@ -78,10 +80,10 @@ impl Chicken {
                 }
             }
         }
-        let goal = if !self.moving { 0.0 } else if !self.ground && !water { 0.11 } else if self.panic > 0 { 0.13 } else { 0.045 };
+        let goal = if !self.moving { 0.0 } else if !self.ground && !water { 0.11 } else if self.panic > 0 { 0.13 } else if water { 0.06 } else { 0.045 };
         self.speed += (goal - self.speed) * 0.3;
-        // cai devagar (asas); na água sobe até boiar
-        self.vy = if water { (self.vy + 0.02).min(0.06) } else if self.fly > 0 { (self.vy + 0.08).min(0.17) } else { (self.vy - 0.08) * if self.vy < 0.0 { 0.6 } else { 0.98 } };
+        // cai devagar (asas); na água sobe e boia meio submersa (salto para a margem não é freado)
+        self.vy = if water && self.vy < 0.2 { if deep { (self.vy + 0.02).min(0.06) } else { self.vy * 0.3 } } else if self.fly > 0 { (self.vy + 0.08).min(0.17) } else { (self.vy - 0.08) * if self.vy < 0.0 { 0.6 } else { 0.98 } };
         let y = self.pos[1] + self.vy;
         let was = self.ground;
         self.ground = false;
@@ -105,7 +107,7 @@ impl Chicken {
                 else { self.timer = 0 }
             }
         }
-        if self.ground { self.step += walked * 12.0 }
+        if self.ground || water { self.step += walked * 12.0 }
         let air = if self.ground || water || self.dead > 0 { 0.0 } else { 1.0 };
         self.air += (air - self.air) * 0.4;
         self.sat += (if self.sit > 0 { 1.0 } else { 0.0 } - self.sat) * 0.2;
@@ -284,5 +286,20 @@ mod tests {
         assert!(e.pos[2] > 0.6, "sem empurrão");
         for _ in 0..4 { assert!(c.hit([0.0, 1.0], 1)); assert!(!c.hit([0.0, 1.0], 1)); for _ in 0..12 { c.tick(&|p| (p[1] < 4.0, false)) } }
         assert!(c.dead > 0, "não morreu");
+    }
+}
+
+#[cfg(test)]
+mod swim_tests {
+    use super::Chicken;
+    #[test]
+    fn boia_e_sai_da_agua() {
+        // piscina x,z em -2..2 (fundo y=0, superfície y=4); margem de pedra em volta, no nível da água
+        let at = |p: [f32; 3]| { let pool = p[0].abs() < 2.0 && p[2].abs() < 2.0; (p[1] < 0.0 || (!pool && p[1] < 4.0), pool && p[1] >= 0.0 && p[1] < 4.0) };
+        let mut c = Chicken::new([0.0, 1.0, 0.0], 7);
+        for _ in 0..80 { c.tick(&at); if c.pos[1] > 3.5 { break } }
+        assert!(c.pos[1] > 3.5 && c.pos[1] < 4.0, "nao boiou: {}", c.pos[1]);
+        let out = (0..2000).any(|_| { c.tick(&at); c.pos[1] >= 4.0 && c.pos[0].abs().max(c.pos[2].abs()) > 2.0 });
+        assert!(out, "nao saiu: {:?}", c.pos);
     }
 }
