@@ -33,10 +33,10 @@ fn wood(name: &str) -> Option<[u32; 256]> {
     Some(t)
 }
 /// Cor média de grama/folha por bioma, na ordem de `Biome` sem a planície (0 = floresta ... 8 = floresta escura).
-const TINTS: [u32; 9] = [0x55A23C, 0x8DBFA0, 0x7FA876, 0x8DBA5C, 0x5B9670, 0x6A7439, 0xB5AA4C, 0x45BC2A, 0x467030];
+const TINTS: [u32; 9] = [0x5B8645, 0x82A28C, 0x728F68, 0x7B9454, 0x5C7F63, 0x646D40, 0x99934F, 0x52863A, 0x486337];
 /// Cor do tom `t`: 0 planície, 1..=9 `TINTS`, 10..55 = meio a meio de cada par (transição entre biomas).
 fn color(t: usize) -> u32 {
-    let base = |t: usize| if t == 0 { 0x76AE45 } else { TINTS[t - 1] };
+    let base = |t: usize| if t == 0 { 0x6D8F47 } else { TINTS[t - 1] };
     if t < 10 { return base(t) }
     let (a, b) = (0..10).flat_map(|a| (a + 1..10).map(move |b| (a, b))).nth(t - 10).unwrap_or((0, 0));
     ((base(a) & 0xFEFEFE) >> 1) + ((base(b) & 0xFEFEFE) >> 1)
@@ -54,7 +54,7 @@ fn tint(mut t: [u32; 256], col: u32, only_green: bool) -> [u32; 256] {
     let green = |c: u32| c >> 24 != 0 && (!only_green || (c >> 8 & 255) > (c >> 16 & 255));
     let (sum, n) = t.iter().filter(|&&c| green(c)).fold((0, 0), |a, &c| (a.0 + lum(c), a.1 + 1));
     let mean = (sum / n.max(1)).max(1);
-    for c in t.iter_mut().filter(|c| green(**c)) { let k = lum(*c) * 100 / mean; let f = |s: u32| ((col >> s & 255) * k / 100).min(255) << s; *c = *c & 0xFF00_0000 | f(16) | f(8) | f(0) }
+    for c in t.iter_mut().filter(|c| green(**c)) { let k = (lum(*c) * 100 / mean * 7 + 300) / 10; let f = |s: u32| ((col >> s & 255) * k / 100).min(255) << s; *c = *c & 0xFF00_0000 | f(16) | f(8) | f(0) }
     t
 }
 /// Brilho por nível de face: 0 topo, 1 leste/oeste, 2 norte/sul, 3 base.
@@ -72,7 +72,9 @@ pub fn base(name: &str) -> Option<[u32; 256]> {
     // água: azul com ondas claras; neve: branco levemente azulado
     if name == "water" { return Some(std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); if (x + 3 * (y / 4)) % 9 < 3 && y % 4 == 1 { 0xFF5A93E6 } else if (x * 7 + y * 13) % 11 == 0 { 0xFF2F63BE } else { 0xFF3A72CF } })) }
     if name == "snow" { return Some(std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); if (x * 5 + y * 11) % 13 == 0 { 0xFFDCE8F4 } else if (x * 3 + y * 7) % 5 == 0 { 0xFFF2F7FC } else { 0xFFFAFCFF } })) }
-    if let Some((n, i)) = name.split_once('@') { return Some(tint(base(n)?, color(i.parse::<usize>().ok()? + 1), n == "grass_side")) }
+    if let Some((n, i)) = name.split_once('@') { let mut c = color(i.parse::<usize>().ok()? + 1);
+        if n == "leaves_oak" { c = (c >> 1 & 0x7F7F7F) + (c >> 3 & 0x1F1F1F) + (c >> 4 & 0x0F0F0F) }   // ~69%
+        return Some(tint(base(n)?, c, n == "grass_side")) }
     if let Some(t) = wood(name) { return Some(t) }
     let f: fn() -> art::Tex = match name {
         "stone" => art::stone,

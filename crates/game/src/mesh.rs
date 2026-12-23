@@ -74,7 +74,7 @@ pub(crate) fn tints(w: &World, cp: ChunkPos) -> [u8; 256] {
         let a = top(10); let b = top(a);
         if mix[b] == 0.0 { return a as u8 }
         let (lo, hi) = (a.min(b), a.max(b));
-        let v = mix[hi] / (mix[lo] + mix[hi]) + (World::vnoise(s ^ 0x71, (bx + x) as f32 / 2.5, (bz + z) as f32 / 2.5) - 0.5) * 0.45;
+        let v = mix[hi] / (mix[lo] + mix[hi]) + (World::vnoise(s ^ 0x71, (bx + x) as f32 / 2.5, (bz + z) as f32 / 2.5) - 0.5) * 0.22;
         (if v < 0.32 { lo } else if v > 0.68 { hi } else { atlas::blend(lo, hi) }) as u8
     })
 }
