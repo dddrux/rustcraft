@@ -229,16 +229,14 @@ fn moon(b: &mut Batch, e: D, t: f32, d: D) {
     let v = cross(d, u);
     let at = |x: f32, y: f32| mix(d.map(|k| k * 90.0), u, x, v, y);
     let mut q = vec![];
-    // brilho quadrado: molduras em degradê da borda da lua para fora (uma forte e curta, outra suave e larga)
-    let breath = 1.0 + 0.04 * (t * 0.03).sin();
-    for (reach, rgb, alpha) in [(1.45, 0xDCE6FF, 0.42), (3.0, 0x8FA8E8, 0.22)] {
-        let c = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
-        for k in 0..4 {
-            let (p, n, o) = (c[k], c[(k + 1) % 4], R * reach * breath);
-            let (on, off) = (rgba(rgb, alpha), rgba(rgb, 0.0));
-            q.push([(at(p.0 * R, p.1 * R), on), (at(p.0 * o, p.1 * o), off), (at(n.0 * o, n.1 * o), off), (at(n.0 * R, n.1 * R), on)]);
-        }
-    }
+    // brilho contínuo: opacidade calculada por vértice pela distância até a lua (cantos arredondados, sem emendas)
+    let breath = 1.0 + 0.05 * (t * 0.03).sin();
+    soft(&mut q, &at, R * 4.0, 64, |x, y| {
+        let k = (x.abs() - R * 0.8).max(0.0).hypot((y.abs() - R * 0.8).max(0.0));
+        let edge = (1.0 - x.hypot(y) / (R * 4.0)).max(0.0);   // chega a zero antes do fim da malha
+        let a = (0.48 * (-k / 2.4).exp() + 0.27 * (-k / 8.5).exp()) * (edge * 2.0).min(1.0) * breath;
+        rgba(if k < 3.0 { 0xC9D8FF } else { 0x86A0E0 }, a)
+    });
     let mut px = |x: f32, y: f32, w: f32, col: u32| q.push([(at(x, y), col), (at(x + w, y), col), (at(x + w, y + w), col), (at(x, y + w), col)]);
     // coluna onde cada linha se parte (serrilhado)
     const CUT: [u32; 16] = [8, 8, 7, 7, 8, 9, 9, 8, 7, 7, 8, 8, 9, 8, 8, 7];
@@ -247,7 +245,7 @@ fn moon(b: &mut Batch, e: D, t: f32, d: D) {
     for j in 0..16u32 {
         for i in 0..16u32 {
             let cut = CUT[j as usize];
-            if i + 1 == cut || i == cut { continue }   // fenda aberta por dentro do quadrado
+            if i + 1 == cut || i == cut { px(-R + i as f32 * P, -R + j as f32 * P, P, 0x05040AFF); continue }   // fundo escuro da fenda
             let mut l = 188.0 + (rnd(i + j * 16, 70) * 4.0).floor() * 13.0;   // grão em 4 tons
             for &(cx, cy, r) in &HOLES {
                 let k = (i as i32 - cx).abs().max((j as i32 - cy).abs());
@@ -265,5 +263,19 @@ fn moon(b: &mut Batch, e: D, t: f32, d: D) {
         let l = 110 + (rnd(i, 93) * 90.0) as u32;
         px(x, y, P * if i < 5 { 0.9 } else { 0.4 }, l << 24 | l << 16 | (l + 6) << 8 | 255);
     }
+    // clarão quente da fratura, vazando por cima das duas metades
+    soft(&mut q, &at, R * 1.6, 40, |x, y| {
+        let along = (1.0 - (y.abs() / (R * 1.5)).powi(2)).max(0.0);
+        rgba(0xFF8A30, 0.2 * (-(x / (R * 0.2)).powi(2)).exp() * along * breath)
+    });
     for p in q { quad(b, e, p) }
+}
+
+/// Malha n×n de meio-lado `h` com a cor (e opacidade) definida em cada vértice.
+fn soft(out: &mut Vec<[(D, u32); 4]>, at: &dyn Fn(f32, f32) -> D, h: f32, n: u32, col: impl Fn(f32, f32) -> u32) {
+    let p = |i: u32, j: u32| { let (x, y) = (h * (i as f32 / n as f32 * 2.0 - 1.0), h * (j as f32 / n as f32 * 2.0 - 1.0)); (at(x, y), col(x, y)) };
+    for j in 0..n { for i in 0..n {
+        let q = [p(i, j), p(i + 1, j), p(i + 1, j + 1), p(i, j + 1)];
+        if q.iter().any(|v| v.1 & 255 > 0) { out.push(q) }
+    } }
 }
