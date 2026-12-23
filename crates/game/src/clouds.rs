@@ -15,7 +15,7 @@ fn noise(x: f32, z: f32, p: f32) -> f32 {
     let (x, z) = (x / p, z / p);
     let (i, k) = (x.floor() as i32, z.floor() as i32);
     let [fx, fz] = [x - x.floor(), z - z.floor()].map(|t| t * t * (3.0 - 2.0 * t));
-    let g = |a: i32, b: i32| rnd(a, b);
+    let g = |a: i32, b: i32| rnd(a + 57, b + 131);
     let a = g(i, k) + (g(i + 1, k) - g(i, k)) * fx;
     let b = g(i, k + 1) + (g(i + 1, k + 1) - g(i, k + 1)) * fx;
     a + (b - a) * fz
@@ -30,10 +30,10 @@ pub fn mesh(eye: [f32; 3], ticks: f32) -> Batch {
         let (wx, wz) = ((cx + dx) as f32 * CELL, (cz + dz) as f32 * CELL);
         let pos = [wx - off, Y, wz];
         let d = noise(wx, wz, 96.0) * 0.55 + noise(wx, wz, 41.0) * 0.27 + noise(wx, wz, 17.0) * 0.18;
-        let fade = (1.0 - (pos[0] - eye[0]).hypot(pos[2] - eye[2]) / (R as f32 * CELL)).clamp(0.0, 0.5) * 2.0;
-        let cover = ((d - 0.42) * 3.5).clamp(0.0, 1.0);
-        let g = (255.0 - cover * 30.0) as u32;
-        b.vertices.push(Vertex { pos, uv: [0, 0], rgba: g << 24 | g << 16 | g << 8 | (cover * fade * 200.0) as u32, tile: 0 });
+        let fade = ((R as f32 * CELL - (pos[0] - eye[0]).hypot(pos[2] - eye[2])) / 64.0).clamp(0.0, 1.0);   // some aos poucos nos últimos 4 chunks
+        let cover = ((d - 0.45) * 7.0).clamp(0.0, 1.0);
+        let g = (255.0 - cover * 12.0) as u32;
+        b.vertices.push(Vertex { pos, uv: [0, 0], rgba: g << 24 | g << 16 | g << 8 | (cover * fade * 235.0) as u32, tile: 0 });
     } }
     for z in 0..n - 1 { for x in 0..n - 1 {
         let q = z * n + x;
