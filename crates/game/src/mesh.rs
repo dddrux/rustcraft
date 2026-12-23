@@ -3,7 +3,7 @@
 use crate::hud::PAL;
 use rc_core::{BlockPos, ChunkPos};
 use rc_gfx::{atlas, Batch, Pipeline, Vertex};
-use rc_world::{Biome, block::{GRASS, boxes, is_log, is_plant, is_shaped, is_torch, log_axis, LEAVES, WALL_TORCHES}, Blocks, World};
+use rc_world::{Biome, block::{GRASS, WATER, boxes, is_log, is_plant, is_shaped, is_torch, log_axis, LEAVES, WALL_TORCHES}, Blocks, World};
 
 pub(crate) fn shade(c: u32, k: f32) -> u32 { let f = |s: u32| (((c >> s) & 255) as f32 * k) as u32; f(24) << 24 | f(16) << 16 | f(8) << 8 | (c & 255) }
 
@@ -58,7 +58,7 @@ pub(crate) fn tints(w: &World, cp: ChunkPos) -> [u8; 256] {
     std::array::from_fn(|i| w.seed.map_or(0, |s| {
         let (x, z) = (cp.x * 16 + (i % 16) as i32, cp.z * 16 + (i / 16) as i32);
         let tone = |x: i32, z: i32| match World::biome(s, x, z) {
-            Biome::Plains | Biome::Desert => 0u8, Biome::Forest => 1, Biome::Mountains => 3, Biome::Birch => 4, Biome::Taiga => 5, Biome::Swamp => 6, Biome::Savanna => 7, Biome::Jungle => 8, Biome::DarkForest => 9,
+            Biome::Plains | Biome::Desert => 0u8, Biome::Forest => 1, Biome::Mountains => 3, Biome::Birch => 4, Biome::Taiga => 5, Biome::Swamp => 6, Biome::Savanna => 7, Biome::Jungle => 8, Biome::DarkForest => 9, Biome::Snow => 5,
         };
         // borda irregular (±1) e, a até 4 blocos de outro bioma, a cor do meio
         let h = (x.wrapping_mul(73_856_093) ^ z.wrapping_mul(19_349_663)) >> 7;
@@ -114,7 +114,7 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                 let mut p = [0usize; 3];
                 p[a] = l + 1; p[u] = i + 1; p[v] = j + 1; let mut n = p; n[a] = (l as i32 + 1 + s) as usize;
                 let id = ids[at(p[0], p[1], p[2])];
-                if id != 0 && !is_plant(id) && !is_torch(id) && !is_shaped(id) && !opq[at(n[0], n[1], n[2])] { let t = if id == GRASS || id == LEAVES { tints[(p[2] - 1) * 16 + p[0] - 1] } else { 0 };
+                if id != 0 && !is_plant(id) && !is_torch(id) && !is_shaped(id) && !opq[at(n[0], n[1], n[2])] && !(id == WATER && ids[at(n[0], n[1], n[2])] == WATER) { let t = if id == GRASS || id == LEAVES { tints[(p[2] - 1) * 16 + p[0] - 1] } else { 0 };
                     mask[j * nu + i] = (id | (t as u16) << 10, corners(n, u, v)); if id == LEAVES { b.pipeline = Pipeline::Cutout } }
             } }
             for j in 0..nv { let mut i = 0; while i < nu {

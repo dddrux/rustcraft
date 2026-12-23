@@ -37,6 +37,8 @@ pub const WOOD0: u16 = 26;
 pub const SLAB0: u16 = WOOD0 + 20;
 pub const STAIR0: u16 = SLAB0 + 18;
 pub const BLOCKS_END: u16 = STAIR0 + 64;
+pub const WATER: u16 = BLOCKS_END;
+pub const SNOW: u16 = BLOCKS_END + 1;
 pub const SLAB_MATS: [u16; 9] = [PLANKS, 29, 33, 37, 41, 45, COBBLE, STONE, BRICK];
 pub const STAIR_MATS: [u16; 8] = [PLANKS, 29, 33, 37, 41, 45, COBBLE, BRICK];
 pub fn is_planks(id: u16) -> bool { id == PLANKS || (WOOD0..SLAB0).contains(&id) && (id - WOOD0) % 4 == 3 }
@@ -74,7 +76,7 @@ pub fn mine_speed(held: u16, id: u16) -> f32 {
         0 => id == LEAVES,
         1 => matches!(id, STONE | COBBLE | BRICK | COAL_ORE..=DIAMOND_ORE),
         2 => is_log(id) || id == PLANKS,
-        3 => matches!(id, GRASS | DIRT | SAND | GRAVEL),
+        3 => matches!(id, GRASS | DIRT | SAND | GRAVEL | SNOW),
         _ => id == LEAVES,
     };
     if !fits { 1.0 } else if t == 0 { 1.5 } else { MATERIALS[m].2 }
@@ -103,5 +105,7 @@ pub fn vanilla() -> Blocks {
     const M: [(&str, f32, &str); 9] = [("oak", 2.0, "planks_oak"), ("spruce", 2.0, "planks_spruce"), ("birch", 2.0, "planks_birch"), ("jungle", 2.0, "planks_jungle"), ("acacia", 2.0, "planks_acacia"), ("dark_oak", 2.0, "planks_big_oak"), ("cobblestone", 2.0, "cobblestone"), ("stone", 1.5, "stone"), ("brick", 2.0, "brick")];
     for (m, h, t) in M { add(format!("{m}_slab"), false, h, t); add(format!("{m}_slab_top"), false, h, t) }
     for (m, h, t) in M.into_iter().filter(|m| m.0 != "stone") { for v in 0..8 { add(format!("{m}_stairs_{v}"), false, h, t) } }
+    r.register("water", Block { opaque: false, light: 0, hardness: -1.0, tex: "water" });
+    r.register("snow_block", Block { opaque: true, light: 0, hardness: 0.2, tex: "snow" });
     r
 }

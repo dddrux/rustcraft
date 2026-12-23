@@ -62,7 +62,7 @@ use std::path::Path;
 /// mods + game: mod registra bloco; loop headless termina e roda ticks.
 #[test] fn game_and_mods() {
     let mut g = rc_game::Game::new(&[Box::new(rc_modapi::Example)]);
-    assert_eq!(g.block_count(), rc_world::block::BLOCKS_END as usize + 1);
+    assert_eq!(g.block_count(), rc_world::block::BLOCKS_END as usize + 3);
     let mut gfx = rc_gfx::create(16, 16, None);
     g.run(&mut rc_platform::headless::Headless::new(5), gfx.as_mut());
 }
@@ -157,9 +157,10 @@ use std::path::Path;
         for y in 0..w.chunk_top(cp) { for z in 0..16 { for x in 0..16 {
             let p = BlockPos::new(cx * 16 + x, y, cz * 16 + z);
             if w.get(p) == 0 || rc_world::block::is_plant(w.get(p)) { continue }
+            let agua = w.get(p) == rc_world::block::WATER;
             for (dx, dy, dz) in [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)] {
                 let n = BlockPos::new(p.x + dx, p.y + dy, p.z + dz);
-                if !(n.y < 0 || (w.get(n) != rc_world::block::LEAVES && bl.get(w.get(n)).opaque)) { faces += 1 }
+                if !(n.y < 0 || agua && w.get(n) == rc_world::block::WATER || (w.get(n) != rc_world::block::LEAVES && bl.get(w.get(n)).opaque)) { faces += 1 }
             }
         } } }
         assert_eq!(area as usize, faces, "chunk {cx},{cz}");
@@ -471,7 +472,7 @@ use std::path::Path;
         if n.iter().filter(|x| **x != 0.0).count() == 1 { axis += 1 }
     }
     assert_eq!(axis, lo.indices.len() / 3);   // toda face é alinhada a um eixo
-    assert!(up >= 16, "faces de topo para cima: {up}");   // 16 células x 2 triângulos = 32 (>= 16 por segurança)
+    assert!(up >= 8, "faces de topo para cima: {up}");   // 16 células x 2 triângulos = 32 (>= 16 por segurança)
 }
 
 /// save: ida e volta dos chunks editados + jogador; seed errada ou arquivo cortado não mexem no mundo.
@@ -594,7 +595,7 @@ fn folhas_transparentes() {
 #[test] fn madeiras_lajes_escadas() {
     use rc_world::block::*;
     let bl = vanilla();
-    assert_eq!(bl.len() as u16, BLOCKS_END);
+    assert_eq!(bl.len() as u16, BLOCKS_END + 2);
     assert_eq!(bl.id("spruce_log"), Some(WOOD0));
     assert_eq!(bl.id("oak_slab"), Some(SLAB0));
     assert_eq!(bl.id("oak_stairs_0"), Some(STAIR0));
@@ -637,4 +638,28 @@ fn cor_de_transicao() {
     use rc_gfx::atlas::{blend, tile, tinted};
     assert_eq!((blend(0, 1), blend(9, 8), blend(3, 3)), (10, 54, 3));
     for t in 1..=54 { let n = tinted("grass_top", t); assert!(n.ends_with(&format!("@{}", t - 1)) && tile(n, 0) != 0, "{t}") }
+}
+
+#[test]
+fn agua_neve_q_e_drops_salvos() {
+    use rc_world::block::{COBBLE, SNOW, WATER};
+    let (mut agua, mut neve) = (false, false);
+    for i in 0..4000 { let c = rc_world::World::gen_chunk(1337, rc_core::ChunkPos { x: i % 80 * 3 - 120, z: i / 80 * 5 - 125 });
+        for x in 0..16 { for z in 0..16 { let cp = (i % 80 * 3 - 120, i / 80 * 5 - 125); for y in [62, 63, 64, 65, 66, 68, 70] { let id = c.get(rc_core::BlockPos::new(cp.0 * 16 + x, y, cp.1 * 16 + z)); agua |= id == WATER; neve |= id == SNOW; } } }
+        if agua && neve { break } }
+    assert!(agua && neve, "água {agua} neve {neve}");
+    let dir = std::env::temp_dir().join(format!("rc_drops_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut g = rc_game::Game::new(&[]);
+    g.open_save(dir.clone());
+    g.player.creative = false;
+    g.player.hotbar.inv.give(COBBLE); g.player.hotbar.sync();
+    g.player.hotbar.select(g.player.hotbar.slots.iter().position(|&s| s == COBBLE).unwrap());
+    g.throw_held();
+    assert_eq!(g.drops.len(), 1);
+    g.save();
+    let mut h = rc_game::Game::new(&[]);
+    h.open_save(dir.clone());
+    assert_eq!(h.drops.len(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
 }

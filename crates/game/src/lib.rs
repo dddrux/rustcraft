@@ -74,6 +74,7 @@ impl Game {
                 if std::fs::rename(&path, path.with_extension("bak")).is_err() { return }
             }
         }
+        self.load_drops(&path);
         self.save_path = Some(path);
     }
     /// Grava o mundo agora (sem efeito se `open_save` não foi chamado).
@@ -85,6 +86,7 @@ impl Game {
     fn autosave(&mut self) {
         if self.saver.as_ref().is_some_and(|t| !t.is_finished()) { return }
         self.join_save();
+        self.save_drops();
         if !self.world.unsaved { return }
         let Some(path) = self.save_path.clone() else { return };
         let p = &self.player;
@@ -95,6 +97,7 @@ impl Game {
     }
     pub fn save(&mut self) {
         self.join_save();
+        self.save_drops();
         let Some(path) = &self.save_path else { return };
         let p = &self.player;
         let s = rc_world::SavedPlayer { pos: p.pos, yaw: p.yaw, pitch: p.pitch, flying: p.flying, creative: p.creative };
@@ -191,6 +194,7 @@ impl Game {
                 if self.player.place(&mut self.world) { self.anim.punch(); let from = self.heard(); if let Some(s) = &self.sounds { s.block(held, sound::Kind::Place, from) } }
             }
             Event::Key { code: c @ 49..=57, down: true } => self.player.hotbar.select((c - 49) as usize),
+            Event::Key { code: 81, down: true } => self.throw_held(),   // Q
             Event::Key { code: 114, down: true } => self.debug = !self.debug,   // F3
             Event::Key { code: 116, down: true } => self.view = (self.view + 1) % 3,   // F5: 1ª pessoa / 3ª atrás / 3ª frente
             Event::Scroll(d) => self.player.hotbar.scroll(d),

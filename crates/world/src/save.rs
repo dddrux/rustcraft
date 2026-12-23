@@ -19,7 +19,7 @@ const BASE: [(u8, u8); 26] = [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0), (7
 fn vanilla_of(id: u16) -> (u8, u8) {
     use crate::block::*;
     if let Some(&v) = BASE.get(id as usize) { return v }
-    if id >= BLOCKS_END { return (0, 0) }
+    if id >= BLOCKS_END { return match id { WATER => (9, 0), SNOW => (80, 0), _ => (0, 0) } }
     if id < SLAB0 {
         let (w, k) = (((id - WOOD0) / 4) as u8 + 1, (id - WOOD0) % 4);   // espécie 1..5
         if k == 3 { return (5, w) }
@@ -33,7 +33,7 @@ fn vanilla_of(id: u16) -> (u8, u8) {
     ([53, 134, 135, 136, 163, 164, 67, 108][((id - STAIR0) / 8) as usize], ((id - STAIR0) % 8) as u8)
 }
 fn from_vanilla(id: u16, data: u8) -> u16 {
-    (0..crate::block::BLOCKS_END).find(|&i| { let v = vanilla_of(i); v.0 as u16 == id && v.1 == data }).or_else(|| (0..crate::block::BLOCKS_END).find(|&i| vanilla_of(i).0 as u16 == id)).unwrap_or(0)
+    (0..=crate::block::SNOW).find(|&i| { let v = vanilla_of(i); v.0 as u16 == id && v.1 == data }).or_else(|| (0..=crate::block::SNOW).find(|&i| vanilla_of(i).0 as u16 == id)).unwrap_or(0)
 }   // variantes (data) viram o bloco base
 
 fn bad(m: &str) -> io::Error { io::Error::new(io::ErrorKind::InvalidData, m.to_string()) }
@@ -54,7 +54,7 @@ fn chunk_bytes(c: &Chunk, k: ChunkPos, seed: u32, now: i64) -> Vec<u8> {
             ("BlockLight", Tag::Bytes(vec![0; 2048])), ("SkyLight", Tag::Bytes(vec![0xFF; 2048]))]));
     }
     let biomes = (0..256).map(|i| match World::biome(seed, k.x * 16 + (i & 15), k.z * 16 + (i >> 4)) {
-        crate::Biome::Plains => 1, crate::Biome::Desert => 2, crate::Biome::Mountains => 3, crate::Biome::Forest => 4, crate::world::Biome::Birch => 27, crate::world::Biome::Taiga => 5, crate::world::Biome::Swamp => 6, crate::world::Biome::Savanna => 35, crate::world::Biome::Jungle => 21, crate::world::Biome::DarkForest => 29 }).collect();
+        crate::Biome::Plains => 1, crate::Biome::Desert => 2, crate::Biome::Mountains => 3, crate::Biome::Forest => 4, crate::world::Biome::Birch => 27, crate::world::Biome::Taiga => 5, crate::world::Biome::Swamp => 6, crate::world::Biome::Savanna => 35, crate::world::Biome::Jungle => 21, crate::world::Biome::DarkForest => 29, crate::world::Biome::Snow => 12 }).collect();
     let level = compound([("xPos", Tag::Int(k.x)), ("zPos", Tag::Int(k.z)), ("LastUpdate", Tag::Long(0)), ("LightPopulated", Tag::Byte(0)),
         ("TerrainPopulated", Tag::Byte(1)), ("V", Tag::Byte(1)), ("InhabitedTime", Tag::Long(0)), ("Biomes", Tag::Bytes(biomes)),
         ("HeightMap", Tag::Ints(heights)), ("Sections", Tag::List(10, secs)), ("Entities", Tag::List(10, vec![])), ("TileEntities", Tag::List(10, vec![]))]);

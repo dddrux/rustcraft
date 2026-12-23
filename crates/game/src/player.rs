@@ -88,7 +88,7 @@ impl Player {
             if w.get(c) != AIR || is_plant(base) || is_torch(base) || is_shaped(base) { return false }
         }
         let there = w.get(c);
-        if !(there == AIR || is_plant(there) || is_slab(there) && full_of(id) == id) { return false }
+        if !(there == AIR || there == rc_world::block::WATER && !is_torch(id) && !is_plant(id) || is_plant(there) || is_slab(there) && full_of(id) == id) { return false }
         let (bx, count) = boxes(id);
         let (p, half) = (self.pos, [0.3, self.h, 0.3]);
         let lo = [p[0] - 0.3, p[1], p[2] - 0.3];
@@ -165,12 +165,14 @@ impl Player {
         (self.fwd_prev, self.sneak_prev) = (ok, self.sneak);
         let want = if self.sneak { 1.65 } else { 1.8 };
         if want != self.h && !Self::solid(w, bl, self.pos, want) { self.h = want }
+        let feet = BlockPos::new(self.pos[0].floor() as i32, (self.pos[1] + 0.4).floor() as i32, self.pos[2].floor() as i32);
+        let wet = !self.flying && w.get(feet) == rc_world::block::WATER;
         let (sy, cy) = (self.yaw.sin(), self.yaw.cos());
         if self.flying { self.vel[1] += (g(32) - g(16)) * 0.15 }
         for v in &mut self.vel { if v.abs() < 0.003 { *v = 0.0 } }
         self.jump_cd = self.jump_cd.saturating_sub(1);
         if !jump { self.jump_cd = 0 }
-        else if !self.flying && self.ground && self.jump_cd == 0 {
+        else if !self.flying && !wet && self.ground && self.jump_cd == 0 {
             self.vel[1] = 0.42; self.jump_cd = 10;
             if self.sprint { self.vel[0] -= sy * 0.2; self.vel[2] += cy * 0.2 }
         }
@@ -203,7 +205,12 @@ impl Player {
         }
         self.ground = gr; self.hcol = hit[0] || hit[2];
         for a in 0..3 { if hit[a] { self.vel[a] = 0.0 } }
-        if self.flying { self.vel[1] *= 0.6 } else { self.vel[1] = (self.vel[1] - 0.08) * 0.98 }
+        if wet {
+            // nadar: afunda devagar, espaço sobe, perto da margem dá o impulso p/ sair
+            self.vel[1] = self.vel[1] * 0.8 - 0.02 + if jump { 0.06 } else { 0.0 };
+            if jump && self.hcol { self.vel[1] = 0.3 }
+            self.vel[0] *= 0.85; self.vel[2] *= 0.85;
+        } else if self.flying { self.vel[1] *= 0.6 } else { self.vel[1] = (self.vel[1] - 0.08) * 0.98 }
         self.vel[0] *= f4; self.vel[2] *= f4;
         // modificador de FOV (EntityPlayerSP.getFovModifier + EntityRenderer.updateFovModifierHand): suaviza 0.5 por tick
         let tgt = (if self.flying { 1.1 } else { 1.0 }) * ((if self.sprint { 0.13 } else { 0.1 }) / 0.1 + 1.0) / 2.0;

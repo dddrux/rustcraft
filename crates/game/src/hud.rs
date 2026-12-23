@@ -165,6 +165,8 @@ pub fn counts(w: u32, h: u32, n: &[u8; 9]) -> Batch {
 /// Nome exibido do item (en_us do 1.12.2); "" para vazio.
 pub fn item_name(id: u16) -> &'static str {
     use rc_world::block::*;
+    if id == SNOW { return "Snow Block" }
+    if id == WATER { return "Water" }
     if is_item(id) {
         static N: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
         return &N.get_or_init(|| MATERIALS.iter().flat_map(|m| TOOLS.iter().map(move |t| format!("{} {}", m.1, t.1))).collect())[(id - ITEM0) as usize];
