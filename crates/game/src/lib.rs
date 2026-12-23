@@ -1,5 +1,6 @@
 //! Loop principal: lógica a 20 TPS fixo (acumulador), render desbloqueado.
 pub mod anim;
+mod chicken;
 mod gov;
 pub mod lod;
 pub mod hand;
@@ -38,7 +39,7 @@ type HudKey = (u32, u32, usize, [u16; 9], [u8; 9], bool, bool);
 /// FPS com a janela sem foco (os ticks seguem a 20 TPS; multiplayer não para).
 pub const UNFOCUSED_FPS: u32 = 10;
 pub struct Game { /// menu de emotes aberto: posição da seleção
-    emote: Option<f32>, emote_cam: bool, tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16)>, sent_at: u64, pub drops: Vec<drops::Item>, next_drop: u32, peers: std::collections::HashMap<u32, (Player, Anim)>, flying: Vec<drops::Fly>, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
+    emote: Option<f32>, emote_cam: bool, tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16)>, sent_at: u64, pub drops: Vec<drops::Item>, chickens: Vec<chicken::Chicken>, next_drop: u32, peers: std::collections::HashMap<u32, (Player, Anim)>, flying: Vec<drops::Fly>, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
     save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, fs: bool,
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
     named: (usize, u16, u64),
@@ -59,7 +60,7 @@ impl Game {
         player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
-        Self { emote: None, emote_cam: false, tab: 0, music: None, sounds: None, chat: Default::default(), title: false, os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false, named: (0, 0, 0),
+        Self { emote: None, emote_cam: false, tab: 0, music: None, sounds: None, chat: Default::default(), title: false, os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false, named: (0, 0, 0),
             save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), water: Default::default(), redo: Default::default(), parts: Vec::new() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
@@ -120,6 +121,7 @@ impl Game {
         self.loaded = false; self.save_path = None;
         let top = (0..256).rev().find(|&y| self.world.get(rc_core::BlockPos::new(0, y, 0)) != 0).unwrap_or(40);
         let (sens, fov) = (self.player.sens, self.player.fov_base);
+        self.chickens.clear();
         self.player = Player::default(); self.player.sens = sens; self.player.fov_base = fov;
         self.player.pos = [0.5, top as f32 + 1.0, 0.5]; self.player.prev = self.player.pos;
         self.anim = Anim::new(&self.player);
@@ -218,7 +220,8 @@ impl Game {
             Event::Button { btn: 0, down } => { self.attack = down; if down && self.grab { self.anim.punch() } }
             Event::Button { btn: 1, down: true } => {
                 let held = self.player.hotbar.held();
-                if self.player.place(&mut self.world) { self.anim.punch(); let from = self.heard(); if let Some(s) = &self.sounds { s.block(held, sound::Kind::Place, from) } }
+                if held == rc_world::block::CHICKEN_EGG { self.use_egg() }
+                else if self.player.place(&mut self.world) { self.anim.punch(); let from = self.heard(); if let Some(s) = &self.sounds { s.block(held, sound::Kind::Place, from) } }
             }
             Event::Key { code: c @ 49..=57, down: true } => self.player.hotbar.select((c - 49) as usize),
             Event::Key { code: 81, down: true } => self.throw_held(),   // Q
@@ -305,6 +308,23 @@ impl Game {
         if !on { self.player.flying = false }
         self.world.unsaved = true;
     }
+    fn use_egg(&mut self) {
+        let Some(h) = self.player.target(&self.world) else { return };
+        if self.chickens.len() >= 64 { return }
+        let p = [h.prev.x as f32 + 0.5, h.prev.y as f32, h.prev.z as f32 + 0.5];
+        self.chickens.push(chicken::Chicken::new(p, (self.ticks as u32).wrapping_mul(2654435761)));
+        self.anim.punch();
+        if !self.player.creative { self.player.hotbar.inv.take_one(self.player.hotbar.sel); self.player.hotbar.sync() }
+    }
+    /// Galinhas perto do jogador (longe, o pedaço pode nem estar carregado).
+    fn tick_chickens(&mut self) {
+        let (w, bl, me) = (&self.world, &self.blocks, self.player.pos);
+        let at = |p: [f32; 3]| {
+            let id = w.get(rc_core::BlockPos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32));
+            (rc_world::block::is_shaped(id) || bl.get(id).opaque || id == rc_world::block::LEAVES, id == rc_world::block::WATER)
+        };
+        for c in self.chickens.iter_mut().filter(|c| (c.pos[0] - me[0]).hypot(c.pos[2] - me[2]) < 48.0) { c.tick(&at) }
+    }
     /// Outros jogadores: posição suavizada e animação própria (andar, pular, nadar).
     fn tick_peers(&mut self) {
         self.peers.retain(|id, _| self.others.contains_key(id));
@@ -340,10 +360,11 @@ impl Game {
         let mined = self.player.target(&self.world).map(|h| h.pos);
         let broke = self.player.tick_break(&mut self.world, &self.blocks, self.attack);
         self.tick_drops();
+        self.tick_chickens();
         if broke { if let Some(at) = mined { self.burst(aimed, at) } }
         if self.player.wet && !was_wet && vy < -0.2 { self.splash(self.player.pos); if let Some(s) = &self.sounds { s.splash() } }
         self.tick_particles();
-        let (p, ticks) = (&self.player, self.ticks);
+        let ticks = self.ticks;
         if let Some(s) = &mut self.sounds {
             if broke { s.block(aimed, sound::Kind::Break, from) } else if aimed != 0 && ticks % 4 == 0 { s.block(aimed, sound::Kind::Dig, from) }
         }
@@ -570,6 +591,10 @@ impl Game {
             if dark < 1.0 { for v in &mut m.vertices { v.rgba = mesh::shade(v.rgba, dark) } }
             if self.player.vit.hurt > 0 { for v in &mut m.vertices { v.rgba = v.rgba & 0xFF00_00FF | (v.rgba >> 1) & 0x007F_7F00 } }
             bs.push(m);
+        }
+        if !self.chickens.is_empty() {
+            let sun = sky::light((self.world.time % 24000) as f32);
+            bs.push(chicken::batch(&self.chickens, self.alpha, &|p| shadow::factor(&self.world, &self.blocks, [p[0], p[1] + 0.6, p[2]], sun)));
         }
         // água: depois do mundo opaco, de trás para frente
         let mut wk: Vec<ChunkPos> = vis.iter().map(|&i| self.mk[i]).filter(|c| self.water.contains_key(c)).collect();

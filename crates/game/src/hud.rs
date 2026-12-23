@@ -191,7 +191,7 @@ pub fn item_name(id: u16) -> &'static str {
     if id == WATER { return "Water" }
     if is_item(id) {
         static N: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-        return &N.get_or_init(|| MATERIALS.iter().flat_map(|m| TOOLS.iter().map(move |t| format!("{} {}", m.1, t.1))).collect())[(id - ITEM0) as usize];
+        return &N.get_or_init(|| MATERIALS.iter().flat_map(|m| TOOLS.iter().map(move |t| format!("{} {}", m.1, t.1))).chain(["Chicken Spawn Egg".to_string()]).collect())[(id - ITEM0) as usize];
     }
     if is_torch(id) { return "Torch" }
     if id == LOG || id == LOG_X || id == LOG_Z { return "Oak Wood" }
@@ -303,6 +303,13 @@ const HOE: &str = concat!(
 const ART_TORCH: &str = ".......................................y..............yhy.............ywwy............oyyo.............oo..............sd..............sd..............sd..............sd..............sd..............sd..............sd.......................................";
 pub fn sprite(id: u16) -> [u32; 256] {
     use rc_world::block::*;
+    if id == CHICKEN_EGG {   // ovo branco com pintas vermelhas
+        return std::array::from_fn(|k| {
+            let (x, y) = ((k % 16) as f32 - 7.5, (k / 16) as f32 - 8.0);
+            let d = (x / if y < 0.0 { 5.0 + y * 0.2 } else { 5.0 }).powi(2) + (y / 6.5).powi(2);
+            if d > 1.0 { 0 } else if d > 0.72 { 0x8A8A8AFF } else if (k * 7 + k / 16 * 3) % 11 < 2 { 0xC8302AFF } else { 0xF0F0F0FF }
+        });
+    }
     let (art, m) = if is_torch(id) { (ART_TORCH, 0) } else { ([SWORD, PICK, AXE, SHOVEL, HOE][((id - ITEM0) % 5) as usize], ((id - ITEM0) / 5) as usize) };
     // (brilho, claro, médio, contorno) por material: madeira, pedra, ferro, ouro, diamante
     let [hi, light, mid, edge] = [[0xB8945FFF, 0x987849FF, 0x6B5130FF, 0x35260FFF], [0xB5B5B5FF, 0x8F8F8FFF, 0x6B6B6BFF, 0x303030FF], [0xFFFFFFFF, 0xD6D6D6FF, 0x969696FF, 0x383838FF], [0xFFFFB0FF, 0xFCDB3DFF, 0xE09A14FF, 0x5C3A05FF], [0xC8FFF6FF, 0x4AEDD9FF, 0x21A596FF, 0x0C3D38FF]][m];

@@ -4,7 +4,7 @@ use rc_world::block::*;
 
 pub const MAX: u8 = 64;
 /// Pilha máxima do item (ferramentas não empilham).
-pub fn max_of(id: u16) -> u8 { if is_item(id) { 1 } else { MAX } }
+pub fn max_of(id: u16) -> u8 { if is_item(id) && id != CHICKEN_EGG { 1 } else { MAX } }
 pub const ARMOR: usize = 36; pub const OFF: usize = 40; pub const CRAFT: usize = 41; pub const OUT: usize = 45; pub const N: usize = 46;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -213,10 +213,10 @@ pub const SURVIVAL: usize = 4;
 const TOOL_IDS: [u16; 25] = { let mut a = [0; 25]; let mut i = 0; while i < 25 { a[i] = ITEM0 + i as u16; i += 1 } a };
 const WOOD_IDS: [u16; 27] = [29, 33, 37, 41, 45, 26, 30, 34, 38, 42, 46, 48, 50, 52, 54, 56, 58, 60, 62, 66, 74, 82, 90, 98, 106, 114, 122];
 const TABS: [(&str, u16, &[u16]); 6] = [
-    ("Building Blocks", BRICK, &[STONE, GRASS, DIRT, COBBLE, PLANKS, BEDROCK, SAND, GRAVEL, LOG, BRICK]),
+    ("Building Blocks", BRICK, &[STONE, GRASS, DIRT, COBBLE, PLANKS, BEDROCK, SAND, GRAVEL, LOG, BRICK, rc_world::block::SNOW, rc_world::block::WATER]),
     ("Tools", ITEM0 + 21, &TOOL_IDS),
     ("Decorations", POPPY, &[TORCH, LEAVES, TALL_GRASS, DANDELION, POPPY]),
-    ("Materials", DIAMOND_ORE, &[COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE]),
+    ("Materials", DIAMOND_ORE, &[COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, rc_world::block::CHICKEN_EGG]),
     ("Survival Inventory", PLANKS, &[]),
     ("Wood, Slabs & Stairs", STAIR0 + 2, &WOOD_IDS),
 ];

@@ -66,10 +66,12 @@ pub fn boxes(id: u16) -> ([[f32; 6]; 2], usize) {
 pub const ITEM0: u16 = 1000;
 pub const MATERIALS: [(&str, &str, f32); 5] = [("wooden", "Wooden", 2.0), ("stone", "Stone", 4.0), ("iron", "Iron", 6.0), ("golden", "Golden", 12.0), ("diamond", "Diamond", 8.0)];
 pub const TOOLS: [(&str, &str); 5] = [("sword", "Sword"), ("pickaxe", "Pickaxe"), ("axe", "Axe"), ("shovel", "Shovel"), ("hoe", "Hoe")];
-pub fn is_item(id: u16) -> bool { (ITEM0..ITEM0 + 25).contains(&id) }
+/// Ovo que faz nascer uma galinha (item depois das 25 ferramentas).
+pub const CHICKEN_EGG: u16 = ITEM0 + 25;
+pub fn is_item(id: u16) -> bool { (ITEM0..=CHICKEN_EGG).contains(&id) }
 /// Multiplicador de quebra da ferramenta `held` no bloco `id` (1.0 = como a mão).
 pub fn mine_speed(held: u16, id: u16) -> f32 {
-    if !is_item(held) { return 1.0 }
+    if !is_item(held) || held == CHICKEN_EGG { return 1.0 }
     let (m, t) = (((held - ITEM0) / 5) as usize, (held - ITEM0) % 5);
     let id = like(id);
     let fits = match t {
