@@ -239,7 +239,7 @@ use std::path::Path;
     use rc_gfx::Pipeline;
     let (mut p, bl) = (Player::default(), rc_world::block::vanilla());
     p.pitch = 0.4; let a = Anim::new(&p).at(0.5);
-    for (nome, b) in [("corpo", model::player(&p, &a, false)), ("agachado", model::player(&p, &a, true)), ("braço", hand::hand(&p, &a, 0, &bl)), ("bloco", hand::hand(&p, &a, rc_world::block::GRASS, &bl))] {
+    for (nome, b) in [("corpo", model::player(&p, &a, false)), ("agachado", model::player(&p, &a, true)), ("braço", hand::hand(&p, p.eye(), &a, 0, &bl)), ("bloco", hand::hand(&p, p.eye(), &a, rc_world::block::GRASS, &bl))] {
         assert!(!b.indices.is_empty() && b.indices.len() % 3 == 0, "{nome}");
         assert!(b.indices.iter().all(|&i| (i as usize) < b.vertices.len()), "{nome}: índice fora");
         assert!(b.vertices.iter().all(|v| v.pos.iter().all(|c| c.is_finite())), "{nome}: NaN");

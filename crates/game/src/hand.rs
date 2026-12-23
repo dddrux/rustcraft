@@ -25,9 +25,9 @@ pub fn hand_proj(vp: &[[f32; 4]; 4]) -> [[f32; 4]; 4] { let mut m = *vp; m[2] = 
 
 
 /// `s` = animação interpolada; `item` = id do bloco na mão (0 = mão vazia).
-pub fn hand(p: &Player, s: &Snap, item: u16, bl: &Blocks) -> Batch {
+pub fn hand(p: &Player, eye: V3, s: &Snap, item: u16, bl: &Blocks) -> Batch {
     let mut b = Batch { pipeline: Pipeline::Hand, vertices: vec![], indices: vec![], id: 0 };
-    let (eye, [r, u, f]) = (p.eye(), Player::basis(p.yaw, p.pitch));
+    let [r, u, f] = Player::basis(p.yaw, p.pitch);
     let to_world = |v: V3| -> V3 { std::array::from_fn(|i| eye[i] + v[0] * r[i] + v[1] * u[i] - v[2] * f[i]) };
     // balanço ao andar + atraso do braço em relação à câmera
     let (sw, cw) = ((-s.walk * PI).sin(), (-s.walk * PI).cos());
@@ -38,20 +38,27 @@ pub fn hand(p: &Player, s: &Snap, item: u16, bl: &Blocks) -> Batch {
               rot((p.pitch.to_degrees() - s.arm_pitch) * 0.1, 0), rot((p.yaw.to_degrees() - s.arm_yaw) * 0.1, 1)] { m = mul(&m, &t) }
     let (sp, eq) = (s.swing, 1.0 - s.equip);
     let f1 = sp.sqrt();
-    if item == 0 {
-        // renderArmFirstPerson (braço direito)
-        for t in [tr(-0.3 * (f1 * PI).sin() + 0.64000005, 0.4 * (f1 * 2.0 * PI).sin() - 0.6 + eq * -0.6, -0.4 * (sp * PI).sin() - 0.71999997),
+    // braços vazios: o direito (se não houver item) e o esquerdo sempre (espelho do direito, sem golpe nem troca)
+    let pump = (s.limb * 0.6662).sin() * s.run * (1.0 - s.air);   // correndo: os braços vão e voltam alternados
+    let light = |n: V3| {   // luz padrão de item do vanilla: de cima, levemente à frente
+        let k = [n[0] * r[0] + n[1] * r[1] + n[2] * r[2], n[0] * u[0] + n[1] * u[1] + n[2] * u[2], -(n[0] * f[0] + n[1] * f[1] + n[2] * f[2])];
+        let l = (k[0] * 0.15 + k[1] * 1.0 + k[2] * 0.6) / (k[0] * k[0] + k[1] * k[1] + k[2] * k[2]).sqrt().max(1e-6) / 1.17;
+        0.45 + 0.55 * l.max(0.0)
+    };
+    for side in [1.0f32, -1.0] {
+        if side > 0.0 && item != 0 { continue }
+        let (sp, f1, eq) = if side > 0.0 { (sp, f1, eq) } else { (0.0, 0.0, 0.0) };
+        let mut mirror = ID; mirror[0][0] = side;
+        let mut m = mul(&m, &tr(0.0, pump * side * 0.09, -pump * side * 0.07));
+        // renderArmFirstPerson
+        for t in [mirror, tr(-0.3 * (f1 * PI).sin() + 0.64000005, 0.4 * (f1 * 2.0 * PI).sin() - 0.6 + eq * -0.6, -0.4 * (sp * PI).sin() - 0.71999997),
                   rot(45.0, 1), rot((f1 * PI).sin() * 70.0, 1), rot((sp * sp * PI).sin() * -20.0, 2),
                   tr(-1.0, 3.6, 3.5), rot(120.0, 2), rot(200.0, 0), rot(-135.0, 1), tr(5.6, 0.0, 0.0), sc(0.0625)] { m = mul(&m, &t) }
-        let light = |n: V3| {   // luz padrão de item do vanilla: de cima, levemente à frente
-            let k = [n[0] * r[0] + n[1] * r[1] + n[2] * r[2], n[0] * u[0] + n[1] * u[1] + n[2] * u[2], -(n[0] * f[0] + n[1] * f[1] + n[2] * f[2])];
-            let l = (k[0] * 0.15 + k[1] * 1.0 + k[2] * 0.6) / (k[0] * k[0] + k[1] * k[1] + k[2] * k[2]).sqrt().max(1e-6) / 1.17;
-            0.45 + 0.55 * l.max(0.0)
-        };
         let tf = |q: V3| to_world(ap(&m, q));
         // braço: x -8..-4, y 0..12 (para baixo no espaço do modelo), z -2..2 px
         paint(&mut b, [-8.0, 0.0, -2.0], [-4.0, 12.0, 2.0], &tf, &light, &|_, p| arm_px(p[1]));
-    } else {
+    }
+    if item != 0 {
         // renderItemInFirstPerson (bloco) + transformação "firstperson_righthand" do modelo de bloco: rotY 45, escala 0.4
         let fs = (sp * sp * PI).sin(); let f2 = (f1 * PI).sin();
         for t in [tr(-0.4 * f2, 0.2 * (f1 * 2.0 * PI).sin(), -0.2 * (sp * PI).sin()), tr(0.56, -0.52 + eq * -0.6, -0.72),

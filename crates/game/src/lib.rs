@@ -423,7 +423,11 @@ impl Game {
     /// Câmera (olho, yaw, pitch): 1ª pessoa, ou 3ª pessoa a até 4 blocos, recuada se houver bloco no caminho.
     fn camera(&self) -> ([f32; 3], f32, f32) {
         let p = &self.player;
-        if self.view == 0 { return (p.eye(), p.yaw, p.pitch) }
+        if self.view == 0 {
+            let o = model::head_sway(p, &self.anim.at(self.alpha), self.sneaking());
+            let e = p.eye();
+            return ([e[0] + o[0], e[1] + o[1], e[2] + o[2]], p.yaw, p.pitch);
+        }
         let (e0, d, s) = (p.eye(), p.dir(), if self.view == 1 { -1.0 } else { 1.0 });
         let at = |k: f32| [e0[0] + d[0] * s * k, e0[1] + d[1] * s * k, e0[2] + d[2] * s * k];
         let mut t = 4.0;
@@ -501,7 +505,7 @@ impl Game {
         let aspect = self.size.0 as f32 / self.size.1.max(1) as f32;
         let (an, fov) = (self.anim.at(self.alpha), self.player.fov(self.alpha));
         let st_bob = rc_core::settings::get().bob;
-        let vp = Player::view_proj_ex(aspect, e, yaw, pitch, fov, if st_bob { [an.walk, an.bob, an.tilt] } else { [0.0; 3] });   // mundo: balanço + FOV de corrida
+        let vp = Player::view_proj_ex(aspect, e, yaw, pitch, fov, if st_bob { [an.walk, an.bob * (1.0 - 0.7 * an.run), an.tilt] } else { [0.0; 3] });   // mundo: balanço + FOV de corrida
         let vph = Player::view_proj_ex(aspect, e, yaw, pitch, 70.0, [0.0; 3]);   // mão: FOV fixo 70, balanço já está na cadeia da mão
         // frustum de verdade (4 lados + atrás da câmera) contra a caixa de cada chunk; visíveis em ordem frente→trás (menos overdraw)
         let add = |a: [f32; 4], b: [f32; 4], k: f32| std::array::from_fn::<f32, 4, _>(|j| a[j] + k * b[j]);
@@ -571,7 +575,7 @@ impl Game {
         if under { bs.push(hud::underwater(self.size.0, self.size.1)) }
         let nworld = bs.len();
         if self.view == 0 {
-            bs.push(hand::hand(&self.player, &an, self.anim.shown, &self.blocks));
+            bs.push(hand::hand(&self.player, e, &an, self.anim.shown, &self.blocks));
             let dark = shadow::factor(&self.world, &self.blocks, self.player.eye(), sky::light((self.world.time % 24000) as f32));
             if dark < 1.0 { if let Some(b) = bs.last_mut() { for v in &mut b.vertices { v.rgba = mesh::shade(v.rgba, dark) } } }
         }

@@ -122,20 +122,30 @@ fn world(c: &Ctx, pivot: V3, rot: V3, q: V3) -> V3 {
 fn bend(q: V3, joint: f32, a: f32) -> V3 { let r = rot3([q[0], q[1] - joint, q[2]], [a, 0.0, 0.0]); [r[0], r[1] + joint, r[2]] }
 
 /// Corpo completo na posição interpolada do jogador. `s` = animação interpolada, `sneak` = agachado.
-pub fn player(p: &Player, s: &Snap, sneak: bool) -> Batch { body(p, s, sneak, None, false) }
+pub fn player(p: &Player, s: &Snap, sneak: bool) -> Batch { body(p, s, sneak, None, false).0 }
 /// Corpo segurando o bloco `item` na mão direita (LayerHeldItem do vanilla).
-pub fn player_with(p: &Player, s: &Snap, sneak: bool, item: u16, bl: &Blocks) -> Batch { body(p, s, sneak, Some((item, bl)), false) }
+pub fn player_with(p: &Player, s: &Snap, sneak: bool, item: u16, bl: &Blocks) -> Batch { body(p, s, sneak, Some((item, bl)), false).0 }
 /// Corpo visto pelos próprios olhos: sem cabeça nem braços (a mão já é desenhada à parte) e um pouco
 /// recuado, para a câmera não entrar no tronco.
 pub fn first_person(p: &Player, s: &Snap, sneak: bool) -> Batch {
     const RECUO: f32 = 0.28;
-    let mut b = body(p, s, sneak, None, true);
+    let mut b = body(p, s, sneak, None, true).0;
     let (sy, cy) = (p.yaw.sin(), p.yaw.cos());
     for v in &mut b.vertices { v.pos[0] += sy * RECUO; v.pos[2] -= cy * RECUO }
     b
 }
 
-fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, fp: bool) -> Batch {
+/// Quanto a cabeça do corpo se deslocou do olho "em pé" ao correr (inclinação, passada, ginga): a câmera em 1ª pessoa soma isto.
+pub fn head_sway(p: &Player, s: &Snap, sneak: bool) -> V3 {
+    let k = s.run * (1.0 - s.fly) * (1.0 - s.swim);
+    if k < 0.001 || p.pose != 0 { return [0.0; 3] }
+    let mut o = body(p, s, sneak, None, true).1.map(|v| v * k);
+    let h = o[0].hypot(o[2]);
+    if h > 0.22 { o[0] *= 0.22 / h; o[2] *= 0.22 / h }   // não atravessa a parede à frente
+    o
+}
+
+fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, fp: bool) -> (Batch, V3) {
     let mut b = Batch { pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0 };
     // `ck` 0..1: transição suave entre em pé e agachado
     let ck = if sneak != p.sneak { sneak as i32 as f32 } else { p.crouch_k() };
@@ -316,16 +326,19 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, fp: boo
     let (ls, lc) = lean.sin_cos();
     let (rs, rc) = (roll * (1.0 - w_e)).sin_cos();
     let hip = c.feet[1] + 0.75;
-    for v in &mut b.vertices {
-        let (dx, dy, dz) = (v.pos[0] - c.feet[0], v.pos[1] - hip, v.pos[2] - c.feet[2]);
+    let fit = |q: V3| -> V3 {
+        let (dx, dy, dz) = (q[0] - c.feet[0], q[1] - hip, q[2] - c.feet[2]);
         let (fwd, side) = (-dx * c.sy + dz * c.cy, dx * c.cy + dz * c.sy);
         let (f2, y2) = (fwd * lc + dy * ls, dy * lc - fwd * ls);
         // as solas ficam no chão: o afundar cresce com a altura
-        let h = ((v.pos[1] - c.feet[1]) / 0.75).clamp(0.0, 1.0);
+        let h = ((q[1] - c.feet[1]) / 0.75).clamp(0.0, 1.0);
         let side = side + sway * h;
         let up = hip + y2 + (bob * h - plant - dip * h) * (1.0 - w_e) - low_e * w_e - c.feet[1];
         let (side, up) = (side * rc - up * rs, side * rs + up * rc);   // tomba em torno dos pés
-        v.pos = [c.feet[0] - f2 * c.sy + side * c.cy, c.feet[1] + up, c.feet[2] + f2 * c.cy + side * c.sy];
-    }
-    b
+        [c.feet[0] - f2 * c.sy + side * c.cy, c.feet[1] + up, c.feet[2] + f2 * c.cy + side * c.sy]
+    };
+    for v in &mut b.vertices { v.pos = fit(v.pos) }
+    let eye = [c.feet[0], c.feet[1] + p.eye_h(), c.feet[2]];
+    let head = sub(fit(eye), eye);
+    (b, head)
 }
