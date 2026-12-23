@@ -424,7 +424,7 @@ impl Game {
         let fog = if st.fog { [fend * 0.55, fend] } else { [0.0, 0.0] };
         let time = (self.world.time % 24000) as f32 + self.alpha;
         bs.insert(0, sky::mesh(e, time));   // o céu vem primeiro
-        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog, day: sky::light(time) };
+        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog, fog_rgb: sky::fog_color(time, yaw), day: sky::light(time) };
         self.tris = gfx.render(&list);
         list.batches.remove(0);   // céu: refeito a cada quadro
         let mut rest = list.batches.split_off(nworld);   // [mão, HUD, contagens, ...]: HUD volta pro cache, o resto morre

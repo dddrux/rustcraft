@@ -22,22 +22,31 @@ fn daylight(t: f32) -> f32 { (angle(t).cos() * 2.0 + 0.5).clamp(0.0, 1.0) }
 /// Brilho da luz do céu sobre o mundo (noite nunca fica preta).
 pub fn light(t: f32) -> f32 { 0.24 + 0.76 * daylight(t) }
 
+/// Cor do céu (0..255) na altura `k` (0 = horizonte) e azimute `az`.
+fn tone(t: f32, k: f32, az: f32) -> [f32; 3] {
+    let (s, c) = angle(t).sin_cos();
+    let day = daylight(t);
+    // laranja no horizonte, mais forte do lado do sol
+    let side = az.cos() * -s.signum();
+    let warm = (1.0 - c.abs() / 0.4).max(0.0) * (1.0 - k) * (0.55 + 0.45 * side);
+    std::array::from_fn(|n| {
+        let base = HORIZON[n] + (ZENITH[n] - HORIZON[n]) * k;
+        let x = [6.0, 8.0, 18.0][n] + (base - [6.0, 8.0, 18.0][n]) * day;
+        x + ([240.0, 116.0, 50.0][n] - x) * warm
+    })
+}
+/// Cor da névoa: o horizonte na direção do olhar (0..1).
+pub fn fog_color(t: f32, yaw: f32) -> [f32; 3] { tone(t, 0.0, yaw.cos().atan2(-yaw.sin())).map(|x| x / 255.0) }
+
 pub fn mesh(e: [f32; 3], ticks: f32) -> Batch {
     let mut b = Batch { pipeline: Pipeline::Translucent, vertices: vec![], indices: vec![], id: 0 };
     let (s, c) = angle(ticks).sin_cos();
-    let (day, dusk) = (daylight(ticks), (1.0 - c.abs() / 0.4).max(0.0));
+    let day = daylight(ticks);
     // anéis (elevação em graus, quanto de azul)
     let rings: [(f32, f32); 7] = [(-90.0, 0.0), (0.0, 0.0), (5.0, 0.25), (12.0, 0.6), (22.0, 0.85), (35.0, 1.0), (90.0, 1.0)];
     let at = |el: f32, i: u32| { let (el, az) = (el.to_radians(), i as f32 / 16.0 * std::f32::consts::TAU); [100.0 * el.cos() * az.cos(), 100.0 * el.sin(), 100.0 * el.cos() * az.sin()] };
     let color = |k: f32, i: u32| {
-        // laranja no horizonte, mais forte do lado do sol
-        let side = (i as f32 / 16.0 * std::f32::consts::TAU).cos() * -s.signum();
-        let warm = dusk * (1.0 - k) * (0.55 + 0.45 * side);
-        let v: [u32; 3] = std::array::from_fn(|n| {
-            let base = HORIZON[n] + (ZENITH[n] - HORIZON[n]) * k;
-            let x = [6.0, 8.0, 18.0][n] + (base - [6.0, 8.0, 18.0][n]) * day;
-            (x + ([240.0, 116.0, 50.0][n] - x) * warm) as u32
-        });
+        let v = tone(ticks, k, i as f32 / 16.0 * std::f32::consts::TAU).map(|x| x as u32);
         v[0] << 24 | v[1] << 16 | v[2] << 8 | 255
     };
     for w in rings.windows(2) { for i in 0..16 {

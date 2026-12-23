@@ -27,7 +27,7 @@ impl Batch { pub fn fresh_id() -> u64 { static N: std::sync::atomic::AtomicU64 =
 #[derive(Default)]
 /// `day` = brilho do céu (1 = meio-dia); escurece Opaque, Cutout e Hand (Vulkan ainda ignora: TODO(patch)).
 /// `fog` = [início, fim] da névoa de distância em blocos (fim <= 0 desliga); só o GL aplica.
-pub struct DrawList { pub view_proj: [[f32; 4]; 4], pub hand_proj: [[f32; 4]; 4], pub batches: Vec<Batch>, pub fog: [f32; 2], pub day: f32 }
+pub struct DrawList { pub view_proj: [[f32; 4]; 4], pub hand_proj: [[f32; 4]; 4], pub batches: Vec<Batch>, pub fog: [f32; 2], pub fog_rgb: [f32; 3], pub day: f32 }
 
 pub trait Backend {
     fn name(&self) -> &'static str;
