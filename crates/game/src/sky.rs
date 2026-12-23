@@ -220,7 +220,7 @@ fn night(b: &mut Batch, e: D, t: f32, (s, c): (f32, f32), vis: f32) {
     }
 }
 
-/// Lua quadrada 16×16 em pixels, partida ao meio, com brasa na fratura e fragmentos soltos.
+/// Lua quadrada 16×16 em pixels, partida ao meio, com fragmentos soltos.
 fn moon(b: &mut Batch, e: D, t: f32, d: D) {
     const R: f32 = 7.0;          // meio-lado
     const P: f32 = R / 8.0;      // lado de um pixel
@@ -229,6 +229,11 @@ fn moon(b: &mut Batch, e: D, t: f32, d: D) {
     let v = cross(d, u);
     let at = |x: f32, y: f32| mix(d.map(|k| k * 90.0), u, x, v, y);
     let mut q = vec![];
+    // brilho próprio de cada metade: redondo e bem fraco, centrado nela
+    for (x, y) in [(-R * 0.5 - 1.8, 0.3), (R * 0.5 + 3.6, -1.6)] {
+        disc(&mut q, at(x, y), 90.4, R * 1.7, 0xC9D8FF38, 0xC9D8FF00, false);
+        disc(&mut q, at(x, y), 90.3, R * 1.05, 0xDCE6FF34, 0xDCE6FF00, false);
+    }
     // quadrado de lado `w` em (x, y), girado `ang` em torno de `o` e deslocado `m`
     let mut px = |x: f32, y: f32, w: f32, col: u32, ang: f32, o: (f32, f32), m: (f32, f32)| {
         let (sn, cs) = ang.sin_cos();
@@ -248,7 +253,7 @@ fn moon(b: &mut Batch, e: D, t: f32, d: D) {
                 if k <= r { l -= if k == r && r > 0 { 40.0 } else { 62.0 } }
             }
             let l = l.clamp(90.0, 236.0) as u32;
-            let col = if i + 1 == cut || i == cut { if rnd(j, 80 + i) > 0.5 { 0xFF9A3CFF } else { 0xC8501EFF } } else { l << 24 | l << 16 | (l + 6) << 8 | 255 };
+            let col = l << 24 | l << 16 | (l + 6) << 8 | 255;
             // a metade esquerda fica em pé; a direita tomba e se afasta
             let (ang, o, m) = if i < cut { (0.0, (-R * 0.5, 0.0), (-1.8, 0.3)) } else { (-0.42, (R * 0.5, 0.0), (3.6, -1.6)) };
             px(-R + i as f32 * P, -R + j as f32 * P, P, col, ang, o, m);
