@@ -52,6 +52,13 @@ impl Game {
             self.particle(at, v, 7 + (noise(n, 6) * 9.0) as u32, color, 0.025 + noise(n, 8) * 0.03, 0.018);
         }
     }
+    /// "Zzz" subindo da cabeça de quem dorme (`body` = yaw do corpo deitado).
+    pub(crate) fn zzz(&mut self, body: f32) {
+        let p = self.player.pos;
+        let at = [p[0] + body.sin() * 0.75, p[1] + 0.55, p[2] - body.cos() * 0.75];
+        let n = self.ticks as u32;
+        self.particle(at, [(noise(n, 2) - 0.5) * 0.02, 0.025, (noise(n, 3) - 0.5) * 0.02], 34, 0xDDE8FFFF, 0.03 + noise(n, 4) * 0.025, -0.0004);
+    }
     /// Gotas ao cair na água.
     pub(crate) fn splash(&mut self, p: [f32; 3]) {
         for i in 0..40u32 {

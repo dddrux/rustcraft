@@ -107,6 +107,21 @@ pub(crate) fn underwater(w: u32, h: u32) -> Batch {
 /// Origem da hotbar vanilla (182x22, colada embaixo): (escala, x0, y0).
 fn bar(w: u32, h: u32) -> (f32, f32, f32) { let s = (h / 240).max(1) as f32; (s, w as f32 / 2.0 - 91.0 * s, h as f32 - 24.0 * s) }
 
+/// Menu de emotes (tecla B): lista no centro, com a opção `sel` destacada.
+pub fn emotes(w: u32, h: u32, sel: usize, names: &[&str]) -> Batch {
+    let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
+    let s = (h / 240).max(1) as f32;
+    let (x, y) = (w as f32 / 2.0 - 55.0 * s, h as f32 / 2.0 - (names.len() as f32 * 7.0 + 8.0) * s);
+    quad(&mut b, x, y, x + 110.0 * s, y + (names.len() as f32 * 14.0 + 16.0) * s, 0x10141CD0);
+    put_text(&mut b, x + 6.0 * s, y + 4.0 * s, s, "EMOTES", 0xFFE9A8FF);
+    for (i, n) in names.iter().enumerate() {
+        let ly = y + (15.0 + 14.0 * i as f32) * s;
+        if i == sel { quad(&mut b, x + 3.0 * s, ly - 2.0 * s, x + 107.0 * s, ly + 11.0 * s, 0xFFD96660) }
+        put_text(&mut b, x + 8.0 * s, ly + s, s, &format!("{} {n}", i + 1), 0xFFFFFFFF);
+    }
+    b
+}
+
 /// HUD em pixels: mira + hotbar no estilo vanilla (slots 20x20 em relevo, seletor 24x24, blocos em 3D).
 pub fn hud(w: u32, h: u32, sel: usize, items: &[u16; 9], bl: &Blocks) -> Batch {
     let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };

@@ -136,7 +136,11 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batc
     // nado: deitado quando avança, quase em pé boiando
     let swim = s.swim;
     let go_w = (s.amt * 2.5).min(1.0);
-    let lean = swim * (0.2 + 1.2 * go_w) + (1.0 - swim) * (s.run * 0.26 * (1.0 - fly) + amt * 0.05) + go * 1.2 - (s.vy * 0.9).clamp(-0.35, 0.35) * fly;
+    let (w_e, k_e) = (s.pw, s.pose);   // emote
+    let (tilt_e, low_e) = match k_e { 1 => (-0.12, 0.586), 2 => (1.5, 0.6), 3 | 4 => (-PI / 2.0, 0.61), _ => (0.0, 0.0) };
+    let crawl_a = (s.amt * 5.0).min(1.0);
+    let cph = s.limb * 1.3;
+    let lean = (swim * (0.2 + 1.2 * go_w) + (1.0 - swim) * (s.run * 0.26 * (1.0 - fly) + amt * 0.05) + go * 1.2 - (s.vy * 0.9).clamp(-0.35, 0.35) * fly) * (1.0 - w_e) + tilt_e * w_e;
     let run = s.run;
     let head_rx = p.pitch - lean * 0.85;
     // parado: respiração (~4 s por ciclo, inspira mais rápido do que solta) e peso trocando de um lado para o outro
@@ -149,7 +153,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batc
     // marcha: ombros giram contra o quadril (pé direito à frente = ombro esquerdo à frente)
     let leap = s.air * run;   // salto correndo: pose própria no lugar da passada
     let rising = (s.vy * 3.0 + 0.5).clamp(0.0, 1.0);
-    let gait = amt * (1.0 - s.air) * (1.0 - swim);
+    let gait = amt * (1.0 - s.air) * (1.0 - swim) * (1.0 - w_e);
     let twist = -ph.cos() * (0.11 + 0.07 * run) * gait;
     // pouso: o tronco dobra para a frente e o quadril vai para trás
     let bend_t = if sneak { 0.0 } else { s.land * 0.55 };
@@ -212,10 +216,21 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batc
         arm[0] += (-0.15 + 0.08 * float) * (fly - go) + 0.12 * go;
         arm[2] += side * ((0.38 + 0.1 * float) * (fly - go) + 0.1 * go);
     }
+    for (arm, side) in [(&mut ra, 1.0f32), (&mut la, -1.0)] {
+        let t = match k_e {
+            1 => [0.45, 0.0, side * 0.22],
+            2 => [-3.0 + side * (cph.sin() * 0.45 * crawl_a), 0.0, side * 0.3],
+            3 => [0.0, 0.0, side * 0.16],
+            4 => [-0.55, 0.0, -side * 0.45],
+            _ => *arm,
+        };
+        for i in 0..3 { arm[i] += (t[i] - arm[i]) * w_e }
+    }
+    let elbow_e = match k_e { 1 => -0.15, 2 => -0.5, 4 => -1.5, _ => -0.05 };
     // cotovelos: dobram mais quando o braço vai à frente; ~80° correndo
     let elbow = |a: f32| -(0.5 * rise + 0.35 * fall + 0.14 * calm + 0.05 * breath + 0.12 * amt + 1.2 * run + (-a).clamp(0.0, 1.2) * 0.45 * gait);
     for (piv, rot, x0) in [(rp, ra, -3.0), (lp, la, -1.0)] {
-        let elbow = elbow(rot[0]);
+        let e0 = elbow(rot[0]); let elbow = e0 + (elbow_e - e0) * w_e;
         paint(&mut b, [x0, -2.0, -2.0], [x0 + 4.0, 4.0, 2.0], &|q| world(&c, piv, rot, q), &level, &|_, p| arm_px(p[1] + 2.0));
         paint(&mut b, [x0, 4.0, -2.0], [x0 + 4.0, 10.0, 2.0], &|q| world(&c, piv, rot, bend(q, 4.0, elbow)), &level, &|_, p| arm_px(p[1] + 2.0));
     }
@@ -255,12 +270,19 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batc
         let water = [(-0.45 + 0.35 * sn) * (1.0 - go_w) + beat * 0.38 * go_w, 0.0, -side * (0.16 + 0.1 * cs) * (1.0 - go_w)];
         for i in 0..3 { rot[i] += (water[i] - rot[i]) * swim }
         let knee = knee + ((0.95 + 0.45 * cs) * (1.0 - go_w) + (0.2 + 0.25 * beat.max(0.0)) * go_w - knee) * swim;
+        // emote: pernas
+        let kick = (cph * 1.0 + if side < 0.0 { PI } else { 0.0 }).sin() * crawl_a;
+        let (te, ke) = match k_e { 1 => ([-1.45, 0.0, -side * 0.14], 0.1), 2 => ([0.0, 0.0, -side * 0.12], 0.08 + 0.8 * kick.max(0.0)), 3 => ([0.0, 0.0, -side * 0.08], 0.0), 4 => ([if side < 0.0 { -0.3 } else { 0.0 }, 0.0, -side * 0.04], if side < 0.0 { 0.6 } else { 0.05 }), _ => (rot, knee) };
+        for i in 0..3 { rot[i] += (te[i] - rot[i]) * w_e }
+        let knee = knee + (ke - knee) * w_e;
         reach = reach.max(6.0 * rot[0].cos() + 6.0 * (rot[0] + knee).cos());
         paint(&mut b, [-2.0, 0.0, -2.0], [2.0, 6.0, 2.0], &|q| world(&c, piv, rot, q), &level, &leg_px);
         paint(&mut b, [-2.0, 6.0, -2.0], [2.0, 12.0, 2.0], &|q| world(&c, piv, rot, bend(q, 6.0, knee)), &level, &leg_px);
     }
     // cabeça: segue yaw/pitch do olhar (relativo ao corpo)
     let (piv, rot) = ([0.0, if sneak { 1.0 } else { 0.0 } - 0.3 * breath, 0.0], [head_rx - 0.025 * breath + 0.3 * fall + 0.15 * s.land, wrap(p.yaw - s.body), shift * 0.02 + roll * 0.7]);
+    let head_e = match k_e { 1 => [p.pitch, wrap(p.yaw - s.body).clamp(-1.3, 1.3), 0.0], 2 => [-1.25, 0.0, 0.0], 4 => [0.12, 0.45, 0.18], _ => [0.0; 3] };
+    let rot: V3 = std::array::from_fn(|i| rot[i] + (head_e[i] - rot[i]) * w_e);
     let tf = |q: V3| world(&c, piv, rot, q);
     paint(&mut b, [-4.0, -8.0, -4.0], [4.0, 0.0, 4.0], &tf, &level, &head_px);
     if let Some((item, bl)) = held.filter(|h| h.0 != 0) {
@@ -279,7 +301,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batc
     let (bob, dip) = (ph.cos().abs() * 0.11 * run * gait * (1.0 - s.air) + float * 0.05 * (fly - go) + (s.age * 0.2).sin() * 0.06 * swim, s.land * 0.03);
     let sway = ph.sin() * 0.035 * gait * (1.0 - 0.6 * run) + shift * 0.022;
     let (ls, lc) = lean.sin_cos();
-    let (rs, rc) = roll.sin_cos();
+    let (rs, rc) = (roll * (1.0 - w_e)).sin_cos();
     let hip = c.feet[1] + 0.75;
     for v in &mut b.vertices {
         let (dx, dy, dz) = (v.pos[0] - c.feet[0], v.pos[1] - hip, v.pos[2] - c.feet[2]);
@@ -288,7 +310,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batc
         // as solas ficam no chão: o afundar cresce com a altura
         let h = ((v.pos[1] - c.feet[1]) / 0.75).clamp(0.0, 1.0);
         let side = side + sway * h;
-        let up = hip + y2 + bob * h - plant - dip * h - c.feet[1];
+        let up = hip + y2 + (bob * h - plant - dip * h) * (1.0 - w_e) - low_e * w_e - c.feet[1];
         let (side, up) = (side * rc - up * rs, side * rs + up * rc);   // tomba em torno dos pés
         v.pos = [c.feet[0] - f2 * c.sy + side * c.cy, c.feet[1] + up, c.feet[2] + f2 * c.cy + side * c.sy];
     }
