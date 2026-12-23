@@ -8,7 +8,7 @@ Feito nos patches 07–13: água, nado, drops/pilhas, HUD, morte, F5, animaçõe
 4. Interface: nomes de itens ainda em inglês; escala de GUI; volume separado de efeitos; controles remapeáveis.
 5. Inventário: arrastar para distribuir, clique duplo para juntar, boneco no inventário.
 6. Mundo/save: semente por mundo (conferir); gravar fora da thread principal; inventário do convidado no multiplayer.
-7. Desempenho/plataforma: soft.rs estoura índice no glcheck (854x480); Win32 nunca compilado; Vulkan sem mipmap.
+7. Desempenho/plataforma: soft.rs estoura índice no glcheck (854x480); Win32 compila (patch 77); mouse preso no Windows: validar (VIS); Vulkan sem mipmap.
 ### Mecânicas (só depois da base)
 Fome/comida, mesa 3x3 e receitas, mobs, lava, água que escorre, areia/cascalho caindo, XP, armadura.
 ## Fila (INDEX)

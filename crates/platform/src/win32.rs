@@ -36,6 +36,12 @@ type Hwnd = isize;
     fn FillRect(dc: isize, r: *const Rect, brush: isize) -> i32;
     fn ShowWindow(h: Hwnd, cmd: i32) -> i32;
     fn IsZoomed(h: Hwnd) -> i32;
+    fn GetCursorPos(p: *mut [i32; 2]) -> i32;
+    fn SetCursorPos(x: i32, y: i32) -> i32;
+    fn ClipCursor(r: *const Rect) -> i32;
+    fn ClientToScreen(h: Hwnd, p: *mut [i32; 2]) -> i32;
+    fn ShowCursor(show: i32) -> i32;
+    fn GetForegroundWindow() -> Hwnd;
     fn GetWindowTextW(h: Hwnd, s: *mut u16, max: i32) -> i32;
 }
 #[link(name = "gdi32")] extern "system" {
@@ -67,7 +73,7 @@ fn wgl_init(hwnd: Hwnd) -> Option<(isize, isize, isize)> { unsafe {
 } }
 
 /// Fila de eventos preenchida pela WndProc (a janela vive numa só thread).
-#[derive(Default)] struct Q { grab: bool, ev: Vec<Event>, last: Option<(i32, i32)> }
+#[derive(Default)] struct Q { grab: bool, ev: Vec<Event> }
 thread_local! { static Q: RefCell<Q> = RefCell::new(Q::default()); }
 
 // WS_POPUP | THICKFRAME | SYSMENU | MIN/MAXIMIZEBOX | VISIBLE | CLIPCHILDREN: sem barra do sistema, com Snap e animações
@@ -159,8 +165,8 @@ unsafe extern "system" fn wndproc(h: Hwnd, m: u32, w: usize, l: isize) -> isize 
         0x0204 => out = Some(Event::Button { btn: 1, down: true }),  0x0205 => out = Some(Event::Button { btn: 1, down: false }),
         0x0207 => out = Some(Event::Button { btn: 2, down: true }),  0x0208 => out = Some(Event::Button { btn: 2, down: false }),
         0x020A => out = Some(Event::Scroll(hi(w as isize) / 120)),                            // WM_MOUSEWHEEL (+ = para cima)
-        0x0200 => Q.with(|q| { let mut q = q.borrow_mut(); let p = (lo(l), hi(l));            // WM_MOUSEMOVE: absoluto -> delta
-            if !q.grab { q.ev.push(Event::MousePos { x: p.0 as f32, y: p.1 as f32 }) } else if let Some(o) = q.last { q.ev.push(Event::MouseMove { dx: (p.0 - o.0) as f32, dy: (p.1 - o.1) as f32 }) } q.last = Some(p) }),
+        0x0200 => Q.with(|q| { let mut q = q.borrow_mut();                                    // WM_MOUSEMOVE (preso: deltas vêm do poll)
+            if !q.grab { q.ev.push(Event::MousePos { x: lo(l) as f32, y: hi(l) as f32 }) } }),
         _ => {}
     }
     match out { Some(e) => { Q.with(|q| q.borrow_mut().ev.push(e)); 0 } None if m == 0x0200 => 0, None => DefWindowProcW(h, m, w, l) }
@@ -170,7 +176,7 @@ fn key(vk: usize, down: bool) -> Option<Event> {
     Some(Event::Key { code, down })
 }
 
-pub struct Win32 { top: Hwnd, saved: [i32; 4], hwnd: Hwnd, t0: Instant, gl: Option<(isize, isize, isize)> }
+pub struct Win32 { top: Hwnd, saved: [i32; 4], hwnd: Hwnd, t0: Instant, held: bool, gl: Option<(isize, isize, isize)> }
 impl Win32 {
     /// `w`×`h` é a área do jogo (a moldura própria é somada em volta).
     pub fn open(title: &str, w: u32, h: u32) -> io::Result<Self> {
@@ -188,16 +194,36 @@ impl Win32 {
             if hwnd == 0 { return Err(io::Error::last_os_error()) }
             Q.with(|q| q.borrow_mut().ev.push(Event::Resize { w, h }));
             let gl = if super::gl_wanted() { wgl_init(hwnd) } else { None };   // falhou/RC_GFX=soft: janela comum + soft
-            Ok(Self { top, saved: [0; 4], hwnd, t0: Instant::now(), gl })
+            Ok(Self { top, saved: [0; 4], hwnd, t0: Instant::now(), held: false, gl })
         }
     }
+}
+impl Win32 {
+    /// Mouse preso: cursor oculto, confinado à área do jogo e devolvido ao centro a cada quadro.
+    /// Solta sozinho quando a janela perde o primeiro plano.
+    fn mouse_look(&mut self) { unsafe {
+        let on = Q.with(|q| q.borrow().grab) && GetForegroundWindow() == self.top;
+        let was = self.held;
+        if on != was { self.held = on; ShowCursor(!on as i32); if !on { ClipCursor(std::ptr::null()); } }
+        if !on { return }
+        let mut r = Rect { l: 0, t: 0, r: 0, b: 0 }; GetClientRect(self.hwnd, &mut r);
+        let mut o = [0, 0]; ClientToScreen(self.hwnd, &mut o);
+        ClipCursor(&Rect { l: o[0], t: o[1], r: o[0] + r.r, b: o[1] + r.b });
+        let c = [o[0] + r.r / 2, o[1] + r.b / 2];
+        let mut p = [0, 0];
+        if was && GetCursorPos(&mut p) != 0 && p != c {
+            Q.with(|q| q.borrow_mut().ev.push(Event::MouseMove { dx: (p[0] - c[0]) as f32, dy: (p[1] - c[1]) as f32 }));
+        }
+        SetCursorPos(c[0], c[1]);
+    } }
 }
 impl Platform for Win32 {
     fn poll(&mut self) -> Vec<Event> {
         unsafe { let mut m: Msg = std::mem::zeroed(); while PeekMessageW(&mut m, 0, 0, 0, 1) != 0 { TranslateMessage(&m); DispatchMessageW(&m); } }
+        self.mouse_look();
         Q.with(|q| std::mem::take(&mut q.borrow_mut().ev))
     }
-    fn grab(&mut self, on: bool) { Q.with(|q| { let mut q = q.borrow_mut(); q.grab = on; q.last = None }) }
+    fn grab(&mut self, on: bool) { Q.with(|q| { let mut q = q.borrow_mut(); q.grab = on }); self.mouse_look() }
     fn has_cursor(&self) -> bool { true }
     fn fullscreen(&mut self, on: bool) { unsafe {   // cobre o monitor / volta ao retângulo anterior
         if on == FS.get() { return }
@@ -232,4 +258,4 @@ impl Platform for Win32 {
         unsafe { let dc = GetDC(self.hwnd); SetDIBitsToDevice(dc, 0, 0, w, h, 0, 0, 0, h, px.as_ptr() as *const c_void, &bi, 0); ReleaseDC(self.hwnd, dc); }
     }
 }
-impl Drop for Win32 { fn drop(&mut self) { unsafe { if let Some((_, rc, _)) = self.gl { wglMakeCurrent(0, 0); wglDeleteContext(rc); } DestroyWindow(self.top); } } }
+impl Drop for Win32 { fn drop(&mut self) { unsafe { if self.held { ShowCursor(1); ClipCursor(std::ptr::null()); } if let Some((_, rc, _)) = self.gl { wglMakeCurrent(0, 0); wglDeleteContext(rc); } DestroyWindow(self.top); } } }

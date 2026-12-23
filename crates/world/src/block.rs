@@ -68,10 +68,20 @@ pub const MATERIALS: [(&str, &str, f32); 5] = [("wooden", "Wooden", 2.0), ("ston
 pub const TOOLS: [(&str, &str); 5] = [("sword", "Sword"), ("pickaxe", "Pickaxe"), ("axe", "Axe"), ("shovel", "Shovel"), ("hoe", "Hoe")];
 /// Ovo que faz nascer uma galinha (item depois das 25 ferramentas).
 pub const CHICKEN_EGG: u16 = ITEM0 + 25;
-pub fn is_item(id: u16) -> bool { (ITEM0..=CHICKEN_EGG).contains(&id) }
+/// Corpos (só itens): galinha, galo, pintinho, podre; depois osso, frango e pena.
+pub const DEAD_HEN: u16 = ITEM0 + 26;
+pub const DEAD_ROOSTER: u16 = ITEM0 + 27;
+pub const DEAD_CHICK: u16 = ITEM0 + 28;
+pub const ROTTEN: u16 = ITEM0 + 29;
+pub const BONE: u16 = ITEM0 + 30;
+pub const RAW_CHICKEN: u16 = ITEM0 + 31;
+pub const FEATHER: u16 = ITEM0 + 32;
+pub fn is_corpse(id: u16) -> bool { (DEAD_HEN..=ROTTEN).contains(&id) }
+pub fn is_sword(id: u16) -> bool { (ITEM0..CHICKEN_EGG).contains(&id) && (id - ITEM0) % 5 == 0 }
+pub fn is_item(id: u16) -> bool { (ITEM0..=FEATHER).contains(&id) }
 /// Multiplicador de quebra da ferramenta `held` no bloco `id` (1.0 = como a mão).
 pub fn mine_speed(held: u16, id: u16) -> f32 {
-    if !is_item(held) || held == CHICKEN_EGG { return 1.0 }
+    if !is_item(held) || held >= CHICKEN_EGG { return 1.0 }
     let (m, t) = (((held - ITEM0) / 5) as usize, (held - ITEM0) % 5);
     let id = like(id);
     let fits = match t {

@@ -184,7 +184,7 @@ pub fn item_name(id: u16) -> &'static str {
     if id == WATER { return "Water" }
     if is_item(id) {
         static N: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-        return &N.get_or_init(|| MATERIALS.iter().flat_map(|m| TOOLS.iter().map(move |t| format!("{} {}", m.1, t.1))).chain(["Chicken Spawn Egg".to_string()]).collect())[(id - ITEM0) as usize];
+        return &N.get_or_init(|| MATERIALS.iter().flat_map(|m| TOOLS.iter().map(move |t| format!("{} {}", m.1, t.1))).chain(["Chicken Spawn Egg", "Galinha Morta", "Galo Morto", "Pintinho Morto", "Corpo Podre", "Osso", "Frango Inteiro", "Pena"].map(String::from)).collect())[(id - ITEM0) as usize];
     }
     if is_torch(id) { return "Torch" }
     if id == LOG || id == LOG_X || id == LOG_Z { return "Oak Wood" }
@@ -303,6 +303,21 @@ pub fn sprite(id: u16) -> [u32; 256] {
             if d > 1.0 { 0 } else if d > 0.72 { 0x8A8A8AFF } else if (k * 7 + k / 16 * 3) % 11 < 2 { 0xC8302AFF } else { 0xF0F0F0FF }
         });
     }
+    if id > CHICKEN_EGG { return std::array::from_fn(|k| {
+        let (x, y) = ((k % 16) as f32 - 7.5, (k / 16) as f32 - 7.5);
+        let e = |cx: f32, cy: f32, rx: f32, ry: f32| ((x - cx) / rx).powi(2) + ((y - cy) / ry).powi(2) <= 1.0;
+        let (u, v) = ((x - y) * 0.707, (x + y) * 0.707);   // eixo diagonal
+        match id {
+            BONE => if (u.abs() < 5.0 && v.abs() < 1.2) || [(-5.0f32, -1.4f32), (-5.0, 1.4), (5.0, -1.4), (5.0, 1.4)].iter().any(|p| (u - p.0).hypot(v - p.1) < 1.9) { 0xE8E2CCFF } else { 0 },
+            FEATHER => if v.abs() < 0.6 && u.abs() < 7.0 { 0x9A9A9AFF } else if (u - 1.0).powi(2) / 30.0 + v * v / 6.0 <= 1.0 { 0xF4F4F4FF } else { 0 },
+            RAW_CHICKEN => if e(0.0, 1.0, 5.5, 4.5) { if y > 3.0 { 0xD29579FF } else { 0xF0B8A0FF } } else if e(-4.5, -3.5, 2.5, 2.0) || e(4.5, -3.5, 2.5, 2.0) { 0xE3A68CFF } else if e(-6.0, -5.5, 1.2, 1.2) || e(6.0, -5.5, 1.2, 1.2) { 0xF4EEDCFF } else { 0 },
+            _ => {
+                let body = match id { DEAD_ROOSTER => 0x8A3A1EFF, DEAD_CHICK => 0xF7D84AFF, ROTTEN => 0x6E7A48FF, _ => 0xEDEDEDFF };
+                if e(-4.5, 0.0, 2.6, 2.6) { if e(-5.0, -0.5, 0.8, 0.8) { 0x303030FF } else { body } } else if e(1.0, 2.0, 5.5, 3.8) { body }
+                else if e(-7.0, 1.0, 1.4, 1.0) || ((3.0..7.0).contains(&x) && (y + 2.0).abs() < 2.6 && (x as i32) % 2 == 0) { 0xE8A33DFF } else { 0 }
+            }
+        }
+    }) }
     let (art, m) = if is_torch(id) { (ART_TORCH, 0) } else { ([SWORD, PICK, AXE, SHOVEL, HOE][((id - ITEM0) % 5) as usize], ((id - ITEM0) / 5) as usize) };
     // (brilho, claro, médio, contorno) por material: madeira, pedra, ferro, ouro, diamante
     let [hi, light, mid, edge] = [[0xB8945FFF, 0x987849FF, 0x6B5130FF, 0x35260FFF], [0xB5B5B5FF, 0x8F8F8FFF, 0x6B6B6BFF, 0x303030FF], [0xFFFFFFFF, 0xD6D6D6FF, 0x969696FF, 0x383838FF], [0xFFFFB0FF, 0xFCDB3DFF, 0xE09A14FF, 0x5C3A05FF], [0xC8FFF6FF, 0x4AEDD9FF, 0x21A596FF, 0x0C3D38FF]][m];

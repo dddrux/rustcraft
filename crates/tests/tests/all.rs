@@ -689,3 +689,24 @@ fn morte_solta_pilhas_e_renasce() {
         if nome == "queda" { assert!(a.cur.land > 0.9, "impacto: {}", a.cur.land) }
     }
 }
+
+#[test]
+fn corpo_apodrece_e_e_depenado() {
+    use rc_world::block::*;
+    let mut g = rc_game::Game::new(&[]);
+    for _ in 0..60 { g.tick() }
+    let p = g.player.pos;
+    g.spawn_drop(DEAD_HEN, [p[0] + 8.0, p[1], p[2]]);
+    for (age, next) in [(2400, ROTTEN), (1200, BONE)] { g.drops[0].age = age; g.tick(); assert_eq!(g.drops[0].item, next); }
+    g.drops.clear();
+    g.player.hotbar.inv.s[0] = rc_game::inv::Stack { id: ITEM0, n: 1 }; g.player.hotbar.select(0); g.player.hotbar.sync();
+    g.spawn_drop(DEAD_HEN, [p[0], p[1], p[2] + 1.0]);
+    for _ in 0..30 { g.tick() }
+    assert_eq!(g.drops.len(), 1, "com espada o corpo fica no chao");
+    let (t, q) = (g.drops[0].pos, g.player.pos);
+    let v = [t[0] - q[0], t[1] + 0.2 - q[1] - g.player.eye_h(), t[2] - q[2]];
+    g.player.yaw = (-v[0]).atan2(v[2]); g.player.pitch = (-v[1]).atan2(v[0].hypot(v[2]));
+    for _ in 0..3 { assert!(g.dress()) }
+    let mut ids: Vec<u16> = g.drops.iter().map(|d| d.item).collect(); ids.sort();
+    assert_eq!(ids, [RAW_CHICKEN, FEATHER]);
+}

@@ -6,13 +6,16 @@ use rc_gfx::{atlas, Batch, Pipeline, Vertex};
 use rc_world::block::{self, AIR};
 
 #[derive(Clone, Copy, Debug)]
-pub struct Item { pub id: u32, pub item: u16, pub pos: [f32; 3], pub vy: f32, pub age: u32, pub prev: [f32; 3], pub vel: [f32; 2], pub delay: u32, pub n: u8 }
+pub struct Item { pub id: u32, pub item: u16, pub pos: [f32; 3], pub vy: f32, pub age: u32, pub prev: [f32; 3], pub vel: [f32; 2], pub delay: u32, pub n: u8, pub cuts: u8 }
 /// Item indo até quem pegou (só visual). `to`: None = eu; Some = outro jogador.
 pub struct Fly { d: Item, to: Option<u32>, t: u32 }
 const FLY: u32 = 4;
 const MAX: usize = 512;
 const LIFE: u32 = 6000; // 5 min, como no vanilla
 const DELAY: u32 = 10;
+const FRESH: u32 = 2400; // 2 min até apodrecer
+const ROT: u32 = 1200; // mais 1 min até virar osso
+const CUTS: u8 = 3; // golpes de espada para depenar
 
 fn line(d: &Item) -> String { format!("D {} {} {} {} {} {} {} {}", d.id, d.item, d.pos[0], d.pos[1], d.pos[2], d.vel[0], d.vel[1], d.n) }
 fn near(p: [f32; 3], d: [f32; 3]) -> bool { (p[0] - d[0]).abs() < 1.425 && (p[2] - d[2]).abs() < 1.425 && (-0.75..2.3).contains(&(d[1] - p[1])) }
@@ -54,7 +57,7 @@ impl Game {
         if self.guest() { if let Some(net) = &mut self.net { net.send(&format!("d {item} {} {} {} {} {} {delay} {count}", p[0], p[1], p[2], vel[0], vel[1]), None) } return }
         if self.drops.len() >= MAX { self.remove_drop(0) }
         self.next_drop += 1;
-        let d = Item { id: self.next_drop, item, pos: p, vy: 0.15, age: 0, prev: p, vel, delay, n: count };
+        let d = Item { id: self.next_drop, item, pos: p, vy: 0.15, age: 0, prev: p, vel, delay, n: count, cuts: 0 };
         self.drops.push(d);
         if let Some(n) = &mut self.net { n.send(&line(&d), None) }
     }
@@ -102,7 +105,7 @@ impl Game {
         match (w, host) {
             (["d", item, x, y, z, vx, vz, delay, n], true) => if let (Ok(item), Some(x), Some(y), Some(z), Some(vx), Some(vz), Ok(delay)) = (item.parse(), f(x), f(y), f(z), f(vx), f(vz), delay.parse::<u32>()) { self.spawn(item, [x, y, z], [vx, vz], delay.clamp(DELAY, 40), n.parse().unwrap_or(1)) },
             (["D", id, item, x, y, z, vx, vz, n], false) => if let (Ok(id), Ok(item), Some(x), Some(y), Some(z), Some(vx), Some(vz)) = (id.parse(), item.parse(), f(x), f(y), f(z), f(vx), f(vz)) {
-                if self.valid(item, [x, y, z]) && self.drops.len() < MAX { self.drops.push(Item { id, item, pos: [x, y, z], vy: 0.0, age: 0, prev: [x, y, z], vel: [vx, vz], delay: DELAY, n: n.parse().unwrap_or(1) }) }
+                if self.valid(item, [x, y, z]) && self.drops.len() < MAX { self.drops.push(Item { id, item, pos: [x, y, z], vy: 0.0, age: 0, prev: [x, y, z], vel: [vx, vz], delay: DELAY, n: n.parse().unwrap_or(1), cuts: 0 }) }
             },
             (["R", id], false) => if let Ok(id) = id.parse::<u32>() { if let Some(i) = self.drops.iter().position(|d| d.id == id) { let d = self.drops.remove(i); self.fly(d) } },
             (["A", item, n], false) => if let (Ok(item), Ok(n)) = (item.parse::<u16>(), n.parse::<u8>()) {
@@ -140,13 +143,22 @@ impl Game {
             d.vel = [d.vel[0] * f, d.vel[1] * f]; d.vy *= 0.98;
         }
         if self.guest() { return }
+        for i in 0..self.drops.len() {
+            let d = self.drops[i];
+            let next = match d.item { block::DEAD_HEN..=block::DEAD_CHICK if d.age >= FRESH => block::ROTTEN, block::ROTTEN if d.age >= ROT => block::BONE, _ => continue };
+            (self.drops[i].item, self.drops[i].age, self.drops[i].cuts) = (next, 0, 0);
+            let l = line(&self.drops[i]);
+            if let Some(n) = &mut self.net { n.send(&format!("R {}", d.id), None); n.send(&l, None) }
+        }
         if self.ticks % 20 == 0 { self.merge_drops() }
         let mut i = 0;
         while i < self.drops.len() {
             let d = self.drops[i];
             if d.age > LIFE { self.remove_drop(i); continue }
+            // com espada na mão, galinha e galo ficam no chão para serem depenados
+            let keep = block::is_sword(self.player.hotbar.held()) && matches!(d.item, block::DEAD_HEN | block::DEAD_ROOSTER);
             if d.age >= d.delay {
-                if near(self.player.pos, d.pos) && self.player.vit.health > 0 {
+                if !keep && near(self.player.pos, d.pos) && self.player.vit.health > 0 {
                     let left = self.take(d.item, d.n);
                     if left == 0 { self.remove_drop(i); continue }
                     self.drops[i].n = left;
@@ -159,6 +171,34 @@ impl Game {
             }
             i += 1;
         }
+    }
+    /// Golpe de espada no corpo na mira: depena e, no 3º, vira frango inteiro + penas. true = acertou.
+    pub fn dress(&mut self) -> bool {
+        let p = &self.player;
+        if self.guest() || !block::is_sword(p.hotbar.held()) { return false }
+        let (eye, dir) = ([p.pos[0], p.pos[1] + p.eye_h(), p.pos[2]], p.dir());
+        let wall = p.target(&self.world).and_then(|h| { let lo = [h.pos.x as f32, h.pos.y as f32, h.pos.z as f32]; crate::chicken::ray_box(eye, dir, lo, lo.map(|v| v + 1.0)) }).unwrap_or(f32::MAX);
+        let hit = self.drops.iter().enumerate().filter(|(_, d)| matches!(d.item, block::DEAD_HEN | block::DEAD_ROOSTER))
+            .filter_map(|(i, d)| crate::chicken::ray_box(eye, dir, [d.pos[0] - 0.45, d.pos[1], d.pos[2] - 0.45], [d.pos[0] + 0.45, d.pos[1] + 0.45, d.pos[2] + 0.45]).filter(|&t| t < wall.min(3.5)).map(|t| (t, i)))
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, i)) = hit else { return false };
+        self.drops[i].cuts += 1;
+        let d = self.drops[i];
+        for k in 0..10u32 { let a = k as f32 * 2.4; self.particle([d.pos[0], d.pos[1] + 0.2, d.pos[2]], [a.cos() * 0.05, 0.03 + (k % 4) as f32 * 0.015, a.sin() * 0.05], 20 + k, 0xF0F0F0FF, 0.05, 0.006) }
+        if d.cuts >= CUTS {
+            if d.n > 1 { (self.drops[i].n, self.drops[i].cuts) = (d.n - 1, 0) } else { self.drops.remove(i); if let Some(n) = &mut self.net { n.send(&format!("R {}", d.id), None) } }
+            self.spawn(block::RAW_CHICKEN, d.pos, [0.0; 2], DELAY, 1);
+            self.spawn(block::FEATHER, d.pos, [0.1, 0.0], DELAY, 3);
+        }
+        true
+    }
+    /// Corpos no chão com o modelo 3D do animal.
+    pub(crate) fn corpses(&self) -> Vec<crate::chicken::Chicken> {
+        self.drops.iter().filter(|d| block::is_corpse(d.item) && (d.pos[0] - self.player.pos[0]).hypot(d.pos[2] - self.player.pos[2]) < 48.0).map(|d| {
+            let (kind, state) = match d.item { block::ROTTEN => (0, 3), i => ((i - block::DEAD_HEN) as u8, if d.cuts > 0 { 2 } else { 1 }) };
+            let pos = std::array::from_fn(|i| d.prev[i] + (d.pos[i] - d.prev[i]) * self.alpha);
+            crate::chicken::Chicken::body(kind, state, pos, d.id as f32 * 2.4)
+        }).collect()
     }
     /// Põe `n` itens no inventário; devolve o que não coube.
     fn take(&mut self, item: u16, mut n: u8) -> u8 {
@@ -174,7 +214,7 @@ impl Game {
             while j < self.drops.len() {
                 let (a, b) = (self.drops[i], self.drops[j]);
                 let close = (a.pos[0] - b.pos[0]).abs() < 0.75 && (a.pos[2] - b.pos[2]).abs() < 0.75 && (a.pos[1] - b.pos[1]).abs() < 0.25;
-                if a.item == b.item && close && a.n as u16 + b.n as u16 <= crate::inv::max_of(a.item) as u16 {
+                if a.item == b.item && !block::is_corpse(a.item) && close && a.n as u16 + b.n as u16 <= crate::inv::max_of(a.item) as u16 {
                     self.drops[i].n += b.n; self.drops[i].age = a.age.min(b.age); self.drops.remove(j);
                     if let Some(net) = &mut self.net { net.send(&format!("R {}", b.id), None) }
                 } else { j += 1 }
@@ -195,7 +235,7 @@ impl Game {
             let k = ((f.t as f32 + a) / FLY as f32).min(1.0);
             Some((f.d, mix(f.d.pos, [p[0], p[1] + 0.8, p[2]], k * k * (3.0 - 2.0 * k)), 1.0 - 0.5 * k))
         });
-        for (d, pos, size) in ground.chain(flying) {
+        for (d, pos, size) in ground.filter(|g| !block::is_corpse(g.0.item)).chain(flying) {
             if (pos[0] - self.player.pos[0]).hypot(pos[2] - self.player.pos[2]) > 48.0 { continue }
             // vanilla: gira 1 rad a cada 20 ticks e sobe/desce 0.1 com período de ~63 ticks
             let (s, c) = (time / 20.0 + d.id as f32).sin_cos();
