@@ -5,6 +5,7 @@ pub mod ffi;
 #[cfg(all(unix, not(any(target_os = "android", target_os = "macos", target_os = "ios"))))] pub mod glx;
 #[cfg(all(unix, not(any(target_os = "android", target_os = "macos", target_os = "ios"))))] pub mod vkx;
 #[cfg(all(unix, not(any(target_os = "android", target_os = "macos", target_os = "ios"))))] pub mod fbdev;
+pub mod frame;
 pub mod headless;
 pub mod keys;
 #[cfg(windows)] pub mod win32;

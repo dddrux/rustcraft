@@ -2,7 +2,7 @@
 //! Usado: handshake+MIT-MAGIC-COOKIE, CreateWindow, MapWindow, ChangeProperty, InternAtom,
 //! GetKeyboardMapping, CreateGC, PutImage (em tiras) e os eventos Key/Button/Motion/Configure/ClientMessage.
 //! Ref.: X Window System Protocol (X11R7.7), cap. 8-9 (conexão/codificação).
-use super::{keys, Event, Platform};
+use super::{frame::{self, Hit, BAR, BTN, EDGE}, keys, Event, Platform};
 use std::{io::{self, ErrorKind, Read, Write}, os::unix::net::UnixStream, time::{Duration, Instant}};
 
 fn err<T>(m: impl Into<String>) -> io::Result<T> { Err(io::Error::new(ErrorKind::Other, m.into())) }
@@ -102,6 +102,7 @@ pub struct X11 {
     wm_delete: u32, root: u32, net: (u32, u32), min_kc: u8, keymap: Vec<u32>, shiftmap: Vec<u32>,
     grab: bool, focused: bool, xi_major: u8, shm_major: u8, base: u32, seg_ptr: *mut u8, seg_len: usize, retry: bool, warping: u8, t0: Instant, last: Option<(i32, i32)>, size: (u32, u32), pending: Vec<Event>, early: Vec<[u8; 32]>,
     gl: Option<super::glx::Glx>,
+    top: u32, outer: (u32, u32), fs: bool, title: String, click: u32,   // moldura própria (`top` = janela externa; `win` = área do jogo)
 }
 
 impl X11 {
@@ -139,12 +140,27 @@ impl X11 {
         let glx = if super::gl_wanted() { super::glx::Glx::probe().filter(|g| g.depth == depth) } else { None };   // sem GLX/GL: janela comum + soft
 
         let mut x = X11 { c, win, gc, depth, msb: order == 1, max_req, wm_delete: 0, root, net: (0, 0), min_kc, keymap: vec![], shiftmap: vec![],
-            grab: false, focused: true, xi_major: 0, shm_major: 0, base, seg_ptr: std::ptr::null_mut(), seg_len: 0, retry: false, warping: 0, t0: Instant::now(), last: None, size: (w, h), pending: vec![Event::Resize { w, h }], early: vec![], gl: None };
+            grab: false, focused: true, xi_major: 0, shm_major: 0, base, seg_ptr: std::ptr::null_mut(), seg_len: 0, retry: false, warping: 0, t0: Instant::now(), last: None, size: (w, h), pending: vec![Event::Resize { w, h }], early: vec![], gl: None,
+            top: base | 8, outer: (w + 2 * EDGE as u32, h + (BAR + EDGE) as u32), fs: false, title: title.into(), click: 0 };
 
-        // --- janela + GC ---
-        let ev_mask: u32 = 1 | 2 | 4 | 8 | 0x40 | 0x8000 | 0x20000 | 0x200000;   // Key±, Button±, PointerMotion, Exposure, StructureNotify, FocusChange
-        let mut b = vec![]; for v in [win, root] { b.extend(v.to_le_bytes()) }
-        for v in [0i16, 0, w as i16, h as i16, 0, 1] { b.extend(v.to_le_bytes()) }   // x y w h borda classe=InputOutput
+        // --- moldura: janela externa sem decoração do sistema; o jogo vai numa filha ---
+        let top = x.top;
+        let mut b = vec![]; for v in [top, root] { b.extend(v.to_le_bytes()) }
+        for v in [0i16, 0, x.outer.0 as i16, x.outer.1 as i16, 0, 1] { b.extend(v.to_le_bytes()) }
+        // BackPixel, EventMask: Key±, Button±, Exposure, StructureNotify, FocusChange
+        for v in [0u32, 0x2 | 0x800, 0x181818, 1 | 2 | 4 | 8 | 0x8000 | 0x20000 | 0x200000] { b.extend(v.to_le_bytes()) }
+        x.c.req(1, 0, &b)?;
+        let mut b = vec![]; for v in [base | 9, top, 0] { b.extend(v.to_le_bytes()) }
+        x.c.req(55, 0, &b)?;                                                         // GC da barra
+        let mut b = (base | 10).to_le_bytes().to_vec(); b.extend([5, 0, 0, 0]); b.extend(b"fixed\0\0\0");
+        x.c.req(45, 0, &b)?;                                                         // OpenFont
+        let mut b = vec![]; for v in [base | 9, 0x4000, base | 10] { b.extend(v.to_le_bytes()) }
+        x.c.req(56, 0, &b)?;
+
+        // --- janela do jogo + GC ---
+        let ev_mask: u32 = 1 | 2 | 4 | 8 | 0x40 | 0x8000 | 0x20000;   // Key±, Button±, PointerMotion, Exposure, StructureNotify (foco: só na externa)
+        let mut b = vec![]; for v in [win, top] { b.extend(v.to_le_bytes()) }
+        for v in [EDGE as i16, BAR as i16, w as i16, h as i16, 0, 1] { b.extend(v.to_le_bytes()) }   // x y w h borda classe=InputOutput
         if let Some(g) = &glx {   // visual do GLX: precisa de colormap e borda próprios (BackPixel, BorderPixel, EventMask, Colormap)
             let mut cm = vec![]; for v in [base | 7, root, g.visual] { cm.extend(v.to_le_bytes()) }
             x.c.req(78, 0, &cm)?;                                                    // CreateColormap
@@ -166,7 +182,11 @@ impl X11 {
         x.wm_delete = delete;
         x.net = (x.atom("_NET_WM_STATE")?, x.atom("_NET_WM_STATE_FULLSCREEN")?);
         let (p, d) = (protocols, delete.to_le_bytes()); x.prop(p, 4, 32, &d)?;       // WM_PROTOCOLS = [WM_DELETE_WINDOW]
-        let mut b = vec![]; b.extend(win.to_le_bytes()); x.c.req(8, 0, &b)?;         // MapWindow
+        let mut b = vec![]; b.extend(win.to_le_bytes()); x.c.req(8, 0, &b)?;         // MapWindow (filha)
+        let motif = x.atom("_MOTIF_WM_HINTS")?;
+        let hints: Vec<u8> = [2u32, 0, 0, 0, 0].iter().flat_map(|v| v.to_le_bytes()).collect();   // decorações = 0
+        x.prop(motif, motif, 32, &hints)?;
+        x.c.req(8, 0, &top.to_le_bytes())?;                                          // MapWindow (externa)
 
         // --- teclado: keycode -> keysym (coluna 0) ---
         let count = max_kc - min_kc + 1;
@@ -205,6 +225,70 @@ impl X11 {
         for v in [0i16, 0, 0, 0, cx as i16, cy as i16] { b.extend(v.to_le_bytes()) }
         let _ = self.c.req(41, 0, &b);
         self.last = Some((cx, cy)); self.warping = 3;
+    }
+    /// Ajusta a janela do jogo dentro da moldura (tela cheia = ocupa tudo).
+    fn layout(&mut self) {
+        let (e, t) = if self.fs { (0, 0) } else { (EDGE as u32, BAR as u32) };
+        let mut b = self.win.to_le_bytes().to_vec(); b.extend([0x0f, 0, 0, 0]);   // x, y, largura, altura
+        for v in [e, t, self.outer.0.saturating_sub(2 * e).max(1), self.outer.1.saturating_sub(t + e).max(1)] { b.extend(v.to_le_bytes()) }
+        let _ = self.c.req(12, 0, &b);
+    }
+    fn color(&mut self, rgb: u32) {
+        let mut b = vec![]; for v in [self.base | 9, 0x4 | 0x8, rgb, 0x202020] { b.extend(v.to_le_bytes()) }
+        let _ = self.c.req(56, 0, &b);
+    }
+    fn shapes(&mut self, op: u8, v: &[i16]) {   // 66 = segmentos, 67 = contorno, 70 = retângulo cheio
+        let mut b = vec![]; for n in [self.top, self.base | 9] { b.extend(n.to_le_bytes()) } for n in v { b.extend(n.to_le_bytes()) }
+        let _ = self.c.req(op, 0, &b);
+    }
+    fn draw_bar(&mut self) {
+        if self.fs { return }
+        let (w, bar, btn) = (self.outer.0 as i16, BAR as i16, BTN as i16);
+        self.color(0x202020); self.shapes(70, &[0, 0, w, bar]);
+        self.color(0xe0e0e0);
+        // ImageText8 (Latin-1), cortado antes dos botões
+        let max = ((w as i32 - 3 * BTN - 16) / 6).clamp(0, 255) as usize;
+        let s: Vec<u8> = self.title.chars().map(|c| u8::try_from(c as u32).unwrap_or(b'?')).take(max).collect();
+        let mut b = vec![]; for n in [self.top, self.base | 9] { b.extend(n.to_le_bytes()) }
+        for n in [10i16, bar / 2 + 4] { b.extend(n.to_le_bytes()) }
+        b.extend(&s); b.resize(b.len() + pad(s.len()), 0);
+        let _ = self.c.req(76, s.len() as u8, &b);
+        let (cy, mid) = (bar / 2, |i: i16| w - btn * i - btn / 2);
+        let (m, x, c) = (mid(2), mid(1), mid(0));
+        self.shapes(66, &[m - 5, cy, m + 5, cy]);
+        self.shapes(67, &[x - 5, cy - 5, 10, 10]);
+        self.shapes(66, &[c - 5, cy - 5, c + 5, cy + 5, c - 5, cy + 5, c + 5, cy - 5]);
+    }
+    /// ClientMessage à raiz: é assim que se pede algo ao gerenciador de janelas.
+    fn wm(&mut self, name: &str, data: [u32; 5]) {
+        let Ok(ty) = self.atom(name) else { return };
+        let mut r = vec![25u8, 0, 11, 0]; for v in [self.root, 0x0018_0000] { r.extend(v.to_le_bytes()) }
+        r.extend([33, 32, 0, 0]); for v in [self.top, ty] { r.extend(v.to_le_bytes()) } for v in data { r.extend(v.to_le_bytes()) }
+        let _ = self.c.send(&r);
+    }
+    fn maximize(&mut self) {
+        let (Ok(v), Ok(h)) = (self.atom("_NET_WM_STATE_MAXIMIZED_VERT"), self.atom("_NET_WM_STATE_MAXIMIZED_HORZ")) else { return };
+        self.wm("_NET_WM_STATE", [2, v, h, 1, 0]);   // 2 = alternar
+    }
+    /// Clique esquerdo na moldura. Devolve `true` se for para fechar.
+    fn frame_click(&mut self, e: &[u8; 32]) -> bool {
+        if self.fs { return false }
+        let h = frame::hit(i16le(e, 24), i16le(e, 26), self.outer.0 as i32, self.outer.1 as i32);
+        let time = u32le(e, 4);
+        let dir = match h { Hit::Resize(d) => d, Hit::Move => 8, _ => 9 };
+        match h {
+            Hit::Close => return true,
+            Hit::Min => self.wm("WM_CHANGE_STATE", [3, 0, 0, 0, 0]),   // IconicState
+            Hit::Max => self.maximize(),
+            Hit::Move if time.wrapping_sub(self.click) < 400 => self.maximize(),   // duplo clique
+            _ if dir < 9 => {
+                let _ = self.c.req(27, 0, &[0u8; 4]);   // solta o grab implícito do botão
+                self.wm("_NET_WM_MOVERESIZE", [i16le(e, 20) as u32, i16le(e, 22) as u32, dir, 1, 1]);
+            }
+            _ => {}
+        }
+        self.click = time;
+        false
     }
     fn ext(&mut self, name: &str) -> Option<u8> {
         let mut b = (name.len() as u16).to_le_bytes().to_vec(); b.extend([0, 0]); b.extend(name.as_bytes()); b.resize(4 + name.len() + pad(name.len()), 0);
@@ -254,7 +338,7 @@ impl X11 {
     }
     /// ChangeProperty(Replace) na janela. `fmt` = 8|32.
     fn prop(&mut self, prop: u32, ty: u32, fmt: u8, data: &[u8]) -> io::Result<()> {
-        let mut b = vec![]; for v in [self.win, prop, ty] { b.extend(v.to_le_bytes()) }
+        let mut b = vec![]; for v in [self.top, prop, ty] { b.extend(v.to_le_bytes()) }
         b.extend([fmt, 0, 0, 0]); b.extend(((data.len() * 8 / fmt as usize) as u32).to_le_bytes());
         b.extend(data); b.resize(b.len() + pad(data.len()), 0);
         self.c.req(18, 0, &b)
@@ -293,6 +377,7 @@ impl Platform for X11 {
                         if let Some(c) = c { out.push(Event::Char(c)) }
                     }
                 }
+                4 | 5 if u32le(&e, 12) == self.top => { if ty == 4 && det == 1 && self.frame_click(&e) { out.push(Event::Quit) } }
                 4 | 5 => {
                     if ty == 4 && det < 4 && !self.grab { out.push(Event::MousePos { x: i16le(&e, 24) as f32, y: i16le(&e, 26) as f32 }) }
                     let down = ty == 4;
@@ -309,6 +394,11 @@ impl Platform for X11 {
                 }
                 // FocusIn/FocusOut; ignora os gerados por grab/ungrab de teclado (modo 1/2) e os só de ponteiro (detalhe 5+)
                 9 | 10 if !matches!(e[8], 1 | 2) && det < 5 => { self.focused = ty == 9; out.push(Event::Focus(self.focused)) }
+                12 if u32le(&e, 4) == self.top => self.draw_bar(),   // Expose
+                22 if u32le(&e, 4) == self.top => {  // ConfigureNotify da externa
+                    let s = (u16le(&e, 20) as u32, u16le(&e, 22) as u32);
+                    if s != self.outer { self.outer = s; self.layout(); self.draw_bar() }
+                }
                 22 => {  // ConfigureNotify
                     let s = (u16le(&e, 20) as u32, u16le(&e, 22) as u32);
                     if s != self.size && s.0 > 0 && s.1 > 0 { self.size = s; out.push(Event::Resize { w: s.0, h: s.1 }) }
@@ -324,8 +414,9 @@ impl Platform for X11 {
         out
     }
     fn fullscreen(&mut self, on: bool) {
-        let r = fullscreen_req(self.root, self.win, self.net.0, self.net.1, on);
-        let _ = self.c.send(&r); let _ = self.c.s.flush();
+        self.fs = on;
+        let r = fullscreen_req(self.root, self.top, self.net.0, self.net.1, on);
+        let _ = self.c.send(&r); self.layout(); let _ = self.c.s.flush();
     }
     fn grab(&mut self, on: bool) {
         self.grab = on; self.last = None;
@@ -368,5 +459,5 @@ impl Platform for X11 {
 }
 
 impl Drop for X11 {
-    fn drop(&mut self) { let w = self.win.to_le_bytes(); let _ = self.c.req(4, 0, &w); let _ = self.c.s.flush(); }
+    fn drop(&mut self) { let w = self.top.to_le_bytes(); let _ = self.c.req(4, 0, &w); let _ = self.c.s.flush(); }
 }

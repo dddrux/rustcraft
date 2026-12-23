@@ -1,7 +1,7 @@
 //! Janela Win32 em Rust puro: FFI declarada à mão (user32/gdi32/kernel32), sem crates.
 //! Código neutro de tecla = Virtual-Key, então a tradução é direta.
-use super::{Event, Platform};
-use std::{cell::RefCell, ffi::c_void, io, time::Instant};
+use super::{frame::{self, Hit, BAR, BTN, EDGE}, Event, Platform};
+use std::{cell::{Cell, RefCell}, ffi::c_void, io, time::Instant};
 
 type Hwnd = isize;
 #[repr(C)] struct WndClass { style: u32, proc_: unsafe extern "system" fn(Hwnd, u32, usize, isize) -> isize, cls_extra: i32, wnd_extra: i32,
@@ -21,12 +21,33 @@ type Hwnd = isize;
     fn ReleaseDC(h: Hwnd, dc: isize) -> i32;
     fn DestroyWindow(h: Hwnd) -> i32;
     fn LoadCursorW(inst: isize, name: usize) -> isize;
-    fn AdjustWindowRect(r: *mut Rect, style: u32, menu: i32) -> i32;
     fn SetWindowLongW(h: Hwnd, i: i32, v: i32) -> i32;
     fn SetWindowPos(h: Hwnd, after: Hwnd, x: i32, y: i32, w: i32, h2: i32, flags: u32) -> i32;
     fn GetSystemMetrics(i: i32) -> i32;
+    fn GetParent(h: Hwnd) -> Hwnd;
+    fn GetWindow(h: Hwnd, cmd: u32) -> Hwnd;
+    fn GetClientRect(h: Hwnd, r: *mut Rect) -> i32;
+    fn GetWindowRect(h: Hwnd, r: *mut Rect) -> i32;
+    fn ScreenToClient(h: Hwnd, p: *mut [i32; 2]) -> i32;
+    fn MoveWindow(h: Hwnd, x: i32, y: i32, w: i32, h2: i32, repaint: i32) -> i32;
+    fn InvalidateRect(h: Hwnd, r: *const Rect, erase: i32) -> i32;
+    fn BeginPaint(h: Hwnd, ps: *mut [u64; 16]) -> isize;
+    fn EndPaint(h: Hwnd, ps: *const [u64; 16]) -> i32;
+    fn FillRect(dc: isize, r: *const Rect, brush: isize) -> i32;
+    fn ShowWindow(h: Hwnd, cmd: i32) -> i32;
+    fn IsZoomed(h: Hwnd) -> i32;
+    fn GetWindowTextW(h: Hwnd, s: *mut u16, max: i32) -> i32;
 }
 #[link(name = "gdi32")] extern "system" {
+    fn GetStockObject(i: i32) -> isize;
+    fn SelectObject(dc: isize, o: isize) -> isize;
+    fn SetDCBrushColor(dc: isize, c: u32) -> u32;
+    fn SetDCPenColor(dc: isize, c: u32) -> u32;
+    fn SetBkMode(dc: isize, m: i32) -> i32;
+    fn SetTextColor(dc: isize, c: u32) -> u32;
+    fn TextOutW(dc: isize, x: i32, y: i32, s: *const u16, n: i32) -> i32;
+    fn MoveToEx(dc: isize, x: i32, y: i32, old: *mut c_void) -> i32;
+    fn LineTo(dc: isize, x: i32, y: i32) -> i32;
     fn SetDIBitsToDevice(dc: isize, x: i32, y: i32, w: u32, h: u32, xs: i32, ys: i32, start: u32, lines: u32, bits: *const c_void, bmi: *const BmiHeader, usage: u32) -> i32;
 }
 #[link(name = "kernel32")] extern "system" { fn GetModuleHandleW(name: *const u16) -> isize; fn LoadLibraryA(n: *const u8) -> isize; fn GetProcAddress(m: isize, n: *const u8) -> *const c_void; }
@@ -49,12 +70,81 @@ fn wgl_init(hwnd: Hwnd) -> Option<(isize, isize, isize)> { unsafe {
 #[derive(Default)] struct Q { grab: bool, ev: Vec<Event>, last: Option<(i32, i32)> }
 thread_local! { static Q: RefCell<Q> = RefCell::new(Q::default()); }
 
-const STYLE: u32 = 0x00CF_0000 | 0x1000_0000; // WS_OVERLAPPEDWINDOW | WS_VISIBLE
+// WS_POPUP | THICKFRAME | SYSMENU | MIN/MAXIMIZEBOX | VISIBLE | CLIPCHILDREN: sem barra do sistema, com Snap e animações
+const STYLE: u32 = 0x8000_0000 | 0x000F_0000 | 0x1000_0000 | 0x0200_0000;
+thread_local! { static FS: Cell<bool> = const { Cell::new(false) }; }
+
+/// Posiciona a janela do jogo (`child`) dentro da moldura.
+unsafe fn layout(top: Hwnd, child: Hwnd) {
+    let mut r = Rect { l: 0, t: 0, r: 0, b: 0 }; GetClientRect(top, &mut r);
+    let (e, t) = if FS.get() { (0, 0) } else { (EDGE, BAR) };
+    if r.r > 2 * e && r.b > t + e { MoveWindow(child, e, t, r.r - 2 * e, r.b - t - e, 1); }
+}
+unsafe fn paint(h: Hwnd) {
+    let mut ps = [0u64; 16]; let dc = BeginPaint(h, &mut ps);
+    let mut r = Rect { l: 0, t: 0, r: 0, b: 0 }; GetClientRect(h, &mut r);
+    let brush = GetStockObject(18);   // DC_BRUSH (cores em 0x00BBGGRR)
+    SetDCBrushColor(dc, 0x181818); FillRect(dc, &r, brush);
+    SetDCBrushColor(dc, 0x202020); FillRect(dc, &Rect { l: 0, t: 0, r: r.r, b: BAR }, brush);
+    let mut s = [0u16; 128]; let n = GetWindowTextW(h, s.as_mut_ptr(), 128);
+    SelectObject(dc, GetStockObject(17)); SetBkMode(dc, 1); SetTextColor(dc, 0xe0e0e0);
+    TextOutW(dc, 10, BAR / 2 - 7, s.as_ptr(), n);
+    SelectObject(dc, GetStockObject(19)); SetDCPenColor(dc, 0xe0e0e0);   // DC_PEN
+    let line = |a: i32, b: i32, c: i32, d: i32| { MoveToEx(dc, a, b, std::ptr::null_mut()); LineTo(dc, c, d); };
+    let (cy, mid) = (BAR / 2, |i: i32| r.r - BTN * i - BTN / 2);
+    let (m, x, c) = (mid(2), mid(1), mid(0));
+    line(m - 5, cy, m + 6, cy);
+    line(x - 5, cy - 5, x + 5, cy - 5); line(x + 5, cy - 5, x + 5, cy + 5); line(x + 5, cy + 5, x - 5, cy + 5); line(x - 5, cy + 5, x - 5, cy - 5);
+    line(c - 5, cy - 5, c + 6, cy + 6); line(c - 5, cy + 5, c + 6, cy - 6);
+    EndPaint(h, &ps);
+}
+/// Mensagens só da janela externa (moldura). `None` = segue o tratamento comum.
+unsafe fn frame_proc(h: Hwnd, m: u32, w: usize, l: isize) -> Option<isize> {
+    let hit = |x: i32, y: i32| { let mut r = Rect { l: 0, t: 0, r: 0, b: 0 }; GetClientRect(h, &mut r); frame::hit(x, y, r.r, r.b) };
+    match m {
+        0x0083 if w != 0 => {   // WM_NCCALCSIZE: área cliente = janela toda
+            if IsZoomed(h) != 0 && !FS.get() {   // maximizada passa da tela pela espessura da borda
+                let r = &mut *(l as *mut Rect);
+                let (x, y) = (GetSystemMetrics(32) + GetSystemMetrics(92), GetSystemMetrics(33) + GetSystemMetrics(92));
+                r.l += x; r.r -= x; r.t += y; r.b -= y;
+            }
+            Some(0)
+        }
+        0x0084 => {   // WM_NCHITTEST
+            if FS.get() { return Some(1) }
+            let mut p = [lo(l), hi(l)]; ScreenToClient(h, &mut p);
+            Some(match hit(p[0], p[1]) {
+                Hit::Move => 2,   // HTCAPTION: arrastar, duplo clique e Snap nativos
+                Hit::Resize(d) if IsZoomed(h) == 0 => [13, 12, 14, 11, 17, 15, 16, 10][d as usize],
+                Hit::Resize(_) => 2,
+                _ => 1,
+            })
+        }
+        0x000F => { paint(h); Some(0) }   // WM_PAINT
+        0x0202 => {   // clique nos botões
+            match hit(lo(l), hi(l)) {
+                Hit::Close => Q.with(|q| q.borrow_mut().ev.push(Event::Quit)),
+                Hit::Min => { ShowWindow(h, 6); }
+                Hit::Max => { ShowWindow(h, if IsZoomed(h) != 0 { 9 } else { 3 }); }
+                _ => {}
+            }
+            Some(0)
+        }
+        0x0201 | 0x0204 | 0x0205 | 0x0207 | 0x0208 | 0x0200 | 0x020B => Some(0),   // mouse na moldura não vai ao jogo
+        0x0005 => {   // WM_SIZE: reposiciona a filha (que gera o Resize)
+            let child = GetWindow(h, 5);
+            if w != 1 && child != 0 { layout(h, child); InvalidateRect(h, std::ptr::null(), 0); }
+            Some(0)
+        }
+        _ => None,
+    }
+}
 fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
 fn lo(l: isize) -> i32 { (l & 0xffff) as u16 as i16 as i32 }
 fn hi(l: isize) -> i32 { ((l >> 16) & 0xffff) as u16 as i16 as i32 }
 
 unsafe extern "system" fn wndproc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
+    if GetParent(h) == 0 { if let Some(r) = frame_proc(h, m, w, l) { return r } }
     let mut out = None;
     if matches!(m, 0x0201 | 0x0204) { Q.with(|q| { let mut q = q.borrow_mut(); if !q.grab { q.ev.push(Event::MousePos { x: lo(l) as f32, y: hi(l) as f32 }) } }) }
     match m {
@@ -80,23 +170,25 @@ fn key(vk: usize, down: bool) -> Option<Event> {
     Some(Event::Key { code, down })
 }
 
-pub struct Win32 { hwnd: Hwnd, t0: Instant, gl: Option<(isize, isize, isize)> }
+pub struct Win32 { top: Hwnd, saved: [i32; 4], hwnd: Hwnd, t0: Instant, gl: Option<(isize, isize, isize)> }
 impl Win32 {
-    /// `w`×`h` é a área cliente (a borda da janela é somada por AdjustWindowRect).
+    /// `w`×`h` é a área do jogo (a moldura própria é somada em volta).
     pub fn open(title: &str, w: u32, h: u32) -> io::Result<Self> {
         unsafe {
             let inst = GetModuleHandleW(std::ptr::null());
             let cls = wide("RcWindow");
             let wc = WndClass { style: 0, proc_: wndproc, cls_extra: 0, wnd_extra: 0, inst, icon: 0, cursor: LoadCursorW(0, 32512), bg: 0, menu: std::ptr::null(), name: cls.as_ptr() };
             RegisterClassW(&wc);                                    // falha se já registrada: inofensivo
-            let mut r = Rect { l: 0, t: 0, r: w as i32, b: h as i32 };
-            AdjustWindowRect(&mut r, STYLE, 0);
             let t = wide(title);
-            let hwnd = CreateWindowExW(0, cls.as_ptr(), t.as_ptr(), STYLE, i32::MIN, i32::MIN, r.r - r.l, r.b - r.t, 0, 0, inst, std::ptr::null_mut());
+            let top = CreateWindowExW(0, cls.as_ptr(), t.as_ptr(), STYLE, 100, 100, w as i32 + 2 * EDGE, h as i32 + BAR + EDGE, 0, 0, inst, std::ptr::null_mut());
+            if top == 0 { return Err(io::Error::last_os_error()) }
+            SetWindowPos(top, 0, 0, 0, 0, 0, 0x27);   // FRAMECHANGED: reaplica o NCCALCSIZE
+            // WS_CHILD | VISIBLE | CLIPSIBLINGS | CLIPCHILDREN
+            let hwnd = CreateWindowExW(0, cls.as_ptr(), t.as_ptr(), 0x5600_0000, EDGE, BAR, w as i32, h as i32, top, 0, inst, std::ptr::null_mut());
             if hwnd == 0 { return Err(io::Error::last_os_error()) }
             Q.with(|q| q.borrow_mut().ev.push(Event::Resize { w, h }));
             let gl = if super::gl_wanted() { wgl_init(hwnd) } else { None };   // falhou/RC_GFX=soft: janela comum + soft
-            Ok(Self { hwnd, t0: Instant::now(), gl })
+            Ok(Self { top, saved: [0; 4], hwnd, t0: Instant::now(), gl })
         }
     }
 }
@@ -107,9 +199,17 @@ impl Platform for Win32 {
     }
     fn grab(&mut self, on: bool) { Q.with(|q| { let mut q = q.borrow_mut(); q.grab = on; q.last = None }) }
     fn has_cursor(&self) -> bool { true }
-    fn fullscreen(&mut self, on: bool) { unsafe {   // sem borda cobrindo o monitor / volta à janela 854×480
-        if on { SetWindowLongW(self.hwnd, -16, 0x9000_0000u32 as i32); SetWindowPos(self.hwnd, 0, 0, 0, GetSystemMetrics(0), GetSystemMetrics(1), 0x60); }
-        else { let mut r = Rect { l: 0, t: 0, r: 854, b: 480 }; AdjustWindowRect(&mut r, STYLE, 0); SetWindowLongW(self.hwnd, -16, STYLE as i32); SetWindowPos(self.hwnd, 0, 100, 100, r.r - r.l, r.b - r.t, 0x60); }
+    fn fullscreen(&mut self, on: bool) { unsafe {   // cobre o monitor / volta ao retângulo anterior
+        if on == FS.get() { return }
+        FS.set(on);
+        if on {
+            let mut r = Rect { l: 0, t: 0, r: 0, b: 0 }; GetWindowRect(self.top, &mut r); self.saved = [r.l, r.t, r.r - r.l, r.b - r.t];
+            SetWindowLongW(self.top, -16, 0x9200_0000u32 as i32); SetWindowPos(self.top, 0, 0, 0, GetSystemMetrics(0), GetSystemMetrics(1), 0x60);
+        } else {
+            let [x, y, w, h] = self.saved;
+            SetWindowLongW(self.top, -16, STYLE as i32); SetWindowPos(self.top, 0, x, y, w, h, 0x60);
+        }
+        layout(self.top, self.hwnd);
     } }
     fn vk_exts(&self) -> &'static [&'static str] { &["VK_KHR_surface", "VK_KHR_win32_surface"] }
     fn vk_surface(&mut self, i: usize, g: *const c_void) -> u64 { unsafe {   // vkCreateWin32SurfaceKHR(instance, {sType, pNext, flags, hinstance, hwnd})
@@ -132,4 +232,4 @@ impl Platform for Win32 {
         unsafe { let dc = GetDC(self.hwnd); SetDIBitsToDevice(dc, 0, 0, w, h, 0, 0, 0, h, px.as_ptr() as *const c_void, &bi, 0); ReleaseDC(self.hwnd, dc); }
     }
 }
-impl Drop for Win32 { fn drop(&mut self) { unsafe { if let Some((_, rc, _)) = self.gl { wglMakeCurrent(0, 0); wglDeleteContext(rc); } DestroyWindow(self.hwnd); } } }
+impl Drop for Win32 { fn drop(&mut self) { unsafe { if let Some((_, rc, _)) = self.gl { wglMakeCurrent(0, 0); wglDeleteContext(rc); } DestroyWindow(self.top); } } }
