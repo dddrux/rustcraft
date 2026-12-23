@@ -61,19 +61,31 @@ pub fn hand(p: &Player, eye: V3, s: &Snap, item: u16, bl: &Blocks) -> Batch {
     if item != 0 {
         // renderItemInFirstPerson (bloco) + transformação "firstperson_righthand" do modelo de bloco: rotY 45, escala 0.4
         let fs = (sp * sp * PI).sin(); let f2 = (f1 * PI).sin();
+        let flat = is_flat(item);
         for t in [tr(-0.4 * f2, 0.2 * (f1 * 2.0 * PI).sin(), -0.2 * (sp * PI).sin()), tr(0.56, -0.52 + eq * -0.6, -0.72),
                   rot(45.0 - 20.0 * fs, 1), rot(f2 * -20.0, 2), rot(f2 * -80.0, 0), rot(-45.0, 1),
-                  rot(45.0, 1), sc(0.4), tr(-0.5, -0.5, -0.5)] { m = mul(&m, &t) }
+                  ] { m = mul(&m, &t) }
+        // "firstperson_righthand" do vanilla: item plano (generated/handheld) ou bloco
+        let disp = if flat { [tr(1.13 / 16.0, 3.2 / 16.0, 1.13 / 16.0), rot(-90.0, 1), rot(25.0, 2), sc(0.68)] } else { [ID, ID, rot(45.0, 1), sc(0.4)] };
+        for t in disp.into_iter().chain([tr(-0.5, -0.5, -0.5)]) { m = mul(&m, &t) }
         let tf = |q: V3| to_world(ap(&m, q));
         block_item(&mut b, &tf, item, bl, &|i, _| match i { 3 => 0, 2 => 3, 0 | 1 => 1, _ => 2 });
     }
     b
 }
 
+/// Itens, tochas e plantas são desenhados como sprite com espessura, não como cubo.
+pub fn is_flat(id: u16) -> bool { rc_world::block::is_item(id) || rc_world::block::is_torch(id) || rc_world::block::is_plant(id) }
+
 /// Bloco 1×1×1 do modelo vanilla (grama = topo/lado/terra). `lvl_of(face, normal)` escolhe o nível de brilho do atlas.
 pub fn block_item(b: &mut Batch, tf: &dyn Fn(V3) -> V3, item: u16, bl: &Blocks, lvl_of: &dyn Fn(usize, V3) -> usize) {
-    if rc_world::block::is_item(item) || rc_world::block::is_torch(item) {
-        for (k, c) in crate::hud::sprite(item).into_iter().enumerate() {
+    if is_flat(item) {
+        let px: [u32; 256] = if rc_world::block::is_plant(item) {
+            let tile = atlas::tile(bl.get(item).tex, 0) as usize;
+            if tile == 0 { return }
+            std::array::from_fn(|k| { let c = atlas::pixels()[(tile - 1) * atlas::STRIDE + k]; if c >> 24 != 0 { c << 8 | 255 } else { 0 } })
+        } else { crate::hud::sprite(item) };
+        for (k, c) in px.into_iter().enumerate() {
             if c == 0 { continue }
             let (x, y) = ((k % 16) as f32 / 16.0, 1.0 - (k / 16 + 1) as f32 / 16.0);
             cuboid(b, [x, y, 0.47], [x + 0.0625, y + 0.0625, 0.53], tf, &|i, n| Some((shade(c, atlas::LEVELS[lvl_of(i, n)]), 0)));

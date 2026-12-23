@@ -62,7 +62,10 @@ impl Player {
         // como no vanilla: 5x mais lento com a cabeça na água e 5x fora do chão
         let slow = if Self::submerged(w, [self.pos[0], self.pos[1] + self.eye_h(), self.pos[2]]) { 5.0 } else { 1.0 } * if self.wet && !self.ground { 5.0 } else { 1.0 };
         if n >= ((hard * 30.0 * slow / mine_speed(self.hotbar.held(), w.get(h.pos))).round() as u32).max(1) {
-            self.dropped = crate::inv::drop_of(w.get(h.pos)).map(|d| (h.pos, d));
+            let id = w.get(h.pos);
+            // capim: semente sorteada pela posição
+            let seed = rc_world::block::SEEDS[(h.pos.x.wrapping_mul(73) ^ h.pos.z.wrapping_mul(31) ^ h.pos.y).rem_euclid(4) as usize];
+            self.dropped = crate::inv::drop_of(id).map(|d| (h.pos, if id == rc_world::block::TALL_GRASS { seed } else { d }));
             w.set(h.pos, AIR); self.breaking = None;
             unsupported(w, h.pos);
             true }

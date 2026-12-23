@@ -1,3 +1,9 @@
+# Patch 84
+Mudou: itens, ferramentas e plantas na mão como sprite (1ª e 3ª pessoa, poses do vanilla); capim dropa 4 tipos de semente
+Testado: compila; 44 testes passam; rust_only falha (antiga: scripts/mkepe.py)
+Conferir (VIS): pose dos itens, ícones das sementes
+Obs: sementes ainda não plantam
+
 # Patch 83
 Mudou: inventário survival e criativo com tema escuro, abas na lateral, destaque do slot, nomes em português
 Testado: compila; 43 testes passam; rust_only falha (antiga: scripts/mkepe.py)

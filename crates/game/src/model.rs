@@ -1,7 +1,8 @@
 //! Geometria de caixas + corpo do jogador (3ª pessoa, tecla F5).
 //! Proporções do ModelBiped/Steve do vanilla: cabeça 8³, tronco 8×12×4, braços e pernas 4×12×4 px, escala 0.9375 (1.875 bloco de altura).
 //! Sem PNG de skin (não há decodificador ainda): as cores são as do Steve, pintadas por face (rosto 8×8 em pixels).
-use crate::{anim::{wrap, Snap}, hand::{ap, block_item, mul, rot as grot, sc, tr, ID}, mesh::shade, player::Player};
+use rc_world::block::{CHICKEN_EGG, ITEM0};
+use crate::{anim::{wrap, Snap}, hand::{ap, block_item, is_flat, mul, rot as grot, sc, tr, ID}, mesh::shade, player::Player};
 use rc_world::Blocks;
 use rc_gfx::{Batch, Pipeline, Vertex};
 use std::f32::consts::PI;
@@ -317,7 +318,11 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         // LayerHeldItem: gira -90° em X e 180° em Y, vai à mão (1/16, 0.125, -0.625) e aplica o "thirdperson_righthand" do bloco
         // (translação y 2.5/16, rot X 75 e Y 45, escala 0.375); tudo no espaço do braço direito, então segue o balanço/golpe.
         let mut m = ID;
-        for t in [grot(-90.0, 0), grot(180.0, 1), tr(1.0 / 16.0, 0.125, -0.625), tr(0.0, 2.5 / 16.0, 0.0), grot(75.0, 0), grot(45.0, 1), sc(0.375), tr(-0.5, -0.5, -0.5)] { m = mul(&m, &t) }
+        // "thirdperson_righthand": handheld (ferramentas), generated (demais itens planos) ou bloco
+        let disp = if (ITEM0..CHICKEN_EGG).contains(&item) { [tr(0.0, 4.0 / 16.0, 0.5 / 16.0), grot(-90.0, 1), grot(55.0, 2), sc(0.85)] }
+            else if is_flat(item) { [tr(0.0, 3.0 / 16.0, 1.0 / 16.0), ID, ID, sc(0.55)] }
+            else { [tr(0.0, 2.5 / 16.0, 0.0), grot(75.0, 0), grot(45.0, 1), sc(0.375)] };
+        for t in [grot(-90.0, 0), grot(180.0, 1), tr(1.0 / 16.0, 0.125, -0.625)].into_iter().chain(disp).chain([tr(-0.5, -0.5, -0.5)]) { m = mul(&m, &t) }
         let piv = [rp[0], rp[1] + 3.2 * ck, rp[2]];
         let tf = |v: V3| world(&c, piv, ra, ap(&m, v).map(|x| x * 16.0));
         block_item(&mut b, &tf, item, bl, &|_, n| { let l = level(n); if l > 0.99 { 0 } else if l > 0.7 { 1 } else if l > 0.6 { 2 } else { 3 } });

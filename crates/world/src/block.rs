@@ -76,9 +76,11 @@ pub const ROTTEN: u16 = ITEM0 + 29;
 pub const BONE: u16 = ITEM0 + 30;
 pub const RAW_CHICKEN: u16 = ITEM0 + 31;
 pub const FEATHER: u16 = ITEM0 + 32;
+/// Sementes que o capim dropa: trigo, abóbora, melancia e beterraba.
+pub const SEEDS: [u16; 4] = [ITEM0 + 33, ITEM0 + 34, ITEM0 + 35, ITEM0 + 36];
 pub fn is_corpse(id: u16) -> bool { (DEAD_HEN..=ROTTEN).contains(&id) }
 pub fn is_sword(id: u16) -> bool { (ITEM0..CHICKEN_EGG).contains(&id) && (id - ITEM0) % 5 == 0 }
-pub fn is_item(id: u16) -> bool { (ITEM0..=FEATHER).contains(&id) }
+pub fn is_item(id: u16) -> bool { (ITEM0..=SEEDS[3]).contains(&id) }
 /// Multiplicador de quebra da ferramenta `held` no bloco `id` (1.0 = como a mão).
 pub fn mine_speed(held: u16, id: u16) -> f32 {
     if !is_item(held) || held >= CHICKEN_EGG { return 1.0 }

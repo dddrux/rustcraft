@@ -2,7 +2,7 @@
 ## Auditoria da base (2026-12-23) — sem mecânicas novas
 Feito nos patches 07–13: água, nado, drops/pilhas, HUD, morte, F5, animações, sons de material, sombra de laje/escada, menus em português.
 ### A corrigir (base existente; partículas e respingo feitos no 14)
-1. Visual: 2ª camada da skin; item/ferramenta na mão em 3ª pessoa.
+1. Visual: 2ª camada da skin.
 2. Som: nadar; colocar bloco por material (conferir).
 3. Blocos: folhas com textura por madeira; escada de canto; luz nas faces de lajes/escadas sob teto.
 4. Interface: nomes de itens ainda em inglês; escala de GUI; volume separado de efeitos; controles remapeáveis.

@@ -184,7 +184,7 @@ pub fn item_name(id: u16) -> &'static str {
     if id == WATER { return "Water" }
     if is_item(id) {
         static N: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-        return &N.get_or_init(|| MATERIALS.iter().flat_map(|m| TOOLS.iter().map(move |t| format!("{} {}", m.1, t.1))).chain(["Chicken Spawn Egg", "Galinha Morta", "Galo Morto", "Pintinho Morto", "Corpo Podre", "Osso", "Frango Inteiro", "Pena"].map(String::from)).collect())[(id - ITEM0) as usize];
+        return &N.get_or_init(|| MATERIALS.iter().flat_map(|m| TOOLS.iter().map(move |t| format!("{} {}", m.1, t.1))).chain(["Chicken Spawn Egg", "Galinha Morta", "Galo Morto", "Pintinho Morto", "Corpo Podre", "Osso", "Frango Inteiro", "Pena", "Sementes de Trigo", "Sementes de Abóbora", "Sementes de Melancia", "Sementes de Beterraba"].map(String::from)).collect())[(id - ITEM0) as usize];
     }
     if is_torch(id) { return "Torch" }
     if id == LOG || id == LOG_X || id == LOG_Z { return "Oak Wood" }
@@ -301,6 +301,13 @@ pub fn sprite(id: u16) -> [u32; 256] {
             let (x, y) = ((k % 16) as f32 - 7.5, (k / 16) as f32 - 8.0);
             let d = (x / if y < 0.0 { 5.0 + y * 0.2 } else { 5.0 }).powi(2) + (y / 6.5).powi(2);
             if d > 1.0 { 0 } else if d > 0.72 { 0x8A8A8AFF } else if (k * 7 + k / 16 * 3) % 11 < 2 { 0xC8302AFF } else { 0xF0F0F0FF }
+        });
+    }
+    if id >= rc_world::block::SEEDS[0] {   // punhado de sementes, cor conforme a planta
+        let c = [0x9BBF3AFF, 0xE8D9A0FF, 0x3A2A1AFF, 0xA8704AFF][(id - rc_world::block::SEEDS[0]) as usize % 4];
+        return std::array::from_fn(|k| {
+            let (x, y) = ((k % 16) as i32, (k / 16) as i32);
+            if [(4, 5), (9, 3), (11, 8), (6, 9), (3, 12), (10, 12)].iter().any(|&(a, b)| (x - a) * (x - a) + (y - b) * (y - b) <= 2 && (x - a) + (y - b) < 2) { c } else { 0 }
         });
     }
     if id > CHICKEN_EGG { return std::array::from_fn(|k| {

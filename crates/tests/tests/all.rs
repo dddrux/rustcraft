@@ -710,3 +710,12 @@ fn corpo_apodrece_e_e_depenado() {
     let mut ids: Vec<u16> = g.drops.iter().map(|d| d.item).collect(); ids.sort();
     assert_eq!(ids, [RAW_CHICKEN, FEATHER]);
 }
+
+#[test]
+fn sementes_sao_itens_com_nome_e_desenho() {
+    for id in rc_world::block::SEEDS {
+        assert!(rc_world::block::is_item(id));
+        assert!(rc_game::hud::item_name(id).starts_with("Sementes"));
+        assert!(rc_game::hud::sprite(id).iter().any(|&c| c != 0));
+    }
+}
