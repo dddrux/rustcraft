@@ -30,6 +30,8 @@ pub struct Snap {
     pub vy: f32,      // velocidade vertical suavizada (blocos/tick)
     pub fly: f32,     // 0..1: voando (entra e sai suave)
     pub back: f32,    // 0..1: andando de costas
+    pub spd: f32,     // velocidade horizontal do tick (blocos)
+    pub acc: f32,     // -1..1: arrancando (+) ou freando (-)
 }
 
 pub struct Anim { pub prev: Snap, pub cur: Snap, swing_t: i32, swinging: bool, /// Id do item que a mão está mostrando (muda quando a mão termina de descer).
@@ -57,7 +59,8 @@ impl Anim {
         c.amt += ((d * 4.0).min(1.0) - c.amt) * 0.3;
         // de costas (mesmo critério do yaw do corpo): a passada roda ao contrário; parado, mantém o último sentido
         if d2 > 0.0025 { let back = wrap(p.yaw - (-dx).atan2(dz)).abs() > 95f32.to_radians(); c.back += ((back as u8 as f32) - c.back) * 0.3 }
-        c.limb += c.amt * (1.0 - c.air) * (1.0 - 2.0 * c.back);
+        c.limb += c.amt * (1.0 - 0.14 * c.run) * (1.0 - c.air) * (1.0 - 2.0 * c.back);   // correndo a passada é mais longa
+        c.acc += (((d - c.spd) * 9.0).clamp(-1.0, 1.0) - c.acc) * 0.25; c.spd = d;
         let step = PI / 0.6662;   // fase em que as pernas estão mais abertas (ver `model`)
         c.limb += (((c.limb + 0.9) / step).round() * step - c.limb) * 0.35 * c.air * c.run; c.age += 1.0;
         c.tilt += ((if p.ground { 0.0 } else { (-p.vel[1] * 0.2).atan() * 15.0 }) - c.tilt) * 0.8;
@@ -99,7 +102,7 @@ impl Anim {
         Snap { limb: lerp(a.limb, b.limb, t), amt: lerp(a.amt, b.amt, t), body: a.body + wrap(b.body - a.body) * t, swing: (a.swing + sw * t).min(1.0),
             equip: lerp(a.equip, b.equip, t), arm_pitch: lerp(a.arm_pitch, b.arm_pitch, t), arm_yaw: lerp(a.arm_yaw, b.arm_yaw, t),
             walk: lerp(a.walk, b.walk, t), bob: lerp(a.bob, b.bob, t), tilt: lerp(a.tilt, b.tilt, t), age: lerp(a.age, b.age, t),
-            swim: lerp(a.swim, b.swim, t), air: lerp(a.air, b.air, t), land: lerp(a.land, b.land, t), hit: b.hit, pose: b.pose, pw: lerp(a.pw, b.pw, t), run: lerp(a.run, b.run, t), water: lerp(a.water, b.water, t), bank: lerp(a.bank, b.bank, t), vy: lerp(a.vy, b.vy, t), fly: lerp(a.fly, b.fly, t), back: lerp(a.back, b.back, t) }
+            swim: lerp(a.swim, b.swim, t), air: lerp(a.air, b.air, t), land: lerp(a.land, b.land, t), hit: b.hit, pose: b.pose, pw: lerp(a.pw, b.pw, t), run: lerp(a.run, b.run, t), water: lerp(a.water, b.water, t), bank: lerp(a.bank, b.bank, t), vy: lerp(a.vy, b.vy, t), fly: lerp(a.fly, b.fly, t), back: lerp(a.back, b.back, t), spd: b.spd, acc: lerp(a.acc, b.acc, t) }
     }
     pub fn swinging(&self) -> bool { self.swinging }
 }

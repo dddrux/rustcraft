@@ -165,7 +165,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     let (tilt_e, low_e) = match k_e { 1 => (-0.12, 0.586), 2 => (1.5, 0.6), 3 | 4 => (-PI / 2.0, 0.61), _ => (0.0, 0.0) };
     let crawl_a = (s.amt * 5.0).min(1.0);
     let cph = s.limb * 1.3;
-    let lean = (swim * (0.2 + 1.2 * go_w) + (1.0 - swim) * (s.run * 0.26 * (1.0 - fly) + amt * (0.05 - 0.14 * s.back)) + go * 1.2 - (s.vy * 0.9).clamp(-0.35, 0.35) * fly) * (1.0 - w_e) + tilt_e * w_e;
+    let lean = (swim * (0.2 + 1.2 * go_w) + (1.0 - swim) * (s.run * 0.26 * (1.0 - fly) + amt * (0.05 - 0.14 * s.back)) + go * 1.2 + (1.0 - swim) * (1.0 - fly) * (1.0 - s.air) * (s.acc * 0.16 * (1.0 - 2.0 * s.back) + (2.0 * ph).sin().max(0.0) * amt * (0.012 + 0.033 * s.run)) - (s.vy * 0.9).clamp(-0.35, 0.35) * fly) * (1.0 - w_e) + tilt_e * w_e;
     let run = s.run;
     let head_rx = p.pitch - lean * 0.85;
     // parado: respiração (~4 s por ciclo, inspira mais rápido do que solta) e peso trocando de um lado para o outro
@@ -190,7 +190,9 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     // braços
     let (st, ct) = twist.sin_cos();
     let (mut rp, mut lp) = ([-5.0 * ct, 2.0, 5.0 * st], [5.0 * ct, 2.0, -5.0 * st]);
-    let (mut ra, mut la) = ([(ph + PI).cos() * amt * (1.0 + 0.5 * run), 0.0, 0.05 * run], [ph.cos() * amt * (1.0 + 0.5 * run), 0.0, -0.05 * run]);
+    let dir = 1.0 - 2.0 * s.back;
+    let (lag, fwd) = ((0.22 + 0.1 * run) * dir, amt * (0.08 + 0.1 * run) * (1.0 - s.air));
+    let (mut ra, mut la) = ([(ph - lag + PI).cos() * amt * (1.0 + 0.5 * run) - fwd, 0.0, 0.05 * run], [(ph - lag).cos() * amt * (1.0 + 0.5 * run) - fwd, 0.0, -0.05 * run]);
     if sp > 0.0 {
         rp = [-by.cos() * 5.0, 2.0, by.sin() * 5.0]; lp = [by.cos() * 5.0, 2.0, -by.sin() * 5.0];
         ra[1] += by; la[1] += by; la[0] += by;
@@ -270,7 +272,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         let spread = s.bank * ph.sin().max(0.0) * 0.38 * lead * gait - side * s.bank.abs() * 0.05;
         let (piv, rot) = ([x * ct, ly, lz + x * st], [walk_l(ph.cos(), side) * (1.0 - 0.35 * s.bank.abs()) - 0.12 * run * amt, -twist * 0.7, spread]);
         // joelho: flexão grande no balanço (pé no ar) e pequena ao receber o peso (calcanhar no chão)
-        let swing_k = ph.sin().max(0.0).powf(1.3) * (1.15 + 0.85 * run);
+        let swing_k = (ph + 0.4 * dir * ph.sin()).sin().max(0.0).powf(1.3) * (1.15 + 0.85 * run);
         let load_k = (-ph.sin()).max(0.0) * (-ph.cos()).max(0.0) * (0.55 + 0.3 * run);
         // joelho da perna que descansa fica um pouco solto
         let rest = (-side * shift).max(0.0) * 0.16;

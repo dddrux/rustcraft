@@ -3,7 +3,7 @@ use rc_audio::{output::{material, Material, Output}, synth};
 use rc_world::block::*;
 use std::sync::Arc;
 
-pub struct Sounds { out: Output, mats: Vec<Vec<Arc<Vec<i16>>>>, turn: std::cell::Cell<u32>, last: std::cell::Cell<u32>, click: Arc<Vec<i16>>, walked: f32 }
+pub struct Sounds { out: Output, mats: Vec<Vec<Arc<Vec<i16>>>>, turn: std::cell::Cell<u32>, last: std::cell::Cell<u32>, click: Arc<Vec<i16>> }
 
 fn find_dir() -> Option<std::path::PathBuf> {
     let exe = std::env::current_exe().ok();
@@ -46,10 +46,11 @@ impl Sounds {
         }
         // clique de menu: estalo curto e amadeirado
         let click = load("click".into()).pop().unwrap_or_else(|| Arc::new(synth::hit(1150.0, 0.12, 0.007, 3)));
-        Some(Self { out: Output::open()?, mats, turn: Default::default(), last: Default::default(), click, walked: 0.0 })
+        Some(Self { out: Output::open()?, mats, turn: Default::default(), last: Default::default(), click })
     }
     /// `from` = (centro do bloco, olhos do jogador, yaw); `None` = som do próprio jogador (passos), no centro.
-    pub fn block(&self, id: u16, kind: Kind, from: Option<([f32; 3], [f32; 3], f32)>) {
+    pub fn block(&self, id: u16, kind: Kind, from: Option<([f32; 3], [f32; 3], f32)>) { self.mix(id, kind, from, 1.0, 0.0) }
+    fn mix(&self, id: u16, kind: Kind, from: Option<([f32; 3], [f32; 3], f32)>, scale: f32, side: f32) {
         if id == AIR { return }
         let m = match like(id) { PLANKS | LOG => 2, SAND | SNOW => 3, GRAVEL => 4, DIRT => 5, LEAVES => 6, GRASS => 1, i if is_plant(i) => 1, _ => 0 };
         let (k, v) = match kind { Kind::Step => (0, 0.15), Kind::Dig => (1, 0.25), Kind::Break => (2, 0.8), Kind::Place => (3, 0.7), Kind::Jump => (0, 0.12), Kind::Land => (0, 0.28) };
@@ -61,7 +62,7 @@ impl Sounds {
         let pick = if n > 1 { (self.last.get() + 1 + (t >> 16) % (n - 1)) % n } else { 0 };
         self.last.set(pick);
         // como no vanilla: some linearmente até 16 blocos e puxa para o lado de onde vem
-        let (mut gain, mut pan) = (v, 0.0);
+        let (mut gain, mut pan) = (v * scale, side);
         if let Some((at, ear, yaw)) = from {
             let d: [f32; 3] = std::array::from_fn(|i| at[i] - ear[i]);
             let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(0.001);
@@ -70,15 +71,14 @@ impl Sounds {
         }
         self.out.play_lr(&set[pick as usize], gain * (1.0 - pan.max(0.0)), gain * (1.0 + pan.min(0.0)));
     }
-    /// Soma o que andou no chão; a cada 1,6 bloco é um passo.
-    pub fn walk(&mut self, dist: f32) -> bool {
-        self.walked += dist;
-        if self.walked < 1.6 { return false }
-        self.walked = 0.0; true
+    /// Pisada no instante em que o pé toca o chão. `weight`: agachado < andando < correndo; `right` alterna os pés.
+    pub fn step(&self, under: u16, weight: f32, right: bool) {
+        if under == AIR { return }
+        self.mix(under, Kind::Step, None, weight, if right { 0.12 } else { -0.12 });
+        if weight > 1.0 { self.out.play(&Arc::new(synth::hit(if right { 92.0 } else { 80.0 }, 0.45, 0.025, 5)), (weight - 1.0) * 0.22) }   // baque do peso
     }
-    /// Impulso ou aterrissagem: toca na hora e reinicia a contagem de passos.
+    /// Impulso ou aterrissagem: toca na hora.
     pub fn hop(&mut self, under: u16, landed: bool) {
-        self.walked = 0.0;
         self.block(under, if landed { Kind::Land } else { Kind::Jump }, None);
     }
     /// Aterrissagem amortecida: baque surdo, mais forte quanto maior a queda.

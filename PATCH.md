@@ -1,4 +1,4 @@
-# Patch 68
-Mudou: animacoes de nado, andar e pulo; outros jogadores animados
-Testado: compila; testes (folhas_transparentes e rust_only ja falhavam); rede local
-Conferir (VIS): F5 nadando/andando/pulando; 2 PCs
+# Patch 69
+Mudou: passos no toque do pé (esq/dir, peso ao correr); passada/joelho; atraso dos braços; inclina ao arrancar/frear. Rig igual
+Testado: compila; testes (só rust_only falha, antiga)
+Conferir (VIS): F5 andando/correndo/parando; som dos passos

@@ -346,8 +346,6 @@ impl Game {
         let (p, ticks) = (&self.player, self.ticks);
         if let Some(s) = &mut self.sounds {
             if broke { s.block(aimed, sound::Kind::Break, from) } else if aimed != 0 && ticks % 4 == 0 { s.block(aimed, sound::Kind::Dig, from) }
-            let d = (p.pos[0] - p.prev[0]).hypot(p.pos[2] - p.prev[2]);
-            if was && p.ground && d < 1.0 && s.walk(d) { s.block(self.world.get(rc_core::BlockPos::new(p.pos[0].floor() as i32, (p.pos[1] - 0.05).floor() as i32, p.pos[2].floor() as i32)), sound::Kind::Step, None) }
         }
         let p = &mut self.player;
         let (jumped, landed) = (was && !p.ground && p.vel[1] > 0.2, !was && p.ground && vy < -0.2 && !p.flying);
@@ -372,6 +370,14 @@ impl Game {
             }
         }
         self.anim.tick(&self.player, hit);
+        // passo: toca quando a fase da animação cruza o ponto em que o calcanhar encosta
+        let beat = |l: f32| (l * 0.6662 / std::f32::consts::PI).floor() as i32;
+        let (now, p) = (beat(self.anim.cur.limb), &self.player);
+        if was && p.ground && !p.wet && p.pose == 0 && now != beat(self.anim.prev.limb) && self.anim.cur.spd > 0.02 && self.anim.cur.spd < 1.0 {
+            let under = self.world.get(rc_core::BlockPos::new(p.pos[0].floor() as i32, (p.pos[1] - 0.05).floor() as i32, p.pos[2].floor() as i32));
+            let weight = if p.sneak { 0.45 } else { 0.9 + 0.6 * self.anim.cur.run };
+            if let Some(s) = &self.sounds { s.step(under, weight, now & 1 == 0) }
+        }
         self.tick_peers();
     }
     /// Gera, instala e descarta chunks (também roda com o jogo pausado).
