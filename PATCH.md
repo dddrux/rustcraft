@@ -1,3 +1,8 @@
+# Patch 83
+Mudou: inventário survival e criativo com tema escuro, abas na lateral, destaque do slot, nomes em português
+Testado: compila; 43 testes passam; rust_only falha (antiga: scripts/mkepe.py)
+Conferir (VIS): layout, abas, textos
+
 # Patch 82
 Mudou: partícula de pena usa o sprite do item de pena (tingido pela ave, balança)
 Testado: compila; teste da galinha passa

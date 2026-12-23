@@ -86,3 +86,4 @@
 | 94 | game | patch-80.zip: penas com formato (lâmina e haste), balançam ao cair | compila; só rust_only (antiga); visual: VIS |
 | 95 | game | patch-81.zip: colocar corpo de ave no chão (clique direito); mão vazia libera p/ pegar | compila; só rust_only (antiga); VIS |
 | 96 | game | patch-82.zip: partícula de pena usa o sprite do item | compila; VIS |
+| 97 | game | patch-83.zip: redesign do inventário (survival e criativo) | 43 passam; só rust_only (antiga); VIS |
