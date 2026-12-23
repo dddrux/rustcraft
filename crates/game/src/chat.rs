@@ -1,5 +1,5 @@
 //! Chat e comandos no formato do 1.12.2 (só o que o jogo suporta).
-use crate::{hud, inv::{Stack, MAX}, Game};
+use crate::{hud, inv::Stack, Game};
 use rc_core::BlockPos;
 use rc_gfx::{Batch, Pipeline};
 use rc_platform::Event;

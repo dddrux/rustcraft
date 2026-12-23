@@ -22,6 +22,8 @@ pub struct Snap {
     pub swim: f32,    // 0..1: dentro d'água
     pub air: f32,     // 0..1: no ar (pulo/queda)
     pub land: f32,    // amortecimento ao pousar, 1 -> 0
+    pub run: f32,     // 0..1: correndo
+    pub water: f32,   // 0..1: dentro d'água (braçadas)
 }
 
 pub struct Anim { pub prev: Snap, pub cur: Snap, swing_t: i32, swinging: bool, /// Id do item que a mão está mostrando (muda quando a mão termina de descer).
@@ -50,7 +52,9 @@ impl Anim {
         c.land = if p.ground && c.air > 0.5 { 1.0 } else if c.land < 0.05 { 0.0 } else { c.land * 0.65 };
         c.air += ((airborne as u8 as f32) - c.air) * 0.45;
         c.swim = 0.0;   // 1.12.2 não tem pose de nado: na água o corpo anima como andando
-        c.walk += d * 0.6; c.bob += ((if p.ground { d.min(0.1) } else { 0.0 }) - c.bob) * 0.4;
+        let run = if p.wet || p.flying { 0.0 } else { ((d - 0.23) / 0.04).clamp(0.0, 1.0) };
+        c.run += (run - c.run) * 0.3; c.water += ((p.wet as u8 as f32) - c.water) * 0.25;
+        c.walk += d * 0.6; c.bob += ((if p.ground { d.min(0.1) * (1.0 + 0.45 * c.run) } else { 0.0 }) - c.bob) * 0.4;
         // yaw do corpo: segue a direção do movimento (ou da cabeça se golpeando); cabeça limitada a ±75° do corpo
         let mut f = c.body;
         if d2 > 0.0025 { let m = (-dx).atan2(dz); f = if wrap(p.yaw - m).abs() > 95f32.to_radians() { m - PI } else { m } }
@@ -73,7 +77,7 @@ impl Anim {
         Snap { limb: b.limb - b.amt * (1.0 - t), amt: lerp(a.amt, b.amt, t), body: a.body + wrap(b.body - a.body) * t, swing: (a.swing + sw * t).min(1.0),
             equip: lerp(a.equip, b.equip, t), arm_pitch: lerp(a.arm_pitch, b.arm_pitch, t), arm_yaw: lerp(a.arm_yaw, b.arm_yaw, t),
             walk: lerp(a.walk, b.walk, t), bob: lerp(a.bob, b.bob, t), tilt: lerp(a.tilt, b.tilt, t), age: lerp(a.age, b.age, t),
-            swim: lerp(a.swim, b.swim, t), air: lerp(a.air, b.air, t), land: lerp(a.land, b.land, t) }
+            swim: lerp(a.swim, b.swim, t), air: lerp(a.air, b.air, t), land: lerp(a.land, b.land, t), run: lerp(a.run, b.run, t), water: lerp(a.water, b.water, t) }
     }
     pub fn swinging(&self) -> bool { self.swinging }
 }

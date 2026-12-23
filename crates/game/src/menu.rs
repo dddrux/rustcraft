@@ -8,6 +8,7 @@ use rc_gfx::{Batch, Pipeline};
 pub const PAUSE: u8 = 1; pub const OPTIONS: u8 = 2; pub const GRAPHICS: u8 = 3; pub const CONTROLS: u8 = 4;
 pub const MAIN: u8 = 5; pub const MULTIPLAYER: u8 = 6;
 pub const WORLDS: u8 = 7; pub const CREATE: u8 = 8; pub const DIRECT: u8 = 9; pub const DELETE: u8 = 10;
+pub const DEAD: u8 = 11; pub const RESPAWN: usize = 47;
 pub const PLAY: usize = 30; pub const CREATE_NEW: usize = 31; pub const CREATE_OK: usize = 32; pub const DELETE_ASK: usize = 33; pub const DELETE_OK: usize = 34; pub const JOIN: usize = 35; pub const DIRECT_OPEN: usize = 36; pub const DIRECT_OK: usize = 37; pub const LAN: usize = 38; pub const FIELD: usize = 47;
 pub const SINGLE: usize = 40; pub const MULTI: usize = 41; pub const PORT: usize = 42; pub const REFRESH: usize = 44; pub const QUIT: usize = 45; pub const WORLD: usize = 100; pub const OPTS: usize = 46;
 pub const DONE: usize = 99; pub const GFX: usize = 20; pub const CTRL: usize = 21;
@@ -19,22 +20,22 @@ pub struct Btn { pub id: usize, pub x: f32, pub y: f32, pub w: f32, pub h: f32, 
 pub fn scale(h: u32) -> f32 { (h / 240).max(1) as f32 }
 /// Texto do botão `i` (`*` = vale após reiniciar).
 pub fn label(i: usize, s: &Settings) -> String {
-    let on = |b: bool| if b { "ON" } else { "OFF" };
+    let on = |b: bool| if b { "Sim" } else { "Não" };
     match i {
-        16 => format!("View Bobbing: {}", if s.bob { "ON" } else { "OFF" }), 17 => format!("Invert Mouse: {}", if s.invert { "ON" } else { "OFF" }),
-        15 => if s.music == 0 { "Music: OFF".into() } else { format!("Music: {}%", s.music) },
-        0 => format!("Render Distance: {} chunks", s.view), 1 => if s.fov == 70 { "FOV: Normal".into() } else { format!("FOV: {}", s.fov) }, 2 => format!("Mouse Sensitivity: {}%", s.sens),
-        3 => if s.fps == 0 { "Max FPS: Unlimited".into() } else { format!("Max FPS: {}", s.fps) },
-        4 => format!("Fullscreen: {}", on(s.fullscreen)), 5 => format!("VSync*: {}", on(s.vsync)),
-        6 => format!("Graphics*: {}", match s.gfx { Gfx::Auto => "Auto", Gfx::Gl => "OpenGL", Gfx::Soft => "Software", Gfx::Vulkan => "Vulkan" }),
-        7 => format!("Render Scale*: {}x", s.scale), 8 => if s.threads == 0 { "CPU Threads*: Auto".into() } else { format!("CPU Threads*: {}", s.threads) },
-        9 => if s.aa == 0 { "Anti-Aliasing*: OFF".into() } else { format!("Anti-Aliasing*: {}x", s.aa) },
-        14 => format!("Fog: {}", on(s.fog)),
-        13 => format!("Far LOD: {}", on(s.lod)),
-        12 => format!("Auto Performance: {}", on(s.auto)),
-        10 => format!("Mipmaps: {}", on(s.mips)), 11 => format!("3D Block Icons: {}", on(s.icons3d)),
-        GFX => "Video Settings...".into(), CTRL => "Controls...".into(), DONE => "Done".into(),
-        SINGLE => "Um jogador".into(), MULTI => "Multiplayer".into(), LAN => "Open to LAN".into(), QUIT => "Sair".into(), OPTS => "Options...".into(),
+        16 => format!("Balanço da câmera: {}", on(s.bob)), 17 => format!("Inverter mouse: {}", on(s.invert)),
+        15 => if s.music == 0 { "Música: Não".into() } else { format!("Música: {}%", s.music) },
+        0 => format!("Distância: {} chunks", s.view), 1 => if s.fov == 70 { "Campo de visão: Normal".into() } else { format!("Campo de visão: {}", s.fov) }, 2 => format!("Sensibilidade: {}%", s.sens),
+        3 => if s.fps == 0 { "FPS máx.: Ilimitado".into() } else { format!("FPS máx.: {}", s.fps) },
+        4 => format!("Tela cheia: {}", on(s.fullscreen)), 5 => format!("VSync*: {}", on(s.vsync)),
+        6 => format!("Gráficos*: {}", match s.gfx { Gfx::Auto => "Auto", Gfx::Gl => "OpenGL", Gfx::Soft => "Software", Gfx::Vulkan => "Vulkan" }),
+        7 => format!("Escala*: {}x", s.scale), 8 => if s.threads == 0 { "Threads*: Auto".into() } else { format!("Threads*: {}", s.threads) },
+        9 => if s.aa == 0 { "Suavização*: Não".into() } else { format!("Suavização*: {}x", s.aa) },
+        14 => format!("Névoa: {}", on(s.fog)),
+        13 => format!("LOD distante: {}", on(s.lod)),
+        12 => format!("Desempenho auto: {}", on(s.auto)),
+        10 => format!("Mipmaps: {}", on(s.mips)), 11 => format!("Ícones 3D: {}", on(s.icons3d)),
+        RESPAWN => "Renascer".into(), GFX => "Vídeo...".into(), CTRL => "Controles...".into(), DONE => "Concluído".into(),
+        SINGLE => "Um jogador".into(), MULTI => "Multijogador".into(), LAN => "Abrir na LAN".into(), QUIT => "Sair".into(), OPTS => "Opções...".into(),
         _ => String::new(),
     }
 }
@@ -51,11 +52,12 @@ pub fn buttons(menu: u8, st: &Settings, w: u32, h: u32) -> Vec<Btn> {
     let (s, cx) = (scale(h), w as f32 / 2.0);
     let (ox, oy) = (cx - 160.0 * s, (h as f32 - 240.0 * s) / 2.0);
     let b = |id: usize, x: f32, y: f32, bw: f32| Btn { id, x: ox + x * s, y: oy + y * s, w: bw * s, h: 20.0 * s, label: label(id, st), frac: if menu == PAUSE { None } else { frac(id, st) } };
-    let (l, r, done) = (5.0, 165.0, b(DONE, 60.0, 198.0, 200.0));   // colunas largas (150) e "Done"
+    let (l, r, done) = (5.0, 165.0, b(DONE, 60.0, 198.0, 200.0));   // colunas largas (150) e "Concluído"
     match menu {
+        DEAD => vec![b(RESPAWN, 60.0, 120.0, 200.0)],
         MAIN => vec![b(SINGLE, 60.0, 90.0, 200.0), b(MULTI, 60.0, 114.0, 200.0), b(OPTS, 60.0, 150.0, 98.0), b(QUIT, 162.0, 150.0, 98.0)],
         WORLDS | MULTIPLAYER | CREATE | DIRECT | DELETE => crate::screens::buttons(menu, &|id, x, y, bw, l| Btn { id, x: ox + x * s, y: oy + y * s, w: bw * s, h: if id >= WORLD { 27.0 * s } else { 20.0 * s }, label: l, frac: None }),
-        PAUSE => vec![b(0, 60.0, 72.0, 200.0).named("Back to Game"), b(1, 60.0, 144.0, 98.0).named("Options..."), b(LAN, 162.0, 144.0, 98.0), b(3, 60.0, 168.0, 200.0).named("Quit Game")].into_iter().filter(|k| k.id != LAN || !crate::net::UI.lock().unwrap().lan).collect(),
+        PAUSE => vec![b(0, 60.0, 72.0, 200.0).named("Voltar ao jogo"), b(1, 60.0, 144.0, 98.0).named("Opções..."), b(LAN, 162.0, 144.0, 98.0), b(3, 60.0, 168.0, 200.0).named("Sair do jogo")].into_iter().filter(|k| k.id != LAN || !crate::net::UI.lock().unwrap().lan).collect(),
         OPTIONS => vec![b(1, l, 36.0, 150.0), b(15, r, 36.0, 150.0), b(16, l, 60.0, 150.0), b(17, r, 60.0, 150.0), b(GFX, l, 108.0, 150.0), b(CTRL, r, 108.0, 150.0), done],
         GRAPHICS => vec![b(0, l, 36.0, 150.0), b(3, r, 36.0, 150.0), b(4, l, 60.0, 150.0), b(5, r, 60.0, 150.0), b(6, l, 84.0, 150.0), b(7, r, 84.0, 150.0), b(8, l, 108.0, 150.0), b(9, r, 108.0, 150.0), b(10, l, 132.0, 150.0), b(11, r, 132.0, 150.0), b(12, l, 156.0, 150.0), b(13, r, 156.0, 150.0), b(14, l, 180.0, 150.0), b(DONE, 60.0, 214.0, 200.0)],
         _ => vec![b(2, l, 36.0, 150.0), done],
@@ -100,17 +102,18 @@ pub fn draw(menu: u8, title: bool, st: &Settings, w: u32, h: u32, cur: (f32, f32
     let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let s = scale(h);
     // antes do mundo: terra como no vanilla; no jogo: fundo translúcido (o mundo aparece atrás)
-    if title || menu >= MAIN { dirt(&mut b, w as f32, h as f32, s) }
+    if menu == DEAD { quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x60000090) }
+    else if title || menu >= MAIN { dirt(&mut b, w as f32, h as f32, s) }
     else { quad(&mut b, 0.0, 0.0, w as f32, h as f32, if menu == PAUSE { 0x101010A0 } else { 0x10101050 }) }
     let hov = hit(menu, st, w, h, cur.0, cur.1);
     for k in buttons(menu, st, w, h) {
         if k.id >= WORLD { crate::screens::row(&mut b, &k, s) } else if crate::screens::disabled(k.id) { button(&mut b, &k, false, s); quad(&mut b, k.x, k.y, k.x + k.w, k.y + k.h, 0x00000090) } else { button(&mut b, &k, hov == Some(k.id), s) }
     }
     let oy = (h as f32 - 240.0 * s) / 2.0;
-    if menu >= MAIN && menu != MAIN { for (y, t) in crate::screens::texts(menu) { center(&mut b, w as f32, oy + y * s, s, &t, 0xA0A0A0FF) } }
+    if menu >= MAIN && menu != MAIN && menu != DEAD { for (y, t) in crate::screens::texts(menu) { center(&mut b, w as f32, oy + y * s, s, &t, 0xA0A0A0FF) } }
     if menu == PAUSE { let u = crate::net::UI.lock().unwrap(); if u.lan { center(&mut b, w as f32, oy + 192.0 * s, s, &u.msg, 0xA0A0A0FF) } }
-    let (t, y) = match menu { MAIN | WORLDS | CREATE | DIRECT | DELETE => ("", 0.0), MULTIPLAYER => ("Multiplayer", 12.0), PAUSE => ("Game Menu", 40.0), OPTIONS => ("Options", 15.0), GRAPHICS => ("Video Settings", 15.0), _ => ("Controls", 15.0) };
+    let (t, y) = match menu { MAIN | WORLDS | CREATE | DIRECT | DELETE => ("", 0.0), MULTIPLAYER => ("Multijogador", 12.0), PAUSE => ("Jogo pausado", 40.0), DEAD => ("Você morreu!", 60.0), OPTIONS => ("Opções", 15.0), GRAPHICS => ("Opções de vídeo", 15.0), _ => ("Controles", 15.0) };
     center(&mut b, w as f32, oy + y * s, s, t, 0xFFFFFFFF);
-    if menu == GRAPHICS { center(&mut b, w as f32, oy + 203.0 * s, s, "* applies after restart", 0xA0A0A0FF) }
+    if menu == GRAPHICS { center(&mut b, w as f32, oy + 203.0 * s, s, "* vale após reiniciar", 0xA0A0A0FF) }
     b
 }

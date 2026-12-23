@@ -51,7 +51,7 @@ impl Sounds {
     /// `from` = (centro do bloco, olhos do jogador, yaw); `None` = som do próprio jogador (passos), no centro.
     pub fn block(&self, id: u16, kind: Kind, from: Option<([f32; 3], [f32; 3], f32)>) {
         if id == AIR { return }
-        let m = match id { PLANKS | LOG => 2, SAND => 3, GRAVEL => 4, DIRT => 5, LEAVES => 6, GRASS => 1, i if is_plant(i) => 1, _ => 0 };
+        let m = match like(id) { PLANKS | LOG => 2, SAND | SNOW => 3, GRAVEL => 4, DIRT => 5, LEAVES => 6, GRASS => 1, i if is_plant(i) => 1, _ => 0 };
         let (k, v) = match kind { Kind::Step => (0, 0.15), Kind::Dig => (1, 0.25), Kind::Break => (2, 0.8), Kind::Place => (3, 0.7) };
         let set = &self.mats[m * 4 + k];
         let n = set.len() as u32;
@@ -81,5 +81,6 @@ impl Sounds {
         self.block(under, Kind::Dig, None);
         self.out.play(&Arc::new(synth::hit(85.0, 0.5, 0.05, 5)), (speed * 0.8).min(0.9));
     }
+    pub fn splash(&self) { self.out.play(&Arc::new(synth::hit(500.0, 0.95, 0.12, 9)), 0.6) }
     pub fn click(&self) { self.out.play(&self.click, 0.5) }
 }

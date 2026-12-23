@@ -1,6 +1,6 @@
 //! Sobrevivência 1.12.2: vida, queda, afogamento, regeneração, renascimento; HUD e rachaduras de quebra.
 //! Sem comida no jogo ainda, então a fome fica cheia (senão a vida pararia de regenerar para sempre).
-use crate::{hud::quad, player::Player, Game};
+use crate::{hud::quad, menu, player::Player, Game};
 use rc_core::BlockPos;
 use rc_gfx::{Batch, Pipeline, Vertex};
 use rc_world::World;
@@ -32,13 +32,27 @@ impl Player {
 }
 
 impl Game {
-    /// Morreu: renasce no ponto inicial (o inventário é mantido: drops ainda não guardam quantidade).
+    /// Morreu: solta tudo onde caiu e abre a tela de morte.
     pub(crate) fn check_death(&mut self) {
-        if self.player.vit.health > 0 { return }
+        if self.player.vit.health > 0 || self.menu == menu::DEAD { return }
+        self.menu = menu::DEAD; self.inv_open = false; self.chat.open = false; self.attack = false;
+        let p = self.player.pos;
+        let mut inv = std::mem::take(&mut self.player.hotbar.inv);
+        self.player.hotbar.sync();
+        inv.s[crate::inv::OUT] = Default::default();
+        for (k, st) in inv.s.iter().chain([&inv.cursor]).filter(|s| !s.is_empty()).enumerate() {
+            let a = k as f32 * 2.4;
+            self.spawn(st.id, [p[0], p[1] + 1.0, p[2]], [a.cos() * 0.12, a.sin() * 0.12], 40, st.n);
+        }
+    }
+    /// Volta ao ponto inicial com a vida cheia.
+    pub fn respawn(&mut self) {
         self.world.stream(self.seed, rc_core::ChunkPos { x: 0, z: 0 }, 2, 64);
         let top = (0..256).rev().find(|&y| self.world.get(BlockPos::new(0, y, 0)) != 0).unwrap_or(80);
         let p = [0.5, top as f32 + 1.0, 0.5];
         self.player.pos = p; self.player.prev = p; self.player.cam = p; self.player.vel = [0.0; 3]; self.player.vit = Default::default();
+        self.anim = crate::anim::Anim::new(&self.player);
+        self.menu = 0;
     }
 }
 

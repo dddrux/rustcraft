@@ -118,6 +118,9 @@ fn world(c: &Ctx, pivot: V3, rot: V3, q: V3) -> V3 {
     [c.feet[0] + x * c.cy - z * c.sy, c.feet[1] + y, c.feet[2] + x * c.sy + z * c.cy]
 }
 
+/// Dobra a metade de baixo de um membro (cotovelo/joelho) em torno de y = `joint`.
+fn bend(q: V3, joint: f32, a: f32) -> V3 { let r = rot3([q[0], q[1] - joint, q[2]], [a, 0.0, 0.0]); [r[0], r[1] + joint, r[2]] }
+
 /// Corpo completo na posição interpolada do jogador. `s` = animação interpolada, `sneak` = agachado.
 pub fn player(p: &Player, s: &Snap, sneak: bool) -> Batch { body(p, s, sneak, None) }
 /// Corpo segurando o bloco `item` na mão direita (LayerHeldItem do vanilla).
@@ -129,7 +132,8 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batc
     let (ph, amt, sp) = (s.limb * 0.6662, s.amt, s.swing);
     // nado: deitado quando avança, quase em pé boiando
     let swim = s.swim;
-    let lean = swim * (0.25 + 1.15 * (amt * 2.0).min(1.0)) + (1.0 - swim) * (amt - 0.7).max(0.0) * 0.45;
+    let lean = swim * (0.25 + 1.15 * (amt * 2.0).min(1.0)) + (1.0 - swim) * s.run * 0.26;
+    let run = s.run;
     let head_rx = p.pitch - lean * 0.85;
     // tronco (com torção do golpe e inclinação ao agachar)
     let by = if sp > 0.0 { (sp.sqrt() * 2.0 * PI).sin() * 0.2 } else { 0.0 };
@@ -137,7 +141,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batc
     paint(&mut b, [-4.0, 0.0, -2.0], [4.0, 12.0, 2.0], &|q| world(&c, [0.0; 3], brot, q), &level, &torso_px);
     // braços
     let (mut rp, mut lp) = ([-5.0, 2.0, 0.0], [5.0, 2.0, 0.0]);
-    let (mut ra, mut la) = ([(ph + PI).cos() * amt, 0.0, 0.0], [ph.cos() * amt, 0.0, 0.0]);
+    let (mut ra, mut la) = ([(ph + PI).cos() * amt * (1.0 + 0.5 * run), 0.0, 0.05 * run], [ph.cos() * amt * (1.0 + 0.5 * run), 0.0, -0.05 * run]);
     if sp > 0.0 {
         rp = [-by.cos() * 5.0, 2.0, by.sin() * 5.0]; lp = [by.cos() * 5.0, 2.0, -by.sin() * 5.0];
         ra[1] += by; la[1] += by; la[0] += by;
@@ -160,16 +164,26 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batc
     }
     let (iz, ix) = ((s.age * 0.09).cos() * 0.05 + 0.05, (s.age * 0.067).sin() * 0.05);
     ra[2] += iz; ra[0] += ix; la[2] -= iz; la[0] -= ix;
-    for (piv, rot, x0) in [(rp, ra, -3.0), (lp, la, -1.0)] {
-        paint(&mut b, [x0, -2.0, -2.0], [x0 + 4.0, 10.0, 2.0], &|q| world(&c, piv, rot, q), &level, &|_, p| arm_px(p[1] + 2.0));
+    // na água: braços remam em círculos
+    if s.water > 0.01 && sp == 0.0 {
+        let (sn, cs) = (s.age * 0.25).sin_cos();
+        for (arm, side) in [(&mut ra, 1.0), (&mut la, -1.0)] { arm[0] += (-0.5 + 0.35 * sn) * s.water; arm[2] += side * (0.5 + 0.35 * cs) * s.water }
     }
-    // pernas
+    // cotovelos: levemente dobrados andando, ~80° correndo
+    let elbow = -(0.2 * amt + 1.2 * run);
+    for (piv, rot, x0) in [(rp, ra, -3.0), (lp, la, -1.0)] {
+        paint(&mut b, [x0, -2.0, -2.0], [x0 + 4.0, 4.0, 2.0], &|q| world(&c, piv, rot, q), &level, &|_, p| arm_px(p[1] + 2.0));
+        paint(&mut b, [x0, 4.0, -2.0], [x0 + 4.0, 10.0, 2.0], &|q| world(&c, piv, rot, bend(q, 4.0, elbow)), &level, &|_, p| arm_px(p[1] + 2.0));
+    }
+    // pernas: o joelho dobra quando a perna vem para a frente
     let (ly, lz) = if sneak { (9.0, 4.0) } else { (12.0, 0.1) };
-    let kick = (s.age * 0.55).sin() * 0.55;
-    let walk_l = |v: f32, side: f32| (v * 1.4 * amt) * (1.0 - swim) * (1.0 - s.air * 0.7) + kick * side * swim + s.air * 0.45 * side;
-    for (x, rx) in [(-1.9, walk_l(ph.cos(), -1.0)), (1.9, walk_l((ph + PI).cos(), 1.0))] {
-        let (piv, rot) = ([x, ly, lz], [rx, 0.0, 0.0]);
-        paint(&mut b, [-2.0, 0.0, -2.0], [2.0, 12.0, 2.0], &|q| world(&c, piv, rot, q), &level, &leg_px);
+    let kick = (s.age * 0.25).sin() * 0.35;
+    let walk_l = |v: f32, side: f32| (v * (1.4 + 0.2 * run) * amt) * (1.0 - s.air * 0.7) + kick * side * s.water + s.air * 0.45 * side;
+    for (x, ph, side) in [(-1.9, ph, -1.0), (1.9, ph + PI, 1.0)] {
+        let (piv, rot) = ([x, ly, lz], [walk_l(ph.cos(), side), 0.0, 0.0]);
+        let knee = ph.sin().max(0.0) * (1.0 + 0.9 * run) * amt * (1.0 - s.air) + s.air * 0.5 + s.land * 0.5;
+        paint(&mut b, [-2.0, 0.0, -2.0], [2.0, 6.0, 2.0], &|q| world(&c, piv, rot, q), &level, &leg_px);
+        paint(&mut b, [-2.0, 6.0, -2.0], [2.0, 12.0, 2.0], &|q| world(&c, piv, rot, bend(q, 6.0, knee)), &level, &leg_px);
     }
     // cabeça: segue yaw/pitch do olhar (relativo ao corpo)
     let (piv, rot) = ([0.0, if sneak { 1.0 } else { 0.0 }, 0.0], [head_rx, wrap(p.yaw - s.body), 0.0]);
@@ -185,7 +199,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batc
         block_item(&mut b, &tf, item, bl, &|_, n| { let l = level(n); if l > 0.99 { 0 } else if l > 0.7 { 1 } else if l > 0.6 { 2 } else { 3 } });
     }
     // corpo inteiro: inclina em torno do quadril, sobe/desce no passo e afunda ao pousar
-    let (bob, dip) = ((ph.sin().abs() - 0.5) * 0.06 * amt * (1.0 - swim) * (1.0 - s.air), s.land * 0.12);
+    let (bob, dip) = ((ph.sin().abs() - 0.5) * 0.06 * (1.0 + 1.2 * run) * amt * (1.0 - swim) * (1.0 - s.air), s.land * 0.12);
     let (ls, lc) = lean.sin_cos();
     let hip = c.feet[1] + 0.75;
     for v in &mut b.vertices {

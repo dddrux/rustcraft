@@ -13,7 +13,7 @@ fn skylight(w: &World, bl: &Blocks, cp: ChunkPos, h: usize) -> Vec<u8> {
     let (mut l, mut solid, mut q) = (vec![0u8; 48 * 48 * h], vec![false; 48 * 48 * h], std::collections::VecDeque::new());
     for z in 0..48 { for x in 0..48 { let mut sky = 15u8; for y in (0..h).rev() {
         let id = w.get(BlockPos::new(cp.x * 16 + x as i32 - 16, y as i32 - 1, cp.z * 16 + z as i32 - 16));
-        if y == 0 || (id != 0 && id != LEAVES && bl.get(id).opaque) { solid[at(x, y, z)] = true; sky = 0 } else if id == LEAVES { sky = sky.saturating_sub(1) }
+        if y == 0 || (id != 0 && id != LEAVES && bl.get(id).opaque) { solid[at(x, y, z)] = true; sky = 0 } else if id == LEAVES { sky = sky.saturating_sub(1) } else if is_shaped(id) { sky = 0 }
         l[at(x, y, z)] = sky;
         if sky > 1 { q.push_back((x, y, z)) }
     } } }

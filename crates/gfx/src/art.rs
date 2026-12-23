@@ -171,10 +171,10 @@ pub fn log_top() -> Tex {
 pub fn leaves() -> Tex {
     // desenhado à mão: tufos com ponta clara (d, e) e base escura (a); '.' = vão
     paint([0x0010_260D; 256], &[
-        "bcdcb.abccbaabcb", "cdedcbabcddcb.cd", "bcdcbaa.bcedcbcd", "abcba.bcdbcdcabc",
-        ".aaabcdedcbbaaab", "bcbacdedcbaa.bcb", "cedcbbcbaabcbcde", "dcdcbaaa.bcdcbcd",
-        "bcba..bcbacedcab", "aaabcbcdcbbcbaaa", ".bcdedcbaaaa.bcb", "bcdedcbaa.bcbcde",
-        "abcdcba.bcdedcdc", "a.bba.abcdedcbcb", "bcbaabcbabcbaaaa", "cdcb.bcdcbaa.abc",
+        "bcdcb.abc.baabcb", "cdedcbabcddcb.cd", "bcdcbaa.bcedcbcd", "abcba.bcdbc.cabc",
+        ".aaabcdedcbbaaab", "bcba.dedcbaa.bcb", "cedcbbcbaabcbcde", "dcdcbaaa.bcdc.cd",
+        "bcba..bcbacedcab", "aaabcbcdcbbcbaaa", ".bcdedcbaaaa.bcb", "bc.edcbaa.bcbcde",
+        "abcdcba.bcdedcdc", "a.bba.abcdedcbcb", "bcbaabcbabcbaaaa", "cdcb.bcdcb.a.abc",
     ], "abcde", &LEAF)
 }
 

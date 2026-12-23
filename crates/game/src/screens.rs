@@ -93,6 +93,7 @@ impl Game {
     pub(crate) fn screen_input(&mut self, e: rc_platform::Event) {
         use rc_platform::Event;
         let m = self.menu;
+        if m == menu::DEAD { return }
         match e {
             Event::Scroll(d) => { let mut u = UI.lock().unwrap(); let n = if m == menu::WORLDS { u.worlds.len() } else { u.found.len() }; u.scroll = (u.scroll as i32 - d).clamp(0, n.saturating_sub(ROWS) as i32) as usize }
             Event::Key { code: 13, down: true } => { let id = match m { menu::WORLDS => menu::PLAY, menu::CREATE => menu::CREATE_OK, menu::DIRECT => menu::DIRECT_OK, menu::MULTIPLAYER => menu::JOIN, _ => return }; self.menu_click(id); }
@@ -120,6 +121,7 @@ impl Game {
     pub fn menu_click(&mut self, id: usize) -> bool {
         match id {
             menu::SINGLE => self.open_screen(menu::WORLDS),
+            menu::RESPAWN => self.respawn(),
             menu::MULTI => { self.open_screen(menu::MULTIPLAYER); self.search() }
             menu::OPTS => self.menu = menu::OPTIONS,
             menu::QUIT => return true,

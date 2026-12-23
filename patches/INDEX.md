@@ -61,3 +61,8 @@
 | 69 | gfx/game | patch-07.zip: água translúcida com superfície a 8/9, véu e névoa submersos, natação/quebra submersa do 1.12.2 (sem pose deitada) | compila; testes iguais à base; visual: VIS |
 | 70 | game | patch-08.zip: drops com física/coleta/visual do 1.12.2 (itens e plantas planos), Ctrl+Q, soltar clicando fora do inventário; survival começa vazio e o inventário é salvo (inv.txt) | testes: só as 2 falhas antigas; visual: VIS |
 | 71 | game/core | patch-09.zip: HUD de sobrevivência (vida, fome, ar, XP), queda, afogamento, renascimento, rachaduras ao quebrar, opções View Bobbing e Invert Mouse, destaque nos botões | testes: só as 2 falhas antigas; visual: VIS |
+| 72 | game | patch-10.zip: F5 (câmera não trava mais na água/planta, água cobre o corpo, sem mira), andar/correr com joelhos e cotovelos, inclinação ao correr, braçadas na água | testes: só as 2 falhas antigas; Xvfb não, soft headless OK; GL: VIS |
+| 73 | gfx/game/tests | patch-11.zip: som certo p/ madeiras novas, lajes, escadas e neve; lajes/escadas fazem sombra; folhas com mais vãos; apagar scripts/mkepe.py | todos os testes passam |
+| 74 | game | patch-12.zip: drops com quantidade (juntam no chão, pilha mostra 2 cópias), morte solta o inventário e abre tela "Você morreu!", Q sobre slot no inventário | 42 testes ok |
+| 75 | game | patch-13.zip: menus em português; auditoria da base em PENDENCIAS.md | 42 testes ok |
+| 76 | game | patch-14.zip: partículas ao quebrar bloco, respingo (gotas + som) ao cair na água | 42 testes ok; visual: VIS |

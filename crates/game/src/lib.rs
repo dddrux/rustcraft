@@ -22,6 +22,7 @@ mod font;
 mod mesher;
 pub mod model;
 pub mod player;
+mod particles;
 pub mod survival;
 use anim::Anim;
 use player::Player;
@@ -33,14 +34,14 @@ use rc_world::World;
 use std::time::Duration;
 
 /// Chave do HUD em cache: tamanho, slot, itens, quantidades e modo dos ícones (o HUD só é refeito quando algo disso muda).
-type HudKey = (u32, u32, usize, [u16; 9], [u8; 9], bool);
+type HudKey = (u32, u32, usize, [u16; 9], [u8; 9], bool, bool);
 /// FPS com a janela sem foco (os ticks seguem a 20 TPS; multiplayer não para).
 pub const UNFOCUSED_FPS: u32 = 10;
 pub struct Game { tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16)>, sent_at: u64, pub drops: Vec<drops::Item>, next_drop: u32, peers: std::collections::HashMap<u32, (Player, Anim)>, flying: Vec<drops::Fly>, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
     save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, fs: bool,
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
     named: (usize, u16, u64),
-    drag: Option<usize>, gen: rc_world::Gen, mesher: mesher::Mesher, inflight: std::collections::HashSet<ChunkPos>, water: std::collections::HashMap<ChunkPos, Batch>, redo: std::collections::HashSet<ChunkPos> }
+    drag: Option<usize>, gen: rc_world::Gen, mesher: mesher::Mesher, inflight: std::collections::HashSet<ChunkPos>, water: std::collections::HashMap<ChunkPos, Batch>, parts: Vec<particles::Particle>, redo: std::collections::HashSet<ChunkPos> }
 const SEED: u32 = 1337;
 fn hud_scale(h: u32) -> f32 { (h / 240).max(1) as f32 }
 
@@ -57,7 +58,7 @@ impl Game {
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
         Self { tab: 0, music: None, sounds: None, chat: Default::default(), title: false, os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false, named: (0, 0, 0),
-            save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), water: Default::default(), redo: Default::default() }
+            save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), water: Default::default(), redo: Default::default(), parts: Vec::new() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
     /// Save ilegível é renomeado para `.bak`, para nunca ser sobrescrito.
@@ -98,6 +99,7 @@ impl Game {
         self.saver = Some(std::thread::spawn(move || { rc_core::background_thread(); let r = job.save(&path, seed, &s); (job, r) }));
     }
     pub fn save(&mut self) {
+        if self.player.vit.health <= 0 { self.respawn() }
         self.join_save();
         self.save_drops();
         let Some(path) = &self.save_path else { return };
@@ -181,7 +183,7 @@ impl Game {
                         let n = if b == 0 { c.n } else { 1 };
                         self.player.hotbar.inv.cursor.n -= n;
                         if self.player.hotbar.inv.cursor.n == 0 { self.player.hotbar.inv.cursor = Default::default() }
-                        for _ in 0..n { self.throw(c.id) }
+                        self.throw(c.id, n);
                     }
                 }
                 Event::Button { btn: b @ 0..=1, down: true } => if let Some(i) = slot() {
@@ -191,6 +193,15 @@ impl Game {
                     self.player.hotbar.sync();
                 },
                 Event::Key { code: c @ 49..=57, down: true } => if let Some(i) = slot() { self.player.hotbar.inv.swap_hotbar(i, (c - 49) as usize); self.player.hotbar.sync() },
+                Event::Key { code: 81, down: true } => if let Some(i) = slot().filter(|&i| i != inv::OUT) {   // Q sobre o slot (Ctrl = pilha)
+                    let st = self.player.hotbar.inv.s[i];
+                    if !st.is_empty() {
+                        let n = if self.keys[17] { st.n } else { 1 };
+                        let v = &mut self.player.hotbar.inv;
+                        v.s[i].n -= n; v.refresh(); self.player.hotbar.sync();
+                        self.throw(st.id, n);
+                    }
+                },
                 Event::Key { code: 69, down: true } => self.set_inv(false),
                 Event::Resize { w, h } => self.size = (w, h),
                 _ => {}
@@ -265,7 +276,7 @@ impl Game {
     pub fn esc(&mut self) {
         if self.chat.open { self.chat.open = false; return }
         match (self.menu, self.inv_open) {
-            (menu::MAIN, _) => {}
+            (menu::MAIN | menu::DEAD, _) => {}
             (menu::WORLDS | menu::MULTIPLAYER, _) => { self.menu = menu::MAIN; self.finder = None }
             (menu::CREATE | menu::DELETE, _) => self.open_screen(menu::WORLDS),
             (menu::DIRECT, _) => { self.menu_click(menu::MULTI); }
@@ -316,14 +327,18 @@ impl Game {
             let ch: Vec<ChunkPos> = self.mk.iter().copied().chain(self.lodp.keys().copied()).filter(|&k| self.want_lod(k) != self.lodp.get(&k).map_or(0, |x| x.0)).collect();
             for cp in ch { if !self.pending.contains(&cp) { self.pending.push(cp) } }
         }
-        let (was, vy) = (self.player.ground, self.player.vel[1]);
+        let (was, vy, was_wet) = (self.player.ground, self.player.vel[1], self.player.wet);
         self.player.tick_move(&self.world, &self.blocks, if self.inv_open || self.menu != 0 { &[false; 256] } else { &self.keys });
         let hit = self.attack && self.grab && self.player.target(&self.world).is_some();
         let from = self.heard();   // bloco mirado antes de quebrar
         let aimed = self.player.target(&self.world).filter(|_| self.attack).map_or(0, |h| self.world.get(h.pos));
         self.player.tick_vitals(&self.world); self.check_death();
+        let mined = self.player.target(&self.world).map(|h| h.pos);
         let broke = self.player.tick_break(&mut self.world, &self.blocks, self.attack);
         self.tick_drops();
+        if broke { if let Some(at) = mined { self.burst(aimed, at) } }
+        if self.player.wet && !was_wet && vy < -0.2 { self.splash(self.player.pos); if let Some(s) = &self.sounds { s.splash() } }
+        self.tick_particles();
         let (p, ticks) = (&self.player, self.ticks);
         if let Some(s) = &mut self.sounds {
             if broke { s.block(aimed, sound::Kind::Break, from) } else if aimed != 0 && ticks % 4 == 0 { s.block(aimed, sound::Kind::Dig, from) }
@@ -368,7 +383,8 @@ impl Game {
         let mut k = 0.2;
         while k <= 4.0 {
             let q = at(k);
-            if self.world.get(rc_core::BlockPos::new(q[0].floor() as i32, q[1].floor() as i32, q[2].floor() as i32)) != 0 { t = (k - 0.2).max(0.1); break }
+            let id = self.world.get(rc_core::BlockPos::new(q[0].floor() as i32, q[1].floor() as i32, q[2].floor() as i32));
+            if rc_world::block::is_shaped(id) || self.blocks.get(id).opaque { t = (k - 0.2).max(0.1); break }
             k += 0.1;
         }
         (at(t), if self.view == 1 { p.yaw } else { p.yaw + std::f32::consts::PI }, if self.view == 1 { p.pitch } else { -p.pitch })
@@ -478,6 +494,7 @@ impl Game {
             bs.push(model::player_with(p, &an.at(alpha), false, item, &self.blocks));
         }
         if !self.drops.is_empty() || !self.flying.is_empty() { bs.push(self.drop_batch()) }
+        if !self.parts.is_empty() { bs.push(self.particle_batch()) }
         let mut cl = clouds::mesh(e, self.ticks as f32 + self.alpha);
         // à noite as nuvens ficam bem escuras, azuladas e um pouco mais transparentes
         let day = ((sky::light((self.world.time % 24000) as f32) - 0.24) / 0.76).clamp(0.0, 1.0);
@@ -487,6 +504,13 @@ impl Game {
                 | ((((v.rgba >> 16) & 255) as f32 * (0.12 + 0.88 * day)) as u32) << 16 | ((((v.rgba >> 8) & 255) as f32 * (0.17 + 0.83 * day)) as u32) << 8 | a;
         }
         bs.push(cl);
+        if self.view != 0 {
+            let mut m = model::player_with(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks);
+            let dark = shadow::factor(&self.world, &self.blocks, self.player.eye(), sky::light((self.world.time % 24000) as f32));
+            if dark < 1.0 { for v in &mut m.vertices { v.rgba = mesh::shade(v.rgba, dark) } }
+            if self.player.vit.hurt > 0 { for v in &mut m.vertices { v.rgba = v.rgba & 0xFF00_00FF | (v.rgba >> 1) & 0x007F_7F00 } }
+            bs.push(m);
+        }
         // água: depois do mundo opaco, de trás para frente
         let mut wk: Vec<ChunkPos> = vis.iter().map(|&i| self.mk[i]).filter(|c| self.water.contains_key(c)).collect();
         wk.reverse();
@@ -496,17 +520,19 @@ impl Game {
         let under = Player::submerged(&self.world, e);
         if under { bs.push(hud::underwater(self.size.0, self.size.1)) }
         let nworld = bs.len();
-        if self.view == 0 { bs.push(hand::hand(&self.player, &an, self.anim.shown, &self.blocks)) }
-        else { bs.push(model::player_with(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks)) }
-        let dark = shadow::factor(&self.world, &self.blocks, self.player.eye(), sky::light((self.world.time % 24000) as f32));
-        if dark < 1.0 { if let Some(b) = bs.last_mut() { for v in &mut b.vertices { v.rgba = mesh::shade(v.rgba, dark) } } }
+        if self.view == 0 {
+            bs.push(hand::hand(&self.player, &an, self.anim.shown, &self.blocks));
+            let dark = shadow::factor(&self.world, &self.blocks, self.player.eye(), sky::light((self.world.time % 24000) as f32));
+            if dark < 1.0 { if let Some(b) = bs.last_mut() { for v in &mut b.vertices { v.rgba = mesh::shade(v.rgba, dark) } } }
+        }
         let st = rc_core::settings::get();
-        let key: HudKey = (self.size.0, self.size.1, self.player.hotbar.sel, self.player.hotbar.slots, self.player.hotbar.counts(), st.icons3d);
+        let key: HudKey = (self.size.0, self.size.1, self.player.hotbar.sel, self.player.hotbar.slots, self.player.hotbar.counts(), st.icons3d, self.view == 0);
         let (hk, hb, cb) = match self.hudc.take() {   // HUD em cache: só refaz (e reenvia à GPU) quando a chave muda
             Some(x) if x.0 == key => x,
             old => {
                 if let Some((_, a, b)) = old { self.dead.extend([a.id, b.id]) }
                 let (mut a, mut b) = (hud::hud(key.0, key.1, key.2, &key.3, &self.blocks), hud::counts(key.0, key.1, &key.4));
+                if !key.6 { a.vertices.drain(..8); a.indices.drain(..12); for i in &mut a.indices { *i -= 8 } }   // F5: sem mira
                 a.id = Batch::fresh_id(); b.id = Batch::fresh_id(); (key, a, b)
             }
         };
@@ -544,7 +570,8 @@ impl Game {
         self.tris = gfx.render(&list);
         list.batches.remove(0);   // céu: refeito a cada quadro
         let mut rest = list.batches.split_off(nworld);   // [mão, HUD, contagens, ...]: HUD volta pro cache, o resto morre
-        if rest.len() >= 3 { let c = rest.swap_remove(2); let h = rest.swap_remove(1); self.hudc = Some((hk, h, c)) }
+        let first = (self.view == 0) as usize;   // [mão?, HUD, contagens, ...]
+        if rest.len() >= first + 2 { let h = rest.remove(first); let c = rest.remove(first); self.hudc = Some((hk, h, c)) }
         // malhas que já estão na GPU não precisam da cópia na RAM: solta (o id fica; o backend desenha pelo buffer)
         let gone = |b: &mut Batch| if b.id != 0 && !b.vertices.is_empty() && gfx.resident(b.id) { b.vertices = Vec::new(); b.indices = Vec::new() };
         if let Some((_, h, c)) = &mut self.hudc { gone(h); gone(c) }

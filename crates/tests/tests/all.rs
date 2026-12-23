@@ -425,7 +425,7 @@ use std::path::Path;
     let d = draw(OPTIONS, false, &st, 854, 480, (10.0, 10.0));
     assert!(d.indices.len() > 500 && d.indices.iter().all(|&i| (i as usize) < d.vertices.len()));
     let mut s = Settings::default(); for _ in 0..40 { s.step(0, 1); s.step(2, -1) } assert_eq!((s.view, s.sens), (46, 25));
-    s.step(3, 1); assert_eq!(label(3, &s), "Max FPS: 30"); s.step(6, 1); assert_eq!(label(6, &s), "Graphics*: OpenGL");
+    s.step(3, 1); assert_eq!(label(3, &s), "FPS máx.: 30"); s.step(6, 1); assert_eq!(label(6, &s), "Gráficos*: OpenGL");
 }
 
 /// world: geração em threads (terrain paralelo e `Gen`) é idêntica à síncrona `gen_chunk`.
@@ -662,4 +662,16 @@ fn agua_neve_q_e_drops_salvos() {
     h.open_save(dir.clone());
     assert_eq!(h.drops.len(), 1);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn morte_solta_pilhas_e_renasce() {
+    let mut g = rc_game::Game::new(&[]);
+    g.world = rc_world::World::flat(1);
+    g.player.pos = [0.5, 4.0, 0.5]; g.player.prev = g.player.pos;
+    g.player.hotbar.inv = rc_game::inv::Inventory::filled(); g.player.hotbar.sync();
+    g.player.damage(20); g.tick();
+    assert_eq!((g.menu, g.drops.len(), g.drops[0].n), (rc_game::menu::DEAD, 11, 64));
+    g.menu_click(rc_game::menu::RESPAWN);
+    assert_eq!((g.menu, g.player.vit.health), (0, 20));
 }

@@ -6,7 +6,7 @@ use rc_gfx::{atlas, Batch, Pipeline, Vertex};
 use rc_world::block::{self, AIR};
 
 #[derive(Clone, Copy, Debug)]
-pub struct Item { pub id: u32, pub item: u16, pub pos: [f32; 3], pub vy: f32, pub age: u32, pub prev: [f32; 3], pub vel: [f32; 2], pub delay: u32 }
+pub struct Item { pub id: u32, pub item: u16, pub pos: [f32; 3], pub vy: f32, pub age: u32, pub prev: [f32; 3], pub vel: [f32; 2], pub delay: u32, pub n: u8 }
 /// Item indo até quem pegou (só visual). `to`: None = eu; Some = outro jogador.
 pub struct Fly { d: Item, to: Option<u32>, t: u32 }
 const FLY: u32 = 4;
@@ -14,14 +14,14 @@ const MAX: usize = 512;
 const LIFE: u32 = 6000; // 5 min, como no vanilla
 const DELAY: u32 = 10;
 
-fn line(d: &Item) -> String { format!("D {} {} {} {} {} {} {}", d.id, d.item, d.pos[0], d.pos[1], d.pos[2], d.vel[0], d.vel[1]) }
+fn line(d: &Item) -> String { format!("D {} {} {} {} {} {} {} {}", d.id, d.item, d.pos[0], d.pos[1], d.pos[2], d.vel[0], d.vel[1], d.n) }
 fn near(p: [f32; 3], d: [f32; 3]) -> bool { (p[0] - d[0]).abs() < 1.425 && (p[2] - d[2]).abs() < 1.425 && (-0.75..2.3).contains(&(d[1] - p[1])) }
 
 impl Game {
     fn guest(&self) -> bool { self.net.as_ref().is_some_and(|n| !n.is_host()) }
     fn valid(&self, item: u16, p: [f32; 3]) -> bool { item != AIR && ((item as usize) < self.blocks.len() || block::is_item(item)) && p.iter().all(|v| v.is_finite() && v.abs() < 1e6) }
     /// Solta `item` em `p`. No convidado vira pedido ao anfitrião.
-    pub fn spawn_drop(&mut self, item: u16, p: [f32; 3]) { self.spawn(item, p, [0.0; 2], DELAY) }
+    pub fn spawn_drop(&mut self, item: u16, p: [f32; 3]) { self.spawn(item, p, [0.0; 2], DELAY, 1) }
     /// Q: joga 1 do slot atual (Ctrl+Q = a pilha) para onde o jogador olha.
     pub fn throw_held(&mut self) {
         let item = self.player.hotbar.held();
@@ -32,28 +32,29 @@ impl Game {
             for _ in 0..n { self.player.hotbar.inv.take_one(self.player.hotbar.sel) }
             self.player.hotbar.sync()
         }
-        for _ in 0..n { self.throw(item) }
+        self.throw(item, n);
         self.anim.punch();
     }
     /// Arremesso do vanilla: sai 0.3 abaixo do olho, 0.3 blocos/tick na direção do olhar, espera 2 s p/ coletar.
-    pub(crate) fn throw(&mut self, item: u16) {
+    pub(crate) fn throw(&mut self, item: u16, n: u8) {
         let (d, p) = (self.player.dir(), self.player.pos);
         let last = self.next_drop;
-        self.spawn(item, [p[0], p[1] + self.player.eye_h() - 0.3, p[2]], [d[0] * 0.3, d[2] * 0.3], 40);
+        self.spawn(item, [p[0], p[1] + self.player.eye_h() - 0.3, p[2]], [d[0] * 0.3, d[2] * 0.3], 40, n);
         if self.next_drop != last { if let Some(it) = self.drops.last_mut() { it.vy = d[1] * 0.3 + 0.1 } }
     }
     /// Bloco quebrado: nasce em ponto aleatório da célula com um pulinho para o lado, como no vanilla.
     fn pop(&mut self, item: u16, b: BlockPos) {
         let h = (self.ticks as u32).wrapping_add(self.next_drop * 97).wrapping_mul(2_654_435_761);
         let r = |s: u32| ((h >> s) & 255) as f32 / 255.0;
-        self.spawn(item, [b.x as f32 + 0.25 + 0.5 * r(0), b.y as f32 + 0.15 + 0.4 * r(8), b.z as f32 + 0.25 + 0.5 * r(16)], [r(24) * 0.2 - 0.1, r(4) * 0.2 - 0.1], DELAY);
+        self.spawn(item, [b.x as f32 + 0.25 + 0.5 * r(0), b.y as f32 + 0.15 + 0.4 * r(8), b.z as f32 + 0.25 + 0.5 * r(16)], [r(24) * 0.2 - 0.1, r(4) * 0.2 - 0.1], DELAY, 1);
     }
-    fn spawn(&mut self, item: u16, p: [f32; 3], vel: [f32; 2], delay: u32) {
+    pub(crate) fn spawn(&mut self, item: u16, p: [f32; 3], vel: [f32; 2], delay: u32, n: u8) {
         if !self.valid(item, p) || !vel.iter().all(|v| v.is_finite() && v.abs() <= 1.0) { return }
-        if self.guest() { if let Some(n) = &mut self.net { n.send(&format!("d {item} {} {} {} {} {} {delay}", p[0], p[1], p[2], vel[0], vel[1]), None) } return }
+        let count = n.clamp(1, crate::inv::max_of(item));
+        if self.guest() { if let Some(net) = &mut self.net { net.send(&format!("d {item} {} {} {} {} {} {delay} {count}", p[0], p[1], p[2], vel[0], vel[1]), None) } return }
         if self.drops.len() >= MAX { self.remove_drop(0) }
         self.next_drop += 1;
-        let d = Item { id: self.next_drop, item, pos: p, vy: 0.15, age: 0, prev: p, vel, delay };
+        let d = Item { id: self.next_drop, item, pos: p, vy: 0.15, age: 0, prev: p, vel, delay, n: count };
         self.drops.push(d);
         if let Some(n) = &mut self.net { n.send(&line(&d), None) }
     }
@@ -64,7 +65,7 @@ impl Game {
         // cursor e grade de criação voltam ao inventário na cópia salva
         let mut inv = self.player.hotbar.inv.clone(); inv.close();
         if let Err(e) = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(dir.join("inv.txt"), format!("{}v {}\n", inv.to_text(), self.player.vit.health))) { eprintln!("falha ao salvar o inventário: {e}") }
-        let text: String = self.drops.iter().map(|d| format!("{} {} {} {} {}\n", d.item, d.pos[0], d.pos[1], d.pos[2], d.age)).collect();
+        let text: String = self.drops.iter().map(|d| format!("{} {} {} {} {} {}\n", d.item, d.pos[0], d.pos[1], d.pos[2], d.age, d.n)).collect();
         if let Err(e) = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(dir.join("drops.txt"), text)) { eprintln!("falha ao salvar os itens: {e}") }
     }
     pub(crate) fn load_drops(&mut self, dir: &std::path::Path) {
@@ -75,11 +76,11 @@ impl Game {
         if let Some(h) = inv.lines().find_map(|l| l.strip_prefix("v ")?.parse::<i32>().ok()) { self.player.vit.health = h.clamp(1, 20) }
         for l in std::fs::read_to_string(dir.join("drops.txt")).unwrap_or_default().lines().take(MAX) {
             let w: Vec<&str> = l.split(' ').collect();
-            let [item, x, y, z, age] = w[..] else { continue };
+            let (item, x, y, z, age, n) = match w[..] { [i, x, y, z, a] => (i, x, y, z, a, 1), [i, x, y, z, a, n] => (i, x, y, z, a, n.parse().unwrap_or(1)), _ => continue };
             if let (Ok(item), Ok(x), Ok(y), Ok(z), Ok(age)) = (item.parse(), x.parse(), y.parse(), z.parse(), age.parse()) {
-                let n = self.drops.len();
-                self.spawn(item, [x, y, z], [0.0; 2], DELAY);
-                if self.drops.len() > n { self.drops[n].age = age; self.drops[n].vy = 0.0 }
+                let len = self.drops.len();
+                self.spawn(item, [x, y, z], [0.0; 2], DELAY, n);
+                if self.drops.len() > len { self.drops[len].age = age; self.drops[len].vy = 0.0 }
             }
         }
     }
@@ -99,15 +100,16 @@ impl Game {
     pub(crate) fn drop_msg(&mut self, w: &[&str], host: bool) {
         let f = |s: &str| s.parse::<f32>().ok();
         match (w, host) {
-            (["d", item, x, y, z, vx, vz, delay], true) => if let (Ok(item), Some(x), Some(y), Some(z), Some(vx), Some(vz), Ok(delay)) = (item.parse(), f(x), f(y), f(z), f(vx), f(vz), delay.parse::<u32>()) { self.spawn(item, [x, y, z], [vx, vz], delay.clamp(DELAY, 40)) },
-            (["D", id, item, x, y, z, vx, vz], false) => if let (Ok(id), Ok(item), Some(x), Some(y), Some(z), Some(vx), Some(vz)) = (id.parse(), item.parse(), f(x), f(y), f(z), f(vx), f(vz)) {
-                if self.valid(item, [x, y, z]) && self.drops.len() < MAX { self.drops.push(Item { id, item, pos: [x, y, z], vy: 0.0, age: 0, prev: [x, y, z], vel: [vx, vz], delay: DELAY }) }
+            (["d", item, x, y, z, vx, vz, delay, n], true) => if let (Ok(item), Some(x), Some(y), Some(z), Some(vx), Some(vz), Ok(delay)) = (item.parse(), f(x), f(y), f(z), f(vx), f(vz), delay.parse::<u32>()) { self.spawn(item, [x, y, z], [vx, vz], delay.clamp(DELAY, 40), n.parse().unwrap_or(1)) },
+            (["D", id, item, x, y, z, vx, vz, n], false) => if let (Ok(id), Ok(item), Some(x), Some(y), Some(z), Some(vx), Some(vz)) = (id.parse(), item.parse(), f(x), f(y), f(z), f(vx), f(vz)) {
+                if self.valid(item, [x, y, z]) && self.drops.len() < MAX { self.drops.push(Item { id, item, pos: [x, y, z], vy: 0.0, age: 0, prev: [x, y, z], vel: [vx, vz], delay: DELAY, n: n.parse().unwrap_or(1) }) }
             },
             (["R", id], false) => if let Ok(id) = id.parse::<u32>() { if let Some(i) = self.drops.iter().position(|d| d.id == id) { let d = self.drops.remove(i); self.fly(d) } },
-            (["A", item], false) => if let Ok(item) = item.parse::<u16>() {
+            (["A", item, n], false) => if let (Ok(item), Ok(n)) = (item.parse::<u16>(), n.parse::<u8>()) {
                 let p = self.player.pos;
                 if !self.valid(item, p) { return }
-                if self.player.hotbar.inv.give(item) { self.player.hotbar.sync() } else { self.spawn_drop(item, p) }
+                let left = self.take(item, n.min(64));
+                if left > 0 { self.spawn(item, p, [0.0; 2], DELAY, left) }
             },
             _ => {}
         }
@@ -138,17 +140,44 @@ impl Game {
             d.vel = [d.vel[0] * f, d.vel[1] * f]; d.vy *= 0.98;
         }
         if self.guest() { return }
+        if self.ticks % 20 == 0 { self.merge_drops() }
         let mut i = 0;
         while i < self.drops.len() {
             let d = self.drops[i];
             if d.age > LIFE { self.remove_drop(i); continue }
             if d.age >= d.delay {
-                if near(self.player.pos, d.pos) && self.player.hotbar.inv.give(d.item) { self.player.hotbar.sync(); self.remove_drop(i); continue }
+                if near(self.player.pos, d.pos) && self.player.vit.health > 0 {
+                    let left = self.take(d.item, d.n);
+                    if left == 0 { self.remove_drop(i); continue }
+                    self.drops[i].n = left;
+                }
                 if let Some(id) = self.others.iter().find(|o| near(o.1 .0, d.pos)).map(|o| *o.0) {
                     if let Some(p) = self.net.as_mut().and_then(|n| n.peers.iter_mut().find(|p| p.id == id)) {
-                        p.send(&format!("A {}", d.item)); self.remove_drop(i); continue
+                        p.send(&format!("A {} {}", d.item, d.n)); self.remove_drop(i); continue
                     }
                 }
+            }
+            i += 1;
+        }
+    }
+    /// Põe `n` itens no inventário; devolve o que não coube.
+    fn take(&mut self, item: u16, mut n: u8) -> u8 {
+        while n > 0 && self.player.hotbar.inv.give(item) { n -= 1 }
+        self.player.hotbar.sync();
+        n
+    }
+    /// Junta pilhas iguais encostadas no chão, como no vanilla.
+    fn merge_drops(&mut self) {
+        let mut i = 0;
+        while i < self.drops.len() {
+            let mut j = i + 1;
+            while j < self.drops.len() {
+                let (a, b) = (self.drops[i], self.drops[j]);
+                let close = (a.pos[0] - b.pos[0]).abs() < 0.75 && (a.pos[2] - b.pos[2]).abs() < 0.75 && (a.pos[1] - b.pos[1]).abs() < 0.25;
+                if a.item == b.item && close && a.n as u16 + b.n as u16 <= crate::inv::max_of(a.item) as u16 {
+                    self.drops[i].n += b.n; self.drops[i].age = a.age.min(b.age); self.drops.remove(j);
+                    if let Some(net) = &mut self.net { net.send(&format!("R {}", b.id), None) }
+                } else { j += 1 }
             }
             i += 1;
         }
@@ -160,7 +189,7 @@ impl Game {
         let a = self.alpha;
         let mix = |p: [f32; 3], q: [f32; 3], k: f32| -> [f32; 3] { std::array::from_fn(|i| p[i] + (q[i] - p[i]) * k) };
         // (item, posição interpolada entre ticks, escala)
-        let ground = self.drops.iter().map(|d| (*d, mix(d.prev, d.pos, a), 1.0));
+        let ground = self.drops.iter().flat_map(|d| (0..if d.n > 1 { 2 } else { 1 }).map(move |k| { let mut p = mix(d.prev, d.pos, a); let o = k as f32 * 0.08; p[0] += o; p[1] += o; p[2] -= o; (*d, p, 1.0) }));
         let flying = self.flying.iter().filter_map(|f| {
             let p = match f.to { None => self.player.cam, Some(id) => self.others.get(&id)?.0 };
             let k = ((f.t as f32 + a) / FLY as f32).min(1.0);
