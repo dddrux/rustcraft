@@ -229,6 +229,16 @@ fn moon(b: &mut Batch, e: D, t: f32, d: D) {
     let v = cross(d, u);
     let at = |x: f32, y: f32| mix(d.map(|k| k * 90.0), u, x, v, y);
     let mut q = vec![];
+    // brilho quadrado: molduras em degradê da borda da lua para fora (uma forte e curta, outra suave e larga)
+    let breath = 1.0 + 0.04 * (t * 0.03).sin();
+    for (reach, rgb, alpha) in [(1.45, 0xDCE6FF, 0.42), (3.0, 0x8FA8E8, 0.22)] {
+        let c = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+        for k in 0..4 {
+            let (p, n, o) = (c[k], c[(k + 1) % 4], R * reach * breath);
+            let (on, off) = (rgba(rgb, alpha), rgba(rgb, 0.0));
+            q.push([(at(p.0 * R, p.1 * R), on), (at(p.0 * o, p.1 * o), off), (at(n.0 * o, n.1 * o), off), (at(n.0 * R, n.1 * R), on)]);
+        }
+    }
     let mut px = |x: f32, y: f32, w: f32, col: u32| q.push([(at(x, y), col), (at(x + w, y), col), (at(x + w, y + w), col), (at(x, y + w), col)]);
     // coluna onde cada linha se parte (serrilhado)
     const CUT: [u32; 16] = [8, 8, 7, 7, 8, 9, 9, 8, 7, 7, 8, 8, 9, 8, 8, 7];
