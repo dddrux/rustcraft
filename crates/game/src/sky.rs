@@ -31,7 +31,7 @@ fn tone(t: f32, k: f32, az: f32) -> [f32; 3] {
     let warm = (1.0 - c.abs() / 0.4).max(0.0) * (1.0 - k) * (0.55 + 0.45 * side);
     std::array::from_fn(|n| {
         let base = HORIZON[n] + (ZENITH[n] - HORIZON[n]) * k;
-        let x = [2.0, 3.0, 9.0][n] + (base - [2.0, 3.0, 9.0][n]) * day + [9.0, 13.0, 24.0][n] * (1.0 - k) * (1.0 - k) * (1.0 - day);
+        let x = [2.0, 3.0, 9.0][n] + (base - [2.0, 3.0, 9.0][n]) * day + [5.0, 8.0, 16.0][n] * (1.0 - k) * (1.0 - k) * (1.0 - day);
         x + ([240.0, 116.0, 50.0][n] - x) * warm
     })
 }
@@ -62,7 +62,7 @@ pub fn mesh(e: [f32; 3], ticks: f32) -> Batch {
     };
     square(1.0, 90.0, 0.0, 0.0, 11.0, 0xFFF4_B060);
     square(1.0, 90.0, 0.0, 0.0, 7.0, 0xFFFF_E8FF);
-    moon(&mut b, e, [s, -c, 0.0]);
+    moon(&mut b, e, ticks, [s, -c, 0.0]);
     b
 }
 
@@ -125,29 +125,32 @@ fn build() -> Night {
     // densidade da via láctea: faixa irregular, núcleo mais forte e veios escuros de poeira
     let milky = |a: f32, off: f32| {
         let p = on(a, off);
-        let body = (-(off / 0.17).powi(2)).exp() * (fbm(p.map(|x| x * 6.0)) * 2.2 - 0.55).max(0.0);
+        // distorção do domínio: filamentos em vez de manchas lisas
+        let w = fbm(p.map(|x| x * 8.0 + 2.0)) - 0.5;
+        let off = off + w * 0.09;
+        let body = (-(off / 0.17).powi(2)).exp() * (fbm(p.map(|x| x * 9.0 + w * 3.0)) * 2.8 - 0.85).max(0.0);
         let lane = (-((off - (fbm(p.map(|x| x * 4.0 + 9.0)) - 0.5) * 0.2) / 0.045).powi(2)).exp();
-        let dust = (lane * (fbm(p.map(|x| x * 14.0)) * 2.4 - 0.5)).clamp(0.0, 0.9);
+        let dust = (lane * (fbm(p.map(|x| x * 22.0 + w * 4.0)) * 3.6 - 1.1)).clamp(0.0, 0.9);
         let core = (0.5 + 0.5 * (a - 1.6).cos()).powi(3);
         ((body * (0.6 + 0.8 * core) * (1.0 - dust)).min(1.0), core)
     };
-    const NA: u32 = 120; const NO: u32 = 20;
+    const NA: u32 = 240; const NO: u32 = 44;
     let vert = |i: u32, j: u32| {
         let (a, off) = (i as f32 / NA as f32 * std::f32::consts::TAU, (j as f32 / NO as f32 - 0.5) * 0.7);
         let (m, core) = milky(a, off);
         let col = if core > 0.45 { 0xB9A48C } else if fbm(on(a, off).map(|x| x * 3.0 + 4.0)) > 0.52 { 0x8D7FB0 } else { 0x7D93C4 };
         let edge = if j == 0 || j == NO { 0.0 } else { 1.0 };
-        (on(a, off).map(|x| x * 96.0), rgba(col, m * 0.3 * edge))
+        (on(a, off).map(|x| x * 96.0), rgba(col, m * (0.2 + 0.14 * fbm(on(a, off).map(|x| x * 30.0))) * edge))
     };
     for i in 0..NA { for j in 0..NO { glow.push([vert(i, j), vert(i + 1, j), vert(i + 1, j + 1), vert(i, j + 1)]) } }
     // poeira de estrelas concentrada onde a via láctea é densa
-    for i in 0..6000 {
+    for i in 0..10000 {
         let (a, off) = (rnd(i, 20) * std::f32::consts::TAU, (rnd(i, 21) + rnd(i, 22) - 1.0) * 0.32);
         if rnd(i, 23) > milky(a, off).0 * 1.3 { continue }
         point(&mut stars, on(a, off), 0.055 + rnd(i, 24) * 0.04, rgba(0xDCE2FF, 0.3 + rnd(i, 25) * 0.45));
     }
     // estrelas do campo: muitas fracas, poucas brilhantes com halo redondo
-    for i in 0..2200 {
+    for i in 0..3200 {
         let (y, a) = (rnd(i, 30) * 2.0 - 1.0, rnd(i, 31) * std::f32::consts::TAU);
         let d = [(1.0 - y * y).sqrt() * a.cos(), y, (1.0 - y * y).sqrt() * a.sin()];
         let m = rnd(i, 33).powi(9);
@@ -193,7 +196,7 @@ fn night(b: &mut Batch, e: D, t: f32, (s, c): (f32, f32), vis: f32) {
             let a = ((col & 255) as f32 * vis * k).min(255.0) as u32;
             ([c * d[0] - s * d[1], s * d[0] + c * d[1], d[2]], col & !255 | a)
         });
-        if p[0].0[1] > -8.0 { quad(b, e, p) }
+        if p[0].0[1] > -32.0 { quad(b, e, p) }
     };
     for q in &sky.glow { emit(q, 1.0) }
     for (i, q) in sky.stars.iter().enumerate() {
@@ -217,19 +220,58 @@ fn night(b: &mut Batch, e: D, t: f32, (s, c): (f32, f32), vis: f32) {
     }
 }
 
-/// Lua redonda com halo, mares e crateras.
-fn moon(b: &mut Batch, e: D, d: D) {
+/// Lua partida ao meio: duas metades com relevo, fratura incandescente e destroços flutuando na fenda.
+fn moon(b: &mut Batch, e: D, t: f32, d: D) {
+    const R: f32 = 6.5;
+    const NY: u32 = 32; const NX: u32 = 14;
+    let d = norm(d);
+    let (u, v) = basis(d);
+    let at = |x: f32, y: f32| mix(d.map(|k| k * 90.0), u, x * 1.5, v, y * 1.5);
     let mut q = vec![];
-    disc(&mut q, d, 91.0, 15.0, 0x8FA6D830, 0x8FA6D800, false);
-    disc(&mut q, d, 90.6, 7.0, 0xC4D2F060, 0xC4D2F000, false);
-    disc(&mut q, d, 90.0, 4.4, 0xF2F1E8FF, 0xC9CCD4FF, false);
-    let (u, v) = basis(norm(d));
-    let at = |x: f32, y: f32| mix(d.map(|k| k * 89.8), u, x, v, y);
-    for (x, y, r) in [(-1.4, 1.2, 1.7), (0.3, 1.9, 1.1), (1.5, 0.4, 1.3), (-0.6, -0.5, 1.2), (-2.2, -0.6, 1.0)] { disc(&mut q, at(x, y), 89.8, r, 0x8C919FB0, 0x8C919F00, false) }
-    for i in 0..22 {
-        let (x, y, r) = ((rnd(i, 70) - 0.5) * 6.0, (rnd(i, 71) - 0.5) * 6.0, 0.1 + rnd(i, 72).powi(3) * 0.4);
-        if x * x + y * y > 13.0 { continue }
-        disc(&mut q, at(x, y), 89.6, r, 0x9A9EAAC0, 0xFFFFF8A0, false);
+    disc(&mut q, d, 91.0, R * 3.0, 0x8FA6D82C, 0x8FA6D800, false);
+    // cor da superfície: mares, grão fino, crateras e bordo escurecido
+    let surface = |x: f32, y: f32| {
+        let mut l = 60.0 + fbm([x * 0.55, y * 0.55, 3.0]) * 230.0 + (fbm([x * 2.5, y * 2.5, 7.0]) - 0.5) * 110.0;
+        for i in 0..26 {
+            let (cx, cy, r) = ((rnd(i, 70) - 0.5) * 10.0, (rnd(i, 71) - 0.5) * 10.0, 0.25 + rnd(i, 72).powi(3) * 0.9);
+            let k = (x - cx).hypot(y - cy) / r;
+            if k < 1.3 { l += if k < 0.8 { -38.0 } else { 40.0 * (cy - y + x - cx).signum() * 0.5 + 18.0 } }
+        }
+        let limb = 1.0 - 0.35 * ((x * x + y * y) / (R * R)).min(1.0).powi(3);
+        let l = (l * limb).clamp(40.0, 250.0);
+        (l as u32) << 24 | (l as u32) << 16 | ((l * 0.95) as u32) << 8 | 255
+    };
+    // linha de fratura irregular
+    let crack = |y: f32| (fbm([y * 0.8, 0.5, 11.0]) - 0.5) * 2.6 + (fbm([y * 3.0, 0.5, 13.0]) - 0.5) * 0.7 + y * 0.12;
+    for side in [-1.0f32, 1.0] {
+        let (sn, cs) = (side * 0.12).sin_cos();
+        let place = |x: f32, y: f32| at(x * cs - y * sn + side * 2.4, x * sn + y * cs + side * 0.6);
+        // ponto (linha j, coluna i): da fratura (i = 0) até a borda do disco
+        let pt = |j: u32, i: u32| {
+            let y = -R * (j as f32 / NY as f32 * std::f32::consts::PI).cos();
+            let w = (R * R - y * y).max(0.0).sqrt();
+            let x0 = crack(y).clamp(-w, w);
+            let x = x0 + (side * w - x0) * (i as f32 / NX as f32);
+            (place(x, y), surface(x, y))
+        };
+        for j in 0..NY { for i in 0..NX { q.push([pt(j, i), pt(j, i + 1), pt(j + 1, i + 1), pt(j + 1, i)]) } }
+        for j in 1..NY - 1 {   // interior exposto em brasa
+            let (a, c) = (pt(j, 0).0, pt(j + 1, 0).0);
+            let hot = if rnd(j, 80) > 0.5 { 0xFF9A3CF0 } else { 0xE8501EE0 };
+            q.push([(a, hot), (c, hot), (mix(c, u, -side * 0.32, v, 0.0), 0xFF501000), (mix(a, u, -side * 0.32, v, 0.0), 0xFF501000)]);
+        }
+    }
+    // destroços: pedras irregulares na fenda e espalhadas, derivando devagar
+    for i in 0..150 {
+        let y = (rnd(i, 90) - 0.5) * 13.0;
+        let spread = if i < 110 { 3.0 } else { 11.0 };
+        let x = crack(y) + (rnd(i, 91) - 0.5) * spread + (t * 0.004 + i as f32).sin() * 0.25;
+        let y = y + (t * 0.003 + i as f32 * 2.0).cos() * 0.2;
+        let r = 0.04 + rnd(i, 92).powi(4) * 0.5;
+        let l = 90 + (rnd(i, 93) * 120.0) as u32;
+        let col = l << 24 | l << 16 | (l - 8) << 8 | 255;
+        let p = |k: u32| { let a = k as f32 * 1.57 + rnd(i, 94) * 6.0; let r = r * (0.5 + rnd(i * 4 + k, 95)); (at(x + a.cos() * r, y + a.sin() * r), col) };
+        q.push([p(0), p(1), p(2), p(3)]);
     }
     for p in q { quad(b, e, p) }
 }

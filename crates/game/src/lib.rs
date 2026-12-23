@@ -434,9 +434,9 @@ impl Game {
         // à noite as nuvens ficam bem escuras, azuladas e um pouco mais transparentes
         let day = ((sky::light((self.world.time % 24000) as f32) - 0.24) / 0.76).clamp(0.0, 1.0);
         for v in &mut cl.vertices {
-            let a = ((v.rgba & 255) as f32 * (0.7 + 0.3 * day)) as u32;
-            v.rgba = (((v.rgba >> 24) as f32 * (0.07 + 0.93 * day)) as u32) << 24
-                | ((((v.rgba >> 16) & 255) as f32 * (0.08 + 0.92 * day)) as u32) << 16 | ((((v.rgba >> 8) & 255) as f32 * (0.12 + 0.88 * day)) as u32) << 8 | a;
+            let a = ((v.rgba & 255) as f32 * (0.65 + 0.35 * day)) as u32;
+            v.rgba = (((v.rgba >> 24) as f32 * (0.11 + 0.89 * day)) as u32) << 24
+                | ((((v.rgba >> 16) & 255) as f32 * (0.12 + 0.88 * day)) as u32) << 16 | ((((v.rgba >> 8) & 255) as f32 * (0.17 + 0.83 * day)) as u32) << 8 | a;
         }
         bs.push(cl);
         let nworld = bs.len();

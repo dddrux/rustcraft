@@ -1,51 +1,43 @@
-//! Nuvens do vanilla 1.12.2 (modo detalhado): células 12×12×4 em y=128, andando para oeste a 0,03 bloco/tick.
-//! O desenho das células é próprio (ruído que repete a cada 256 células), gerado por código.
+//! Nuvens suaves: uma camada em y=128 com ruído fractal (opacidade por vértice, sem blocos), andando para oeste.
 use rc_gfx::{Batch, Pipeline, Vertex};
 
-const CELL: f32 = 12.0;
+const CELL: f32 = 9.0;
 const Y: f32 = 128.0;
-const R: i32 = 24; // raio em células
+const R: i32 = 34; // raio em células
 
 fn rnd(x: i32, z: i32) -> f32 {
     let mut h = (x as u32).wrapping_mul(374761393) ^ (z as u32).wrapping_mul(668265263);
     h = (h ^ (h >> 13)).wrapping_mul(1274126177);
     ((h ^ (h >> 16)) & 1023) as f32 / 1023.0
 }
-fn noise(x: i32, z: i32, s: i32) -> f32 {
-    let (gx, gz, n) = (x.div_euclid(s), z.div_euclid(s), 256 / s);
-    let (fx, fz) = (x.rem_euclid(s) as f32 / s as f32, z.rem_euclid(s) as f32 / s as f32);
-    let g = |i: i32, j: i32| rnd(i.rem_euclid(n) + s * 1000, j.rem_euclid(n));
-    let a = g(gx, gz) + (g(gx + 1, gz) - g(gx, gz)) * fx;
-    let b = g(gx, gz + 1) + (g(gx + 1, gz + 1) - g(gx, gz + 1)) * fx;
+/// Ruído suave de período `p` blocos.
+fn noise(x: f32, z: f32, p: f32) -> f32 {
+    let (x, z) = (x / p, z / p);
+    let (i, k) = (x.floor() as i32, z.floor() as i32);
+    let [fx, fz] = [x - x.floor(), z - z.floor()].map(|t| t * t * (3.0 - 2.0 * t));
+    let g = |a: i32, b: i32| rnd(a, b);
+    let a = g(i, k) + (g(i + 1, k) - g(i, k)) * fx;
+    let b = g(i, k + 1) + (g(i + 1, k + 1) - g(i, k + 1)) * fx;
     a + (b - a) * fz
 }
-fn cloud(x: i32, z: i32) -> bool { noise(x, z, 8) * 0.65 + noise(x, z, 2) * 0.35 > 0.58 }
 
-/// Só as faces voltadas para a câmera, das células mais longes para as mais perto (a mistura não depende de z-write).
 pub fn mesh(eye: [f32; 3], ticks: f32) -> Batch {
     let mut b = Batch { pipeline: Pipeline::Translucent, vertices: vec![], indices: vec![], id: 0 };
     let off = ticks * 0.03;
     let (cx, cz) = (((eye[0] + off) / CELL).floor() as i32, (eye[2] / CELL).floor() as i32);
-    let mut cells: Vec<(i32, i32)> = (-R..=R).flat_map(|dx| (-R..=R).map(move |dz| (dx, dz))).filter(|&(dx, dz)| dx * dx + dz * dz <= R * R && cloud(cx + dx, cz + dz)).collect();
-    cells.sort_by_key(|&(dx, dz)| -(dx * dx + dz * dz));
-    for (dx, dz) in cells {
-        let (i, k) = (cx + dx, cz + dz);
-        let (x0, z0) = (i as f32 * CELL - off, k as f32 * CELL);
-        let (x1, z1, y1) = (x0 + CELL, z0 + CELL, Y + 4.0);
-        let mut face = |p: [[f32; 3]; 4], l: f32| {
-            let g = (l * 255.0) as u32;
-            let q = b.vertices.len() as u32;
-            for pos in p { b.vertices.push(Vertex { pos, uv: [0, 0], rgba: g << 24 | g << 16 | g << 8 | 0xCC, tile: 0 }) }
-            b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3]);
-        };
-        if eye[1] < Y { face([[x0, Y, z0], [x1, Y, z0], [x1, Y, z1], [x0, Y, z1]], 0.7) }
-        if eye[1] > y1 { face([[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]], 1.0) }
-        for (seen, ni, nk, x, l) in [(eye[0] < x0, i - 1, k, x0, 0.9), (eye[0] > x1, i + 1, k, x1, 0.9)] {
-            if seen && !cloud(ni, nk) { face([[x, Y, z0], [x, Y, z1], [x, y1, z1], [x, y1, z0]], l) }
-        }
-        for (seen, ni, nk, z, l) in [(eye[2] < z0, i, k - 1, z0, 0.8), (eye[2] > z1, i, k + 1, z1, 0.8)] {
-            if seen && !cloud(ni, nk) { face([[x0, Y, z], [x1, Y, z], [x1, y1, z], [x0, y1, z]], l) }
-        }
-    }
+    let n = (2 * R + 1) as u32;
+    for dz in -R..=R { for dx in -R..=R {
+        let (wx, wz) = ((cx + dx) as f32 * CELL, (cz + dz) as f32 * CELL);
+        let pos = [wx - off, Y, wz];
+        let d = noise(wx, wz, 96.0) * 0.55 + noise(wx, wz, 41.0) * 0.27 + noise(wx, wz, 17.0) * 0.18;
+        let fade = (1.0 - (pos[0] - eye[0]).hypot(pos[2] - eye[2]) / (R as f32 * CELL)).clamp(0.0, 0.5) * 2.0;
+        let cover = ((d - 0.42) * 3.5).clamp(0.0, 1.0);
+        let g = (255.0 - cover * 30.0) as u32;
+        b.vertices.push(Vertex { pos, uv: [0, 0], rgba: g << 24 | g << 16 | g << 8 | (cover * fade * 200.0) as u32, tile: 0 });
+    } }
+    for z in 0..n - 1 { for x in 0..n - 1 {
+        let q = z * n + x;
+        if [q, q + 1, q + n, q + n + 1].iter().any(|&v| b.vertices[v as usize].rgba & 255 > 0) { b.indices.extend([q, q + 1, q + n + 1, q, q + n + 1, q + n]) }
+    } }
     b
 }
