@@ -1,5 +1,5 @@
 //! Galinha: perambula, cisca, olha em volta, apanha (foge e morre), pula degraus, bate as asas ao cair e boia. Só nasce pelo ovo (sem spawn natural).
-use crate::{mesh::shade, model::{paint, V3}};
+use crate::{mesh::shade, model::{cuboid, V3}};
 use rc_gfx::{Batch, Pipeline};
 
 pub struct Chicken { pub pos: [f32; 3], prev: [f32; 3], vy: f32, yaw: f32, prev_yaw: f32, turn: f32, ground: bool, moving: bool, timer: u32, rng: u32, step: f32, prev_step: f32, age: u32,
@@ -102,11 +102,11 @@ impl Chicken {
             let p = [x / 16.0, y / 16.0, p[2] / 16.0];
             [feet[0] + p[0] * c - p[2] * s, feet[1] + p[1], feet[2] + p[0] * s + p[2] * c]
         };
-        let lit = |n: V3| if n[1] > 0.5 { 1.0 } else if n[1] < -0.5 { 0.5 } else { 0.75 };
+        let lit = |n: V3| { let y = n[1] / n[0].hypot(n[1]).hypot(n[2]).max(1e-6); if y > 0.5 { 1.0 } else if y < -0.5 { 0.6 } else { 0.82 } };
         let red = self.hurt > 0 || self.dead > 0;
         let mut part = |min: V3, max: V3, tf: &dyn Fn(V3) -> V3, col: u32| {
             let col = if red { col & 0xFF00_00FF | (col >> 1) & 0x007F_7F00 } else { col };
-            paint(b, min, max, &|p| world(tf(p)), &lit, &|_, _| shade(col, light))
+            cuboid(b, min, max, &|p| world(tf(p)), &|_, n| Some((shade(col, light * lit(n)), 0)))
         };
         // tronco: inclina para a frente em torno do quadril (ciscar)
         let body = |p: V3| { let (y, z) = (p[1] - 6.0, p[2]); [p[0], 6.0 + y * tc - z * ts + up, y * ts + z * tc] };
@@ -132,18 +132,23 @@ impl Chicken {
             part([side * 2.0 - 0.1, 13.0, 4.0], [side * 2.0 + 0.1, 14.0, 5.0], &head, eye);
             let (fs, fc) = (flap * side).sin_cos();
             let wing = |p: V3| { let (x, y) = (p[0] - side * 3.0, p[1] - 10.0); body([side * 3.0 + x * fc - y * fs, 10.0 + x * fs + y * fc, p[2]]) };
-            part([side * 3.5 - 0.5, 6.5, -3.0], [side * 3.5 + 0.5, 10.0, 2.5], &wing, 0xE4E4E4FF);
-            part([side * 3.5 - 0.4, 7.0, -4.8], [side * 3.5 + 0.4, 9.0, -3.0], &wing, 0xD4D4D4FF);
+            part([side * 3.5 - 0.5, 6.5, -3.0], [side * 3.5 + 0.5, 10.0, 2.5], &wing, 0xD8D8D8FF);
+            part([side * 3.5 - 0.4, 7.0, -4.8], [side * 3.5 + 0.4, 9.0, -3.0], &wing, 0xC4C4C4FF);
             // perna em 2 partes: a coxa balança e, no ar, a canela dobra para trás e o pé sai do chão
             let ph = step + if side > 0.0 { std::f32::consts::PI } else { 0.0 };
-            let (a, lift) = if self.ground { (ph.sin() * 0.55 * go, ph.cos().max(0.0) * go) } else { (-0.5, 0.6) };
+            let (a, lift) = if self.ground { (ph.sin() * 0.45 * go, ph.cos().max(0.0) * go) } else { (-0.4, 0.6) };
             let turn = |p: V3, y0: f32, a: f32| { let (s, c) = a.sin_cos(); let (y, z) = (p[1] - y0, p[2]); [p[0], y0 + y * c + z * s, z * c - y * s] };
-            let thigh = |p: V3| turn(p, 5.5, a);
+            let drop = 5.5 * (1.0 - a.cos());   // o pé de apoio não sai do chão
+            let thigh = |p: V3| { let q = turn(p, 5.5, a); [q[0], q[1] - drop, q[2]] };
             let knee = thigh([side * 1.5, 3.0, 0.0]);
-            let shin = |p: V3| { let q = turn(p, 3.0, a - lift * 1.1); [q[0], q[1] - 3.0 + knee[1], q[2] + knee[2]] };
-            part([side * 1.5 - 0.7, 3.0, -0.7], [side * 1.5 + 0.7, 5.5, 0.7], &thigh, 0xE0E0E0FF);
-            part([side * 1.5 - 0.4, 0.0, -0.4], [side * 1.5 + 0.4, 3.0, 0.4], &shin, 0xE8A33DFF);
-            for toe in [-0.9f32, 0.0, 0.9] { part([side * 1.5 + toe - 0.3, 0.0, 0.2], [side * 1.5 + toe + 0.3, 0.5, 2.0], &shin, 0xD8922FFF) }
+            let shin = |p: V3| { let q = turn(p, 3.0, a - lift * 0.9); [q[0], q[1] - 3.0 + knee[1], q[2] + knee[2]] };
+            part([side * 1.5 - 0.8, 3.0, -0.8], [side * 1.5 + 0.8, 6.0, 0.8], &thigh, 0xE4E4E4FF);
+            part([side * 1.5 - 0.4, 0.0, -0.4], [side * 1.5 + 0.4, 3.2, 0.4], &shin, 0xE8A33DFF);
+            // pé sempre deitado, preso na ponta da canela
+            let tip = shin([side * 1.5, 0.0, 0.0]);
+            let foot = |p: V3| [p[0], p[1] + tip[1].max(0.0), p[2] + tip[2]];
+            part([side * 1.5 - 1.1, 0.0, -0.4], [side * 1.5 + 1.1, 0.5, 0.6], &foot, 0xD8922FFF);
+            for toe in [-0.8f32, 0.0, 0.8] { part([side * 1.5 + toe - 0.3, 0.0, 0.6], [side * 1.5 + toe + 0.3, 0.5, 2.0], &foot, 0xD8922FFF) }
         }
     }
 }

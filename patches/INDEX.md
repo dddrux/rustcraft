@@ -77,3 +77,4 @@
 | 85 | game/world | patch-70.zip: neve/água/ovo no criativo; galinha sem spawn natural (não salva, não sincroniza) | testes: só rust_only (antiga); visual: VIS |
 | 86 | game | patch-71.zip: hotbar minimalista | testes: só rust_only (antiga); visual: VIS |
 | 87 | game | patch-72.zip: golpe/morte da galinha, animações e cacarejo | testes: só rust_only (antiga); visual/som: VIS |
+| 88 | game | patch-74.zip: corrige frestas e pernas da galinha | testes: só rust_only (antiga); visual: VIS |
