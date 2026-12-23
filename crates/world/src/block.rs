@@ -39,6 +39,7 @@ pub const STAIR0: u16 = SLAB0 + 18;
 pub const BLOCKS_END: u16 = STAIR0 + 64;
 pub const WATER: u16 = BLOCKS_END;
 pub const SNOW: u16 = BLOCKS_END + 1;
+pub const CRAFT_TABLE: u16 = BLOCKS_END + 2;
 pub const SLAB_MATS: [u16; 9] = [PLANKS, 29, 33, 37, 41, 45, COBBLE, STONE, BRICK];
 pub const STAIR_MATS: [u16; 8] = [PLANKS, 29, 33, 37, 41, 45, COBBLE, BRICK];
 pub fn is_planks(id: u16) -> bool { id == PLANKS || (WOOD0..SLAB0).contains(&id) && (id - WOOD0) % 4 == 3 }
@@ -121,5 +122,6 @@ pub fn vanilla() -> Blocks {
     for (m, h, t) in M.into_iter().filter(|m| m.0 != "stone") { for v in 0..8 { add(format!("{m}_stairs_{v}"), false, h, t) } }
     r.register("water", Block { opaque: false, light: 0, hardness: -1.0, tex: "water" });
     r.register("snow_block", Block { opaque: true, light: 0, hardness: 0.2, tex: "snow" });
+    r.register("crafting_table", Block { opaque: true, light: 0, hardness: 2.5, tex: "crafting_table_side" });
     r
 }

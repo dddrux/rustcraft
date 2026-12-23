@@ -88,3 +88,6 @@
 | 96 | game | patch-82.zip: partícula de pena usa o sprite do item | compila; VIS |
 | 97 | game | patch-83.zip: redesign do inventário (survival e criativo) | 43 passam; só rust_only (antiga); VIS |
 | 98 | game | patch-84.zip: itens na mão corrigidos; capim dropa sementes | 44 passam; só rust_only (antiga); VIS |
+| 99 | game | patch-85.zip: nomes em português | 44 passam; só rust_only (antiga); VIS |
+| 100 | game | patch-86.zip: inventários no estilo da hotbar | 44 passam; só rust_only (antiga); VIS |
+| 101 | game/world/gfx | patch-87.zip: bancada de trabalho com grade 3x3 | só rust_only (antiga); VIS |

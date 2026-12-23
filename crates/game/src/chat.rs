@@ -98,7 +98,7 @@ impl Game {
             ("gamemode", 1) => {
                 let on = match a[0] { "creative" | "c" | "1" => true, "survival" | "s" | "0" => false, m => return Err(format!("Unknown game mode: {m}")) };
                 self.set_creative(on);
-                self.print(WHITE, format!("Set own game mode to {} Mode", if on { "Creative" } else { "Survival" }));
+                self.print(WHITE, format!("Modo de jogo alterado para {}", if on { "Criativo" } else { "Sobrevivência" }));
             }
             ("give", 2..=3) => {
                 me(a[0])?;

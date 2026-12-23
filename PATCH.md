@@ -1,3 +1,19 @@
+# Patch 87
+Mudou: bancada de trabalho (4 tábuas), grade 3x3 ao clicar nela com o botão direito (Shift coloca bloco)
+Testado: compila; testes passam, menos rust_only (antiga: scripts/mkepe.py)
+Conferir (VIS): textura, tela 3x3, abrir/fechar
+Obs: receitas ainda são sem formato; fornalha vem no 88
+
+# Patch 86
+Mudou: inventários refeitos no estilo da hotbar (sem painel, slots translúcidos, abas em fileira no topo)
+Testado: compila; 44 testes passam; rust_only falha (antiga: scripts/mkepe.py)
+Conferir (VIS): layout novo, cliques nas abas e slots
+
+# Patch 85
+Mudou: nomes de blocos/itens e aviso de modo de jogo em português
+Testado: compila; 44 testes passam; rust_only falha (antiga: scripts/mkepe.py)
+Conferir (VIS): nomes na hotbar e no inventário, acentos
+
 # Patch 84
 Mudou: itens, ferramentas e plantas na mão como sprite (1ª e 3ª pessoa, poses do vanilla); capim dropa 4 tipos de semente
 Testado: compila; 44 testes passam; rust_only falha (antiga: scripts/mkepe.py)

@@ -19,7 +19,7 @@ const BASE: [(u8, u8); 26] = [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0), (7
 fn vanilla_of(id: u16) -> (u8, u8) {
     use crate::block::*;
     if let Some(&v) = BASE.get(id as usize) { return v }
-    if id >= BLOCKS_END { return match id { WATER => (9, 0), SNOW => (80, 0), _ => (0, 0) } }
+    if id >= BLOCKS_END { return match id { WATER => (9, 0), SNOW => (80, 0), CRAFT_TABLE => (58, 0), _ => (0, 0) } }
     if id < SLAB0 {
         let (w, k) = (((id - WOOD0) / 4) as u8 + 1, (id - WOOD0) % 4);   // espécie 1..5
         if k == 3 { return (5, w) }
@@ -33,7 +33,7 @@ fn vanilla_of(id: u16) -> (u8, u8) {
     ([53, 134, 135, 136, 163, 164, 67, 108][((id - STAIR0) / 8) as usize], ((id - STAIR0) % 8) as u8)
 }
 fn from_vanilla(id: u16, data: u8) -> u16 {
-    (0..=crate::block::SNOW).find(|&i| { let v = vanilla_of(i); v.0 as u16 == id && v.1 == data }).or_else(|| (0..=crate::block::SNOW).find(|&i| vanilla_of(i).0 as u16 == id)).unwrap_or(0)
+    (0..=crate::block::CRAFT_TABLE).find(|&i| { let v = vanilla_of(i); v.0 as u16 == id && v.1 == data }).or_else(|| (0..=crate::block::SNOW).find(|&i| vanilla_of(i).0 as u16 == id)).unwrap_or(0)
 }   // variantes (data) viram o bloco base
 
 fn bad(m: &str) -> io::Error { io::Error::new(io::ErrorKind::InvalidData, m.to_string()) }

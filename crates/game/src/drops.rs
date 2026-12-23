@@ -278,7 +278,7 @@ impl Game {
             for k in &bx[..n] {
                 cuboid(&mut b, [k[0], k[1], k[2]], [k[3], k[4], k[5]], &tf, &|i, _| {
                     let lvl = [1, 1, 0, 3, 2, 2][i.min(5)];
-                    let nm = match name { "grass_top" => match i { 2 => name, 3 => "dirt", _ => "grass_side" }, n if n.starts_with("log_") && (i == 2 || i == 3) => atlas::top_of(n), n => n };
+                    let nm = match name { "grass_top" => match i { 2 => name, 3 => "dirt", _ => "grass_side" }, n if (n.starts_with("log_") || n.starts_with("crafting")) && (i == 2 || i == 3) => atlas::top_of(n), n => n };
                     Some((0xFFFF_FFFF, atlas::tile(nm, lvl)))
                 });
             }

@@ -40,7 +40,7 @@ type HudKey = (u32, u32, usize, [u16; 9], [u8; 9], bool, bool);
 pub const UNFOCUSED_FPS: u32 = 10;
 pub struct Game { /// menu de emotes aberto: posição da seleção
     emote: Option<f32>, emote_cam: bool, tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16)>, sent_at: u64, pub drops: Vec<drops::Item>, chickens: Vec<chicken::Chicken>, next_drop: u32, peers: std::collections::HashMap<u32, (Player, Anim)>, flying: Vec<drops::Fly>, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
-    save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, fs: bool,
+    save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub table: bool, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, fs: bool,
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
     named: (usize, u16, u64),
     drag: Option<usize>, gen: rc_world::Gen, mesher: mesher::Mesher, inflight: std::collections::HashSet<ChunkPos>, water: std::collections::HashMap<ChunkPos, Batch>, parts: Vec<particles::Particle>, redo: std::collections::HashSet<ChunkPos> }
@@ -60,7 +60,7 @@ impl Game {
         player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
-        Self { emote: None, emote_cam: false, tab: 0, music: None, sounds: None, chat: Default::default(), title: false, os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false, named: (0, 0, 0),
+        Self { table: false, emote: None, emote_cam: false, tab: 0, music: None, sounds: None, chat: Default::default(), title: false, os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, fs: false, named: (0, 0, 0),
             save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), water: Default::default(), redo: Default::default(), parts: Vec::new() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
@@ -150,8 +150,8 @@ impl Game {
         if !self.inv_open && self.handle_emote(e) { return false }
         if let (false, Event::Char(c @ ('t' | 'T' | '/'))) = (self.inv_open, e) { self.open_chat(c); return false }
         if self.inv_open {   // inventário aberto: o mouse (deltas) move um cursor virtual; o jogo não recebe ataque/colocar
-            let slot = || inv::slot_at(self.size.0, self.size.1, self.cur.0, self.cur.1);
-            if self.player.creative { if let Event::Button { btn: b @ 0..=1, down: true } = e {
+            let slot = || inv::slot_at(self.size.0, self.size.1, self.cur.0, self.cur.1, self.table);
+            if self.player.creative && !self.table { if let Event::Button { btn: b @ 0..=1, down: true } = e {
                 let inv = &mut self.player.hotbar.inv;
                 match inv::creative_at(self.size.0, self.size.1, self.tab, self.cur.0, self.cur.1) {
                     inv::Pick::Tab(i) => self.tab = i,
@@ -164,7 +164,7 @@ impl Game {
                 return false;
             } }
             // no catálogo os slots do sobrevivência não existem; 1-9 sobre um item enche a hotbar
-            if self.player.creative && self.tab != inv::SURVIVAL {
+            if self.player.creative && !self.table && self.tab != inv::SURVIVAL {
                 if let Event::Key { code: c @ 49..=57, down: true } = e {
                     let k = (c - 49) as usize;
                     match inv::creative_at(self.size.0, self.size.1, self.tab, self.cur.0, self.cur.1) {
@@ -182,7 +182,7 @@ impl Game {
                 Event::MousePos { x, y } => self.cur = (x, y),
                 Event::Button { btn: b @ 0..=1, down: true } if slot().is_none() => {
                     let s = inv::scale(self.size.1);
-                    let outside = (self.cur.0 - self.size.0 as f32 / 2.0).abs() > 88.0 * s || (self.cur.1 - self.size.1 as f32 / 2.0).abs() > 83.0 * s;
+                    let outside = (self.cur.0 - self.size.0 as f32 / 2.0).abs() > 92.0 * s || (self.cur.1 - self.size.1 as f32 / 2.0).abs() > 83.0 * s;
                     let c = self.player.hotbar.inv.cursor;
                     if outside && !c.is_empty() {   // esquerdo: pilha; direito: 1
                         let n = if b == 0 { c.n } else { 1 };
@@ -221,7 +221,8 @@ impl Game {
             Event::Button { btn: 0, down } => { self.attack = down; if down && self.grab { self.anim.punch() } }
             Event::Button { btn: 1, down: true } => {
                 let held = self.player.hotbar.held();
-                if self.use_corpse() { self.anim.punch() }
+                if !self.sneaking() && self.player.target(&self.world).is_some_and(|h| self.world.get(h.pos) == rc_world::block::CRAFT_TABLE) { self.set_inv(true); self.table = true }
+                else if self.use_corpse() { self.anim.punch() }
                 else if held == rc_world::block::CHICKEN_EGG { self.use_egg() }
                 else if self.player.place(&mut self.world) { self.anim.punch(); let from = self.heard(); if let Some(s) = &self.sounds { s.block(held, sound::Kind::Place, from) } }
             }
@@ -299,7 +300,7 @@ impl Game {
     /// Abre/fecha o inventário (fechar devolve grade e cursor ao inventário).
     pub fn set_inv(&mut self, on: bool) {
         if on == self.inv_open { return }
-        self.inv_open = on; self.attack = false; self.cur = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0);
+        self.inv_open = on; self.table = false; self.attack = false; self.cur = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0);
         if !on {
             if self.player.creative { self.player.hotbar.inv.cursor = Default::default() }
             self.player.hotbar.inv.close(); self.player.hotbar.sync()
@@ -661,7 +662,7 @@ impl Game {
         }
         if self.inv_open { {
             let (p, (w, h)) = (&self.player, self.size);
-            bs.push(if p.creative && self.tab != inv::SURVIVAL { inv::creative_gui(w, h, self.tab, &p.hotbar.inv, self.cur, &self.blocks) } else { inv::gui(w, h, &p.hotbar.inv, self.cur, &self.blocks, p.creative) })
+            bs.push(if p.creative && !self.table && self.tab != inv::SURVIVAL { inv::creative_gui(w, h, self.tab, &p.hotbar.inv, self.cur, &self.blocks) } else { inv::gui(w, h, &p.hotbar.inv, self.cur, &self.blocks, p.creative && !self.table, self.table) })
         } }
         if self.menu != 0 { bs.push(menu::draw(self.menu, self.title, &st, self.size.0, self.size.1, self.cur)) }
         if !self.os_cursor && (self.menu != 0 || self.inv_open) { bs.push(hud::cursor(self.size.1, self.cur)) }

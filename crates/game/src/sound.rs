@@ -54,7 +54,7 @@ impl Sounds {
     pub fn block(&self, id: u16, kind: Kind, from: Option<([f32; 3], [f32; 3], f32)>) { self.mix(id, kind, from, 1.0, 0.0) }
     fn mix(&self, id: u16, kind: Kind, from: Option<([f32; 3], [f32; 3], f32)>, scale: f32, side: f32) {
         if id == AIR { return }
-        let m = match like(id) { PLANKS | LOG => 2, SAND | SNOW => 3, GRAVEL => 4, DIRT => 5, LEAVES => 6, GRASS => 1, i if is_plant(i) => 1, _ => 0 };
+        let m = match like(id) { PLANKS | LOG | rc_world::block::CRAFT_TABLE => 2, SAND | SNOW => 3, GRAVEL => 4, DIRT => 5, LEAVES => 6, GRASS => 1, i if is_plant(i) => 1, _ => 0 };
         let (k, v) = match kind { Kind::Step => (0, 0.15), Kind::Dig => (1, 0.25), Kind::Break => (2, 0.8), Kind::Place => (3, 0.7), Kind::Jump => (0, 0.12), Kind::Land => (0, 0.28) };
         let set = &self.mats[m * 4 + k];
         let n = set.len() as u32;

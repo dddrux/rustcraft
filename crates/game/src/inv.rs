@@ -5,7 +5,7 @@ use rc_world::block::*;
 pub const MAX: u8 = 64;
 /// Pilha máxima do item (ferramentas não empilham).
 pub fn max_of(id: u16) -> u8 { if is_item(id) && id < CHICKEN_EGG { 1 } else { MAX } }
-pub const ARMOR: usize = 36; pub const OFF: usize = 40; pub const CRAFT: usize = 41; pub const OUT: usize = 45; pub const N: usize = 46;
+pub const ARMOR: usize = 36; pub const OFF: usize = 40; pub const CRAFT: usize = 41; pub const OUT: usize = 50; pub const N: usize = 51;   // grade: 9 slots (o inventário usa 4)
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct Stack { pub id: u16, pub n: u8 }
@@ -14,6 +14,7 @@ impl Stack { pub fn is_empty(&self) -> bool { self.n == 0 || self.id == 0 } }
 /// Receita sem forma da grade 2x2 (`g` = ids ordenados): tronco → 4 tábuas; carvão + tábua → 4 tochas;
 /// 2 iguais → 4 lajes; 3 iguais → 4 escadas (a grade ainda não tem o formato 3x3 do vanilla).
 fn recipe(g: &[u16]) -> Stack {
+    if g.len() == 4 && g.iter().all(|&i| is_planks(i)) { return Stack { id: CRAFT_TABLE, n: 1 } }
     if let [a] = *g { if is_log(a) { return Stack { id: if log_base(a) == LOG { PLANKS } else { log_base(a) + 3 }, n: 4 } } }
     if let [a, b] = *g { if a == COAL_ORE && is_planks(b) || b == COAL_ORE && is_planks(a) { return Stack { id: TORCH, n: 4 } } }
     if g.len() >= 2 && g.iter().all(|&i| i == g[0]) {
@@ -149,62 +150,57 @@ use crate::hud::{put_text, quad};
 use rc_gfx::{Batch, Pipeline};
 
 /// Canto (x, y) da caixa 18x18 de cada slot no painel de 176x166 (o item vanilla fica 1 px dentro).
-pub fn slot_xy(i: usize) -> (i32, i32) {
-    match i {
-        0..=8 => (7 + 18 * i as i32, 141),
-        9..=35 => (7 + 18 * ((i - 9) % 9) as i32, 83 + 18 * ((i - 9) / 9) as i32),
-        ARMOR..=39 => (7, 7 + 18 * (i - ARMOR) as i32),
-        OFF => (76, 61),
-        CRAFT..=44 => (97 + 18 * ((i - CRAFT) % 2) as i32, 17 + 18 * ((i - CRAFT) / 2) as i32),
-        _ => (153, 27),
-    }
+pub fn slot_xy(i: usize, table: bool) -> Option<(i32, i32)> {
+    let k = i.wrapping_sub(CRAFT) as i32;
+    Some(match i {
+        0..=8 => (-2 + 20 * i as i32, 148),
+        9..=35 => (-2 + 20 * ((i - 9) % 9) as i32, 84 + 20 * ((i - 9) / 9) as i32),
+        ARMOR..=OFF if table => return None,
+        ARMOR..=39 => (-2, 20 * (i - ARMOR) as i32),
+        OFF => (76, 60),
+        CRAFT..OUT if table => (30 + 20 * (k % 3), 14 + 20 * (k / 3)),
+        CRAFT..=44 => (100 + 20 * (k % 2), 20 + 20 * (k / 2)),
+        OUT => if table { (130, 34) } else { (158, 30) },
+        _ => return None,
+    })
 }
 pub fn scale(h: u32) -> f32 { (h / 240).max(1) as f32 }   // mesma escala dos menus
 fn origin(w: u32, h: u32) -> (f32, f32) { let s = scale(h); ((w as f32 - 176.0 * s) / 2.0, (h as f32 - 166.0 * s) / 2.0) }
 /// Slot sob o ponto (x, y) em pixels.
-pub fn slot_at(w: u32, h: u32, x: f32, y: f32) -> Option<usize> {
+pub fn slot_at(w: u32, h: u32, x: f32, y: f32, table: bool) -> Option<usize> {
     let (s, (ox, oy)) = (scale(h), origin(w, h));
-    (0..N).find(|&i| { let (sx, sy) = slot_xy(i); let (a, b) = (ox + sx as f32 * s, oy + sy as f32 * s); x >= a && x < a + 18.0 * s && y >= b && y < b + 18.0 * s })
+    (0..N).find(|&i| { let Some((sx, sy)) = slot_xy(i, table) else { return false }; let (a, b) = (ox + sx as f32 * s, oy + sy as f32 * s); x >= a && x < a + 18.0 * s && y >= b && y < b + 18.0 * s })
 }
 fn item(b: &mut Batch, x: f32, y: f32, s: f32, st: Stack, bl: &rc_world::Blocks) {
     if st.is_empty() { return }
     crate::hud::icon(b, x + s, y + s, s, st.id, bl);
     if st.n > 1 { let t = st.n.to_string(); put_text(b, x + (17.0 - crate::font::width(&t) - 1.0) * s, y + 9.0 * s, s, &t, 0xFFFFFFFF) }
 }
-// tema escuro das duas telas
-const EDGE: u32 = 0x0B0D11FF; const PANEL: u32 = 0x20242CF4; const LIGHT: u32 = 0x3D4452FF; const SLOT: u32 = 0x323844FF; const DEEP: u32 = 0x14171DFF;
-const ACCENT: u32 = 0x6FCF7AFF; const TEXT: u32 = 0xE8EAF0FF;
-/// Painel de cantos cortados com filete de destaque no topo.
-fn panel(b: &mut Batch, (x, y): (f32, f32), s: f32, w: f32, h: f32) {
-    let mut r = |x0: f32, y0: f32, x1: f32, y1: f32, c: u32| quad(b, x + x0 * s, y + y0 * s, x + x1 * s, y + y1 * s, c);
-    r(2.0, 0.0, w - 2.0, h, EDGE); r(0.0, 2.0, w, h - 2.0, EDGE);
-    r(1.0, 1.0, w - 1.0, h - 1.0, PANEL); r(3.0, 1.0, w - 3.0, 2.0, ACCENT);
-}
-/// Slot 18x18: fundo rebaixado com 1 px de folga entre vizinhos.
-fn slot(b: &mut Batch, x: f32, y: f32, s: f32) {
-    quad(b, x, y, x + 18.0 * s, y + 18.0 * s, DEEP);
-    quad(b, x + s, y + s, x + 17.0 * s, y + 17.0 * s, SLOT);
-}
-fn hover_ring(b: &mut Batch, x: f32, y: f32, s: f32) {
-    quad(b, x + s, y + s, x + 17.0 * s, y + 17.0 * s, 0xFFFFFF30);
-    for (a, c, d, e) in [(0.0, 0.0, 18.0, 1.0), (0.0, 17.0, 18.0, 18.0), (0.0, 1.0, 1.0, 17.0), (17.0, 1.0, 18.0, 17.0)] { quad(b, x + a * s, y + c * s, x + d * s, y + e * s, ACCENT) }
+// estilo da hotbar: sem painel, só slots translúcidos soltos sobre o mundo
+const SLOT: u32 = 0x00000080; const SEL: u32 = 0xC8C8C8FF; const TEXT: u32 = 0xFFFFFFFF;
+/// Slot 18x18; `sel` = moldura clara, como o item escolhido na hotbar.
+fn slot(b: &mut Batch, x: f32, y: f32, s: f32, sel: bool) {
+    quad(b, x, y, x + 18.0 * s, y + 18.0 * s, SLOT);
+    if sel { for (a, c, d, e) in [(-1.0, -1.0, 19.0, 0.5), (-1.0, 17.5, 19.0, 19.0), (-1.0, 0.5, 0.5, 17.5), (17.5, 0.5, 19.0, 17.5)] { quad(b, x + a * s, y + c * s, x + d * s, y + e * s, SEL) } }
 }
 /// Tela do inventário: escurece o mundo, painel, slots, itens, destaque e item do cursor.
-pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Blocks, creative: bool) -> Batch {
+pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Blocks, creative: bool, table: bool) -> Batch {
     let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let (s, (ox, oy)) = (scale(h), origin(w, h));
     quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x00000090);
-    panel(&mut b, (ox, oy), s, 176.0, 166.0);
     let r = |b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32, c: u32| quad(b, ox + x0 * s, oy + y0 * s, ox + x1 * s, oy + y1 * s, c);
-    r(&mut b, 25.0, 7.0, 76.0, 79.0, DEEP); r(&mut b, 26.0, 70.0, 75.0, 78.0, LIGHT);   // moldura da prévia do jogador
-    r(&mut b, 7.0, 81.5, 169.0, 82.0, LIGHT); r(&mut b, 7.0, 138.5, 169.0, 139.5, LIGHT);
+    if !table {
+    r(&mut b, 20.0, 0.0, 73.0, 78.0, SLOT);   // prévia do jogador
     for (x0, y0, x1, y1, c) in [   // Steve de frente, pixel-art (16x32 px, dobrado)
         (4, 0, 12, 8, 0xBD8F6BFF), (4, 0, 12, 2, 0x3B2A1AFF), (4, 2, 5, 3, 0x3B2A1AFF), (11, 2, 12, 3, 0x3B2A1AFF), (5, 4, 7, 5, 0xFFFFFFFF), (9, 4, 11, 5, 0xFFFFFFFF),
         (6, 4, 7, 5, 0x4B3E8FFF), (9, 4, 10, 5, 0x4B3E8FFF), (6, 6, 10, 7, 0x8A5A44FF), (4, 8, 12, 20, 0x00A8A8FF), (0, 8, 4, 12, 0x00A8A8FF), (12, 8, 16, 12, 0x00A8A8FF),
         (0, 12, 4, 20, 0xBD8F6BFF), (12, 12, 16, 20, 0xBD8F6BFF), (4, 20, 12, 30, 0x3C3F99FF), (4, 30, 12, 32, 0x4A4A4AFF), (8, 20, 8, 32, 0x2A2D78FF),
-    ] { r(&mut b, 34.0 + 2.0 * x0 as f32, 11.0 + 2.0 * y0 as f32, 34.0 + 2.0 * x1 as f32, 11.0 + 2.0 * y1 as f32, c) }
-    r(&mut b, 133.0, 31.0, 146.0, 35.0, ACCENT); for (a, y0, y1) in [(146.0, 27.0, 39.0), (148.0, 29.0, 37.0), (150.0, 31.0, 35.0)] { r(&mut b, a, y0, a + 2.0, y1, ACCENT) }   // seta da receita
-    for i in 0..N { let (x, y) = slot_xy(i); slot(&mut b, ox + x as f32 * s, oy + y as f32 * s, s) }
+    ] { r(&mut b, 30.0 + 2.0 * x0 as f32, 7.0 + 2.0 * y0 as f32, 30.0 + 2.0 * x1 as f32, 7.0 + 2.0 * y1 as f32, c) }
+    }
+    let (ax, ay) = if table { (-40.0, 4.0) } else { (0.0, 0.0) };   // seta
+    r(&mut b, 141.0 + ax, 37.0 + ay, 148.0 + ax, 41.0 + ay, SEL); for (a, y0, y1) in [(148.0, 33.0, 45.0), (150.0, 35.0, 43.0), (152.0, 37.0, 41.0)] { r(&mut b, a + ax, y0 + ay, a + ax + 2.0, y1 + ay, SEL) }   // seta da receita
+    let hot = slot_at(w, h, cur.0, cur.1, table);
+    for i in 0..N { let Some((x, y)) = slot_xy(i, table) else { continue }; slot(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, hot == Some(i)) }
     const ARMOR_ART: [&[(u8, u8, u8, u8)]; 4] = [
         &[(3, 2, 11, 5), (3, 5, 5, 10), (9, 5, 11, 10)],                  // capacete
         &[(2, 2, 5, 6), (9, 2, 12, 6), (4, 4, 10, 12)],                   // peitoral
@@ -212,24 +208,23 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
         &[(3, 4, 6, 11), (8, 4, 11, 11), (2, 8, 3, 11), (11, 8, 12, 11)], // botas
     ];
     for (k, art) in ARMOR_ART.iter().enumerate() {
-        if inv.s[ARMOR + k].is_empty() { let (x, y) = slot_xy(ARMOR + k); for &(a, c, d, e) in *art { r(&mut b, (x + 2 + a as i32) as f32, (y + 2 + c as i32) as f32, (x + 2 + d as i32) as f32, (y + 2 + e as i32) as f32, 0x5A6375FF) } }
+        if !table && inv.s[ARMOR + k].is_empty() { let Some((x, y)) = slot_xy(ARMOR + k, false) else { continue }; for &(a, c, d, e) in *art { r(&mut b, (x + 2 + a as i32) as f32, (y + 2 + c as i32) as f32, (x + 2 + d as i32) as f32, (y + 2 + e as i32) as f32, 0xFFFFFF38) } }
     }
     if creative { tabs(&mut b, (ox, oy), s, SURVIVAL, bl) }
-    crate::font::draw_ex(&mut b, ox + 97.0 * s, oy + 8.0 * s, s, "Fabricar", TEXT, false);
-    for i in 0..N { let (x, y) = slot_xy(i); item(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, inv.s[i], bl) }
-    if let Some(i) = slot_at(w, h, cur.0, cur.1) { let (x, y) = slot_xy(i); hover_ring(&mut b, ox + x as f32 * s, oy + y as f32 * s, s) }
+    crate::font::draw_ex(&mut b, ox + if table { 30.0 } else { 100.0 } * s, oy + if table { 2.0 } else { 8.0 } * s, s, if table { "Bancada" } else { "Fabricar" }, TEXT, true);
+    for i in 0..N { let Some((x, y)) = slot_xy(i, table) else { continue }; item(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, inv.s[i], bl) }
     item(&mut b, cur.0 - 9.0 * s, cur.1 - 9.0 * s, s, inv.cursor, bl);
-    if inv.cursor.is_empty() { if let Some(i) = slot_at(w, h, cur.0, cur.1) { if !inv.s[i].is_empty() { crate::hud::tooltip(&mut b, w as f32, s, cur, crate::hud::item_name(inv.s[i].id)) } } }
+    if inv.cursor.is_empty() { if let Some(i) = slot_at(w, h, cur.0, cur.1, table) { if !inv.s[i].is_empty() { crate::hud::tooltip(&mut b, w as f32, s, cur, crate::hud::item_name(inv.s[i].id)) } } }
     b
 }
 
-// ---------- Criativo (178x136): catálogo 9x5, hotbar e abas ----------
+// ---------- Criativo (178x154): abas em cima, catálogo 9x5, hotbar embaixo ----------
 pub const SURVIVAL: usize = 4;
 /// (nome, ícone, itens). A aba `SURVIVAL` mostra o inventário comum.
 const TOOL_IDS: [u16; 25] = { let mut a = [0; 25]; let mut i = 0; while i < 25 { a[i] = ITEM0 + i as u16; i += 1 } a };
 const WOOD_IDS: [u16; 27] = [29, 33, 37, 41, 45, 26, 30, 34, 38, 42, 46, 48, 50, 52, 54, 56, 58, 60, 62, 66, 74, 82, 90, 98, 106, 114, 122];
 const TABS: [(&str, u16, &[u16]); 6] = [
-    ("Blocos", BRICK, &[STONE, GRASS, DIRT, COBBLE, PLANKS, BEDROCK, SAND, GRAVEL, LOG, BRICK, rc_world::block::SNOW, rc_world::block::WATER]),
+    ("Blocos", BRICK, &[STONE, GRASS, DIRT, COBBLE, PLANKS, BEDROCK, SAND, GRAVEL, LOG, BRICK, rc_world::block::SNOW, rc_world::block::WATER, rc_world::block::CRAFT_TABLE]),
     ("Ferramentas", ITEM0 + 21, &TOOL_IDS),
     ("Enfeites", POPPY, &[TORCH, LEAVES, TALL_GRASS, DANDELION, POPPY]),
     ("Materiais", DIAMOND_ORE, &[COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, rc_world::block::CHICKEN_EGG, ITEM0 + 26, ITEM0 + 27, ITEM0 + 28, ITEM0 + 29, ITEM0 + 30, ITEM0 + 31, ITEM0 + 32, ITEM0 + 33, ITEM0 + 34, ITEM0 + 35, ITEM0 + 36]),
@@ -239,18 +234,19 @@ const TABS: [(&str, u16, &[u16]); 6] = [
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pick { Tab(usize), Item(u16), Slot(usize), Panel, Outside }
 
-/// Retângulo da aba `i` (24x21) relativo ao painel: coluna à esquerda, com a mochila por último.
-fn tab_xy(i: usize) -> (i32, i32) { let k = if i == SURVIVAL { TABS.len() - 1 } else { i - (i > SURVIVAL) as usize }; (-25, 3 + 22 * k as i32) }
-fn cell(k: usize) -> (i32, i32) { if k < 45 { (8 + 18 * (k % 9) as i32, 17 + 18 * (k / 9) as i32) } else { (8 + 18 * (k - 45) as i32, 111) } }
+/// Abas: uma fileira em cima, como uma segunda hotbar (no sobrevivência fica acima do inventário).
+fn tab_xy(i: usize, sel: usize) -> (i32, i32) { let k = if i == SURVIVAL { TABS.len() - 1 } else { i - (i > SURVIVAL) as usize }; (29 + 20 * k as i32 - (sel == SURVIVAL) as i32, if sel == SURVIVAL { -26 } else { 0 }) }
+fn cell(k: usize) -> (i32, i32) { if k < 45 { (20 * (k % 9) as i32, 32 + 20 * (k / 9) as i32) } else { (20 * (k - 45) as i32, 136) } }
 
 pub fn creative_at(w: u32, h: u32, tab: usize, x: f32, y: f32) -> Pick {
-    let (pw, ph) = if tab == SURVIVAL { (176, 166) } else { (178, 136) };
+    let (pw, ph) = if tab == SURVIVAL { (176, 166) } else { (178, 154) };
     let s = scale(h);
     let (px, py) = (((x - (w as f32 - pw as f32 * s) / 2.0) / s).floor() as i32, ((y - (h as f32 - ph as f32 * s) / 2.0) / s).floor() as i32);
     let inside = |(a, b): (i32, i32), cw: i32, ch: i32| px >= a && px < a + cw && py >= b && py < b + ch;
-    if let Some(i) = (0..TABS.len()).find(|&i| inside(tab_xy(i), 24, 21)) { return Pick::Tab(i) }
+    if let Some(i) = (0..TABS.len()).find(|&i| inside(tab_xy(i, tab), 18, 18)) { return Pick::Tab(i) }
+    if tab == SURVIVAL { if let Some(i) = slot_at(w, h, x, y, false) { return Pick::Slot(i) } }   // slots das bordas passam de 176
     if !inside((0, 0), pw, ph) { return Pick::Outside }
-    if tab == SURVIVAL { return slot_at(w, h, x, y).map_or(Pick::Panel, Pick::Slot) }
+    if tab == SURVIVAL { return Pick::Panel }
     match (0..54).find(|&k| inside(cell(k), 18, 18)) {
         Some(k) if k >= 45 => Pick::Slot(k - 45),
         Some(k) => TABS[tab].2.get(k).map_or(Pick::Panel, |&id| Pick::Item(id)),
@@ -259,32 +255,26 @@ pub fn creative_at(w: u32, h: u32, tab: usize, x: f32, y: f32) -> Pick {
 }
 fn tabs(b: &mut Batch, (ox, oy): (f32, f32), s: f32, sel: usize, bl: &rc_world::Blocks) {
     for (i, t) in TABS.iter().enumerate() {
-        let (x, y) = tab_xy(i);
+        let (x, y) = tab_xy(i, sel);
         let (x, y) = (ox + x as f32 * s, oy + y as f32 * s);
-        quad(b, x, y, x + 25.0 * s, y + 21.0 * s, EDGE);
-        quad(b, x + s, y + s, x + 25.0 * s, y + 20.0 * s, if i == sel { LIGHT } else { PANEL });
-        if i == sel { quad(b, x + s, y + s, x + 3.0 * s, y + 20.0 * s, ACCENT) }
-        crate::hud::icon(b, x + 5.0 * s, y + 2.0 * s, s, t.1, bl);
+        slot(b, x, y, s, i == sel);
+        crate::hud::icon(b, x + s, y + s, s, t.1, bl);
     }
 }
 pub fn creative_gui(w: u32, h: u32, tab: usize, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Blocks) -> Batch {
     let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let s = scale(h);
-    let (ox, oy) = ((w as f32 - 178.0 * s) / 2.0, (h as f32 - 136.0 * s) / 2.0);
+    let (ox, oy) = ((w as f32 - 178.0 * s) / 2.0, (h as f32 - 154.0 * s) / 2.0);
     quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x00000090);
-    let r = |b: &mut Batch, x0: i32, y0: i32, x1: i32, y1: i32, c: u32| quad(b, ox + x0 as f32 * s, oy + y0 as f32 * s, ox + x1 as f32 * s, oy + y1 as f32 * s, c);
-    panel(&mut b, (ox, oy), s, 178.0, 136.0);
     tabs(&mut b, (ox, oy), s, tab, bl);
-    crate::font::draw_ex(&mut b, ox + 8.0 * s, oy + 6.0 * s, s, TABS[tab].0, TEXT, false);
-    r(&mut b, 8, 108, 170, 109, LIGHT);
-    for k in 0..54 { let (x, y) = cell(k); slot(&mut b, ox + x as f32 * s, oy + y as f32 * s, s) }
+    crate::font::draw_ex(&mut b, ox, oy + 22.0 * s, s, TABS[tab].0, TEXT, true);
+    let over = creative_at(w, h, tab, cur.0, cur.1);
+    let hover = match over { Pick::Item(id) => TABS[tab].2.iter().position(|&i| i == id), Pick::Slot(i) => Some(45 + i), _ => None };
+    for k in 0..54 { let (x, y) = cell(k); slot(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, hover == Some(k)) }
     for k in 0..54 {
         let st = if k >= 45 { inv.s[k - 45] } else { TABS[tab].2.get(k).map_or(Stack::default(), |&id| Stack { id, n: 1 }) };
         let (x, y) = cell(k); item(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, st, bl);
     }
-    let over = creative_at(w, h, tab, cur.0, cur.1);
-    let hover = match over { Pick::Item(id) => TABS[tab].2.iter().position(|&i| i == id), Pick::Slot(i) => Some(45 + i), _ => None };
-    if let Some(k) = hover { let (x, y) = cell(k); hover_ring(&mut b, ox + x as f32 * s, oy + y as f32 * s, s) }
     item(&mut b, cur.0 - 9.0 * s, cur.1 - 9.0 * s, s, inv.cursor, bl);
     if inv.cursor.is_empty() {
         let name = match over { Pick::Item(id) => Some(crate::hud::item_name(id)), Pick::Slot(i) if !inv.s[i].is_empty() => Some(crate::hud::item_name(inv.s[i].id)), Pick::Tab(i) => Some(TABS[i].0), _ => None };

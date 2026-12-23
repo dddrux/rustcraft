@@ -50,7 +50,7 @@ pub fn icon(b: &mut Batch, x: f32, y: f32, s: f32, id: u16, bl: &Blocks) {
     }
     if !rc_core::settings::get().icons3d { quad(b, x + s, y + s, x + 15.0 * s, y + 15.0 * s, PAL[(rc_world::block::like(id) as usize).min(PAL.len() - 1)]); return }   // modo plano
     let name = bl.get(id).tex;
-    let (top, side) = match name { "grass_top" => ("grass_top", "grass_side"), n if n.starts_with("log_") => (atlas::top_of(n), n), n => (n, n) };
+    let (top, side) = match name { "grass_top" => ("grass_top", "grass_side"), n if n.starts_with("log_") || n.starts_with("crafting") => (atlas::top_of(n), n), n => (n, n) };
     if rc_world::block::is_shaped(id) { return shaped_icon(b, x, y, s, id, name) }
     let fb = PAL[(rc_world::block::like(id) as usize).min(PAL.len() - 1)];
     let (l, m) = ((1.0, 4.0), (8.0, 8.0));
@@ -177,29 +177,30 @@ pub fn counts(w: u32, h: u32, n: &[u8; 9]) -> Batch {
     b
 }
 
-/// Nome exibido do item (en_us do 1.12.2); "" para vazio.
+/// Nome exibido do item (em português); "" para vazio.
 pub fn item_name(id: u16) -> &'static str {
     use rc_world::block::*;
-    if id == SNOW { return "Snow Block" }
-    if id == WATER { return "Water" }
+    if id == SNOW { return "Bloco de Neve" }
+    if id == WATER { return "Água" }
+    if id == CRAFT_TABLE { return "Bancada de Trabalho" }
     if is_item(id) {
         static N: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-        return &N.get_or_init(|| MATERIALS.iter().flat_map(|m| TOOLS.iter().map(move |t| format!("{} {}", m.1, t.1))).chain(["Chicken Spawn Egg", "Galinha Morta", "Galo Morto", "Pintinho Morto", "Corpo Podre", "Osso", "Frango Inteiro", "Pena", "Sementes de Trigo", "Sementes de Abóbora", "Sementes de Melancia", "Sementes de Beterraba"].map(String::from)).collect())[(id - ITEM0) as usize];
+        return &N.get_or_init(|| ["Madeira", "Pedra", "Ferro", "Ouro", "Diamante"].iter().flat_map(|m| ["Espada", "Picareta", "Machado", "Pá", "Enxada"].iter().map(move |t| format!("{t} de {m}"))).chain(["Ovo de Galinha (gerador)", "Galinha Morta", "Galo Morto", "Pintinho Morto", "Corpo Podre", "Osso", "Frango Inteiro", "Pena", "Sementes de Trigo", "Sementes de Abóbora", "Sementes de Melancia", "Sementes de Beterraba"].map(String::from)).collect())[(id - ITEM0) as usize];
     }
-    if is_torch(id) { return "Torch" }
-    if id == LOG || id == LOG_X || id == LOG_Z { return "Oak Wood" }
+    if is_torch(id) { return "Tocha" }
+    if id == LOG || id == LOG_X || id == LOG_Z { return "Tronco de Carvalho" }
     if id >= WOOD0 && id < BLOCKS_END {
         static N: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
         return &N.get_or_init(|| {
-            let wood = ["Spruce", "Birch", "Jungle", "Acacia", "Dark Oak"];
-            let mat = ["Oak", "Spruce", "Birch", "Jungle", "Acacia", "Dark Oak", "Cobblestone", "Stone", "Brick"];
-            (WOOD0..BLOCKS_END).map(|id| if is_slab(id) { format!("{} Slab", mat[((id - SLAB0) / 2) as usize]) }
-                else if is_stair(id) { let m = ((id - STAIR0) / 8) as usize; format!("{} Stairs", mat[if m == 7 { 8 } else { m }]) }
-                else { format!("{} {}", wood[((id - WOOD0) / 4) as usize], if is_planks(id) { "Planks" } else { "Wood" }) }).collect()
+            let wood = ["Pinheiro", "Bétula", "Selva", "Acácia", "Carvalho Escuro"];
+            let mat = ["Carvalho", "Pinheiro", "Bétula", "Selva", "Acácia", "Carvalho Escuro", "Pedregulho", "Pedra", "Tijolo"];
+            (WOOD0..BLOCKS_END).map(|id| if is_slab(id) { format!("Laje de {}", mat[((id - SLAB0) / 2) as usize]) }
+                else if is_stair(id) { let m = ((id - STAIR0) / 8) as usize; format!("Escada de {}", mat[if m == 7 { 8 } else { m }]) }
+                else { format!("{} de {}", if is_planks(id) { "Tábuas" } else { "Tronco" }, wood[((id - WOOD0) / 4) as usize]) }).collect()
         })[(id - WOOD0) as usize];
     }
-    ["", "Stone", "Grass Block", "Dirt", "Cobblestone", "Oak Wood Planks", "Bedrock", "Sand", "Gravel", "Oak Wood", "Oak Leaves",
-        "Bricks", "Coal Ore", "Iron Ore", "Gold Ore", "Diamond Ore", "Grass", "Dandelion", "Poppy"].get(id as usize).copied().unwrap_or("")
+    ["", "Pedra", "Bloco de Grama", "Terra", "Pedregulho", "Tábuas de Carvalho", "Rocha Matriz", "Areia", "Cascalho", "Tronco de Carvalho", "Folhas de Carvalho",
+        "Tijolos", "Minério de Carvão", "Minério de Ferro", "Minério de Ouro", "Minério de Diamante", "Capim", "Dente-de-leão", "Papoula"].get(id as usize).copied().unwrap_or("")
 }
 
 /// Desenho 16x16 próprio das ferramentas e da tocha (RGBA; 0 = vazio).
