@@ -49,7 +49,9 @@ impl Anim {
         let (dx, dz) = (p.pos[0] - p.prev[0], p.pos[2] - p.prev[2]);
         let (d2, d) = (dx * dx + dz * dz, (dx * dx + dz * dz).sqrt());
         c.swing = self.swing_t.max(0) as f32 / 6.0;
-        c.amt += ((d * 4.0).min(1.0) - c.amt) * 0.4; c.limb += c.amt * (1.0 - c.air * (0.75 - 0.4 * c.run)); c.age += 1.0;
+        c.amt += ((d * 4.0).min(1.0) - c.amt) * 0.4; c.limb += c.amt * (1.0 - c.air);
+        let step = PI / 0.6662;   // fase em que as pernas estão mais abertas (ver `model`)
+        c.limb += (((c.limb + 0.9) / step).round() * step - c.limb) * 0.35 * c.air * c.run; c.age += 1.0;
         c.tilt += ((if p.ground { 0.0 } else { (-p.vel[1] * 0.2).atan() * 15.0 }) - c.tilt) * 0.8;
         let airborne = !p.ground && !p.wet && !p.flying;
         // força do impacto pela velocidade da queda (usa `vy` do tick anterior); queda alta demora mais a levantar

@@ -147,8 +147,9 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batc
     // tronco (com torção do golpe e inclinação ao agachar)
     let by = if sp > 0.0 { (sp.sqrt() * 2.0 * PI).sin() * 0.2 } else { 0.0 };
     // marcha: ombros giram contra o quadril (pé direito à frente = ombro esquerdo à frente)
-    let still = s.air * (1.0 - run);
-    let gait = amt * (1.0 - still) * (1.0 - swim);
+    let leap = s.air * run;   // salto correndo: pose própria no lugar da passada
+    let rising = (s.vy * 3.0 + 0.5).clamp(0.0, 1.0);
+    let gait = amt * (1.0 - s.air) * (1.0 - swim);
     let twist = -ph.cos() * (0.11 + 0.07 * run) * gait;
     // pouso: o tronco dobra para a frente e o quadril vai para trás
     let bend_t = if sneak { 0.0 } else { s.land * 0.55 };
@@ -183,6 +184,8 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batc
         let (sn, cs) = (s.age * 0.75 + o).sin_cos();
         arm[0] += (-s.air * 0.25 - rise * 0.8) * (1.0 - 0.7 * run) + sn * 0.7 * fall; arm[2] += cs * 0.3 * fall * if o == 0.0 { 1.0 } else { -1.0 };
     }
+    let k = -ph.cos();   // +1: a perna do lado -1 vai à frente
+    for (arm, k) in [(&mut ra, k), (&mut la, -k)] { arm[0] += (-0.1 + 0.8 * k - arm[0]) * leap * (1.0 - swim) * if sp > 0.0 { 0.0 } else { 1.0 } }
     // nado: `go_w` 0 = boiando em pé (mãos varrendo a água), 1 = crawl
     if swim > 0.01 && sp == 0.0 {
         for (arm, o, side) in [(&mut ra, 0.0, 1.0f32), (&mut la, PI, -1.0)] {
@@ -218,7 +221,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batc
     }
     // pernas: o joelho dobra quando a perna vem para a frente
     let (ly, lz) = if sneak { (9.0, 4.0) } else { (12.0 * bend_t.cos(), 0.1 + 12.0 * bend_t.sin()) };
-    let walk_l = |v: f32, side: f32| (v * (0.72 + 0.28 * run) * amt) * (1.0 - still * 0.7) + s.air * (0.45 - 0.35 * run) * side;
+    let walk_l = |v: f32, side: f32| (v * (0.72 + 0.28 * run) * amt) * (1.0 - s.air * 0.7) + s.air * 0.45 * side;
     let mut reach = 0f32;   // altura (px) da perna de apoio: o quadril desce até o pé tocar o chão
     for (x, ph, side) in [(-1.9f32, ph, -1.0), (1.9, ph + PI, 1.0)] {
         // de lado: a perna do lado do movimento abre o passo e a outra empurra
@@ -233,8 +236,13 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>) -> Batc
         // no pulo um joelho sobe mais que o outro; caindo as pernas pedalam no ar
         let pedal = (s.age * 0.6 + if side < 0.0 { 0.0 } else { PI }).sin() * fall;
         let tuck = rise * (1.0 - 0.7 * run) * if side < 0.0 { 0.9 } else { 0.35 };
-        let knee = (swing_k + load_k) * amt * (1.0 - still) + rest + s.air * 0.35 + tuck + fall * 0.35 + pedal.max(0.0) * 0.7 + s.land * 1.7;
+        let knee = (swing_k + load_k) * amt * (1.0 - s.air) + rest + s.air * 0.35 + tuck + fall * 0.35 + pedal.max(0.0) * 0.7 + s.land * 1.7;
         let mut rot = [rot[0] - rest * 0.5 - tuck * 0.8 - pedal * 0.45 - s.land * 0.95, rot[1], rot[2] - side * (fall * 0.18 + s.land * 0.08)];
+        let front = (1.0 - ph.cos()) * 0.5;   // 1 = esta perna lidera o salto
+        let mix = |a: f32, b: f32| a + (b - a) * front;
+        let thigh = mix(0.2 + 0.5 * rising, -0.35 - 0.65 * rising);
+        rot[0] += (thigh - rot[0]) * leap;
+        let knee = knee + (mix(0.3 + 0.8 * rising, 0.3 + 1.0 * rising) - knee) * leap;
         // voo: pernas soltas e desencontradas pairando; esticadas e juntas em cruzeiro
         let flutter = (s.age * 0.55 + if side < 0.0 { 0.0 } else { PI }).sin();
         rot[0] += (side * 0.14 + 0.06 * float) * (fly - go) + flutter * 0.1 * go;
