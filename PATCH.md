@@ -1,4 +1,4 @@
-# Patch 60
-Mudou: moldura própria da janela (X11 e Win32, sem a do sistema): barra, minimizar/maximizar/fechar, arrastar, redimensionar
-Testado: X11 no Xvfb+openbox (arrastar, maximizar, fechar, F11, OpenGL); Windows só compila (cargo check)
-Conferir (VIS): no Windows e no seu desktop: bordas, Snap, minimizar, tela cheia
+# Patch 61
+Mudou: inventário sobrevivência (silhuetas de armadura) e criativo (abas, catálogo, hotbar); modos com F4 ou /gamemode, salvos no mundo; criativo quebra na hora, não gasta bloco e voa
+Testado: compila; testes (folhas_transparentes e rust_only já falhavam); telas novas não conferidas visualmente
+Conferir (VIS): E nos dois modos, abas, pegar item, F4

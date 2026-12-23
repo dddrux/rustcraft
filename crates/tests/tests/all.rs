@@ -287,7 +287,7 @@ use std::path::Path;
     assert!(run(&[87, 17], 8, &w).sprint && !run(&[17], 8, &w).sprint && !run(&[87, 17, 16], 8, &w).sprint, "corrida");
     assert!(run(&[87, 17], 20, &w).fov(1.0) > 70.0 * 1.14, "fov de corrida");
     // 2 toques no Espaço no ar ligam o voo; 1 toque só pula
-    let (mut p, mut k) = (Player::default(), [false; 256]); p.pos = [0.5, 4.0, 0.5]; p.prev = p.pos;
+    let (mut p, mut k) = (Player::default(), [false; 256]); p.pos = [0.5, 4.0, 0.5]; p.prev = p.pos; p.creative = true; p.creative = true;
     for _ in 0..5 { p.tick_move(&w, &b, &k) }
     for s in [true, false, true] { k[32] = s; p.tick_move(&w, &b, &k) }
     assert!(p.flying, "voo por duplo toque");
@@ -407,7 +407,7 @@ use std::path::Path;
     let (sw, sh) = (854u32, 480u32);
     for i in 0..N { let (x, y) = slot_xy(i); let s = scale(sh); let (ox, oy) = ((sw as f32 - 176.0 * s) / 2.0, (sh as f32 - 166.0 * s) / 2.0);
         assert_eq!(slot_at(sw, sh, ox + (x as f32 + 9.0) * s, oy + (y as f32 + 9.0) * s), Some(i), "slot {i}"); }
-    let g = gui(sw, sh, &Inventory::default(), (400.0, 240.0), &vanilla());
+    let g = gui(sw, sh, &Inventory::default(), (400.0, 240.0), &vanilla(), false);
     assert!(g.indices.len() > 300 && g.indices.iter().all(|&i| (i as usize) < g.vertices.len()));
 }
 
@@ -480,7 +480,7 @@ use std::path::Path;
     let f = std::env::temp_dir().join(format!("rc-save-{}", std::process::id()));
     let (a, b) = (BlockPos::new(-17, 70, 33), BlockPos::new(3, 0, 3));
     let mut w = World::default(); w.set(a, DIRT); w.set(b, GRASS);
-    let p = SavedPlayer { pos: [1.5, 70.0, -3.5], yaw: 1.0, pitch: -0.5, flying: true };
+    let p = SavedPlayer { pos: [1.5, 70.0, -3.5], yaw: 1.0, pitch: -0.5, flying: true, creative: false };
     w.save(&f, 7, &p).unwrap(); assert!(!w.unsaved);
     let mut r = World::default();
     assert!(r.load(&f, 8).is_err()); assert_eq!(r.get(a), AIR);
@@ -513,7 +513,7 @@ use std::path::Path;
     let mut job = w.take_save();
     assert!(!w.unsaved);
     let d = std::env::temp_dir().join(format!("rc_job_{}", std::process::id()));
-    job.save(&d, 1, &rc_world::SavedPlayer { pos: [0.0; 3], yaw: 0.0, pitch: 0.0, flying: false }).unwrap();
+    job.save(&d, 1, &rc_world::SavedPlayer { pos: [0.0; 3], yaw: 0.0, pitch: 0.0, flying: false, creative: false }).unwrap();
     w.retry_save(job);
     assert!(w.unsaved);
     let _ = std::fs::remove_dir_all(d);

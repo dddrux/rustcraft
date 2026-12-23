@@ -92,6 +92,13 @@ impl Inventory {
         else { self.cursor = s; self.s[i] = c }
         self.refresh();
     }
+    /// Clique num item do catálogo criativo: pega 1 (shift = pilha na hotbar); outro item no cursor é descartado.
+    pub fn pick(&mut self, id: u16, shift: bool) {
+        if shift { let k = (0..9).find(|&k| self.s[k].is_empty()); if let Some(k) = k { self.s[k] = Stack { id, n: MAX } } }
+        else if self.cursor.is_empty() { self.cursor = Stack { id, n: 1 } }
+        else if self.cursor.id == id { self.cursor.n = (self.cursor.n + 1).min(MAX) }
+        else { self.cursor = Stack::default() }
+    }
     /// Duplo clique: reúne no cursor todas as pilhas do mesmo item.
     pub fn collect(&mut self) {
         if self.cursor.is_empty() { return }
@@ -142,7 +149,7 @@ fn item(b: &mut Batch, x: f32, y: f32, s: f32, st: Stack, bl: &rc_world::Blocks)
     if st.n > 1 { let t = st.n.to_string(); put_text(b, x + (17.0 - crate::font::width(&t) - 1.0) * s, y + 9.0 * s, s, &t, 0xFFFFFFFF) }
 }
 /// Tela do inventário: escurece o mundo, painel, slots, itens, destaque e item do cursor.
-pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Blocks) -> Batch {
+pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Blocks, creative: bool) -> Batch {
     let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let (s, (ox, oy)) = (scale(h), origin(w, h));
     quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x00000090);
@@ -159,10 +166,89 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
     ] { r(&mut b, 34.0 + 2.0 * x0 as f32, 11.0 + 2.0 * y0 as f32, 34.0 + 2.0 * x1 as f32, 11.0 + 2.0 * y1 as f32, c) }
     r(&mut b, 133.0, 31.0, 146.0, 35.0, 0x8B8B8BFF); for (a, y0, y1) in [(146.0, 27.0, 39.0), (148.0, 29.0, 37.0), (150.0, 31.0, 35.0)] { r(&mut b, a, y0, a + 2.0, y1, 0x8B8B8BFF) }   // seta da receita
     for i in 0..N { let (x, y) = slot_xy(i); inset(&mut b, x as f32, y as f32, x as f32 + 18.0, y as f32 + 18.0) }
+    const ARMOR_ART: [&[(u8, u8, u8, u8)]; 4] = [
+        &[(3, 2, 11, 5), (3, 5, 5, 10), (9, 5, 11, 10)],                  // capacete
+        &[(2, 2, 5, 6), (9, 2, 12, 6), (4, 4, 10, 12)],                   // peitoral
+        &[(4, 2, 10, 5), (4, 5, 6, 12), (8, 5, 10, 12)],                  // calça
+        &[(3, 4, 6, 11), (8, 4, 11, 11), (2, 8, 3, 11), (11, 8, 12, 11)], // botas
+    ];
+    for (k, art) in ARMOR_ART.iter().enumerate() {
+        if inv.s[ARMOR + k].is_empty() { let (x, y) = slot_xy(ARMOR + k); for &(a, c, d, e) in *art { r(&mut b, (x + 2 + a as i32) as f32, (y + 2 + c as i32) as f32, (x + 2 + d as i32) as f32, (y + 2 + e as i32) as f32, 0x6A6A6AFF) } }
+    }
+    if creative { tabs(&mut b, (ox, oy), s, 176, 166, SURVIVAL, bl) }
     crate::font::draw_ex(&mut b, ox + 97.0 * s, oy + 8.0 * s, s, "Crafting", 0x404040FF, false);
     for i in 0..N { let (x, y) = slot_xy(i); item(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, inv.s[i], bl) }
     if let Some(i) = slot_at(w, h, cur.0, cur.1) { let (x, y) = slot_xy(i); r(&mut b, x as f32 + 1.0, y as f32 + 1.0, x as f32 + 17.0, y as f32 + 17.0, 0xFFFFFF80) }
     item(&mut b, cur.0 - 9.0 * s, cur.1 - 9.0 * s, s, inv.cursor, bl);
     if inv.cursor.is_empty() { if let Some(i) = slot_at(w, h, cur.0, cur.1) { if !inv.s[i].is_empty() { crate::hud::tooltip(&mut b, w as f32, s, cur, crate::hud::item_name(inv.s[i].id)) } } }
+    b
+}
+
+// ---------- Criativo (195x136): catálogo 9x5, hotbar e abas ----------
+pub const SURVIVAL: usize = 3;
+/// (nome, ícone, itens). A aba `SURVIVAL` mostra o inventário comum.
+const TABS: [(&str, u16, &[u16]); 4] = [
+    ("Building Blocks", BRICK, &[STONE, GRASS, DIRT, COBBLE, PLANKS, BEDROCK, SAND, GRAVEL, LOG, BRICK]),
+    ("Decorations", POPPY, &[LEAVES, TALL_GRASS, DANDELION, POPPY]),
+    ("Materials", DIAMOND_ORE, &[COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE]),
+    ("Survival Inventory", PLANKS, &[]),
+];
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pick { Tab(usize), Item(u16), Slot(usize), Panel, Outside }
+
+/// Retângulo da aba `i` relativo a um painel `pw`x`ph`: três em cima e o inventário embaixo à direita.
+fn tab_xy(i: usize, pw: i32, ph: i32) -> (i32, i32) { if i == SURVIVAL { (pw - 28, ph - 3) } else { (29 * i as i32, -27) } }
+fn cell(k: usize) -> (i32, i32) { if k < 45 { (8 + 18 * (k % 9) as i32, 17 + 18 * (k / 9) as i32) } else { (8 + 18 * (k - 45) as i32, 111) } }
+
+pub fn creative_at(w: u32, h: u32, tab: usize, x: f32, y: f32) -> Pick {
+    let (pw, ph) = if tab == SURVIVAL { (176, 166) } else { (195, 136) };
+    let s = scale(h);
+    let (px, py) = (((x - (w as f32 - pw as f32 * s) / 2.0) / s).floor() as i32, ((y - (h as f32 - ph as f32 * s) / 2.0) / s).floor() as i32);
+    let inside = |(a, b): (i32, i32), cw: i32, ch: i32| px >= a && px < a + cw && py >= b && py < b + ch;
+    if let Some(i) = (0..TABS.len()).find(|&i| inside(tab_xy(i, pw, ph), 28, 30)) { return Pick::Tab(i) }
+    if !inside((0, 0), pw, ph) { return Pick::Outside }
+    if tab == SURVIVAL { return slot_at(w, h, x, y).map_or(Pick::Panel, Pick::Slot) }
+    match (0..54).find(|&k| inside(cell(k), 18, 18)) {
+        Some(k) if k >= 45 => Pick::Slot(k - 45),
+        Some(k) => TABS[tab].2.get(k).map_or(Pick::Panel, |&id| Pick::Item(id)),
+        None => Pick::Panel,
+    }
+}
+fn tabs(b: &mut Batch, (ox, oy): (f32, f32), s: f32, pw: i32, ph: i32, sel: usize, bl: &rc_world::Blocks) {
+    for (i, t) in TABS.iter().enumerate() {
+        let (x, y) = tab_xy(i, pw, ph);
+        let (x, y) = (ox + x as f32 * s, oy + y as f32 * s);
+        let c = if i == sel { 0xC6C6C6FF } else { 0x8B8B8BFF };
+        quad(b, x, y, x + 28.0 * s, y + 30.0 * s, 0x000000FF);
+        quad(b, x + s, y + s, x + 27.0 * s, y + 29.0 * s, c);
+        // a aba escolhida se funde ao painel
+        if i == sel { let j = if i == SURVIVAL { y } else { y + 27.0 * s }; quad(b, x + s, j, x + 27.0 * s, j + 3.0 * s, c) }
+        crate::hud::icon(b, x + 6.0 * s, y + 7.0 * s, s, t.1, bl);
+    }
+}
+pub fn creative_gui(w: u32, h: u32, tab: usize, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Blocks) -> Batch {
+    let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
+    let s = scale(h);
+    let (ox, oy) = ((w as f32 - 195.0 * s) / 2.0, (h as f32 - 136.0 * s) / 2.0);
+    quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x00000090);
+    let r = |b: &mut Batch, x0: i32, y0: i32, x1: i32, y1: i32, c: u32| quad(b, ox + x0 as f32 * s, oy + y0 as f32 * s, ox + x1 as f32 * s, oy + y1 as f32 * s, c);
+    r(&mut b, 0, 0, 195, 136, 0x000000FF); r(&mut b, 1, 1, 194, 135, 0xFFFFFFFF); r(&mut b, 3, 3, 194, 135, 0x555555FF); r(&mut b, 3, 3, 192, 133, 0xC6C6C6FF);
+    tabs(&mut b, (ox, oy), s, 195, 136, tab, bl);
+    crate::font::draw_ex(&mut b, ox + 8.0 * s, oy + 6.0 * s, s, TABS[tab].0, 0x404040FF, false);
+    let inset = |b: &mut Batch, x: i32, y: i32, cw: i32, ch: i32| { r(b, x, y, x + cw, y + ch, 0x373737FF); r(b, x + 1, y + 1, x + cw, y + ch, 0xFFFFFFFF); r(b, x + 1, y + 1, x + cw - 1, y + ch - 1, 0x8B8B8BFF) };
+    for k in 0..54 { let (x, y) = cell(k); inset(&mut b, x, y, 18, 18) }
+    inset(&mut b, 174, 17, 14, 90); r(&mut b, 175, 18, 187, 33, 0xC6C6C6FF);   // barra de rolagem (catálogo cabe numa página)
+    for k in 0..54 {
+        let st = if k >= 45 { inv.s[k - 45] } else { TABS[tab].2.get(k).map_or(Stack::default(), |&id| Stack { id, n: 1 }) };
+        let (x, y) = cell(k); item(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, st, bl);
+    }
+    let over = creative_at(w, h, tab, cur.0, cur.1);
+    let hover = match over { Pick::Item(id) => TABS[tab].2.iter().position(|&i| i == id), Pick::Slot(i) => Some(45 + i), _ => None };
+    if let Some(k) = hover { let (x, y) = cell(k); r(&mut b, x + 1, y + 1, x + 17, y + 17, 0xFFFFFF80) }
+    item(&mut b, cur.0 - 9.0 * s, cur.1 - 9.0 * s, s, inv.cursor, bl);
+    if inv.cursor.is_empty() {
+        let name = match over { Pick::Item(id) => Some(crate::hud::item_name(id)), Pick::Slot(i) if !inv.s[i].is_empty() => Some(crate::hud::item_name(inv.s[i].id)), Pick::Tab(i) => Some(TABS[i].0), _ => None };
+        if let Some(n) = name { crate::hud::tooltip(&mut b, w as f32, s, cur, n) }
+    }
     b
 }

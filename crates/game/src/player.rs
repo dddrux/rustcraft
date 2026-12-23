@@ -21,10 +21,10 @@ const STEP: f32 = 0.6;   // altura de degrau automático
 
 /// Jogador: posição dos pés, olhar (radianos), hotbar e progresso de quebra.
 /// Movimento em TICKS de 50 ms como no vanilla 1.12.2: `vel` em blocos/tick; `prev`/`cam` servem à interpolação de câmera.
-pub struct Player { pub sens: f32, pub fov_base: f32, pub pos: [f32; 3], pub prev: [f32; 3], pub cam: [f32; 3], pub yaw: f32, pub pitch: f32, pub hotbar: Hotbar, breaking: Option<(BlockPos, u32)>,
+pub struct Player { pub creative: bool, dig_cd: u8, pub sens: f32, pub fov_base: f32, pub pos: [f32; 3], pub prev: [f32; 3], pub cam: [f32; 3], pub yaw: f32, pub pitch: f32, pub hotbar: Hotbar, breaking: Option<(BlockPos, u32)>,
     pub vel: [f32; 3], pub ground: bool, pub flying: bool, pub sprint: bool, pub sneak: bool, /// altura da caixa (1.8 em pé, 1.65 agachado)
     pub h: f32, jump_cd: u8, hcol: bool, fly_t: u8, spr_t: u8, jump_prev: bool, fwd_prev: bool, sneak_prev: bool, fovm: f32, fovm_prev: f32 }
-impl Default for Player { fn default() -> Self { Self { sens: 1.0, fov_base: 70.0, pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0 } } }
+impl Default for Player { fn default() -> Self { Self { creative: false, dig_cd: 0, sens: 1.0, fov_base: 70.0, pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0 } } }
 
 impl Player {
     pub fn look(&mut self, dx: f32, dy: f32) {
@@ -42,7 +42,14 @@ impl Player {
     }
     /// 1 tick de "botão esquerdo". Tempo de quebra = dureza*30 ticks (mão nua). Retorna true se quebrou.
     pub fn tick_break(&mut self, w: &mut World, blocks: &Blocks, attack: bool) -> bool {
-        let Some(h) = self.target(w).filter(|_| attack) else { self.breaking = None; return false };
+        let Some(h) = self.target(w).filter(|_| attack) else { self.breaking = None; self.dig_cd = 0; return false };
+        if self.creative {   // quebra na hora (inclusive rocha-mãe), sem drop; segurando, um a cada 6 ticks
+            if self.dig_cd > 0 { self.dig_cd -= 1; return false }
+            self.dig_cd = 5; w.set(h.pos, AIR);
+            let up = BlockPos { y: h.pos.y + 1, ..h.pos };
+            if is_plant(w.get(up)) { w.set(up, AIR) }
+            return true
+        }
         let hard = blocks.get(w.get(h.pos)).hardness;
         if hard < 0.0 { return false }
         let n = match self.breaking { Some((p, n)) if p == h.pos => n + 1, _ => 1 };
@@ -67,7 +74,7 @@ impl Player {
             && p[1] + self.h > c.y as f32 + 1e-4 && p[1] < c.y as f32 + 1.0 - 1e-4
             && p[2] + 0.3 > c.z as f32 + 1e-4 && p[2] - 0.3 < c.z as f32 + 1.0 - 1e-4;
         if id == AIR || body { return false }
-        w.set(c, id); self.hotbar.inv.take_one(self.hotbar.sel); self.hotbar.sync(); true
+        w.set(c, id); if !self.creative { self.hotbar.inv.take_one(self.hotbar.sel); self.hotbar.sync() } true
     }
 }
 
@@ -108,7 +115,7 @@ impl Player {
         let g = |c: usize| k[c] as i32 as f32;
         self.spr_t = self.spr_t.saturating_sub(1); self.fly_t = self.fly_t.saturating_sub(1);
         let jump = g(32) > 0.0;
-        if jump && !self.jump_prev { if self.fly_t == 0 { self.fly_t = 7 } else { self.flying = !self.flying; self.fly_t = 0 } }
+        if jump && !self.jump_prev && self.creative { if self.fly_t == 0 { self.fly_t = 7 } else { self.flying = !self.flying; self.fly_t = 0 } }
         self.jump_prev = jump;
         if self.ground && self.flying { self.flying = false }
         // entrada: agachar ×0.3; corrida como EntityPlayerSP (frente ≥ 0.8; 2×W no chão; para ao bater ou soltar a frente)

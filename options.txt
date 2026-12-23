@@ -13,3 +13,4 @@ icons3d:true
 auto:true
 lod:false
 fog:true
+music:50

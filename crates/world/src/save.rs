@@ -12,7 +12,7 @@ const MAX_CHUNK: usize = 16 << 20;
 
 /// Posição do jogador gravada junto do mundo.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
-pub struct SavedPlayer { pub pos: [f32; 3], pub yaw: f32, pub pitch: f32, pub flying: bool }
+pub struct SavedPlayer { pub pos: [f32; 3], pub yaw: f32, pub pitch: f32, pub flying: bool, pub creative: bool }
 
 /// id interno -> (id vanilla, data), na ordem de `block::vanilla()`.
 const VANILLA: [(u8, u8); 19] = [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0), (7, 0), (12, 0), (13, 0), (17, 0), (18, 0), (45, 0), (16, 0), (15, 0), (14, 0), (56, 0), (31, 1), (37, 0), (38, 0)];
@@ -140,7 +140,7 @@ impl World {
         let player = compound([("Dimension", Tag::Int(0)), ("Pos", Tag::List(6, vec![Tag::Double(x), Tag::Double(y), Tag::Double(z)])),
             ("Rotation", Tag::List(5, vec![Tag::Float(p.yaw.to_degrees()), Tag::Float(p.pitch.to_degrees())])),
             ("Motion", Tag::List(6, vec![Tag::Double(0.0); 3])), ("OnGround", Tag::Byte(0)), ("Health", Tag::Float(20.0)), ("foodLevel", Tag::Int(20)),
-            ("Inventory", Tag::List(10, vec![])), ("playerGameType", Tag::Int(0)),
+            ("Inventory", Tag::List(10, vec![])), ("playerGameType", Tag::Int(p.creative as i32)),
             ("abilities", compound([("flying", Tag::Byte(p.flying as i8)), ("mayfly", Tag::Byte(1)), ("invulnerable", Tag::Byte(0)),
                 ("instabuild", Tag::Byte(0)), ("mayBuild", Tag::Byte(1)), ("flySpeed", Tag::Float(0.05)), ("walkSpeed", Tag::Float(0.1))]))]);
         let data = compound([("version", Tag::Int(19133)), ("initialized", Tag::Byte(1)), ("DataVersion", Tag::Int(DATA_VERSION)),
@@ -173,7 +173,8 @@ impl World {
         let rot = pl.and_then(|p| p.get("Rotation")).map_or(&[][..], Tag::list);
         let f = |l: &[Tag], i: usize| l.get(i).and_then(Tag::num).filter(|v| v.is_finite()).ok_or_else(|| bad("jogador inválido"));
         let sp = SavedPlayer { pos: [f(pos, 0)? as f32, f(pos, 1)? as f32, f(pos, 2)? as f32], yaw: (f(rot, 0)? as f32).to_radians(), pitch: (f(rot, 1)? as f32).to_radians(),
-            flying: pl.and_then(|p| p.get("abilities")).and_then(|a| a.get("flying")).and_then(Tag::int) == Some(1) };
+            flying: pl.and_then(|p| p.get("abilities")).and_then(|a| a.get("flying")).and_then(Tag::int) == Some(1),
+            creative: pl.and_then(|p| p.get("playerGameType")).and_then(Tag::int) == Some(1) };
         let mut chunks = vec![];
         if let Ok(rd) = std::fs::read_dir(dir.join("region")) {
             for e in rd.flatten() {

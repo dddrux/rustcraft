@@ -8,7 +8,7 @@ use rc_platform::Event;
 pub struct Chat { pub open: bool, input: String, lines: Vec<(u64, u32, String)>, sent: Vec<String>, at: usize }
 
 const WHITE: u32 = 0xFFFF_FFFF; const RED: u32 = 0xFF55_55FF; const GRAY: u32 = 0xAAAA_AAFF;
-const CMDS: [(&str, &str); 10] = [("clear", "/clear [player]"), ("fill", "/fill <x1> <y1> <z1> <x2> <y2> <z2> <block>"), ("give", "/give <player> <item> [amount]"),
+const CMDS: [(&str, &str); 11] = [("gamemode", "/gamemode <survival|creative>"), ("clear", "/clear [player]"), ("fill", "/fill <x1> <y1> <z1> <x2> <y2> <z2> <block>"), ("give", "/give <player> <item> [amount]"),
     ("help", "/help [command]"), ("me", "/me <action ...>"), ("say", "/say <message ...>"), ("seed", "/seed"), ("setblock", "/setblock <x> <y> <z> <block>"), ("tp", "/tp [player] <x> <y> <z> [yaw] [pitch]"), ("time", "/time <set|add> <day|noon|night|midnight|ticks>")];
 /// Nomes do 1.12.2, na ordem dos ids internos (0 = air).
 const NAMES: [&str; 19] = ["air", "stone", "grass", "dirt", "cobblestone", "planks", "bedrock", "sand", "gravel", "log", "leaves", "brick_block", "coal_ore", "iron_ore", "gold_ore", "diamond_ore", "tallgrass", "yellow_flower", "red_flower"];
@@ -94,6 +94,11 @@ impl Game {
                 if a.len() == 5 { self.player.yaw = coord(a[3], self.player.yaw.to_degrees(), false)?.to_radians(); self.player.pitch = coord(a[4], self.player.pitch.to_degrees(), false)?.clamp(-90.0, 90.0).to_radians() }
                 self.player.pos = p; self.player.prev = p; self.player.cam = p;
                 self.print(WHITE, format!("Teleported {} to {:.2}, {:.2}, {:.2}", name(), p[0], p[1], p[2]));
+            }
+            ("gamemode", 1) => {
+                let on = match a[0] { "creative" | "c" | "1" => true, "survival" | "s" | "0" => false, m => return Err(format!("Unknown game mode: {m}")) };
+                self.set_creative(on);
+                self.print(WHITE, format!("Set own game mode to {} Mode", if on { "Creative" } else { "Survival" }));
             }
             ("give", 2..=3) => {
                 me(a[0])?;
