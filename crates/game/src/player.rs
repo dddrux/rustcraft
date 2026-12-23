@@ -63,8 +63,8 @@ impl Player {
         let slow = if Self::submerged(w, [self.pos[0], self.pos[1] + self.eye_h(), self.pos[2]]) { 5.0 } else { 1.0 } * if self.wet && !self.ground { 5.0 } else { 1.0 };
         if n >= ((hard * 30.0 * slow / mine_speed(self.hotbar.held(), w.get(h.pos))).round() as u32).max(1) {
             let id = w.get(h.pos);
-            // capim: semente sorteada pela posição
-            let seed = rc_world::block::SEEDS[(h.pos.x.wrapping_mul(73) ^ h.pos.z.wrapping_mul(31) ^ h.pos.y).rem_euclid(4) as usize];
+            // capim: só semente de trigo ou de beterraba, sorteada pela posição
+            let seed = rc_world::block::SEEDS[[0, 3][(h.pos.x.wrapping_mul(73) ^ h.pos.z.wrapping_mul(31) ^ h.pos.y).rem_euclid(2) as usize]];
             self.dropped = crate::inv::drop_of(id).map(|d| (h.pos, if id == rc_world::block::TALL_GRASS { seed } else { d }));
             w.set(h.pos, AIR); self.breaking = None;
             unsupported(w, h.pos);

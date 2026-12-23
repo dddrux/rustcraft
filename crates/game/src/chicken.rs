@@ -12,8 +12,35 @@ impl Chicken {
         Self { kind: 0, corpse: 0, pos, prev: pos, vy: 0.0, yaw, prev_yaw: yaw, turn: yaw, ground: false, moving: false, timer: 20, rng: seed | 1, step: 0.0, prev_step: 0.0, age: 0, speed: 0.0, peck: 0, look: 0.0, head_yaw: 0.0, prev_head: 0.0, hp: 4, hurt: 0, panic: 0, dead: 0, push: [0.0; 2], voice: None, fly: 0, sit: 0, land: 0, air: 0.0, prev_air: 0.0, sat: 0.0, prev_sat: 0.0 }
     }
     /// 0 galinha, 1 galo, 2 pintinho.
-    pub fn of(kind: u8, pos: [f32; 3], seed: u32) -> Self { let mut c = Self::new(pos, seed); c.kind = kind; c.hp = [4, 6, 2][kind as usize % 3]; c }
-    pub fn size(&self) -> f32 { [1.0, 1.15, 0.5][self.kind as usize % 3] }
+    pub fn of(kind: u8, pos: [f32; 3], seed: u32) -> Self { let mut c = Self::new(pos, seed); c.kind = kind; c.hp = [4, 6, 2, 10, 8][kind as usize % 5]; c }
+    pub fn size(&self) -> f32 { [1.0, 1.15, 0.5, 1.5, 1.1][self.kind as usize % 5] }
+    /// Boi (3) e porco (4): corpo, cabeça e 4 pernas em caixas, com o passo das patas.
+    fn cattle(&self, b: &mut Batch, t: f32, light: f32) {
+        let l = |a: f32, c: f32| a + (c - a) * t;
+        let feet: V3 = std::array::from_fn(|i| l(self.prev[i], self.pos[i]));
+        let (s, c) = (self.prev_yaw + ((self.yaw - self.prev_yaw + 3.1416).rem_euclid(6.2832) - 3.1416) * t).sin_cos();
+        let cow = self.kind == 3;
+        let (hide, spot, nose) = if cow { (0x5A3A24FF, 0xE8E4DCFF, 0xD8A8A0FF) } else { (0xF0A0A8FF, 0xE08890FF, 0xC86878FF) };
+        let (leg, wide, long) = if cow { (0.65, 0.34, 0.6) } else { (0.3, 0.3, 0.45) };
+        let top = leg + if cow { 0.65 } else { 0.5 };
+        let swing = (l(self.prev_step, self.step) * 6.0).sin() * 0.14 * ((self.step - self.prev_step) * 2.0).min(1.0);
+        // frente = +z no espaço do bicho (mesma convenção do andar)
+        let tf = |p: V3| [feet[0] + p[0] * c + p[2] * s, feet[1] + p[1], feet[2] - p[0] * s + p[2] * c];
+        let red = self.hurt > 0;
+        let mut part = |min: V3, max: V3, col: u32| crate::model::cuboid(b, min, max, &tf, &|i, _| {
+            let k = light * [0.8, 0.8, 0.6, 1.0, 0.7, 0.9][i];
+            Some((shade(if red { 0xE05050FF } else { col }, k), 0))
+        });
+        part([-wide, leg, -long], [wide, top, long], hide);
+        part([-wide - 0.01, leg + 0.15, -long * 0.5], [wide + 0.01, top + 0.01, long * 0.15], spot);
+        part([-0.22, top - 0.3, long], [0.22, top + 0.1, long + 0.35], hide);
+        part([-0.14, top - 0.3, long + 0.35], [0.14, top - 0.1, long + 0.4], nose);
+        if cow { for x in [-0.26, 0.2] { part([x, top + 0.02, long + 0.1], [x + 0.06, top + 0.2, long + 0.18], spot) } }
+        for (x, z, d) in [(-1.0f32, -1.0f32, 1.0f32), (1.0, -1.0, -1.0), (-1.0, 1.0, -1.0), (1.0, 1.0, 1.0)] {
+            let (x, z) = (x * (wide - 0.1), z * (long - 0.12) + swing * d);
+            part([x - 0.09, 0.0, z - 0.09], [x + 0.09, leg, z + 0.09], hide);
+        }
+    }
     /// Corpo deitado no chão. `state`: 1 fresco, 2 depenado, 3 podre.
     pub fn body(kind: u8, state: u8, pos: [f32; 3], yaw: f32) -> Self {
         let mut c = Self::new(pos, 1); (c.kind, c.corpse, c.dead, c.age) = (kind, state, 100, 100); (c.yaw, c.prev_yaw) = (yaw, yaw); c
@@ -59,7 +86,7 @@ impl Chicken {
             else if r < 7 { self.peck = 36; self.timer = self.timer.max(40) }
             else if r == 9 { self.sit = 100 + self.rand() % 120; self.timer = self.sit }
             else { self.look = (self.rand() % 200) as f32 / 100.0 - 1.0 }
-            if self.moving && self.ground && self.rand() % 8 == 0 { self.fly = 9; self.voice = Some(false); self.vy = 0.3; self.ground = false; self.timer = self.timer.max(30) }   // voinho
+            if self.kind < 3 && self.moving && self.ground && self.rand() % 8 == 0 { self.fly = 9; self.voice = Some(false); self.vy = 0.3; self.ground = false; self.timer = self.timer.max(30) }   // voinho
             if self.rand() % 6 == 0 { self.voice = Some(false) }
         }
         if water && self.dead == 0 { (self.moving, self.sit, self.peck) = (true, 0, 0) }   // na água não para: rema até a margem
@@ -114,6 +141,7 @@ impl Chicken {
     }
     /// Malha interpolada (px do modelo: x lado, y cima, z frente).
     pub fn mesh(&self, b: &mut Batch, t: f32, light: f32) {
+        if self.kind >= 3 { return self.cattle(b, t, light) }
         let l = |a: f32, c: f32| a + (c - a) * t;
         let feet: V3 = std::array::from_fn(|i| l(self.prev[i], self.pos[i]));
         let yaw = self.prev_yaw + ((self.yaw - self.prev_yaw + 3.1416).rem_euclid(6.2832) - 3.1416) * t;
@@ -252,7 +280,7 @@ pub fn ray_box(o: [f32; 3], d: [f32; 3], lo: [f32; 3], hi: [f32; 3]) -> Option<f
     (a <= b).then_some(a)
 }
 
-pub fn batch(list: &[Chicken], t: f32, light: &dyn Fn([f32; 3]) -> f32) -> Batch {
+pub fn batch<'a>(list: impl IntoIterator<Item = &'a Chicken>, t: f32, light: &dyn Fn([f32; 3]) -> f32) -> Batch {
     let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0 };
     for c in list { c.mesh(&mut b, t, light(c.pos)) }
     b

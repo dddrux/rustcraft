@@ -420,7 +420,7 @@ use std::path::Path;
     let st = Settings::default();
     for m in [PAUSE, OPTIONS, GRAPHICS, CONTROLS] { for b in buttons(m, &st, 854, 480) { assert_eq!(hit(m, &st, 854, 480, b.x + b.w / 2.0, b.y + b.h / 2.0), Some(b.id), "{m} {}", b.label); } }
     assert!(buttons(PAUSE, &st, 854, 480).iter().all(|b| b.frac.is_none()));
-    assert_eq!((buttons(PAUSE, &st, 854, 480).len(), buttons(OPTIONS, &st, 854, 480).len(), buttons(GRAPHICS, &st, 854, 480).len()), (4, 7, 14));
+    assert_eq!((buttons(PAUSE, &st, 854, 480).len(), buttons(OPTIONS, &st, 854, 480).len(), buttons(GRAPHICS, &st, 854, 480).len()), (4, 9, 14));
     let mut t = Settings::default(); slide(1, &mut t, 1.0); slide(0, &mut t, 0.0); slide(2, &mut t, 0.5); assert_eq!((t.fov, t.view, t.sens), (110, 2, 125));
     let d = draw(OPTIONS, false, &st, 854, 480, (10.0, 10.0));
     assert!(d.indices.len() > 500 && d.indices.iter().all(|&i| (i as usize) < d.vertices.len()));
@@ -755,4 +755,40 @@ fn carregamento_e_descarte_de_faces() {
     let mut quadros = 0;
     while g.loading && t.elapsed().as_secs() < 60 { g.tick(); g.frame(gfx.as_mut()); quadros += 1; std::thread::sleep(std::time::Duration::from_millis(1)) }
     assert!(!g.loading && quadros > 1, "carregamento não terminou ({quadros} quadros)");
+}
+
+#[test]
+fn volume_de_efeitos_separado() {
+    use rc_core::settings::Settings;
+    let mut s = Settings::default();
+    assert_eq!(s.sfx, 100);
+    s.step(18, -1);
+    assert_eq!((s.sfx, s.music), (90, 50));
+    assert_eq!(Settings::parse(&s.to_text()).sfx, 90);
+}
+
+#[test]
+fn arrastar_divide_a_pilha() {
+    use rc_game::inv::*;
+    let mut v = Inventory::default();
+    v.cursor = Stack { id: rc_world::block::PLANKS, n: 10 };
+    v.spread(&[0, 1, 2], false);
+    assert_eq!((v.s[0].n, v.s[1].n, v.s[2].n, v.cursor.n), (3, 3, 3, 1));
+    v.spread(&[3], true);
+    assert_eq!((v.s[3].n, v.cursor.n), (1, 0));
+}
+
+#[test]
+fn boi_e_porco_tem_cortes_que_assam() {
+    use rc_world::block::*;
+    for k in 0..CUTS_N {
+        assert_eq!(rc_game::furnace::result(MEAT0 + k), Some(MEAT0 + CUTS_N + k));
+    }
+    for id in MEAT0..=PIG_EGG {
+        assert!(is_item(id) && !rc_game::hud::item_name(id).is_empty());
+        assert!(rc_game::hud::sprite(id).iter().any(|&c| c != 0));
+    }
+    let mut b = rc_gfx::Batch { pipeline: rc_gfx::Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0, faces: [0; 6], hide: 0 };
+    for kind in [3, 4] { rc_game::chicken::Chicken::of(kind, [0.0; 3], 1).mesh(&mut b, 0.5, 1.0) }
+    assert!(!b.indices.is_empty());
 }

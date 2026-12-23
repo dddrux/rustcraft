@@ -13,16 +13,18 @@ pub const PLAY: usize = 30; pub const CREATE_NEW: usize = 31; pub const CREATE_O
 pub const SINGLE: usize = 40; pub const MULTI: usize = 41; pub const PORT: usize = 42; pub const REFRESH: usize = 44; pub const QUIT: usize = 45; pub const WORLD: usize = 100; pub const OPTS: usize = 46;
 pub const DONE: usize = 99; pub const GFX: usize = 20; pub const CTRL: usize = 21;
 /// Sliders (ids de `Settings::step`): distância, FOV, sensibilidade.
-pub fn slider(id: usize) -> bool { id < 3 || id == 15 }
+pub fn slider(id: usize) -> bool { id < 3 || id == 15 || id == 18 }
 /// `frac` = Some(0..1) nos sliders.
 pub struct Btn { pub id: usize, pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub label: String, pub frac: Option<f32> }
 
-pub fn scale(h: u32) -> f32 { (h / 240).max(1) as f32 }
+pub fn scale(h: u32) -> f32 { rc_core::settings::gui_scale(h) }
 /// Texto do botão `i` (`*` = vale após reiniciar).
 pub fn label(i: usize, s: &Settings) -> String {
     let on = |b: bool| if b { "Sim" } else { "Não" };
     match i {
         16 => format!("Balanço da câmera: {}", on(s.bob)), 17 => format!("Inverter mouse: {}", on(s.invert)),
+        19 => if s.gui == 0 { "Escala da GUI: Auto".into() } else { format!("Escala da GUI: {}", s.gui) },
+        18 => if s.sfx == 0 { "Efeitos: Não".into() } else { format!("Efeitos: {}%", s.sfx) },
         15 => if s.music == 0 { "Música: Não".into() } else { format!("Música: {}%", s.music) },
         0 => format!("Distância: {} chunks", s.view), 1 => if s.fov == 70 { "Campo de visão: Normal".into() } else { format!("Campo de visão: {}", s.fov) }, 2 => format!("Sensibilidade: {}%", s.sens),
         3 => if s.fps == 0 { "FPS máx.: Ilimitado".into() } else { format!("FPS máx.: {}", s.fps) },
@@ -40,12 +42,12 @@ pub fn label(i: usize, s: &Settings) -> String {
     }
 }
 fn frac(i: usize, s: &Settings) -> Option<f32> {
-    match i { 0 => Some((s.view as f32 - 2.0) / 62.0), 1 => Some((s.fov as f32 - 50.0) / 60.0), 2 => Some((s.sens as f32 - 25.0) / 175.0), 15 => Some(s.music as f32 / 100.0), _ => None }
+    match i { 0 => Some((s.view as f32 - 2.0) / 62.0), 1 => Some((s.fov as f32 - 50.0) / 60.0), 2 => Some((s.sens as f32 - 25.0) / 175.0), 15 => Some(s.music as f32 / 100.0), 18 => Some(s.sfx as f32 / 100.0), _ => None }
 }
 /// Move o slider `i` para a fração `f` (0..1), com os mesmos passos de `Settings::step`.
 pub fn slide(i: usize, s: &mut Settings, f: f32) {
     let f = f.clamp(0.0, 1.0);
-    match i { 0 => s.view = 2 + (f * 62.0).round() as u8, 1 => s.fov = 50 + 5 * (f * 12.0).round() as u8, 2 => s.sens = 25 + 25 * (f * 7.0).round() as u8, 15 => s.music = 10 * (f * 10.0).round() as u8, _ => {} }
+    match i { 0 => s.view = 2 + (f * 62.0).round() as u8, 1 => s.fov = 50 + 5 * (f * 12.0).round() as u8, 2 => s.sens = 25 + 25 * (f * 7.0).round() as u8, 15 => s.music = 10 * (f * 10.0).round() as u8, 18 => s.sfx = 10 * (f * 10.0).round() as u8, _ => {} }
 }
 /// Botões da tela `menu` (pixels, centralizados; grade lógica 320x240 × escala). Posições seguem o vanilla; slots sem função não existem.
 pub fn buttons(menu: u8, st: &Settings, w: u32, h: u32) -> Vec<Btn> {
@@ -58,7 +60,7 @@ pub fn buttons(menu: u8, st: &Settings, w: u32, h: u32) -> Vec<Btn> {
         MAIN => vec![b(SINGLE, 60.0, 90.0, 200.0), b(MULTI, 60.0, 114.0, 200.0), b(OPTS, 60.0, 150.0, 98.0), b(QUIT, 162.0, 150.0, 98.0)],
         WORLDS | MULTIPLAYER | CREATE | DIRECT | DELETE => crate::screens::buttons(menu, &|id, x, y, bw, l| Btn { id, x: ox + x * s, y: oy + y * s, w: bw * s, h: if id >= WORLD { 27.0 * s } else { 20.0 * s }, label: l, frac: None }),
         PAUSE => vec![b(0, 60.0, 72.0, 200.0).named("Voltar ao jogo"), b(1, 60.0, 144.0, 98.0).named("Opções..."), b(LAN, 162.0, 144.0, 98.0), b(3, 60.0, 168.0, 200.0).named("Sair do jogo")].into_iter().filter(|k| k.id != LAN || !crate::net::UI.lock().unwrap().lan).collect(),
-        OPTIONS => vec![b(1, l, 36.0, 150.0), b(15, r, 36.0, 150.0), b(16, l, 60.0, 150.0), b(17, r, 60.0, 150.0), b(GFX, l, 108.0, 150.0), b(CTRL, r, 108.0, 150.0), done],
+        OPTIONS => vec![b(1, l, 36.0, 150.0), b(15, r, 36.0, 150.0), b(16, l, 60.0, 150.0), b(17, r, 60.0, 150.0), b(18, l, 84.0, 150.0), b(19, r, 84.0, 150.0), b(GFX, l, 108.0, 150.0), b(CTRL, r, 108.0, 150.0), done],
         GRAPHICS => vec![b(0, l, 36.0, 150.0), b(3, r, 36.0, 150.0), b(4, l, 60.0, 150.0), b(5, r, 60.0, 150.0), b(6, l, 84.0, 150.0), b(7, r, 84.0, 150.0), b(8, l, 108.0, 150.0), b(9, r, 108.0, 150.0), b(10, l, 132.0, 150.0), b(11, r, 132.0, 150.0), b(12, l, 156.0, 150.0), b(13, r, 156.0, 150.0), b(14, l, 180.0, 150.0), b(DONE, 60.0, 214.0, 200.0)],
         _ => vec![b(2, l, 36.0, 150.0), done],
     }

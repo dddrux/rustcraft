@@ -22,13 +22,15 @@ pub struct Settings {
     pub auto: bool,      // governador de desempenho: reduz distância/efeitos sozinho se o FPS cair, e devolve quando sobra
     pub mips: bool,      // mipmap trilinear das texturas (GL), na hora
     pub icons3d: bool,   // ícones de bloco em 3D na hotbar/inventário, na hora
+    pub sfx: u8,         // volume dos efeitos em %
+    pub gui: u8,         // escala da interface (0 = automática)
     pub music: u8,       // volume da música em % (0 = desligada)
     pub bob: bool,       // balanço da câmera ao andar
     pub invert: bool,    // inverte o eixo Y do mouse
     pub aa: u8,          // * MSAA do GL: 0 (off), 2, 4 ou 8 amostras (cai para o maior suportado)
 }
 impl Default for Settings {
-    fn default() -> Self { Self { gfx: Gfx::Auto, vsync: false, scale: 1, threads: 0, fps: 0, view: 6, fov: 70, sens: 100, music: 50, fullscreen: false, aa: 4, fog: true, lod: true, auto: true, mips: true, icons3d: true, bob: true, invert: false } }
+    fn default() -> Self { Self { gfx: Gfx::Auto, vsync: false, scale: 1, threads: 0, fps: 0, view: 6, fov: 70, sens: 100, gui: 0, sfx: 100, music: 50, fullscreen: false, aa: 4, fog: true, lod: true, auto: true, mips: true, icons3d: true, bob: true, invert: false } }
 }
 
 pub const FPS_STEPS: [u16; 6] = [0, 30, 60, 120, 144, 240];
@@ -56,6 +58,8 @@ impl Settings {
             "aa" => if let Some(n) = n() { self.aa = [0, 2, 4, 8].into_iter().filter(|&a| a as i64 <= n.max(0)).max().unwrap_or(0) },
             "view" => if let Some(n) = n() { self.view = n.clamp(2, 64) as u8 },
             "fov" => if let Some(n) = n() { self.fov = n.clamp(50, 110) as u8 },
+            "sfx" => if let Some(n) = n() { self.sfx = n.clamp(0, 100) as u8 },
+            "gui" => if let Some(n) = n() { self.gui = n.clamp(0, 4) as u8 },
             "music" => if let Some(n) = n() { self.music = n.clamp(0, 100) as u8 },
             "sens" => if let Some(n) = n() { self.sens = n.clamp(25, 200) as u8 },
             _ => {}
@@ -64,7 +68,7 @@ impl Settings {
     pub fn parse(text: &str) -> Self { let mut s = Self::default(); for l in text.lines() { if let Some((k, v)) = l.split_once(':') { s.set_kv(k, v) } } s }
     pub fn to_text(&self) -> String {
         let g = GFX.iter().find(|g| g.1 == self.gfx).unwrap().0;
-        format!("gfx:{g}\nvsync:{}\nscale:{}\nthreads:{}\nfps:{}\nview:{}\nfov:{}\nsens:{}\nfullscreen:{}\naa:{}\nmips:{}\nicons3d:{}\nauto:{}\nlod:{}\nfog:{}\nmusic:{}\nbob:{}\ninvert:{}\n", self.vsync, self.scale, self.threads, self.fps, self.view, self.fov, self.sens, self.fullscreen, self.aa, self.mips, self.icons3d, self.auto, self.lod, self.fog, self.music, self.bob, self.invert)
+        format!("gfx:{g}\nvsync:{}\nscale:{}\nthreads:{}\nfps:{}\nview:{}\nfov:{}\nsens:{}\nfullscreen:{}\naa:{}\nmips:{}\nicons3d:{}\nauto:{}\nlod:{}\nfog:{}\nmusic:{}\nbob:{}\ninvert:{}\nsfx:{}\ngui:{}\n", self.vsync, self.scale, self.threads, self.fps, self.view, self.fov, self.sens, self.fullscreen, self.aa, self.mips, self.icons3d, self.auto, self.lod, self.fog, self.music, self.bob, self.invert, self.sfx, self.gui)
     }
     /// Sobrescritas `RC_*` (só nesta sessão).
     fn env(&mut self) {
@@ -95,6 +99,8 @@ impl Settings {
             15 => self.music = (self.music as i32 + dir * 10).clamp(0, 100) as u8,
             16 => self.bob = !self.bob,
             17 => self.invert = !self.invert,
+            19 => self.gui = (self.gui as i32 + dir).rem_euclid(5) as u8,
+            18 => self.sfx = (self.sfx as i32 + dir * 10).clamp(0, 100) as u8,
             _ => {}
         }
     }
@@ -113,6 +119,11 @@ fn cell() -> &'static Mutex<Settings> {
     })
 }
 /// Configurações atuais (cópia barata).
+/// Escala da interface para uma janela de altura `h`: automática, ou a escolhida (nunca maior que a automática).
+pub fn gui_scale(h: u32) -> f32 {
+    let auto = (h / 240).max(1);
+    (match get().gui { 0 => auto, n => (n as u32).min(auto) }) as f32
+}
 pub fn get() -> Settings { *cell().lock().unwrap() }
 /// Troca e grava `options.txt` (falha de I/O é ignorada: o jogo segue com o valor em memória).
 pub fn set(s: Settings) { *cell().lock().unwrap() = s; let _ = std::fs::write(FILE, s.to_text()); }

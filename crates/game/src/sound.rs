@@ -71,13 +71,14 @@ impl Sounds {
             gain *= (1.0 - len / 16.0).max(0.0);
             pan = 0.6 * (-yaw.cos() * d[0] - yaw.sin() * d[2]) / len;
         }
+        let gain = gain * Self::vol();
         self.out.play_lr(&set[pick as usize], gain * (1.0 - pan.max(0.0)), gain * (1.0 + pan.min(0.0)));
     }
     /// Pisada no instante em que o pé toca o chão. `weight`: agachado < andando < correndo; `right` alterna os pés.
     pub fn step(&self, under: u16, weight: f32, right: bool) {
         if under == AIR { return }
         self.mix(under, Kind::Step, None, weight, if right { 0.12 } else { -0.12 });
-        if weight > 1.0 { self.out.play(&Arc::new(synth::hit(if right { 92.0 } else { 80.0 }, 0.45, 0.025, 5)), (weight - 1.0) * 0.22) }   // baque do peso
+        if weight > 1.0 { self.play(&Arc::new(synth::hit(if right { 92.0 } else { 80.0 }, 0.45, 0.025, 5)), (weight - 1.0) * 0.22) }   // baque do peso
     }
     /// Impulso ou aterrissagem: toca na hora.
     pub fn hop(&mut self, under: u16, landed: bool) {
@@ -86,7 +87,7 @@ impl Sounds {
     /// Aterrissagem amortecida: baque surdo, mais forte quanto maior a queda.
     pub fn land(&self, under: u16, speed: f32) {
         self.block(under, Kind::Dig, None);
-        self.out.play(&Arc::new(synth::hit(85.0, 0.5, 0.05, 5)), (speed * 0.8).min(0.9));
+        self.play(&Arc::new(synth::hit(85.0, 0.5, 0.05, 5)), (speed * 0.8).min(0.9));
     }
     /// Cacarejo (ou grito ao apanhar) gravado, com tom levemente sorteado; some até 16 blocos.
     pub fn cluck(&self, hurt: bool, dist: f32) {
@@ -97,8 +98,12 @@ impl Sounds {
         let src = &set[(t >> 16) as usize % set.len()];
         let rate = 0.93 + (t >> 8 & 255) as f32 / 255.0 * 0.14;
         let v: Vec<i16> = (0..(src.len() as f32 / rate) as usize).map(|i| { let p = i as f32 * rate; let (j, k) = (p as usize, p.fract()); let a = src[j.min(src.len() - 1)] as f32; (a + (src[(j + 1).min(src.len() - 1)] as f32 - a) * k) as i16 }).collect();
-        self.out.play(&Arc::new(v), (1.0 - dist / 16.0) * if hurt { 0.7 } else { 0.4 })
+        self.play(&Arc::new(v), (1.0 - dist / 16.0) * if hurt { 0.7 } else { 0.4 })
     }
-    pub fn splash(&self) { self.out.play(&Arc::new(synth::hit(500.0, 0.95, 0.12, 9)), 0.6) }
-    pub fn click(&self) { self.out.play(&self.click, 0.5) }
+    /// Braçada: chapinhar baixo enquanto nada.
+    pub fn swim(&self) { self.play(&Arc::new(synth::hit(380.0, 0.9, 0.09, 11)), 0.22) }
+    fn vol() -> f32 { rc_core::settings::get().sfx as f32 / 100.0 }
+    fn play(&self, s: &Arc<Vec<i16>>, gain: f32) { self.out.play(s, gain * Self::vol()) }
+    pub fn splash(&self) { self.play(&Arc::new(synth::hit(500.0, 0.95, 0.12, 9)), 0.6) }
+    pub fn click(&self) { self.play(&self.click, 0.5) }
 }

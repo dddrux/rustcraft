@@ -79,16 +79,20 @@ pub const ROTTEN: u16 = ITEM0 + 29;
 pub const BONE: u16 = ITEM0 + 30;
 pub const RAW_CHICKEN: u16 = ITEM0 + 31;
 pub const FEATHER: u16 = ITEM0 + 32;
-/// Sementes que o capim dropa: trigo, abóbora, melancia e beterraba.
 pub const CHARCOAL: u16 = ITEM0 + 37;
 pub const IRON_INGOT: u16 = ITEM0 + 38;
 pub const GOLD_INGOT: u16 = ITEM0 + 39;
 pub const COOKED_CHICKEN: u16 = ITEM0 + 40;
-/// Sementes (trigo, abóbora, melancia, beterraba).
+/// Sementes (trigo, abóbora, melancia, beterraba); o capim só dropa trigo e beterraba.
 pub const SEEDS: [u16; 4] = [ITEM0 + 33, ITEM0 + 34, ITEM0 + 35, ITEM0 + 36];
+/// Cortes crus (boi: picanha, alcatra, costela, fraldinha; porco: lombo, pernil, bacon); o assado é `+ CUTS_N`.
+pub const MEAT0: u16 = ITEM0 + 41;
+pub const CUTS_N: u16 = 7;
+pub const COW_EGG: u16 = MEAT0 + 2 * CUTS_N;
+pub const PIG_EGG: u16 = COW_EGG + 1;
 pub fn is_corpse(id: u16) -> bool { (DEAD_HEN..=ROTTEN).contains(&id) }
 pub fn is_sword(id: u16) -> bool { (ITEM0..CHICKEN_EGG).contains(&id) && (id - ITEM0) % 5 == 0 }
-pub fn is_item(id: u16) -> bool { (ITEM0..=COOKED_CHICKEN).contains(&id) }
+pub fn is_item(id: u16) -> bool { (ITEM0..=PIG_EGG).contains(&id) }
 /// Multiplicador de quebra da ferramenta `held` no bloco `id` (1.0 = como a mão).
 pub fn mine_speed(held: u16, id: u16) -> f32 {
     if !is_item(held) || held >= CHICKEN_EGG { return 1.0 }

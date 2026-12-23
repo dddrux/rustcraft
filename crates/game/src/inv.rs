@@ -126,6 +126,19 @@ impl Inventory {
         else { self.cursor = s; self.s[i] = c }
         self.refresh();
     }
+    /// Arrastar segurando: divide o cursor entre os slots (direito = 1 em cada).
+    pub fn spread(&mut self, slots: &[usize], right: bool) {
+        let id = self.cursor.id;
+        let each = if right { 1 } else { self.cursor.n / slots.len().max(1) as u8 };
+        for &i in slots {
+            let m = each.min(self.cursor.n).min(max_of(id).saturating_sub(self.s[i].n));
+            if m > 0 { self.s[i] = Stack { id, n: self.s[i].n + m }; self.cursor.n -= m }
+        }
+        if self.cursor.n == 0 { self.cursor = Stack::default() }
+        self.refresh();
+    }
+    /// O slot `i` aceita entrar no arrasto do item `id`?
+    pub fn paintable(&self, i: usize, id: u16) -> bool { i != OUT && i != FOUT && Self::accepts(i, id) && (self.s[i].is_empty() || self.s[i].id == id) }
     /// Clique num item do catálogo criativo: pega 1 (shift = pilha na hotbar); outro item no cursor é descartado.
     pub fn pick(&mut self, id: u16, shift: bool) {
         if shift { let k = (0..9).find(|&k| self.s[k].is_empty()); if let Some(k) = k { self.s[k] = Stack { id, n: max_of(id) } } }
@@ -178,7 +191,7 @@ pub fn slot_xy(i: usize, table: u8) -> Option<(i32, i32)> {
         _ => return None,
     })
 }
-pub fn scale(h: u32) -> f32 { (h / 240).max(1) as f32 }   // mesma escala dos menus
+pub fn scale(h: u32) -> f32 { rc_core::settings::gui_scale(h) }   // mesma escala dos menus
 fn origin(w: u32, h: u32) -> (f32, f32) { let s = scale(h); ((w as f32 - 176.0 * s) / 2.0, (h as f32 - 166.0 * s) / 2.0) }
 /// Slot sob o ponto (x, y) em pixels.
 pub fn slot_at(w: u32, h: u32, x: f32, y: f32, table: u8) -> Option<usize> {
@@ -245,7 +258,7 @@ const TABS: [(&str, u16, &[u16]); 6] = [
     ("Blocos", BRICK, &[STONE, GRASS, DIRT, COBBLE, PLANKS, BEDROCK, SAND, GRAVEL, LOG, BRICK, rc_world::block::SNOW, rc_world::block::WATER, rc_world::block::CRAFT_TABLE, rc_world::block::FURNACE]),
     ("Ferramentas", ITEM0 + 21, &TOOL_IDS),
     ("Enfeites", POPPY, &[TORCH, LEAVES, TALL_GRASS, DANDELION, POPPY]),
-    ("Materiais", DIAMOND_ORE, &[COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, rc_world::block::CHICKEN_EGG, ITEM0 + 26, ITEM0 + 27, ITEM0 + 28, ITEM0 + 29, ITEM0 + 30, ITEM0 + 31, ITEM0 + 32, ITEM0 + 33, ITEM0 + 34, ITEM0 + 35, ITEM0 + 36, ITEM0 + 37, ITEM0 + 38, ITEM0 + 39, ITEM0 + 40]),
+    ("Materiais", DIAMOND_ORE, &[COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, rc_world::block::CHICKEN_EGG, ITEM0 + 26, ITEM0 + 27, ITEM0 + 28, ITEM0 + 29, ITEM0 + 30, ITEM0 + 31, ITEM0 + 32, ITEM0 + 33, ITEM0 + 34, ITEM0 + 35, ITEM0 + 36, ITEM0 + 37, ITEM0 + 38, ITEM0 + 39, ITEM0 + 40, ITEM0 + 41, ITEM0 + 42, ITEM0 + 43, ITEM0 + 44, ITEM0 + 45, ITEM0 + 46, ITEM0 + 47, ITEM0 + 48, ITEM0 + 49, ITEM0 + 50, ITEM0 + 51, ITEM0 + 52, ITEM0 + 53, ITEM0 + 54, ITEM0 + 55, ITEM0 + 56]),
     ("Mochila", PLANKS, &[]),
     ("Madeiras e escadas", STAIR0 + 2, &WOOD_IDS),
 ];

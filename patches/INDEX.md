@@ -93,3 +93,8 @@
 | 101 | game/world/gfx | patch-87.zip: bancada de trabalho com grade 3x3 | só rust_only (antiga); VIS |
 | 102 | game/world/gfx | patch-88.zip: fornalha completa | 46 passam; só rust_only (antiga); VIS |
 | 103 | game/gfx/world | patch-89.zip: tela de carregamento, descarte de faces por direção (estilo Sodium), mesher sem HashMap | 47 passam + multi; só rust_only (antiga); VIS |
+| 104 | game | patch-90.zip: capim dropa só semente de trigo ou de beterraba | 47 passam + multi; só rust_only (antiga) |
+| 105 | game/core | patch-92.zip: volume de efeitos separado, som de nado; baixa das pendências já feitas | 48 passam + multi; só rust_only (antiga); VIS |
+| 106 | game/world | patch-93.zip: árvores variadas com galhos, golpe de espada (rastro, faíscas, crítico), 64 mobs 22→14 ms/quadro | 48 passam + multi; só rust_only (antiga); VIS |
+| 107 | game/core | patch-94.zip: escala da GUI, arrastar para distribuir no inventário | 49 passam + multi; só rust_only (antiga); VIS |
+| 108 | game/world | patch-95.zip: boi (4 cortes) e porco (3 cortes), assam na fornalha, ovos geradores | 50 passam + multi; só rust_only (antiga); VIS |

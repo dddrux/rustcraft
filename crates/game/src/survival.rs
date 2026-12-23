@@ -66,7 +66,7 @@ fn mask(b: &mut Batch, x: f32, y: f32, s: f32, m: &[u16; 9], cols: u32, c: u32) 
 /// Corações, fome, bolhas e barra de XP sobre a hotbar, nas posições do vanilla.
 pub fn hud(w: u32, h: u32, v: &Vitals, ticks: u64) -> Batch {
     let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
-    let s = (h / 240).max(1) as f32;
+    let s = rc_core::settings::gui_scale(h);
     let (x0, x1, base) = (w as f32 / 2.0 - 91.0 * s, w as f32 / 2.0 + 91.0 * s, h as f32 - 24.0 * s);
     quad(&mut b, x0, base - 7.0 * s, x1, base - 2.0 * s, 0x000000C0);   // XP (ainda sem experiência)
     quad(&mut b, x0 + s, base - 6.0 * s, x1 - s, base - 3.0 * s, 0x2A3A18FF);

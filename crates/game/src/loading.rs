@@ -4,7 +4,7 @@ use rc_gfx::{Batch, Pipeline};
 
 pub fn draw(w: u32, h: u32, done: usize, total: usize) -> Batch {
     let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0, faces: [0; 6], hide: 0 };
-    let (fw, fh, s) = (w as f32, h as f32, (h / 240).max(1) as f32);
+    let (fw, fh, s) = (w as f32, h as f32, rc_core::settings::gui_scale(h));
     quad(&mut b, 0.0, 0.0, fw, fh, 0x1212_16FF);
     let f = (done as f32 / total.max(1) as f32).min(1.0);
     let text = |b: &mut Batch, t: &str, y: f32, k: f32, c: u32| font::draw(b, ((fw - font::width(t) * k) / 2.0).floor(), y, k, t, c);

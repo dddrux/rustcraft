@@ -18,6 +18,15 @@ impl Game {
         if self.parts.len() >= 512 { self.parts.remove(0); }
         self.parts.push(Particle { pos, prev: pos, vel, age: 0, life, color, size, grav, spin: 0.0 });
     }
+    /// Faíscas do acerto (laranja e em maior número no golpe crítico).
+    pub(crate) fn sparks(&mut self, p: [f32; 3], crit: bool) {
+        for i in 0..if crit { 24 } else { 12 } {
+            let a = i as f32 * 2.4;
+            let k = 0.08 + 0.03 * (i % 3) as f32;
+            let color = if crit { [0xFFB020FF, 0xFFE060FF][i % 2] } else { [0xFFFFFFFF, 0xFFF0A0FF][i % 2] };
+            self.particle(p, [a.cos() * k, 0.04 + 0.03 * (i % 4) as f32, a.sin() * k], 8 + i as u32 % 5, color, 0.05, 0.02);
+        }
+    }
     /// Penas da galinha (`kind`: 0 galinha, 1 galo, 2 pintinho): saltam e caem devagar.
     pub(crate) fn feathers(&mut self, p: [f32; 3], kind: u8, count: u32) {
         let base = [0xF0F0F0FF, 0x8A3A1EFF, 0xF7D84AFF][kind as usize % 3];

@@ -105,12 +105,12 @@ pub(crate) fn underwater(w: u32, h: u32) -> Batch {
 }
 
 /// Origem da hotbar vanilla (182x22, colada embaixo): (escala, x0, y0).
-fn bar(w: u32, h: u32) -> (f32, f32, f32) { let s = (h / 240).max(1) as f32; (s, w as f32 / 2.0 - 91.0 * s, h as f32 - 24.0 * s) }
+fn bar(w: u32, h: u32) -> (f32, f32, f32) { let s = rc_core::settings::gui_scale(h); (s, w as f32 / 2.0 - 91.0 * s, h as f32 - 24.0 * s) }
 
 /// Menu de emotes (tecla B): lista no centro, com a opção `sel` destacada.
 pub fn emotes(w: u32, h: u32, sel: usize, names: &[&str]) -> Batch {
     let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
-    let s = (h / 240).max(1) as f32;
+    let s = rc_core::settings::gui_scale(h);
     let (x, y) = (w as f32 / 2.0 - 55.0 * s, h as f32 / 2.0 - (names.len() as f32 * 7.0 + 8.0) * s);
     quad(&mut b, x, y, x + 110.0 * s, y + (names.len() as f32 * 14.0 + 16.0) * s, 0x10141CD0);
     put_text(&mut b, x + 6.0 * s, y + 4.0 * s, s, "EMOTES", 0xFFE9A8FF);
@@ -160,7 +160,7 @@ pub(crate) fn glyph(c: char) -> [u8; 7] {
 /// Tela de debug (F3): linhas de texto no canto superior esquerdo, com sombra.
 pub fn debug(h: u32, lines: &[String]) -> Batch {
     let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
-    let s = (h / 240).max(1) as f32;
+    let s = rc_core::settings::gui_scale(h);
     for (n, l) in lines.iter().enumerate() { put_text(&mut b, 2.0 * s, (2.0 + n as f32 * 10.0) * s, s, l, 0xFFFFFFFF) }
     b
 }
@@ -171,7 +171,7 @@ pub fn put_text(b: &mut Batch, x: f32, y: f32, s: f32, t: &str, col: u32) { crat
 /// Números das pilhas da hotbar (>1).
 pub fn counts(w: u32, h: u32, n: &[u8; 9]) -> Batch {
     let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
-    let s = (h / 240).max(1) as f32;
+    let s = rc_core::settings::gui_scale(h);
     let (_, x0, y0) = bar(w, h);
     for (i, &k) in n.iter().enumerate() { if k > 1 { let t = k.to_string(); put_text(&mut b, x0 + s * (3.0 + 20.0 * i as f32 + 17.0 - crate::font::width(&t) - 1.0), y0 + 11.0 * s, s, &t, 0xFFFFFFFF) } }
     b
@@ -186,7 +186,9 @@ pub fn item_name(id: u16) -> &'static str {
     if id == FURNACE || id == FURNACE_LIT { return "Fornalha" }
     if is_item(id) {
         static N: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-        return &N.get_or_init(|| ["Madeira", "Pedra", "Ferro", "Ouro", "Diamante"].iter().flat_map(|m| ["Espada", "Picareta", "Machado", "Pá", "Enxada"].iter().map(move |t| format!("{t} de {m}"))).chain(["Ovo de Galinha (gerador)", "Galinha Morta", "Galo Morto", "Pintinho Morto", "Corpo Podre", "Osso", "Frango Inteiro", "Pena", "Sementes de Trigo", "Sementes de Abóbora", "Sementes de Melancia", "Sementes de Beterraba", "Carvão Vegetal", "Lingote de Ferro", "Lingote de Ouro", "Frango Assado"].map(String::from)).collect())[(id - ITEM0) as usize];
+        return &N.get_or_init(|| ["Madeira", "Pedra", "Ferro", "Ouro", "Diamante"].iter().flat_map(|m| ["Espada", "Picareta", "Machado", "Pá", "Enxada"].iter().map(move |t| format!("{t} de {m}"))).chain(["Ovo de Galinha (gerador)", "Galinha Morta", "Galo Morto", "Pintinho Morto", "Corpo Podre", "Osso", "Frango Inteiro", "Pena", "Sementes de Trigo", "Sementes de Abóbora", "Sementes de Melancia", "Sementes de Beterraba", "Carvão Vegetal", "Lingote de Ferro", "Lingote de Ouro", "Frango Assado",
+            "Picanha Crua", "Alcatra Crua", "Costela Crua", "Fraldinha Crua", "Lombo Cru", "Pernil Cru", "Bacon Cru",
+            "Picanha Assada", "Alcatra Assada", "Costela Assada", "Fraldinha Assada", "Lombo Assado", "Pernil Assado", "Bacon Assado", "Ovo de Boi (gerador)", "Ovo de Porco (gerador)"].map(String::from)).collect())[(id - ITEM0) as usize];
     }
     if is_torch(id) { return "Tocha" }
     if id == LOG || id == LOG_X || id == LOG_Z { return "Tronco de Carvalho" }
@@ -296,6 +298,25 @@ const HOE: &str = concat!(
     "q...............",
 );
 const ART_TORCH: &str = ".......................................y..............yhy.............ywwy............oyyo.............oo..............sd..............sd..............sd..............sd..............sd..............sd..............sd.......................................";
+/// Ícones dos cortes (formato por corte; assado = tostado) e dos ovos geradores de boi e porco.
+fn meat(id: u16) -> [u32; 256] {
+    use rc_world::block::{COW_EGG, CUTS_N, MEAT0};
+    std::array::from_fn(|k| {
+        let (x, y) = ((k % 16) as f32 - 7.5, (k / 16) as f32 - 7.5);
+        if id >= COW_EGG {
+            if (x / 5.0).powi(2) + (y / 6.5).powi(2) > 1.0 { return 0 }
+            let spot = (k * 7 + k / 16 * 3) % 11 < 3;
+            return if id == COW_EGG { if spot { 0xEDEDEDFF } else { 0x4A3222FF } } else if spot { 0xB86470FF } else { 0xF0A0A8FF };
+        }
+        let (cut, done) = ((id - MEAT0) % CUTS_N, id - MEAT0 >= CUTS_N);
+        let (rx, ry) = [(6.5, 4.5), (5.0, 5.0), (7.0, 3.5), (7.0, 2.5), (5.5, 3.5), (5.0, 6.0), (7.0, 3.0)][cut as usize];
+        let d = (x / rx).powi(2) + (y / ry).powi(2);
+        if d > 1.0 { return 0 }
+        let fat = (cut == 0 && y < -2.0) || (cut == 2 && (x as i32).rem_euclid(4) == 0) || (cut == 6 && (y + x * 0.3).rem_euclid(2.5) < 1.0);
+        if d > 0.7 { if done { 0x4A2812FF } else { 0x7A2028FF } } else if fat { if done { 0xE0B060FF } else { 0xF4E0D0FF } }
+        else if done { 0x8A4A22FF } else if cut >= 4 { 0xE88890FF } else { 0xC03A40FF }
+    })
+}
 pub fn sprite(id: u16) -> [u32; 256] {
     use rc_world::block::*;
     if id == CHICKEN_EGG {   // ovo branco com pintas vermelhas
@@ -305,6 +326,7 @@ pub fn sprite(id: u16) -> [u32; 256] {
             if d > 1.0 { 0 } else if d > 0.72 { 0x8A8A8AFF } else if (k * 7 + k / 16 * 3) % 11 < 2 { 0xC8302AFF } else { 0xF0F0F0FF }
         });
     }
+    if id >= rc_world::block::MEAT0 { return meat(id) }
     if id >= rc_world::block::CHARCOAL {   // carvão vegetal, lingotes e frango assado
         use rc_world::block::{CHARCOAL, COOKED_CHICKEN, GOLD_INGOT};
         return std::array::from_fn(|k| {
