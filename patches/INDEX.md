@@ -98,3 +98,5 @@
 | 106 | game/world | patch-93.zip: árvores variadas com galhos, golpe de espada (rastro, faíscas, crítico), 64 mobs 22→14 ms/quadro | 48 passam + multi; só rust_only (antiga); VIS |
 | 107 | game/core | patch-94.zip: escala da GUI, arrastar para distribuir no inventário | 49 passam + multi; só rust_only (antiga); VIS |
 | 108 | game/world | patch-95.zip: boi (4 cortes) e porco (3 cortes), assam na fornalha, ovos geradores | 50 passam + multi; só rust_only (antiga); VIS |
+| 109 | game/tests | patch-96.zip: animais salvos no mundo; removido scripts/mkepe.py | 69 passam; VIS |
+| 110 | game | patch-97.zip: animais nascem na grama; soft.rs 854x480 não reproduz mais (baixa) | 70 passam; VIS |

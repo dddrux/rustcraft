@@ -792,3 +792,25 @@ fn boi_e_porco_tem_cortes_que_assam() {
     for kind in [3, 4] { rc_game::chicken::Chicken::of(kind, [0.0; 3], 1).mesh(&mut b, 0.5, 1.0) }
     assert!(!b.indices.is_empty());
 }
+
+#[test] fn animais_salvam_e_voltam() {
+    let d = std::env::temp_dir().join(format!("rc-bichos-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    let mut g = rc_game::Game::new(&[]);
+    g.open_save(d.clone());
+    g.chickens.push(rc_game::chicken::Chicken::of(3, [1.5, 80.0, 2.5], 7));
+    g.save();
+    let mut h = rc_game::Game::new(&[]);
+    h.open_save(d.clone());
+    assert_eq!(h.chickens.iter().map(|c| (c.kind, c.pos)).collect::<Vec<_>>(), [(3, [1.5, 80.0, 2.5])]);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test] fn animais_nascem_na_grama() {
+    let mut g = rc_game::Game::new(&[]);
+    g.world = rc_world::World::flat(4);
+    g.player.pos = [0.5, 80.0, 0.5];
+    for s in 0..400u32 { g.spawn_animals(s.wrapping_mul(2654435761)) }
+    assert!(!g.chickens.is_empty() && g.chickens.len() <= 10);
+    assert!(g.chickens.iter().all(|c| c.pos[0].hypot(c.pos[2]) >= 14.0));
+}

@@ -21,7 +21,7 @@ fn line(d: &Item) -> String { format!("D {} {} {} {} {} {} {} {}", d.id, d.item,
 fn near(p: [f32; 3], d: [f32; 3]) -> bool { (p[0] - d[0]).abs() < 1.425 && (p[2] - d[2]).abs() < 1.425 && (-0.75..2.3).contains(&(d[1] - p[1])) }
 
 impl Game {
-    fn guest(&self) -> bool { self.net.as_ref().is_some_and(|n| !n.is_host()) }
+    pub(crate) fn guest(&self) -> bool { self.net.as_ref().is_some_and(|n| !n.is_host()) }
     pub(crate) fn valid(&self, item: u16, p: [f32; 3]) -> bool { item != AIR && ((item as usize) < self.blocks.len() || block::is_item(item)) && p.iter().all(|v| v.is_finite() && v.abs() < 1e6) }
     /// Solta `item` em `p`. No convidado vira pedido ao anfitrião.
     pub fn spawn_drop(&mut self, item: u16, p: [f32; 3]) { self.spawn(item, p, [0.0; 2], DELAY, 1) }
@@ -69,11 +69,22 @@ impl Game {
         let mut inv = self.player.hotbar.inv.clone(); inv.close();
         if let Err(e) = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(dir.join("inv.txt"), format!("{}v {}\n", inv.to_text(), self.player.vit.health))) { eprintln!("falha ao salvar o inventário: {e}") }
         if let Err(e) = std::fs::write(dir.join("furnaces.txt"), self.furnaces_text()) { eprintln!("falha ao salvar as fornalhas: {e}") }
+        // animais vivos: "tipo x y z"
+        let animals: String = self.chickens.iter().filter(|c| c.dead == 0).map(|c| format!("{} {} {} {}\n", c.kind, c.pos[0], c.pos[1], c.pos[2])).collect();
+        if let Err(e) = std::fs::write(dir.join("animals.txt"), animals) { eprintln!("falha ao salvar os animais: {e}") }
         let text: String = self.drops.iter().map(|d| format!("{} {} {} {} {} {}\n", d.item, d.pos[0], d.pos[1], d.pos[2], d.age, d.n)).collect();
         if let Err(e) = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(dir.join("drops.txt"), text)) { eprintln!("falha ao salvar os itens: {e}") }
     }
+    fn load_animals(&mut self, text: &str) {
+        self.chickens.clear();
+        for (i, l) in text.lines().take(64).enumerate() {
+            let v: Vec<f32> = l.split(' ').filter_map(|w| w.parse().ok()).filter(|n: &f32| n.is_finite()).collect();
+            if let [k, x, y, z] = v[..] { if k >= 0.0 && k < 5.0 { self.chickens.push(crate::chicken::Chicken::of(k as u8, [x, y, z], (i as u32 + 1).wrapping_mul(2654435761))) } }
+        }
+    }
     pub(crate) fn load_drops(&mut self, dir: &std::path::Path) {
         self.drops.clear();
+        self.load_animals(&std::fs::read_to_string(dir.join("animals.txt")).unwrap_or_default());
         self.load_furnaces(&std::fs::read_to_string(dir.join("furnaces.txt")).unwrap_or_default());
         let inv = std::fs::read_to_string(dir.join("inv.txt")).unwrap_or_default();
         self.player.hotbar.inv = crate::inv::Inventory::from_text(&inv, |id| self.valid(id, [0.0; 3]));

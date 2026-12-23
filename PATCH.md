@@ -1,3 +1,16 @@
+# Patch 97
+Mudou: galinhas, bois e porcos nascem sozinhos na grama, em grupos, a 16–40 blocos
+Testado: compila; 70 testes passam; GL x soft 0,22% de diferença
+Conferir (VIS): explorar e ver a frequência dos animais
+Obs: aplicar depois do 96; convidado no multiplayer não gera animais
+
+# Patch 96
+Mudou: animais vivos são salvos no mundo (animals.txt); removido scripts/mkepe.py (use tools/mkepe)
+Aplicar: `rm scripts/mkepe.py && ./patch.sh patch-96.zip`
+Testado: compila; 69 testes passam, 0 falham
+Conferir (VIS): criar animais, sair e reabrir o mundo
+Obs: vida e corpos no chão não são salvos
+
 # Patch 88
 Mudou: fornalha (8 pedregulhos na bancada), tela com entrada/combustível/saída, chama e progresso, bloco aceso, funde pedregulho, ferro, ouro, tronco e frango; conteúdo salvo e cai ao quebrar
 Testado: compila; 46 testes passam; rust_only falha (antiga: scripts/mkepe.py)

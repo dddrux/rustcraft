@@ -42,7 +42,7 @@ type HudKey = (u32, u32, usize, [u16; 9], [u8; 9], bool, bool);
 /// FPS com a janela sem foco (os ticks seguem a 20 TPS; multiplayer não para).
 pub const UNFOCUSED_FPS: u32 = 10;
 pub struct Game { /// menu de emotes aberto: posição da seleção
-    emote: Option<f32>, emote_cam: bool, tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16)>, sent_at: u64, pub drops: Vec<drops::Item>, chickens: Vec<chicken::Chicken>, next_drop: u32, peers: std::collections::HashMap<u32, (Player, Anim)>, flying: Vec<drops::Fly>, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
+    emote: Option<f32>, emote_cam: bool, tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16)>, sent_at: u64, pub drops: Vec<drops::Item>, pub chickens: Vec<chicken::Chicken>, next_drop: u32, peers: std::collections::HashMap<u32, (Player, Anim)>, flying: Vec<drops::Fly>, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
     save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub table: u8, pub furnaces: std::collections::HashMap<(i32, i32, i32), furnace::Furnace>, furnace: Option<rc_core::BlockPos>, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, pub loading: bool, slash: u8, slash_side: f32, paint: Option<(bool, inv::Inventory, Vec<usize>)>, fs: bool,
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
     named: (usize, u16, u64),
@@ -372,6 +372,22 @@ impl Game {
         self.anim.punch();
         if !self.player.creative { self.player.hotbar.inv.take_one(self.player.hotbar.sel); self.player.hotbar.sync() }
     }
+    /// Nascimento natural: um grupo de 2 ou 3 na grama, a 16–40 blocos, se houver poucos bichos por perto.
+    pub fn spawn_animals(&mut self, seed: u32) {
+        let me = self.player.pos;
+        let near = self.chickens.iter().filter(|c| (c.pos[0] - me[0]).hypot(c.pos[2] - me[2]) < 64.0).count();
+        if self.guest() || near >= 8 || self.chickens.len() >= 48 { return }
+        let (sin, cos) = ((seed % 628) as f32 / 100.0).sin_cos();
+        let d = 16.0 + ((seed >> 10) % 25) as f32;
+        let (x, z) = ((me[0] + cos * d).floor() as i32, (me[2] + sin * d).floor() as i32);
+        let kind = [0, 3, 4][(seed >> 20) as usize % 3];
+        for i in 0..2 + (seed >> 28) as i32 % 2 {
+            let at = |y| self.world.get(rc_core::BlockPos::new(x + i, y, z));
+            let Some(y) = (1..200).rev().find(|&y| at(y) != 0) else { continue };
+            if at(y) != rc_world::block::GRASS { continue }
+            self.chickens.push(chicken::Chicken::of(kind, [(x + i) as f32 + 0.5, y as f32 + 1.0, z as f32 + 0.5], seed.wrapping_add(i as u32)));
+        }
+    }
     /// Galinhas perto do jogador (longe, o pedaço pode nem estar carregado).
     fn tick_chickens(&mut self) {
         let (w, bl, me) = (&self.world, &self.blocks, self.player.pos);
@@ -436,6 +452,7 @@ impl Game {
         let broke = self.player.tick_break(&mut self.world, &self.blocks, self.attack);
         self.tick_drops();
         self.tick_furnaces();
+        if self.ticks % 200 == 0 { self.spawn_animals((self.ticks as u32 ^ self.seed).wrapping_mul(2654435761)) }
         self.tick_chickens();
         if broke { if let Some(at) = mined { self.burst(aimed, at) } }
         if self.player.wet && !was_wet && vy < -0.2 { self.splash(self.player.pos); if let Some(s) = &self.sounds { s.splash() } }

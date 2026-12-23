@@ -6,7 +6,7 @@ fps:0
 view:16
 fov:70
 sens:50
-fullscreen:true
+fullscreen:false
 aa:4
 mips:true
 icons3d:true
@@ -16,3 +16,5 @@ fog:true
 music:50
 bob:true
 invert:false
+sfx:100
+gui:0
