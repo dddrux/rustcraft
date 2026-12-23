@@ -1,3 +1,8 @@
+# Patch 76
+Mudou: galinha com sons reais (gravações CC0): 6 cacarejos, 3 gritos; cacareja ao decolar
+Testado: compila; testes da galinha passam
+Conferir (SOM): ouvir no jogo
+
 # Patch 75
 Mudou: galinha com textura 16x (texels em todas as partes), voos curtos, pulo de 1 bloco corrigido (o impulso não chegava a 1 bloco), sai de buracos de até 3, senta, abana o rabo, inclina a cabeça
 Testado: compila; 3 testes da galinha passam (inclui buracos de 1 a 3)

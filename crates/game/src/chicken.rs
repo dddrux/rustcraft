@@ -50,7 +50,7 @@ impl Chicken {
             else if r < 7 { self.peck = 36; self.timer = self.timer.max(40) }
             else if r == 9 { self.sit = 100 + self.rand() % 120; self.timer = self.sit }
             else { self.look = (self.rand() % 200) as f32 / 100.0 - 1.0 }
-            if self.moving && self.ground && self.rand() % 8 == 0 { self.fly = 9; self.vy = 0.3; self.ground = false; self.timer = self.timer.max(30) }   // voinho
+            if self.moving && self.ground && self.rand() % 8 == 0 { self.fly = 9; self.voice = Some(false); self.vy = 0.3; self.ground = false; self.timer = self.timer.max(30) }   // voinho
             if self.rand() % 6 == 0 { self.voice = Some(false) }
         }
         self.timer = self.timer.saturating_sub(1);

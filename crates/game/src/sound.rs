@@ -3,7 +3,7 @@ use rc_audio::{output::{material, Material, Output}, synth};
 use rc_world::block::*;
 use std::sync::Arc;
 
-pub struct Sounds { out: Output, mats: Vec<Vec<Arc<Vec<i16>>>>, turn: std::cell::Cell<u32>, last: std::cell::Cell<u32>, click: Arc<Vec<i16>> }
+pub struct Sounds { out: Output, mats: Vec<Vec<Arc<Vec<i16>>>>, turn: std::cell::Cell<u32>, last: std::cell::Cell<u32>, click: Arc<Vec<i16>>, hen: [Vec<Arc<Vec<i16>>>; 2] }
 
 fn find_dir() -> Option<std::path::PathBuf> {
     let exe = std::env::current_exe().ok();
@@ -46,7 +46,9 @@ impl Sounds {
         }
         // clique de menu: estalo curto e amadeirado
         let click = load("click".into()).pop().unwrap_or_else(|| Arc::new(synth::hit(1150.0, 0.12, 0.007, 3)));
-        Some(Self { out: Output::open()?, mats, turn: Default::default(), last: Default::default(), click })
+        // galinha: gravações reais (cacarejo, grito)
+        let hen = ["say", "hurt"].map(|k| load(format!("../mobs/chicken_{k}")));
+        Some(Self { hen, out: Output::open()?, mats, turn: Default::default(), last: Default::default(), click })
     }
     /// `from` = (centro do bloco, olhos do jogador, yaw); `None` = som do próprio jogador (passos), no centro.
     pub fn block(&self, id: u16, kind: Kind, from: Option<([f32; 3], [f32; 3], f32)>) { self.mix(id, kind, from, 1.0, 0.0) }
@@ -86,19 +88,16 @@ impl Sounds {
         self.block(under, Kind::Dig, None);
         self.out.play(&Arc::new(synth::hit(85.0, 0.5, 0.05, 5)), (speed * 0.8).min(0.9));
     }
-    /// Cacarejo (ou grito ao apanhar): notas curtas com o tom caindo; some até 16 blocos.
+    /// Cacarejo (ou grito ao apanhar) gravado, com tom levemente sorteado; some até 16 blocos.
     pub fn cluck(&self, hurt: bool, dist: f32) {
-        let (notes, f0, len): (usize, f32, usize) = if hurt { (1, 1100.0, 3800) } else { (3, 650.0, 1300) };
-        let (mut v, mut ph) = (Vec::new(), 0.0f32);
-        for _ in 0..notes {
-            for i in 0..len {
-                let k = i as f32 / len as f32;
-                ph += std::f32::consts::TAU * f0 * (1.0 - 0.4 * k) / 22050.0;
-                v.push(((ph.sin() + 0.5 * (ph * 2.0).sin() + 0.3 * (ph * 3.0).sin()) * (k * std::f32::consts::PI).sin() * 6000.0) as i16);
-            }
-            v.resize(v.len() + 900, 0);
-        }
-        self.out.play(&Arc::new(v), (1.0 - dist / 16.0).max(0.0) * if hurt { 0.6 } else { 0.25 })
+        let set = &self.hen[hurt as usize];
+        if set.is_empty() || dist >= 16.0 { return }
+        let t = self.turn.get().wrapping_mul(1664525).wrapping_add(1013904223);
+        self.turn.set(t);
+        let src = &set[(t >> 16) as usize % set.len()];
+        let rate = 0.93 + (t >> 8 & 255) as f32 / 255.0 * 0.14;
+        let v: Vec<i16> = (0..(src.len() as f32 / rate) as usize).map(|i| { let p = i as f32 * rate; let (j, k) = (p as usize, p.fract()); let a = src[j.min(src.len() - 1)] as f32; (a + (src[(j + 1).min(src.len() - 1)] as f32 - a) * k) as i16 }).collect();
+        self.out.play(&Arc::new(v), (1.0 - dist / 16.0) * if hurt { 0.7 } else { 0.4 })
     }
     pub fn splash(&self) { self.out.play(&Arc::new(synth::hit(500.0, 0.95, 0.12, 9)), 0.6) }
     pub fn click(&self) { self.out.play(&self.click, 0.5) }
