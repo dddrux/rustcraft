@@ -54,19 +54,29 @@ fn bright(level: f32) -> f32 { let f = level / 15.0; 0.05 + 0.95 * f / (4.0 - 3.
 fn gray(l: u8) -> u32 { l as u32 * 0x0101_0100 | 255 }
 
 /// Tom de grama/folha de cada coluna do chunk (índice z*16+x; 0 = planície ou mundo sem semente).
+/// Degradê: mede a mistura de biomas num raio de 12 blocos e passa de um tom ao outro pelo meio-tom, em manchas.
 pub(crate) fn tints(w: &World, cp: ChunkPos) -> [u8; 256] {
-    std::array::from_fn(|i| w.seed.map_or(0, |s| {
-        let (x, z) = (cp.x * 16 + (i % 16) as i32, cp.z * 16 + (i / 16) as i32);
-        let tone = |x: i32, z: i32| match World::biome(s, x, z) {
-            Biome::Plains | Biome::Desert => 0u8, Biome::Forest => 1, Biome::Mountains => 3, Biome::Birch => 4, Biome::Taiga => 5, Biome::Swamp => 6, Biome::Savanna => 7, Biome::Jungle => 8, Biome::DarkForest => 9, Biome::Snow => 5,
-        };
-        // borda irregular (±1) e, a até 4 blocos de outro bioma, a cor do meio
-        let h = (x.wrapping_mul(73_856_093) ^ z.wrapping_mul(19_349_663)) >> 7;
-        let (x, z) = (x + h.rem_euclid(3) - 1, z + (h >> 3).rem_euclid(3) - 1);
-        let a = tone(x, z);
-        let other = [(4, 0), (-4, 0), (0, 4), (0, -4)].iter().map(|&(dx, dz)| tone(x + dx, z + dz)).find(|&b| b != a);
-        other.map_or(a, |b| atlas::blend(a as usize, b as usize) as u8)
-    }))
+    let Some(s) = w.seed else { return [0; 256] };
+    let (bx, bz) = (cp.x * 16, cp.z * 16);
+    let tone = |x: i32, z: i32| match World::biome(s, x, z) {
+        Biome::Plains => 0usize, Biome::Forest => 1, Biome::Snow => 2, Biome::Mountains => 3, Biome::Birch => 4, Biome::Taiga => 5, Biome::Swamp => 6, Biome::Savanna | Biome::Desert => 7, Biome::Jungle => 8, Biome::DarkForest => 9,
+    };
+    // amostras a cada 4 blocos, alinhadas ao mundo (sem emenda entre chunks)
+    let grid: [usize; 121] = std::array::from_fn(|i| tone(bx + (i % 11) as i32 * 4 - 12, bz + (i / 11) as i32 * 4 - 12));
+    std::array::from_fn(|i| {
+        let (x, z) = ((i % 16) as i32, (i / 16) as i32);
+        let mut mix = [0f32; 10];
+        for (k, &t) in grid.iter().enumerate() {
+            let (dx, dz) = (((k % 11) as i32 * 4 - 12 - x) as f32, ((k / 11) as i32 * 4 - 12 - z) as f32);
+            mix[t] += (1.0 - (dx * dx + dz * dz) / 144.0).max(0.0);
+        }
+        let top = |skip: usize| (0..10).filter(|&t| t != skip).max_by(|&a, &b| mix[a].total_cmp(&mix[b])).unwrap_or(0);
+        let a = top(10); let b = top(a);
+        if mix[b] == 0.0 { return a as u8 }
+        let (lo, hi) = (a.min(b), a.max(b));
+        let v = mix[hi] / (mix[lo] + mix[hi]) + (World::vnoise(s ^ 0x71, (bx + x) as f32 / 2.5, (bz + z) as f32 / 2.5) - 0.5) * 0.45;
+        (if v < 0.32 { lo } else if v > 0.68 { hi } else { atlas::blend(lo, hi) }) as u8
+    })
 }
 
 pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {

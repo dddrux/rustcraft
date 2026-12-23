@@ -33,10 +33,10 @@ fn wood(name: &str) -> Option<[u32; 256]> {
     Some(t)
 }
 /// Cor média de grama/folha por bioma, na ordem de `Biome` sem a planície (0 = floresta ... 8 = floresta escura).
-const TINTS: [u32; 9] = [0x59A83A, 0xBFB755, 0x86AE8A, 0x8FBF5A, 0x5E9C82, 0x66703A, 0xAFA443, 0x3FC322, 0x3F6B2A];
+const TINTS: [u32; 9] = [0x55A23C, 0x8DBFA0, 0x7FA876, 0x8DBA5C, 0x5B9670, 0x6A7439, 0xB5AA4C, 0x45BC2A, 0x467030];
 /// Cor do tom `t`: 0 planície, 1..=9 `TINTS`, 10..55 = meio a meio de cada par (transição entre biomas).
 fn color(t: usize) -> u32 {
-    let base = |t: usize| if t == 0 { 0x6CA03A } else { TINTS[t - 1] };
+    let base = |t: usize| if t == 0 { 0x76AE45 } else { TINTS[t - 1] };
     if t < 10 { return base(t) }
     let (a, b) = (0..10).flat_map(|a| (a + 1..10).map(move |b| (a, b))).nth(t - 10).unwrap_or((0, 0));
     ((base(a) & 0xFEFEFE) >> 1) + ((base(b) & 0xFEFEFE) >> 1)
