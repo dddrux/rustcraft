@@ -269,7 +269,7 @@ impl Game {
                 let aim = self.player.target(&self.world).map(|h| (h.pos, self.world.get(h.pos))).filter(|_| !self.sneaking());
                 if let Some((p, rc_world::block::FURNACE | rc_world::block::FURNACE_LIT)) = aim { self.open_furnace(p) }
                 else if !self.sneaking() && self.player.target(&self.world).is_some_and(|h| self.world.get(h.pos) == rc_world::block::CRAFT_TABLE) { self.set_inv(true); self.table = 1 }
-                else if self.use_corpse() || self.eat() { self.anim.punch() }
+                else if self.feed_animal() || self.use_corpse() || self.eat() { self.anim.punch() }
                 else if [rc_world::block::CHICKEN_EGG, rc_world::block::COW_EGG, rc_world::block::PIG_EGG, rc_world::block::SHEEP_EGG, rc_world::block::CAVY_EGG].contains(&held) { self.use_egg() }
                 else if self.player.place(&mut self.world) { self.anim.punch(); let from = self.heard(); if let Some(s) = &self.sounds { s.block(held, sound::Kind::Place, from) } }
             }
@@ -461,6 +461,19 @@ impl Game {
     fn swing_fx(&mut self) {
         if rc_world::block::is_sword(self.player.hotbar.held()) { self.slash = 6; self.slash_side = -self.slash_side }
     }
+    /// Sementes na mão + clique num adulto: fica pronto para reproduzir.
+    fn feed_animal(&mut self) -> bool {
+        if self.guest() || !rc_world::block::SEEDS.contains(&self.player.hotbar.held()) { return false }
+        let p = &self.player;
+        let (eye, dir) = ([p.pos[0], p.pos[1] + p.eye_h(), p.pos[2]], p.dir());
+        let near = self.chickens.iter_mut().filter_map(|c| c.ray(eye, dir).filter(|&t| t < 3.5).map(|t| (t, c))).min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, c)) = near else { return false };
+        if !c.feed() { return false }
+        let pos = c.pos;
+        self.sparks([pos[0], pos[1] + 0.8, pos[2]], false);
+        if !self.player.creative { self.player.hotbar.inv.take_one(self.player.hotbar.sel); self.player.hotbar.sync() }
+        true
+    }
     fn use_egg(&mut self) {
         let Some(h) = self.player.target(&self.world) else { return };
         if self.chickens.len() >= 64 { return }
@@ -542,10 +555,12 @@ impl Game {
         let mut puffs = vec![];
         for c in &mut self.chickens {
             if let (Some(hurt), Some(s)) = (c.voice.take(), &self.sounds) { let d = (c.pos[0] - me[0]).hypot(c.pos[2] - me[2]); if c.kind < 3 { s.cluck(hurt, d) } else if c.kind < 5 { s.cattle(c.kind == 3, hurt, d) } }
-            if c.dead >= 24 { puffs.push((c.pos, c.kind)) }
+            if c.dead >= 24 { puffs.push((c.pos, c.kind, c.baby > 0)) }
         }
         self.chickens.retain(|c| c.dead < 24);
-        for (p, kind) in puffs {   // galinha vira corpo, soltando penas; boi e porco soltam os cortes de carne
+        if !self.guest() && self.chickens.len() < 64 { chicken::breed(&mut self.chickens, self.ticks as u32) }
+        for (p, kind, young) in puffs {   // galinha vira corpo, soltando penas; boi e porco soltam os cortes de carne
+            if young { continue }   // filhote não solta nada
             if kind >= 5 {
                 let (meat, n) = if kind == 5 { (rc_world::block::MUTTON, 2) } else { (rc_world::block::CAVY_MEAT, 1) };
                 self.spawn(meat, p, [0.0; 2], 10, n);

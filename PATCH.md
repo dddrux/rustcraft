@@ -1,3 +1,8 @@
+# Patch 154
+Mudou: reprodução dos animais (sementes em 2 adultos; filhote cresce em 20 min e não solta nada; filhote não é salvo como filhote); pendências novas
+Testado: 79 passam; rust_only falha por sobra de scripts/mkepe.py (apagar)
+Conferir (VIS): alimentar e tamanho do filhote
+
 # Patch 153
 Mudou: conversa e escolhas no desenho da hotbar (quadrados translúcidos separados, borda clara no escolhido), acima da hotbar; nas falas a lua agora é quadrada
 Testado: todos os testes passam

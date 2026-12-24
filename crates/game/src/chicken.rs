@@ -8,16 +8,54 @@ pub struct Chicken { pub kind: u8, pub corpse: u8, pub pos: [f32; 3], prev: [f32
     /// Sorteio fixo do animal (pelagem e compasso); vai para o save.
     pub coat: u32,
     /// Noite: deita e dorme (o jogo atualiza antes do `tick`).
-    pub night: bool }
+    pub night: bool,
+    /// Reprodução (não vai para o save): ticks até crescer, apaixonado e descanso.
+    pub baby: u32, pub love: u32, pub rest: u32 }
+
+pub const GROW: u32 = 24000;
+const LOVE: u32 = 600;
+const REST: u32 = 6000;
+
+/// Junta os pares apaixonados da mesma espécie (galinha e galo contam juntos) e devolve os filhotes.
+pub fn breed(list: &mut Vec<Chicken>, seed: u32) {
+    let species = |k: u8| if k < 2 { 0 } else { k };
+    for i in 0..list.len() {
+        for j in i + 1..list.len() {
+            let (a, b) = (&list[i], &list[j]);
+            if a.love == 0 || b.love == 0 || a.dead > 0 || b.dead > 0 || species(a.kind) != species(b.kind) { continue }
+            let (dx, dz, dy) = (b.pos[0] - a.pos[0], b.pos[2] - a.pos[2], b.pos[1] - a.pos[1]);
+            let d = dx.hypot(dz);
+            if d > 8.0 || dy.abs() > 1.5 { continue }
+            if d > 1.6 {   // aproxima o par
+                let v = [dx / d * 0.04, dz / d * 0.04];
+                list[i].shove(v); list[j].shove([-v[0], -v[1]]);
+                continue
+            }
+            let kind = if a.kind < 2 { 2 } else { a.kind };
+            let mut c = Chicken::of(kind, a.pos, seed.wrapping_add(i as u32));
+            c.baby = GROW;
+            for k in [i, j] { (list[k].love, list[k].rest) = (0, REST) }
+            list.push(c);
+            break
+        }
+    }
+}
 
 impl Chicken {
     pub fn new(pos: [f32; 3], seed: u32) -> Self {
         let yaw = (seed % 628) as f32 / 100.0;
-        Self { coat: seed % 10000, gait: 0.0, prev_gait: 0.0, kind: 0, corpse: 0, pos, prev: pos, vy: 0.0, yaw, prev_yaw: yaw, turn: yaw, ground: false, moving: false, timer: 20, rng: seed | 1, step: 0.0, prev_step: 0.0, age: 0, speed: 0.0, peck: 0, look: 0.0, head_yaw: 0.0, prev_head: 0.0, hp: 4, hurt: 0, panic: 0, dead: 0, push: [0.0; 2], voice: None, fly: 0, sit: 0, land: 0, air: 0.0, prev_air: 0.0, sat: 0.0, prev_sat: 0.0, night: false }
+        Self { coat: seed % 10000, gait: 0.0, prev_gait: 0.0, baby: 0, love: 0, rest: 0, kind: 0, corpse: 0, pos, prev: pos, vy: 0.0, yaw, prev_yaw: yaw, turn: yaw, ground: false, moving: false, timer: 20, rng: seed | 1, step: 0.0, prev_step: 0.0, age: 0, speed: 0.0, peck: 0, look: 0.0, head_yaw: 0.0, prev_head: 0.0, hp: 4, hurt: 0, panic: 0, dead: 0, push: [0.0; 2], voice: None, fly: 0, sit: 0, land: 0, air: 0.0, prev_air: 0.0, sat: 0.0, prev_sat: 0.0, night: false }
     }
     /// 0 galinha, 1 galo, 2 pintinho.
     pub fn of(kind: u8, pos: [f32; 3], seed: u32) -> Self { let mut c = Self::new(pos, seed); c.kind = kind; c.hp = [4, 6, 2, 10, 8, 8, 3][kind as usize % 7]; c }
-    pub fn size(&self) -> f32 { [1.0, 1.15, 0.5, 1.5, 1.1, 1.25, 0.55][self.kind as usize % 7] }
+    pub fn size(&self) -> f32 { [1.0, 1.15, 0.5, 1.5, 1.1, 1.25, 0.55][self.kind as usize % 7] * self.young() }
+    fn young(&self) -> f32 { if self.baby > 0 && self.kind >= 3 { 0.55 } else { 1.0 } }
+    /// Alimenta um adulto; `false` se não pode reproduzir agora.
+    pub fn feed(&mut self) -> bool {
+        if self.kind == 2 || self.baby > 0 || self.love > 0 || self.rest > 0 || self.dead > 0 { return false }
+        self.love = LOVE;
+        true
+    }
     /// Boi (3) e porco (4) em px do modelo (16 por bloco), pintados texel a texel; `near` = false usa cor lisa.
     fn cattle(&self, b: &mut Batch, t: f32, light: f32, near: bool) {
         let l = |a: f32, c: f32| a + (c - a) * t;
@@ -220,7 +258,7 @@ impl Chicken {
         }
     }
     /// Meia largura e alcance à frente (focinho), para não atravessar parede.
-    pub fn radius(&self) -> (f32, f32) { match self.kind { 3 => (0.36, 1.2), 4 => (0.32, 0.95), 5 => (0.32, 0.85), _ => (0.0, 0.25) } }
+    pub fn radius(&self) -> (f32, f32) { let (r, h) = match self.kind { 3 => (0.36, 1.2), 4 => (0.32, 0.95), 5 => (0.32, 0.85), _ => (0.0, 0.25) }; (r * self.young(), h * self.young()) }
     /// Corpo deitado no chão. `state`: 1 fresco, 2 depenado, 3 podre.
     pub fn body(kind: u8, state: u8, pos: [f32; 3], yaw: f32) -> Self {
         let mut c = Self::new(pos, 1); (c.kind, c.corpse, c.dead, c.age) = (kind, state, 100, 100); (c.yaw, c.prev_yaw) = (yaw, yaw); c
@@ -249,6 +287,11 @@ impl Chicken {
     pub fn tick(&mut self, at: &dyn Fn([f32; 3]) -> (bool, bool)) {
         (self.prev, self.prev_yaw, self.prev_step) = (self.pos, self.yaw, self.step);
         self.age += 1;
+        (self.love, self.rest) = (self.love.saturating_sub(1), self.rest.saturating_sub(1));
+        if self.baby > 0 {
+            self.baby -= 1;
+            if self.baby == 0 && self.kind == 2 { (self.kind, self.hp) = if self.coat & 1 == 0 { (0, 4) } else { (1, 6) } }
+        }
         self.prev_head = self.head_yaw;
         (self.prev_air, self.prev_sat) = (self.air, self.sat);
         (self.fly, self.sit, self.land) = (self.fly.saturating_sub(1), self.sit.saturating_sub(1), self.land.saturating_sub(1));
@@ -343,6 +386,15 @@ impl Chicken {
     }
     /// Malha interpolada (px do modelo: x lado, y cima, z frente).
     pub fn mesh(&self, b: &mut Batch, t: f32, light: f32, near: bool) {
+        let from = b.vertices.len();
+        self.mesh_adult(b, t, light, near);
+        let k = self.young();
+        if k < 1.0 {   // filhote de mamífero: encolhe em torno dos pés
+            let feet: [f32; 3] = std::array::from_fn(|i| self.prev[i] + (self.pos[i] - self.prev[i]) * t);
+            for v in &mut b.vertices[from..] { v.pos = std::array::from_fn(|i| feet[i] + (v.pos[i] - feet[i]) * k) }
+        }
+    }
+    fn mesh_adult(&self, b: &mut Batch, t: f32, light: f32, near: bool) {
         if self.kind >= 5 { return self.small(b, t, light) }
         if self.kind >= 3 { return self.cattle(b, t, light, near) }
         let l = |a: f32, c: f32| a + (c - a) * t;
@@ -568,6 +620,20 @@ mod tests {
             let at = |p: [f32; 3]| (p[1] < floor || (p[1] < 4.0 && !(p[0].floor() == 0.0 && p[2].floor() == 0.0)), false);
             assert!((0..600).any(|_| { c.tick(&at); c.pos[1] >= 4.0 && (c.pos[0].floor() != 0.0 || c.pos[2].floor() != 0.0) }), "presa: fundo {depth}, semente {seed}");
         } }
+    }
+    #[test]
+    fn par_alimentado_gera_filhote_que_cresce() {
+        for kind in [0u8, 3, 4, 5, 6] {
+            let mut l: Vec<_> = (0..2).map(|i| super::Chicken::of(kind, [0.5 + i as f32, 4.0, 0.5], 7 + i)).collect();
+            assert!(l[0].feed() && !l[0].feed() && l[1].feed());
+            super::breed(&mut l, 9);
+            assert_eq!(l.len(), 3, "bicho {kind}");
+            assert!(!l[0].feed() && !l[2].feed());
+            assert!(kind == 0 || l[2].size() < l[0].size());
+            l[2].baby = 1;
+            l[2].tick(&|p| (p[1] < 4.0, false));
+            assert!(l[2].baby == 0 && l[2].kind != 2);
+        }
     }
     #[test]
     fn galinha_apanha_e_morre() {
