@@ -3,6 +3,11 @@
 1. Animais: boi e porco feitos (patch-95). Falta: ovelha e outros, sons próprios, Salvar no mundo (patch-96) e nascer sozinhos (patch-97): feitos.
 Feitos no patch-93 (conferir na tela): árvores com altura variada e galhos; rastro de espada, faíscas e crítico; muitas galinhas juntas.
 
+## Visão do dono: um mundo com gente viva
+Diferente do Minecraft, onde a civilização morreu: aqui há pessoas vivas que pegam madeira, constroem casas etc.
+- Patch 115: 1ª versão (`/pessoa`): corta árvores, constrói casa de tábuas, passeia.
+- Falta: salvar as pessoas no mundo, nascer sozinhas, multiplayer (convidado não as vê), desviar de obstáculos, outras tarefas (plantar, minerar), vilas, conversar.
+
 ## Auditoria da base (2026-12-23) — sem mecânicas novas
 Feito nos patches 07–13: água, nado, drops/pilhas, HUD, morte, F5, animações, sons de material, sombra de laje/escada, menus em português.
 ### A corrigir (base existente; partículas e respingo feitos no 14)

@@ -864,3 +864,24 @@ fn boi_e_porco_tem_cortes_que_assam() {
     assert!(pontos().any(|(x, y)| creative_at(854, 480, 0, x, y) == Pick::Tab(6)), "aba clicável");
     for egg in [CHICKEN_EGG, COW_EGG, PIG_EGG] { assert!(pontos().any(|(x, y)| creative_at(854, 480, 6, x, y) == Pick::Item(egg))) }
 }
+
+/// Uma pessoa corta árvores naturais até ter madeira e ergue a casa; tronco sem folhas (construção) fica.
+#[test] fn pessoa_corta_arvores_e_constroi_casa() {
+    use rc_core::BlockPos;
+    use rc_game::people::{plan, Person, HOUSE};
+    use rc_world::block::*;
+    let (mut w, bl) = (rc_world::World::flat(2), vanilla());
+    for i in 0..5 {
+        let (x, z) = (-8 + i * 4, 9);
+        for y in 4..9 { w.set(BlockPos::new(x, y, z), LOG) }
+        w.set(BlockPos::new(x, 9, z), LEAVES);
+    }
+    w.set(BlockPos::new(3, 4, 2), LOG);
+    let mut p = Person::new([0.5, 4.0, 0.5], true, 7);
+    for _ in 0..6000 { p.tick(&mut w, &bl, &[], [30.0, 4.0, 30.0]); if p.done() { break } }
+    assert!(p.done(), "obra parada em {} de {HOUSE}, madeira {}", p.built, p.wood);
+    let house = plan(p.site.unwrap());
+    assert_eq!(house.len(), HOUSE);
+    assert!(house.iter().all(|&q| w.get(q) == PLANKS));
+    assert_eq!(w.get(BlockPos::new(3, 4, 2)), LOG, "não mexe em tronco sem folhas");
+}

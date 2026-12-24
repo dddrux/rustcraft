@@ -1,5 +1,5 @@
 //! Skin no formato do Minecraft (PNG 64×64, ou 64×32 antigo). `skin.png` na pasta do jogo troca a padrão.
-use std::sync::OnceLock;
+use std::sync::RwLock;
 
 const DEFAULT: &[u8] = include_bytes!("../../../assets/skins/padrao.png");
 /// Parte do corpo: canto da camada base e da 2ª camada no PNG, e o tamanho da caixa (largura, altura, fundo).
@@ -13,7 +13,20 @@ pub const LEG_L: Part = Part { uv: [16, 48], over: [0, 48], size: [4, 12, 4] };
 
 pub struct Skin(Vec<u32>);
 
+thread_local!(static OTHER: std::cell::Cell<Option<&'static Skin>> = const { std::cell::Cell::new(None) });
+
+/// Monta o corpo de outra pessoa: dentro de `f`, `current()` devolve a skin dela.
+pub fn with<T>(s: &'static Skin, f: impl FnOnce() -> T) -> T {
+    let old = OTHER.replace(Some(s));
+    let r = f();
+    OTHER.set(old);
+    r
+}
+
 impl Skin {
+    /// 64×64 pixels 0xRRGGBBAA.
+    pub fn from_pixels(px: Vec<u32>) -> Skin { assert_eq!(px.len(), 64 * 64); Skin(px) }
+
     /// Cor do ponto `p` na face `i` (0 -x, 1 +x, 2 topo, 3 base, 4 frente, 5 costas).
     /// `p`: x e z a partir do centro da caixa, y a partir do topo dela. 0 = transparente (só na 2ª camada).
     pub fn color(&self, part: &Part, over: bool, i: usize, p: [f32; 3]) -> u32 {
@@ -52,11 +65,24 @@ impl Skin {
     }
 }
 
+static CURRENT: RwLock<Option<&'static Skin>> = RwLock::new(None);
+
 /// A skin em uso.
 pub fn current() -> &'static Skin {
-    static S: OnceLock<Skin> = OnceLock::new();
-    S.get_or_init(|| std::fs::read("skin.png").ok().and_then(|d| Skin::from_png(&d))
-        .unwrap_or_else(|| Skin::from_png(DEFAULT).expect("skin padrão inválida")))
+    if let Some(s) = OTHER.get() { return s }
+    if let Some(s) = *CURRENT.read().unwrap() { return s }
+    let s = std::fs::read("skin.png").ok().and_then(|d| Skin::from_png(&d))
+        .unwrap_or_else(|| Skin::from_png(DEFAULT).expect("skin padrão inválida"));
+    *CURRENT.write().unwrap().get_or_insert(Box::leak(Box::new(s)))
+}
+
+/// Passa a usar o PNG e grava em `skin.png`; a que estava lá vai para `skin.anterior.png`.
+pub fn wear(png: &[u8]) -> std::io::Result<()> {
+    let s = Skin::from_png(png).ok_or_else(|| std::io::Error::other("skin inválida"))?;
+    if std::path::Path::new("skin.png").exists() { std::fs::rename("skin.png", "skin.anterior.png")? }
+    std::fs::write("skin.png", png)?;
+    *CURRENT.write().unwrap() = Some(Box::leak(Box::new(s)));   // poucos KB por troca
+    Ok(())
 }
 
 /// PNG sem entrelaçamento: RGB/RGBA/cinza de 8 bits ou paleta de 1 a 8 bits. Devolve pixels 0xRRGGBBAA.

@@ -8,8 +8,8 @@ use rc_platform::Event;
 pub struct Chat { pub open: bool, input: String, lines: Vec<(u64, u32, String)>, sent: Vec<String>, at: usize }
 
 const WHITE: u32 = 0xFFFF_FFFF; const RED: u32 = 0xFF55_55FF; const GRAY: u32 = 0xAAAA_AAFF;
-const CMDS: [(&str, &str); 11] = [("gamemode", "/gamemode <survival|creative>"), ("clear", "/clear [player]"), ("fill", "/fill <x1> <y1> <z1> <x2> <y2> <z2> <block>"), ("give", "/give <player> <item> [amount]"),
-    ("help", "/help [command]"), ("me", "/me <action ...>"), ("say", "/say <message ...>"), ("seed", "/seed"), ("setblock", "/setblock <x> <y> <z> <block>"), ("tp", "/tp [player] <x> <y> <z> [yaw] [pitch]"), ("time", "/time <set|add> <day|noon|night|midnight|ticks>")];
+const CMDS: [(&str, &str); 13] = [("gamemode", "/gamemode <survival|creative>"), ("clear", "/clear [player]"), ("fill", "/fill <x1> <y1> <z1> <x2> <y2> <z2> <block>"), ("give", "/give <player> <item> [amount]"),
+    ("help", "/help [command]"), ("me", "/me <action ...>"), ("say", "/say <message ...>"), ("seed", "/seed"), ("skin", "/skin <homem|mulher> [semente]"), ("pessoa", "/pessoa [homem|mulher]"), ("setblock", "/setblock <x> <y> <z> <block>"), ("tp", "/tp [player] <x> <y> <z> [yaw] [pitch]"), ("time", "/time <set|add> <day|noon|night|midnight|ticks>")];
 /// Nomes do 1.12.2, na ordem dos ids internos (0 = air).
 const NAMES: [&str; 19] = ["air", "stone", "grass", "dirt", "cobblestone", "planks", "bedrock", "sand", "gravel", "log", "leaves", "brick_block", "coal_ore", "iron_ore", "gold_ore", "diamond_ore", "tallgrass", "yellow_flower", "red_flower"];
 
@@ -79,6 +79,22 @@ impl Game {
         match (cmd, a.len()) {
             ("help" | "?", 0) => { self.print(GRAY, "--- Showing help ---".into()); for c in CMDS { self.print(WHITE, c.1.into()) } }
             ("help" | "?", 1) => { let c = CMDS.iter().find(|c| c.0 == a[0]).ok_or("Unknown command. Try /help for a list of commands")?; self.print(WHITE, format!("Usage: {}", c.1)) }
+            ("skin", 1 | 2) => {
+                let female = match a[0] { "mulher" | "female" => true, "homem" | "male" => false, _ => return Err(usage()) };
+                let seed = match a.get(1) { Some(v) => v.parse::<u32>().map_err(|_| usage())?, None => std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| (d.as_nanos() % 1_000_000) as u32) };
+                crate::skin::wear(&crate::skingen::to_png(&crate::skingen::generate(female, seed))).map_err(|e| e.to_string())?;
+                self.print(WHITE, format!("Skin nova: /skin {} {seed}", a[0]));
+            }
+            ("pessoa", 0 | 1) => {
+                if self.guest() { return Err("Só quem criou o mundo pode chamar pessoas".into()) }
+                if self.people.len() >= 8 { return Err("Limite de 8 pessoas".into()) }
+                let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| (d.as_nanos() % 1_000_000) as u32);
+                let female = match a.first() { None => seed % 2 == 0, Some(&"mulher") => true, Some(&"homem") => false, _ => return Err(usage()) };
+                // nasce 3 blocos à frente, na altura dos pés do jogador
+                let pos = [feet[0] - self.player.yaw.sin() * 3.0, feet[1] + 0.1, feet[2] + self.player.yaw.cos() * 3.0];
+                self.people.push(crate::people::Person::new(pos, female, seed));
+                self.print(WHITE, "Chegou alguém.".into());
+            }
             ("say", 1..) => self.broadcast(format!("[{}] {}", name(), a.join(" "))),
             ("me", 1..) => self.broadcast(format!("* {} {}", name(), a.join(" "))),
             ("time", 2) => {

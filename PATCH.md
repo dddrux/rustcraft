@@ -1,3 +1,15 @@
+# Patch 115
+Mudou: pessoas vivas (`/pessoa [homem|mulher]`, até 8): skin aleatória, cortam árvores, constroem casa 5×5 de tábuas e passeiam por perto
+Testado: 57 testes de integração passam (novo: pessoa corta 5 árvores e ergue a casa em mundo plano), rust_only segue falhando; não visto dentro do jogo
+Conferir (VIS): /pessoa perto de árvores e de um terreno plano; acompanhar até a casa ficar pronta
+Obs: aplicar depois do 114; as pessoas não são salvas (as casas sim)
+
+# Patch 114
+Mudou: gerador de skins aleatórias de homem e mulher (`/skin <homem|mulher> [semente]`); troca na hora, grava `skin.png` e guarda a anterior em `skin.anterior.png` (só a última)
+Testado: 11 testes de rc-game e 56 de integração passam (rust_only segue falhando) (novo: 120 skins válidas e variadas); prévia renderizada fora do jogo; comando não usado dentro do jogo
+Conferir (VIS): /skin homem e /skin mulher várias vezes, com F5 e a mão em 1ª pessoa
+Obs: aplicar depois do 113
+
 # Patch 113
 Mudou: o jogador usa skin no formato Minecraft (64×64 ou 64×32, com 2ª camada), em 3ª pessoa e na mão; nova skin padrão original (assets/skins/padrao.png); `skin.png` na pasta do jogo troca a skin (ao reiniciar). Caixas do modelo iguais; skin "slim" (braço de 3 px) não é suportada. Limite do teste do corpo: 1500 → 3000 triângulos
 Testado: 10 testes de rc-game e 56 de integração passam (rust_only segue falhando); prévia renderizada fora do jogo
