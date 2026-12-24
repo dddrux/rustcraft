@@ -32,6 +32,11 @@ impl World {
         for y in h + 1..base { set(y, COBBLE) }             // fundação
         for y in base + 1..=(h.max(base) + 24) { set(y, AIR) }   // limpa morro e árvores
         set(base, if n(0x53, 0) < 0.3 { LEAVES } else { STONE_BRICK });
+        if lx == 0 && lz == 0 {   // praça: o quadrado partido (a lua), sem um canto
+            let ring = (2..=6).contains(&u) && (2..=6).contains(&v) && (u == 2 || u == 6 || v == 2 || v == 6);
+            if ring && !(u > 4 && v > 4) { set(base, SNOW) }
+            return;
+        }
         let kind = Self::noise(seed ^ 0x54, mx, mz);
         let (mat, top) = if kind < 0.5 { (STONE_BRICK, 13) } else { (BRICK, 5) };   // prédio ou casa
         let edge = u == 0 || u == 8 || v == 0 || v == 8;

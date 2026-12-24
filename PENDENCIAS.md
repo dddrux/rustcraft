@@ -3,9 +3,9 @@
 ## NPCs
 - [ ] Minerar em áreas próprias e guardar no baú
 - [ ] Plantar e cuidar de plantações
-- [ ] Profissões diferentes e guardas
-- [ ] Crianças (proporções de bebê) que crescem
-- [ ] Diálogo: pedidos e missões
+- [ ] Profissões com comportamento próprio e guardas (hoje só o nome na fala)
+- [ ] Crianças: proporções de bebê (hoje só menores) e tamanho no convidado
+- [ ] Diálogo: mais pedidos e missões (há só o do tronco)
 
 ## Construções
 - [ ] Mais variações de casas e estruturas (pedra etc.)
@@ -14,7 +14,7 @@
 ## Mundo e lore
 - [ ] Porquinho-da-índia e ovelha com modelos melhores
 - [ ] Animais com mais dobras no corpo e animações mais realistas
-- [ ] Lore: ampliar (ruínas com quadrado partido, cacos no mundo, caminho para o leste)
+- [ ] Lore: ampliar (mais ruínas, cacos no mundo, caminho para o leste)
 - [ ] Zumbis (pessoas transformadas), à noite
 - [ ] Mais mobs
 - [ ] Vaca e porco mais quadrados e realistas, bocas melhores
@@ -22,12 +22,11 @@
 ## Mecânicas
 - [ ] Sistema de plantação
 - [ ] Água com níveis de altura
-- [ ] Lava
+- [ ] Lava líquida (há só o bloco de magma, fundo das cavernas)
 - [ ] XP: minérios (dropam o bloco, daria para repetir) e orbes
-- [ ] Magia simples
+- [ ] Mais magias (há só a cura)
 
 ## Interface
-- [ ] Mana na hotbar do inventário (survival)
 
 ## Gráficos, plataforma e desempenho
 - [ ] Vulkan: mipmap, vértice compacto e multidraw

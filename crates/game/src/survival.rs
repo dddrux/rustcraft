@@ -24,10 +24,17 @@ pub fn food_value(id: u16) -> Option<i32> {
     }
 }
 #[derive(Clone, Copy, Debug)]
-pub struct Vitals { pub health: i32, pub air: i32, pub fall: f32, pub hurt: u8, pub food: i32, pub tired: f32, pub xp: u32, regen: u8 }
-impl Default for Vitals { fn default() -> Self { Self { health: MAX_HEALTH, air: MAX_AIR, fall: 0.0, hurt: 0, food: MAX_FOOD, tired: 0.0, xp: 0, regen: 0 } } }
+pub struct Vitals { pub health: i32, pub air: i32, pub fall: f32, pub hurt: u8, pub food: i32, pub tired: f32, pub xp: u32, pub mana: u8, regen: u8 }
+impl Default for Vitals { fn default() -> Self { Self { health: MAX_HEALTH, air: MAX_AIR, fall: 0.0, hurt: 0, food: MAX_FOOD, tired: 0.0, xp: 0, mana: 20, regen: 0 } } }
 
 impl Player {
+    /// Magia simples: 10 de mana curam 2 corações.
+    pub fn heal_spell(&mut self) -> bool {
+        if self.creative || self.vit.mana < 10 || self.vit.health >= MAX_HEALTH { return false }
+        self.vit.mana -= 10;
+        self.vit.health = (self.vit.health + 4).min(MAX_HEALTH);
+        true
+    }
     pub fn damage(&mut self, n: i32) { if !self.creative && n > 0 { self.vit.health = (self.vit.health - n).max(0); self.vit.hurt = 10 } }
     /// 1 tick, depois do movimento.
     pub fn tick_vitals(&mut self, w: &World) {
@@ -47,7 +54,11 @@ impl Player {
         if !self.ground && !self.wet && !self.flying && self.vit.fall == 0.0 && self.pos[1] > self.prev[1] + 0.3 { self.vit.tired += 0.1 }   // começo do pulo
         while self.vit.tired >= 4.0 { self.vit.tired -= 4.0; self.vit.food = (self.vit.food - 1).max(0) }
         // a cada 4 s: regenera se alimentado; sem comida perde vida até sobrar meio coração
+        // magma: queima quem pisa sem agachar
+        let under = rc_core::BlockPos::new(self.pos[0].floor() as i32, (self.pos[1] - 0.1).floor() as i32, self.pos[2].floor() as i32);
+        if self.ground && !self.sneak && self.vit.regen % 20 == 0 && w.get(under) == rc_world::block::MAGMA { self.damage(1) }
         self.vit.regen += 1;
+        if self.vit.regen % 40 == 0 { self.vit.mana = (self.vit.mana + 1).min(20) }
         if self.vit.regen >= 80 {
             self.vit.regen = 0;
             if self.vit.food >= 18 && self.vit.health < MAX_HEALTH { self.vit.health += 1; self.vit.tired += 4.0 }
@@ -139,6 +150,8 @@ pub fn hud(w: u32, h: u32, v: &Vitals, ticks: u64) -> Batch {
         number(&mut b, cx + s, ny + s, s, level, 0x000000FF);
         number(&mut b, cx, ny, s, level, 0x80FF20FF);
     }
+    // mana: linha azul logo acima da barra de XP
+    quad(&mut b, x0, base - 8.0 * s, x0 + (x1 - x0) * v.mana as f32 / 20.0, base - 7.0 * s, 0x3C78FFFF);
     let y = base - 17.0 * s;
     let flash = v.hurt > 0 && v.hurt / 3 % 2 == 1;
     for i in 0..10 {

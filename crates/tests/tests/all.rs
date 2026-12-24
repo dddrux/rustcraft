@@ -62,7 +62,7 @@ use std::path::Path;
 /// mods + game: mod registra bloco; loop headless termina e roda ticks.
 #[test] fn game_and_mods() {
     let mut g = rc_game::Game::new(&[Box::new(rc_modapi::Example)]);
-    assert_eq!(g.block_count(), rc_world::block::BLOCKS_END as usize + 48);
+    assert_eq!(g.block_count(), rc_world::block::BLOCKS_END as usize + 49);
     let mut gfx = rc_gfx::create(16, 16, None);
     g.run(&mut rc_platform::headless::Headless::new(5), gfx.as_mut());
 }
@@ -610,7 +610,7 @@ fn folhas_transparentes() {
 #[test] fn madeiras_lajes_escadas() {
     use rc_world::block::*;
     let bl = vanilla();
-    assert_eq!(bl.len() as u16, BLOCKS_END + 47);
+    assert_eq!(bl.len() as u16, BLOCKS_END + 48);
     assert_eq!(bl.id("spruce_log"), Some(WOOD0));
     assert_eq!(bl.id("oak_slab"), Some(SLAB0));
     assert_eq!(bl.id("oak_stairs_0"), Some(STAIR0));
@@ -1440,4 +1440,27 @@ fn guest_sees_people_and_stick_torch() {
         (x.div_euclid(16) * 16..x.div_euclid(16) * 16 + 16).any(|a| (60..200).any(|y| c.get(BlockPos::new(a, y, z)) == STONE_BRICK))
     });
     assert!(found);
+}
+
+#[test]
+fn magia_cura_com_mana() {
+    let mut p = rc_game::player::Player::default();
+    p.vit.health = 10;
+    assert!(p.heal_spell() && p.vit.health == 14 && p.vit.mana == 10);
+    assert!(p.heal_spell() && !p.heal_spell());
+}
+
+#[test]
+fn crianca_salva_idade() {
+    let mut p = rc_game::people::Person::new([0.5, 70.0, 0.5], false, 4);
+    assert!(p.scale() < 0.7);
+    p.age = 100;
+    let q = rc_game::people::Person::from_line(&p.to_line(), |_| true).unwrap();
+    assert_eq!(q.age, 100);
+}
+
+#[test]
+fn magma_registrado() {
+    let b = rc_world::block::vanilla();
+    assert_eq!(b.get(rc_world::block::MAGMA).tex, "magma");
 }

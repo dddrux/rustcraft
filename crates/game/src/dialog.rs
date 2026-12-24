@@ -113,8 +113,11 @@ impl Dialog {
     pub fn new(person: usize, who: Who, now: u64) -> Self {
         let hello = if who.talks == 0 { ["Ah! Um rosto novo. Faz tempo que não vejo um.", "Calma, não se assuste. Você também é dos que sobraram?"][who.seed as usize % 2] }
             else { ["Você voltou. Isso é raro hoje em dia.", "Bom te ver inteiro. O que quer saber?", "Opa! Sente-se, a noite é longa."][who.talks as usize % 3] };
-        Self { person, who, pages: vec![hello.into()], page: 0, next: &[], node: usize::MAX, sel: 0, start: now, full: false, asked: 0 }
+        let job = ["lenhador", "construtor", "guarda", "lavrador", "minerador"][who.seed as usize / 7 % 5];
+        Self { person, who, pages: vec![format!("{hello} Eu trabalho como {job}. Se me trouxer um tronco, agradeço.")], page: 0, next: &[], node: usize::MAX, sel: 0, start: now, full: false, asked: 0 }
     }
+    /// Troca a fala de abertura.
+    pub fn say(&mut self, t: &str) { self.pages = vec![t.into()]; self.page = 0 }
     /// Texto corrido da fala atual.
     pub fn line(&self) -> &str { &self.pages[self.page] }
     fn typed(&self, now: u64) -> usize { if self.full { usize::MAX } else { (now - self.start) as usize * 3 } }

@@ -132,3 +132,6 @@
 | 140 | game | patch-167.zip: troca de item na mão sem atraso | VIS |
 | 141 | world/game/tests | patch-168.zip: receitas de tijolo e neve | 117 passam; VIS |
 | 142 | world/tests | patch-170.zip: ruínas de cidade com musgo | 118 passam; VIS |
+| 143 | game/world/tests | patch-171.zip: mana, cura, profissão na fala, quadrado partido | 89 passam; VIS |
+| 144 | game/tests | patch-172.zip: crianças que crescem, pedido de tronco | 90 passam; VIS |
+| 145 | world/gfx/game/tests | patch-173.zip: bloco de magma | 91 passam; VIS |

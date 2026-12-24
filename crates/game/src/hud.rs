@@ -227,6 +227,7 @@ pub fn counts(w: u32, h: u32, n: &[u8; 9]) -> Batch {
 pub fn item_name(id: u16) -> &'static str {
     use rc_world::block::*;
     if (LEAF0..LEAF_END).contains(&id) { return ["Folhas de Abeto", "Folhas de Bétula", "Folhas da Selva", "Folhas de Acácia", "Folhas de Carvalho Escuro"][(id - LEAF0) as usize] }
+    if id == rc_world::block::MAGMA { return "Bloco de Magma" }
     if id == SNOW { return "Bloco de Neve" }
     if id == SNOWBALL { return "Bola de Neve" }
     if id == CLAY_BALL { return "Argila" }

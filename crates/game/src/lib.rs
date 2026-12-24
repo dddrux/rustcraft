@@ -270,6 +270,7 @@ impl Game {
                 let aim = self.player.target(&self.world).map(|h| (h.pos, self.world.get(h.pos))).filter(|_| !self.sneaking());
                 if let Some((p, rc_world::block::FURNACE | rc_world::block::FURNACE_LIT)) = aim { self.open_furnace(p) }
                 else if !self.sneaking() && self.player.target(&self.world).is_some_and(|h| self.world.get(h.pos) == rc_world::block::CRAFT_TABLE) { self.set_inv(true); self.player.hotbar.inv.wide = true; self.table = 1 }
+                else if self.sneaking() && held == rc_world::block::STICK && self.player.heal_spell() { self.anim.punch() }
                 else if self.feed_animal() || self.use_corpse() || self.eat() { self.anim.punch() }
                 else if [rc_world::block::CHICKEN_EGG, rc_world::block::COW_EGG, rc_world::block::PIG_EGG, rc_world::block::SHEEP_EGG, rc_world::block::CAVY_EGG].contains(&held) { self.use_egg() }
                 else if self.player.place(&mut self.world) { self.anim.punch(); let from = self.heard(); if let Some(s) = &self.sounds { s.block(held, sound::Kind::Place, from) } }
@@ -410,7 +411,15 @@ impl Game {
             let k = match c.kind { 0..=2 => 0, 3 | 4 => 1, _ => 2 };
             who.animals[k] = who.animals[k].saturating_add(1);
         }
-        self.dialog = Some(dialog::Dialog::new(i, who, self.ticks));
+        let mut talk = dialog::Dialog::new(i, who, self.ticks);
+        // pedido: entregar um tronco rende XP
+        if !self.guest() && !self.player.creative && rc_world::block::is_log(self.player.hotbar.held()) {
+            self.people[i].gain(rc_world::block::LOG, 1);
+            self.player.hotbar.inv.take_one(self.player.hotbar.sel); self.player.hotbar.sync();
+            self.player.vit.xp += 5;
+            talk.say("Um tronco! Era disso que eu precisava. Obrigado.");
+        }
+        self.dialog = Some(talk);
         self.world.unsaved = true;
         (self.attack, self.cur) = (false, (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0));
         true
@@ -942,6 +951,11 @@ impl Game {
             let mut m = skin::with(h.skin, || model::player_with(&h.body, &h.anim.at(alpha), h.body.sneak, item, &self.blocks));
             let dark = shadow::factor(&self.world, &self.blocks, h.body.eye(), sky::light((self.world.time % 24000) as f32));
             shadow::apply(&mut m, dark);
+            let k = h.scale();
+            if k < 1.0 {   // criança: encolhe em volta dos pés
+                let o: [f32; 3] = std::array::from_fn(|i| h.body.prev[i] + (h.body.pos[i] - h.body.prev[i]) * alpha);
+                for v in &mut m.vertices { for i in 0..3 { v.pos[i] = o[i] + (v.pos[i] - o[i]) * k } }
+            }
             bs.push(m);
         }
         if !self.drops.is_empty() || !self.flying.is_empty() { bs.push(self.drop_batch(&seen)) }

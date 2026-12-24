@@ -1,3 +1,21 @@
+# Patch 173
+Mudou: bloco de magma no fundo das cavernas (brilha, queima quem pisa sem agachar)
+Testado: 91 passam; rust_only falha por sobra de scripts/mkepe.py (apagar)
+Conferir (VIS): cavernas em chunks novos, textura, dano
+Obs: aplicar depois do 172
+
+# Patch 172
+Mudou: crianças que crescem (1 em 4 pessoas novas); pedido de tronco (falar com tronco na mão: +5 XP)
+Testado: 90 passam; rust_only falha por sobra de scripts/mkepe.py (apagar)
+Conferir (VIS): tamanho das crianças, entrega do tronco
+Obs: aplicar depois do 171
+
+# Patch 171
+Mudou: barra de mana; cura (agachar + botão direito com graveto); profissão na fala; praça com quadrado partido nas ruínas
+Testado: 89 passam; rust_only falha por sobra de scripts/mkepe.py (apagar)
+Conferir (VIS): mana, cura, conversa, ruínas em chunks novos
+Obs: aplicar depois do 170
+
 # Patch 170
 Mudou: ruínas modernas (quarteirões raros de prédios e casas destruídos; folhas como musgo)
 Testado: 118 passam

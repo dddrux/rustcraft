@@ -51,6 +51,8 @@ pub fn is_shaped(id: u16) -> bool { is_slab(id) || is_stair(id) || is_branch(id)
 /// Galhos (troncos finos das árvores): id = BRANCH0 + espécie*6 + eixo*2 + grossura (0 fino, 1 grosso). Soltam o tronco comum.
 pub const BRANCH0: u16 = STONE_BRICK + 1;
 pub const BRANCH_END: u16 = BRANCH0 + 36;
+/// Bloco de magma: brilha e queima quem pisa.
+pub const MAGMA: u16 = BRANCH_END;
 pub fn is_branch(id: u16) -> bool { (BRANCH0..BRANCH_END).contains(&id) }
 pub fn branch_of(log: u16, axis: usize, thick: bool) -> u16 {
     let base = log_base(log);
@@ -207,5 +209,6 @@ pub fn vanilla() -> Blocks {
         let tex = r.get(log_base(BRANCH0 + i)).tex;
         r.register(Box::leak(format!("branch_{i}").into_boxed_str()), Block { opaque: false, light: 0, hardness: 2.0, tex });
     }
+    r.register("magma", Block { opaque: true, light: 10, hardness: 0.5, tex: "magma" });
     r
 }
