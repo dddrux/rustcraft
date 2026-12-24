@@ -396,6 +396,17 @@ impl Game {
             (rc_world::block::is_shaped(id) || bl.get(id).opaque || rc_world::block::is_leaves(id), id == rc_world::block::WATER)
         };
         for c in self.chickens.iter_mut().filter(|c| (c.pos[0] - me[0]).hypot(c.pos[2] - me[2]) < 48.0) { c.tick(&at) }
+        // bichos não ficam um dentro do outro: empurrão leve entre quem se sobrepõe
+        let body: Vec<([f32; 3], f32)> = self.chickens.iter().map(|c| (c.pos, if c.dead > 0 { 0.0 } else { 0.28 * c.size() })).collect();
+        for (i, c) in self.chickens.iter_mut().enumerate() {
+            for (j, &(p, r)) in body.iter().enumerate() {
+                let (dx, dz) = (c.pos[0] - p[0], c.pos[2] - p[2]);
+                let (d, min) = (dx.hypot(dz), r + body[i].1);
+                if i == j || r == 0.0 || body[i].1 == 0.0 || d >= min || (c.pos[1] - p[1]).abs() > 1.0 { continue }
+                let n = if d > 0.01 { [dx / d, dz / d] } else { [if i < j { 1.0 } else { -1.0 }, 0.0] };
+                c.shove([n[0] * 0.012, n[1] * 0.012]);
+            }
+        }
         let mut puffs = vec![];
         for c in &mut self.chickens {
             if let (Some(hurt), Some(s)) = (c.voice.take(), &self.sounds) { if c.kind < 3 { s.cluck(hurt, (c.pos[0] - me[0]).hypot(c.pos[2] - me[2])); } }

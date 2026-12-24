@@ -1,3 +1,9 @@
+# Patch 104
+Mudou: boi e porco refeitos (frente certa, pernas no quadril sem tremer, olhos/orelhas/rabo/cascos, pastam, olham em volta, tombam ao morrer); não voam, boiam na altura certa, não atravessam parede nem uns aos outros
+Testado: compila; 6 testes de rc-game passam (suíte completa não rodou)
+Conferir (VIS): andar em volta de boi e porco, matar um, colocar vários num cercado e na água
+Obs: aplicar depois do 103
+
 # Patch 103
 Mudou: bichos, jogadores, drops e partículas fora da tela não montam malha; malha de água pula chunk sem água e lê blocos mais rápido
 Testado: compila; bench com hash idêntico; 5 testes de rc-game (suíte completa não terminou aqui)
