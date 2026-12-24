@@ -1186,3 +1186,62 @@ fn pessoa_sai_quando_fica_presa_e_acena() {
         assert!(m.vertices.len() > n && low.abs() < 0.05, "{kind} {low}");
     }
 }
+
+#[test] fn hunger() {
+    use rc_game::survival::{food_value, MAX_FOOD};
+    use rc_world::block::{COOKED_CHICKEN, CUTS_N, DIRT, MEAT0};
+    assert!(food_value(COOKED_CHICKEN) > food_value(MEAT0) && food_value(MEAT0 + CUTS_N) > food_value(MEAT0));
+    assert_eq!(food_value(DIRT), None);
+    let mut g = rc_game::Game::new(&[]);
+    g.player.creative = false;
+    let w = rc_world::World::default();
+    g.player.vit.health = 10;
+    for _ in 0..80 { g.player.tick_vitals(&w) }
+    assert_eq!(g.player.vit.health, 11, "alimentado regenera");
+    g.player.vit.food = 0;
+    for _ in 0..80 * 20 { g.player.tick_vitals(&w) }
+    assert_eq!(g.player.vit.health, 1, "fome tira vida até meio coração");
+    g.player.vit.food = MAX_FOOD - 1;
+    g.player.vit.tired = 3.9999;
+    g.player.tick_vitals(&w);
+    assert_eq!(g.player.vit.food, MAX_FOOD - 2);
+}
+
+#[test] fn pessoa_salva_e_volta() {
+    use rc_game::people::Person;
+    let mut a = Person::new([1.5, 70.0, -3.5], true, 42);
+    a.site = Some(rc_core::BlockPos::new(4, 69, -2));
+    a.built = 7;
+    let b = Person::from_line(&a.to_line(), |_| true).expect("linha válida");
+    assert_eq!((b.body.pos, b.built, b.site, b.village), (a.body.pos, 7, a.site, None));
+    assert_eq!(b.inv.to_text(), a.inv.to_text());
+    assert!(Person::from_line("lixo", |_| true).is_none());
+}
+
+#[test] fn controles_remapeaveis() {
+    use rc_game::binds::Binds;
+    let mut b = Binds::default();
+    assert!(b.set("pular", "j"));
+    assert_eq!((b.translate(74), b.translate(32)), (32, 0));
+    assert!(b.set("frente", "s"), "tecla ocupada: troca");
+    assert_eq!((b.translate(83), b.translate(87)), (87, 83));
+    assert!(!b.set("pular", "t") && !b.set("voar", "k"));
+    assert_eq!(Binds::from_text(&b.to_text()).0, b.0);
+}
+
+#[test] fn agua_escorre() {
+    use rc_core::BlockPos;
+    use rc_world::block::{STONE, WATER};
+    let mut w = rc_world::World::default();
+    w.insert_chunk(BlockPos::new(0, 0, 0).chunk(), Default::default());
+    for x in 0..16 { for z in 0..16 { w.set(BlockPos::new(x, 10, z), STONE) } }
+    w.loose.clear();
+    w.set(BlockPos::new(1, 11, 8), WATER);
+    w.set(BlockPos::new(2, 11, 8), STONE);
+    w.loose.clear();
+    w.set(BlockPos::new(2, 11, 8), 0);   // quebra o bloco que segurava
+    for t in 1..200 { w.time = t; w.fall() }
+    assert_eq!(w.get(BlockPos::new(2, 11, 8)), WATER);
+    assert_eq!(w.get(BlockPos::new(8, 11, 8)), WATER, "alcance de 6 a partir do buraco");
+    assert_eq!(w.get(BlockPos::new(9, 11, 8)), 0, "não se espalha sem fim");
+}

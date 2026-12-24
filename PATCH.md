@@ -1,3 +1,33 @@
+# Patch 145
+Mudou: água escorre para buracos abertos ao lado ou embaixo (cai sempre; espalha até 7 blocos quando apoiada); também vale para o que o convidado quebra
+Testado: 76 testes passam (oclusão fora da rodada; rust_only falha por scripts/mkepe.py)
+Conferir (VIS): cavar ao lado do mar e de um lago
+Obs: aplicar depois do 144; a água não seca depois que a fonte é tapada
+
+# Patch 144
+Mudou: controles remapeáveis por comando no chat (/tecla <acao> <tecla>, /tecla padrao), salvos em teclas.txt
+Testado: 75 testes passam, incluindo o dos controles (oclusão fora da rodada; rust_only falha por scripts/mkepe.py); cargo check ARM64 passa
+Conferir (VIS): /tecla pular J no jogo; reabrir e ver se continua
+Obs: aplicar depois do 143; occlusion_nao_muda_a_imagem segue falhando às vezes (causa não encontrada)
+
+# Patch 143
+Mudou: pessoas são salvas no mundo (pessoas.txt: lugar, inventário, obra e vila); ovelha e porquinho-da-índia não somem mais ao reabrir
+Testado: 75 testes passam (inclui ida e volta da linha de uma pessoa); rust_only falha por scripts/mkepe.py; cargo check ARM64 passa
+Conferir (VIS): /pessoa, sair no meio de uma obra e reabrir; ovelha após reabrir
+Obs: aplicar depois do 142
+
+# Patch 142
+Mudou: o convidado do multiplayer guarda inventário, vida e fome no próprio aparelho (convidado/<semente>.txt) e recupera ao voltar
+Testado: teste multi (sair e entrar de novo) passa; occlusion_nao_muda_a_imagem falha de forma intermitente desde antes; rust_only falha por scripts/mkepe.py
+Conferir (VIS): dois aparelhos na rede
+Obs: aplicar depois do 141
+
+# Patch 141
+Mudou: fome diminui (andar, pular, regenerar); comer carne com botão direito/toque; sem fome não regenera e perde vida até meio coração; fome salva no mundo
+Testado: 74 testes passam (rust_only falha por scripts/mkepe.py); cargo check ARM64 do cliente passa
+Conferir (VIS): coxinhas diminuindo, comer pelo toque, salvar e reabrir
+Obs: aplicar depois do 140
+
 # Patch 140
 Mudou: som no Android (efeitos por AAudio; músicas OGG pelo MediaCodec); silencia em segundo plano
 Testado: cargo check simulando Android no host (1.75, com ajustes temporários); nada rodado em aparelho

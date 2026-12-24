@@ -62,16 +62,39 @@ impl Game {
         if let Some(n) = &mut self.net { n.send(&line(&d), None) }
     }
     /// Itens no chão vão junto do save (`drops.txt`).
-    pub(crate) fn save_drops(&self) {
-        let Some(dir) = &self.save_path else { return };
-        if self.guest() { return }
-        // cursor e grade de criação voltam ao inventário na cópia salva
+    /// Inventário, vida e fome; cursor e grade de criação voltam ao inventário na cópia salva.
+    fn inventory_text(&self) -> String {
         let mut inv = self.player.hotbar.inv.clone(); inv.close();
-        if let Err(e) = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(dir.join("inv.txt"), format!("{}v {}\n", inv.to_text(), self.player.vit.health))) { eprintln!("falha ao salvar o inventário: {e}") }
+        format!("{}v {}\nf {}\n", inv.to_text(), self.player.vit.health, self.player.vit.food)
+    }
+    fn apply_inventory(&mut self, text: &str) {
+        self.player.hotbar.inv = crate::inv::Inventory::from_text(text, |id| self.valid(id, [0.0; 3]));
+        self.player.hotbar.sync();
+        if let Some(h) = text.lines().find_map(|l| l.strip_prefix("v ")?.parse::<i32>().ok()) { self.player.vit.health = h.clamp(1, 20) }
+        self.player.vit.food = text.lines().find_map(|l| l.strip_prefix("f ")?.parse::<i32>().ok()).map_or(20, |f| f.clamp(0, 20));
+    }
+    /// O convidado guarda o próprio inventário no seu aparelho, um arquivo por mundo (semente).
+    fn guest_file(&self) -> Option<std::path::PathBuf> { Some(self.root.as_ref()?.join("convidado").join(format!("{}.txt", self.seed))) }
+    pub(crate) fn save_guest(&self) {
+        if !self.guest_ready { return }   // antes de chegar a semente não há o que salvar
+        let Some(f) = self.guest_file() else { return };
+        if let Err(e) = f.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&f, self.inventory_text())) { eprintln!("falha ao salvar o inventário: {e}") }
+    }
+    pub(crate) fn load_guest(&mut self) {
+        if self.guest_ready { return }
+        if let Some(t) = self.guest_file().and_then(|f| std::fs::read_to_string(f).ok()) { self.apply_inventory(&t) }
+        self.guest_ready = true;
+    }
+    pub(crate) fn save_drops(&self) {
+        if self.guest() { return self.save_guest() }
+        let Some(dir) = &self.save_path else { return };
+        if let Err(e) = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(dir.join("inv.txt"), self.inventory_text())) { eprintln!("falha ao salvar o inventário: {e}") }
         if let Err(e) = std::fs::write(dir.join("furnaces.txt"), self.furnaces_text()) { eprintln!("falha ao salvar as fornalhas: {e}") }
         // animais vivos: "tipo x y z"
         let animals: String = self.chickens.iter().filter(|c| c.dead == 0).map(|c| format!("{} {} {} {} {}\n", c.kind, c.pos[0], c.pos[1], c.pos[2], c.coat)).collect();
         if let Err(e) = std::fs::write(dir.join("animals.txt"), animals) { eprintln!("falha ao salvar os animais: {e}") }
+        let people: String = self.people.iter().map(|p| p.to_line() + "\n").collect();
+        if let Err(e) = std::fs::write(dir.join("pessoas.txt"), people) { eprintln!("falha ao salvar as pessoas: {e}") }
         let text: String = self.drops.iter().map(|d| format!("{} {} {} {} {} {}\n", d.item, d.pos[0], d.pos[1], d.pos[2], d.age, d.n)).collect();
         if let Err(e) = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(dir.join("drops.txt"), text)) { eprintln!("falha ao salvar os itens: {e}") }
     }
@@ -79,7 +102,7 @@ impl Game {
         self.chickens.clear();
         for (i, l) in text.lines().take(64).enumerate() {
             let v: Vec<f32> = l.split(' ').filter_map(|w| w.parse().ok()).filter(|n: &f32| n.is_finite()).collect();
-            if let [k, x, y, z, ref rest @ ..] = v[..] { if k >= 0.0 && k < 5.0 {
+            if let [k, x, y, z, ref rest @ ..] = v[..] { if k >= 0.0 && k < 7.0 {
                 let mut c = crate::chicken::Chicken::of(k as u8, [x, y, z], (i as u32 + 1).wrapping_mul(2654435761));
                 if let Some(&coat) = rest.first() { c.coat = coat as u32 }   // save antigo não tem
                 self.chickens.push(c)
@@ -89,11 +112,10 @@ impl Game {
     pub(crate) fn load_drops(&mut self, dir: &std::path::Path) {
         self.drops.clear();
         self.load_animals(&std::fs::read_to_string(dir.join("animals.txt")).unwrap_or_default());
+        let people = std::fs::read_to_string(dir.join("pessoas.txt")).unwrap_or_default();
+        self.people = people.lines().take(8).filter_map(|l| crate::people::Person::from_line(l, |id| self.valid(id, [0.0; 3]))).collect();
         self.load_furnaces(&std::fs::read_to_string(dir.join("furnaces.txt")).unwrap_or_default());
-        let inv = std::fs::read_to_string(dir.join("inv.txt")).unwrap_or_default();
-        self.player.hotbar.inv = crate::inv::Inventory::from_text(&inv, |id| self.valid(id, [0.0; 3]));
-        self.player.hotbar.sync();
-        if let Some(h) = inv.lines().find_map(|l| l.strip_prefix("v ")?.parse::<i32>().ok()) { self.player.vit.health = h.clamp(1, 20) }
+        self.apply_inventory(&std::fs::read_to_string(dir.join("inv.txt")).unwrap_or_default());
         for l in std::fs::read_to_string(dir.join("drops.txt")).unwrap_or_default().lines().take(MAX) {
             let w: Vec<&str> = l.split(' ').collect();
             let (item, x, y, z, age, n) = match w[..] { [i, x, y, z, a] => (i, x, y, z, a, 1), [i, x, y, z, a, n] => (i, x, y, z, a, n.parse().unwrap_or(1)), _ => continue };

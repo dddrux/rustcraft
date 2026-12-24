@@ -1,5 +1,5 @@
 //! Sobrevivência 1.12.2: vida, queda, afogamento, regeneração, renascimento; HUD e rachaduras de quebra.
-//! Sem comida no jogo ainda, então a fome fica cheia (senão a vida pararia de regenerar para sempre).
+//! Fome: andar, pular e regenerar cansam; comer carne (botão direito) recupera.
 use crate::{hud::quad, menu, player::Player, Game};
 use rc_core::BlockPos;
 use rc_gfx::{Batch, Pipeline, Vertex};
@@ -7,9 +7,21 @@ use rc_world::World;
 
 pub const MAX_HEALTH: i32 = 20;
 pub const MAX_AIR: i32 = 300;
+pub const MAX_FOOD: i32 = 20;
+/// Pontos de fome que o item recupera (None = não é comida). Assado vale mais que cru.
+pub fn food_value(id: u16) -> Option<i32> {
+    use rc_world::block::{COOKED_CHICKEN, CUTS_N, MEAT0, RAW_CHICKEN};
+    match id {
+        RAW_CHICKEN => Some(2),
+        COOKED_CHICKEN => Some(6),
+        i if (MEAT0..MEAT0 + CUTS_N).contains(&i) => Some(3),
+        i if (MEAT0 + CUTS_N..MEAT0 + 2 * CUTS_N).contains(&i) => Some(8),
+        _ => None,
+    }
+}
 #[derive(Clone, Copy, Debug)]
-pub struct Vitals { pub health: i32, pub air: i32, pub fall: f32, pub hurt: u8, regen: u8 }
-impl Default for Vitals { fn default() -> Self { Self { health: MAX_HEALTH, air: MAX_AIR, fall: 0.0, hurt: 0, regen: 0 } } }
+pub struct Vitals { pub health: i32, pub air: i32, pub fall: f32, pub hurt: u8, pub food: i32, pub tired: f32, regen: u8 }
+impl Default for Vitals { fn default() -> Self { Self { health: MAX_HEALTH, air: MAX_AIR, fall: 0.0, hurt: 0, food: MAX_FOOD, tired: 0.0, regen: 0 } } }
 
 impl Player {
     pub fn damage(&mut self, n: i32) { if !self.creative && n > 0 { self.vit.health = (self.vit.health - n).max(0); self.vit.hurt = 10 } }
@@ -26,8 +38,17 @@ impl Player {
             self.vit.air -= 1;
             if self.vit.air <= -20 { self.vit.air = 0; self.damage(2) }
         } else { self.vit.air = MAX_AIR }
+        // cansaço: 4 pontos = 1 de fome (andar 200 blocos ≈ 1 ponto; regenerar 1 de vida = 1 ponto)
+        self.vit.tired += (self.pos[0] - self.prev[0]).hypot(self.pos[2] - self.prev[2]).min(1.0) * 0.02 + 0.001;
+        if !self.ground && !self.wet && !self.flying && self.vit.fall == 0.0 && self.pos[1] > self.prev[1] + 0.3 { self.vit.tired += 0.1 }   // começo do pulo
+        while self.vit.tired >= 4.0 { self.vit.tired -= 4.0; self.vit.food = (self.vit.food - 1).max(0) }
+        // a cada 4 s: regenera se alimentado; sem comida perde vida até sobrar meio coração
         self.vit.regen += 1;
-        if self.vit.regen >= 80 { self.vit.regen = 0; if self.vit.health < MAX_HEALTH { self.vit.health += 1 } }
+        if self.vit.regen >= 80 {
+            self.vit.regen = 0;
+            if self.vit.food >= 18 && self.vit.health < MAX_HEALTH { self.vit.health += 1; self.vit.tired += 4.0 }
+            else if self.vit.food == 0 && self.vit.health > 1 { self.damage(1) }
+        }
     }
 }
 
@@ -44,6 +65,14 @@ impl Game {
             let a = k as f32 * 2.4;
             self.spawn(st.id, [p[0], p[1] + 1.0, p[2]], [a.cos() * 0.12, a.sin() * 0.12], 40, st.n);
         }
+    }
+    /// Come o item da mão. false = não é comida ou não há fome.
+    pub fn eat(&mut self) -> bool {
+        let Some(v) = food_value(self.player.hotbar.held()) else { return false };
+        if self.player.creative || self.player.vit.food >= MAX_FOOD { return false }
+        self.player.vit.food = (self.player.vit.food + v).min(MAX_FOOD);
+        self.player.hotbar.inv.take_one(self.player.hotbar.sel); self.player.hotbar.sync();
+        true
     }
     /// Volta ao ponto inicial com a vida cheia.
     pub fn respawn(&mut self) {
@@ -85,7 +114,9 @@ pub fn hud(w: u32, h: u32, v: &Vitals, ticks: u64) -> Batch {
         mask(&mut b, x, y + shake, s, &HEART, 9, if flash { 0xFFFFFFFF } else { 0x200808FF });
         let fill = v.health - i * 2;
         if fill > 0 { mask(&mut b, x, y + shake, s, &HEART.map(|r| r & (r << 1) & (r >> 1)), if fill == 1 { 5 } else { 9 }, 0xE0201CFF); mask(&mut b, x, y + shake, s, &SHINE, 9, 0xFFA8A0FF) }
-        for (m, c) in FOOD.iter().zip([0x241408FF, 0xA85A24FF, 0xE89A50FF, 0xF0E6D0FF]) { mask(&mut b, x1 - ((i * 8) as f32 + 9.0) * s, y, s, m, 9, c) }
+        let (fx, fill) = (x1 - ((i * 8) as f32 + 9.0) * s, v.food - i * 2);
+        mask(&mut b, fx, y, s, &FOOD[0], 9, 0x241408FF);
+        if fill > 0 { for (m, c) in FOOD.iter().zip([0x241408FF, 0xA85A24FF, 0xE89A50FF, 0xF0E6D0FF]) { mask(&mut b, fx, y, s, m, if fill == 1 { 5 } else { 9 }, c) } }
     }
     if v.air < MAX_AIR {
         for i in 0..(v.air.max(0) + 29) / 30 { mask(&mut b, x1 - ((i * 8) as f32 + 9.0) * s, y - 10.0 * s, s, &BUBBLE, 9, 0x7FC4FFFF) }

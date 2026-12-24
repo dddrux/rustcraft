@@ -7,6 +7,8 @@ fn convidado_recebe_blocos() {
     c.menu_click(menu::MULTI);
     for _ in 0..50 { std::thread::sleep(std::time::Duration::from_millis(10)); h.net_tick(); c.net_tick() }
     assert!(!UI.lock().unwrap().found.is_empty(), "descoberta");
+    let root = std::env::temp_dir().join(format!("rc_convidado_{}", std::process::id()));
+    c.root = Some(root.clone());
     c.menu_click(menu::WORLD);
     c.menu_click(menu::JOIN);
     let p = rc_core::BlockPos::new(3, 90, 3);
@@ -25,4 +27,14 @@ fn convidado_recebe_blocos() {
     }
     assert!(h.drops.is_empty() && c.drops.is_empty(), "coletado");
     assert!(c.player.hotbar.slots.contains(&4), "convidado recebeu");
+    // sai e entra de novo: o inventário volta
+    c.save();
+    drop(c);
+    let mut d = Game::new(&[]);
+    d.root = Some(root.clone());
+    d.menu_click(menu::WORLD);
+    d.menu_click(menu::JOIN);
+    for _ in 0..50 { std::thread::sleep(std::time::Duration::from_millis(10)); h.net_tick(); d.net_tick() }
+    assert!(d.player.hotbar.slots.contains(&4), "inventário do convidado voltou");
+    let _ = std::fs::remove_dir_all(root);
 }

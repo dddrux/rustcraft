@@ -8,8 +8,8 @@ use rc_platform::Event;
 pub struct Chat { pub open: bool, input: String, lines: Vec<(u64, u32, String)>, sent: Vec<String>, at: usize }
 
 const WHITE: u32 = 0xFFFF_FFFF; const RED: u32 = 0xFF55_55FF; const GRAY: u32 = 0xAAAA_AAFF;
-const CMDS: [(&str, &str); 13] = [("gamemode", "/gamemode <survival|creative>"), ("clear", "/clear [player]"), ("fill", "/fill <x1> <y1> <z1> <x2> <y2> <z2> <block>"), ("give", "/give <player> <item> [amount]"),
-    ("help", "/help [command]"), ("me", "/me <action ...>"), ("say", "/say <message ...>"), ("seed", "/seed"), ("skin", "/skin <homem|mulher> [semente]"), ("pessoa", "/pessoa [homem|mulher]"), ("setblock", "/setblock <x> <y> <z> <block>"), ("tp", "/tp [player] <x> <y> <z> [yaw] [pitch]"), ("time", "/time <set|add> <day|noon|night|midnight|ticks>")];
+const CMDS: [(&str, &str); 14] = [("gamemode", "/gamemode <survival|creative>"), ("clear", "/clear [player]"), ("fill", "/fill <x1> <y1> <z1> <x2> <y2> <z2> <block>"), ("give", "/give <player> <item> [amount]"),
+    ("help", "/help [command]"), ("me", "/me <action ...>"), ("say", "/say <message ...>"), ("seed", "/seed"), ("skin", "/skin <homem|mulher> [semente]"), ("pessoa", "/pessoa [homem|mulher]"), ("tecla", "/tecla <acao> <tecla> | /tecla padrao"), ("setblock", "/setblock <x> <y> <z> <block>"), ("tp", "/tp [player] <x> <y> <z> [yaw] [pitch]"), ("time", "/time <set|add> <day|noon|night|midnight|ticks>")];
 /// Nomes do 1.12.2, na ordem dos ids internos (0 = air).
 const NAMES: [&str; 19] = ["air", "stone", "grass", "dirt", "cobblestone", "planks", "bedrock", "sand", "gravel", "log", "leaves", "brick_block", "coal_ore", "iron_ore", "gold_ore", "diamond_ore", "tallgrass", "yellow_flower", "red_flower"];
 
@@ -84,6 +84,17 @@ impl Game {
                 let seed = match a.get(1) { Some(v) => v.parse::<u32>().map_err(|_| usage())?, None => std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| (d.as_nanos() % 1_000_000) as u32) };
                 crate::skin::wear(&crate::skingen::to_png(&crate::skingen::generate(female, seed))).map_err(|e| e.to_string())?;
                 self.print(WHITE, format!("Skin nova: /skin {} {seed}", a[0]));
+            }
+            ("tecla", 1 | 2) => {
+                let mut b = self.binds();
+                match a {
+                    ["padrao"] => b = Default::default(),
+                    [action, key] if b.set(action, key) => {}
+                    _ => { self.print(GRAY, "Ações: frente tras esquerda direita pular agachar inventario soltar camera gesto. Teclas 1-9 e T são fixas.".into()); return Err(usage()) }
+                }
+                self.binds = Some(b);
+                if let Some(r) = &self.root { std::fs::write(r.join("teclas.txt"), b.to_text()).map_err(|e| e.to_string())? }
+                self.print(WHITE, "Controles salvos.".into());
             }
             ("pessoa", 0 | 1) => {
                 if self.guest() { return Err("Só quem criou o mundo pode chamar pessoas".into()) }

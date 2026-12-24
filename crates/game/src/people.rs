@@ -144,6 +144,8 @@ pub struct Person {
     /// Ticks parado sem conseguir avançar na obra, e o jeito de cada um.
     stall: u32, temper: u32, greet_wait: u32,
     talks: u32,
+    /// Para recriar a mesma pessoa (skin e jeito) ao abrir o mundo.
+    female: bool, seed: u32,
 }
 
 impl Person {
@@ -154,7 +156,26 @@ impl Person {
         let anim = Anim::new(&body);
         let mut inv = Inventory::default();
         for id in [AXE, TORCH] { inv.give(id); }
-        Self { body, anim, skin, inv, hand: 0, tower: vec![], village: None, work: None, rank: 0, wall: 0, roof: 0, base: 0, crouch: false, site: None, built: 0, tree: None, skip: vec![], timer: 0, stuck: 0, best: f32::MAX, rng: seed | 1, goal: [pos[0], pos[2]], working: false, path: vec![], path_goal: [f32::MAX; 2], path_age: 0, crown: vec![], digging: 0, since: 0, wait: 0, stare: 0, flee: 0, hits: 0, calm: 0, rest: 0, broke: vec![], items: vec![], chase: 0, reaching: 0, ignored: vec![], face: [0.0; 2], glance: [0.0; 2], greet: 0, near: false, anchor: pos, jam: 0, escape: 0, still: 0, miss: 0, aim: None, bad: vec![], stall: 0, talks: 0, greet_wait: 0, temper: seed.wrapping_mul(0x9E37_79B9).rotate_left(13) ^ 0x5bd1_e995 }
+        Self { female, seed, body, anim, skin, inv, hand: 0, tower: vec![], village: None, work: None, rank: 0, wall: 0, roof: 0, base: 0, crouch: false, site: None, built: 0, tree: None, skip: vec![], timer: 0, stuck: 0, best: f32::MAX, rng: seed | 1, goal: [pos[0], pos[2]], working: false, path: vec![], path_goal: [f32::MAX; 2], path_age: 0, crown: vec![], digging: 0, since: 0, wait: 0, stare: 0, flee: 0, hits: 0, calm: 0, rest: 0, broke: vec![], items: vec![], chase: 0, reaching: 0, ignored: vec![], face: [0.0; 2], glance: [0.0; 2], greet: 0, near: false, anchor: pos, jam: 0, escape: 0, still: 0, miss: 0, aim: None, bad: vec![], stall: 0, talks: 0, greet_wait: 0, temper: seed.wrapping_mul(0x9E37_79B9).rotate_left(13) ^ 0x5bd1_e995 }
+    }
+
+    /// Uma linha do save: `mulher semente x y z falas blocos obra vila | inventário`.
+    pub fn to_line(&self) -> String {
+        let at = |b: Option<BlockPos>| b.map_or("-".to_string(), |b| format!("{},{},{}", b.x, b.y, b.z));
+        let p = self.body.pos;
+        format!("{} {} {} {} {} {} {} {} {}|{}", self.female as u8, self.seed, p[0], p[1], p[2], self.talks, self.built, at(self.site), at(self.village), self.inv.to_text().trim_end().replace('\n', ";"))
+    }
+    pub fn from_line(line: &str, valid: impl Fn(u16) -> bool) -> Option<Self> {
+        let (head, inv) = line.split_once('|')?;
+        let w: Vec<&str> = head.split(' ').collect();
+        let [female, seed, x, y, z, talks, built, site, village] = w[..] else { return None };
+        let at = |s: &str| { let v: Vec<i32> = s.split(',').filter_map(|n| n.parse().ok()).collect(); match v[..] { [x, y, z] => Some(BlockPos::new(x, y, z)), _ => None } };
+        let pos = [x.parse::<f32>().ok()?, y.parse().ok()?, z.parse().ok()?];
+        if !pos.iter().all(|v| v.is_finite()) { return None }
+        let mut p = Self::new(pos, female == "1", seed.parse().ok()?);
+        (p.talks, p.built, p.site, p.village) = (talks.parse().ok()?, built.parse().ok()?, at(site), at(village));
+        p.inv = Inventory::from_text(&inv.replace(';', "\n"), valid);
+        Some(p)
     }
 
     /// Fala da vez: cada pessoa começa num ponto diferente e tem o seu jeito de abrir a frase.
