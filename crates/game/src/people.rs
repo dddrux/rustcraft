@@ -4,8 +4,40 @@ use crate::{anim::Anim, inv::Inventory, player::Player, skin::Skin, skingen};
 use rc_core::BlockPos;
 use rc_world::{block::*, Blocks, World};
 
-/// Maior número de blocos de uma casa (o telhado de duas águas).
-pub const HOUSE: usize = 111;
+/// Maior número de blocos de uma casa (duas águas com varanda).
+pub const HOUSE: usize = 114;
+/// Tábua de destaque na planta: vira a madeira do telhado.
+const ACCENT: u16 = WOOD0 + 3;
+
+/// Canto (5×5) do poço de uma vila de centro `v`.
+pub fn well_at(v: BlockPos) -> BlockPos { BlockPos::new(v.x - 2, v.y, v.z - 2) }
+/// Poço: mureta, 4 postes e cobertura de lajes; a água é posta depois.
+pub fn well(c: BlockPos) -> Vec<(BlockPos, u16)> {
+    let mut v = Vec::new();
+    for y in 0..4 { for x in 1..4 { for z in 1..4 {
+        let (edge, corner) = (x != 2 || z != 2, x != 2 && z != 2);
+        let id = match y { 0 if edge => PLANKS, 1 | 2 if corner => ACCENT, 3 => SLAB0, _ => continue };
+        v.push((BlockPos::new(c.x + x, c.y + y, c.z + z), id));
+    } } }
+    v
+}
+/// Rua de terra da porta da casa `c` até o poço da vila `v` (colunas x, z).
+pub fn path_to(c: BlockPos, v: BlockPos) -> Vec<(i32, i32)> {
+    let door = c.x + 2;
+    let mut p = vec![(door, c.z - 1)];
+    p.extend((door.min(v.x)..=door.max(v.x)).map(|x| (x, c.z - 2)));
+    p.extend(((c.z - 2).min(v.z)..=(c.z - 2).max(v.z)).map(|z| (v.x, z)));
+    p.retain(|&(x, z)| (x - v.x).abs() > 1 || (z - v.z).abs() > 1);
+    p
+}
+/// Terreno plano 5×5 livre em `c`.
+fn flat(w: &World, bl: &Blocks, c: BlockPos) -> bool {
+    // inclui a fileira da porta (z = -1) e a folga do beiral até o telhado
+    (-1..5).all(|z| (0..5).all(|x| {
+        let ground = w.get(BlockPos::new(c.x + x, c.y - 1, c.z + z));
+        bl.get(ground).opaque && !is_log(ground) && !is_planks(ground) && (0..7).all(|h| free(w.get(BlockPos::new(c.x + x, c.y + h, c.z + z))))
+    })) && (-1..6).all(|x| (-1..6).all(|z| (3..7).all(|h| { let id = w.get(BlockPos::new(c.x + x, c.y + h, c.z + z)); id == AIR || is_leaves(id) })))
+}
 const PER_LOG: u32 = 4;
 const AXE: u16 = ITEM0 + 12;
 
@@ -14,16 +46,16 @@ fn free(id: u16) -> bool { id == AIR || is_plant(id) || is_leaves(id) }
 fn kind(id: u16) -> usize { let b = if is_log(id) { log_base(id) } else { id }; if (WOOD0..SLAB0).contains(&b) { (b - WOOD0) as usize / 4 + 1 } else { 0 } }
 fn planks(k: usize) -> u16 { if k == 0 { PLANKS } else { WOOD0 + k as u16 * 4 - 1 } }
 
-/// Modelo da casa no canto `c`: (telhado: 0 duas águas, 1 reto com beirada, 2 pirâmide; janelas largas).
-pub fn design(c: BlockPos) -> (u32, bool) {
+/// Modelo da casa no canto `c`: (telhado: 0 duas águas, 1 reto, 2 pirâmide; janelas largas; faixa; varanda).
+pub fn design(c: BlockPos) -> (u32, bool, bool, bool) {
     let h = (c.x as u32).wrapping_mul(0x9E37_79B9) ^ (c.z as u32).wrapping_mul(0x85EB_CA6B);
     let h = (h ^ h >> 15).wrapping_mul(0x2C1B_3C6D) >> 16;
-    (h % 3, h / 3 % 2 == 1)
+    (h % 3, h / 3 % 2 == 1, h / 6 % 2 == 1, h / 12 % 2 == 1)
 }
 
 /// Casa a partir do canto `c` (1º espaço livre acima do chão): (lugar, bloco) na ordem de construção.
 pub fn plan(c: BlockPos) -> Vec<(BlockPos, u16)> {
-    let (roof, wide) = design(c);
+    let (roof, wide, band, porch) = design(c);
     let mut v: Vec<(BlockPos, u16)> = Vec::with_capacity(HOUSE);
     let at = |x: i32, y: i32, z: i32| BlockPos::new(c.x + x, c.y + y, c.z + z);
     // contorno em volta, para quem constrói dar a volta em vez de cruzar
@@ -34,11 +66,12 @@ pub fn plan(c: BlockPos) -> Vec<(BlockPos, u16)> {
             let side = |a: i32| a == 2 || wide && (a == 1 || a == 3);
             let window = y == 1 && (z == 4 && side(x) || (x == 0 || x == 4) && side(z));
             if door || window { continue }
-            v.push((at(x, y, z), if (x == 0 || x == 4) && (z == 0 || z == 4) { LOG } else { PLANKS }));
+            v.push((at(x, y, z), if (x == 0 || x == 4) && (z == 0 || z == 4) { LOG } else if band && y == 0 { ACCENT } else { PLANKS }));
         }
     }
     v.push((at(1, 0, 1), TORCH));
     let high = v.len();
+    if porch { for x in 1..4 { v.push((at(x, 2, -1), SLAB0)) } }
     let mut put = |x: i32, y: i32, z: i32, id: u16| v.push((at(x, y, z), id));
     match roof {
         // duas águas com beiral de 1 bloco
@@ -94,7 +127,7 @@ fn crown(w: &World, t: BlockPos) -> Vec<BlockPos> {
 
 pub struct Person {
     pub body: Player, pub anim: Anim, pub skin: &'static Skin,
-    pub inv: Inventory, pub hand: u16, pub tower: Vec<BlockPos>, wall: usize, roof: usize, climb: u32, base: i32, crouch: bool, pub site: Option<BlockPos>, pub built: usize,
+    pub inv: Inventory, pub hand: u16, pub tower: Vec<BlockPos>, pub village: Option<BlockPos>, pub work: Option<BlockPos>, rank: usize, wall: usize, roof: usize, climb: u32, base: i32, crouch: bool, pub site: Option<BlockPos>, pub built: usize,
     tree: Option<BlockPos>, skip: Vec<(i32, i32)>, timer: u32, stuck: u32, best: f32, rng: u32, goal: [f32; 2], pub working: bool,
     path: Vec<[i32; 3]>, path_goal: [f32; 2], path_age: u32,
     crown: Vec<BlockPos>,
@@ -114,12 +147,33 @@ impl Person {
         let anim = Anim::new(&body);
         let mut inv = Inventory::default();
         for id in [AXE, TORCH] { inv.give(id); }
-        Self { body, anim, skin, inv, hand: 0, tower: vec![], wall: 0, roof: 0, climb: 0, base: 0, crouch: false, site: None, built: 0, tree: None, skip: vec![], timer: 0, stuck: 0, best: f32::MAX, rng: seed | 1, goal: [pos[0], pos[2]], working: false, path: vec![], path_goal: [f32::MAX; 2], path_age: 0, crown: vec![], digging: 0, since: 0, wait: 0, stare: 0, flee: 0, hits: 0, calm: 0, rest: 0, broke: vec![], items: vec![], chase: 0, reaching: 0, ignored: vec![], face: [0.0; 2], glance: [0.0; 2], greet: 0, near: false }
+        Self { body, anim, skin, inv, hand: 0, tower: vec![], village: None, work: None, rank: 0, wall: 0, roof: 0, climb: 0, base: 0, crouch: false, site: None, built: 0, tree: None, skip: vec![], timer: 0, stuck: 0, best: f32::MAX, rng: seed | 1, goal: [pos[0], pos[2]], working: false, path: vec![], path_goal: [f32::MAX; 2], path_age: 0, crown: vec![], digging: 0, since: 0, wait: 0, stare: 0, flee: 0, hits: 0, calm: 0, rest: 0, broke: vec![], items: vec![], chase: 0, reaching: 0, ignored: vec![], face: [0.0; 2], glance: [0.0; 2], greet: 0, near: false }
     }
 
     pub fn done(&self) -> bool { self.built >= self.size() && self.tower.is_empty() }
     /// Blocos da casa desta pessoa.
-    fn size(&self) -> usize { self.site.map_or(HOUSE, |c| plan(c).len()) }
+    fn size(&self) -> usize { self.active().map_or(HOUSE, |c| self.blueprint(c).len()) }
+    /// Obra atual: a ajuda a um vizinho/poço ou a própria casa.
+    fn active(&self) -> Option<BlockPos> { self.work.or(self.site) }
+    fn blueprint(&self, c: BlockPos) -> Vec<(BlockPos, u16)> { if self.village.map(well_at) == Some(c) { well(c) } else { plan(c) } }
+    /// Obra da vila que precisa de ajuda: primeiro o poço, depois a casa de um vizinho.
+    fn job(&self, w: &World, bl: &Blocks, taken: &[BlockPos]) -> Option<BlockPos> {
+        let v = self.village?;
+        let pit = well_at(v);
+        let missing = |p: Vec<(BlockPos, u16)>| p.iter().any(|b| free(w.get(b.0)));
+        // poço: só começa em terreno plano (ou já começado)
+        if missing(well(pit)) && ((1..4).all(|x| (1..4).all(|z| bl.get(w.get(BlockPos::new(pit.x + x, pit.y - 1, pit.z + z))).opaque && (0..4).all(|y| free(w.get(BlockPos::new(pit.x + x, pit.y + y, pit.z + z)))))) || well(pit).iter().any(|b| !free(w.get(b.0)))) { return Some(pit) }
+        taken.iter().copied().find(|&c| (c.x - v.x).abs() < 40 && (c.z - v.z).abs() < 40 && missing(plan(c)))
+    }
+    /// Chão a arrumar: água do poço pronto e a rua de terra da própria casa.
+    fn ground_task(&self, w: &World) -> Option<(BlockPos, u16)> {
+        let (v, c) = (self.village?, self.site?);
+        let hole = BlockPos::new(v.x, v.y - 1, v.z);
+        if w.get(hole) != WATER && well(well_at(v)).iter().all(|b| !free(w.get(b.0))) { return Some((hole, WATER)) }
+        path_to(c, v).into_iter().filter(|p| !self.skip.contains(p)).find_map(|(x, z)| {
+            (c.y - 3..=c.y + 1).rev().map(|y| BlockPos::new(x, y, z)).find(|&q| w.get(q) == GRASS && { let up = w.get(BlockPos::new(x, q.y + 1, z)); up == AIR || is_plant(up) }).map(|q| (q, DIRT))
+        })
+    }
 
     fn count(&self, f: impl Fn(u16) -> bool) -> u32 { self.inv.s.iter().filter(|s| !s.is_empty() && f(s.id)).map(|s| s.n as u32).sum() }
     /// Madeira guardada, em tábuas (1 tronco = 4).
@@ -143,8 +197,8 @@ impl Person {
     }
     /// (troncos, outros blocos de madeira) que ainda faltam na obra.
     fn missing(&self, w: &World) -> (u32, u32) {
-        let Some(c) = self.site else { return (12, HOUSE as u32 - 13) };
-        plan(c).iter().filter(|b| b.1 != TORCH && free(w.get(b.0))).fold((0, 0), |a, b| if b.1 == LOG { (a.0 + 1, a.1) } else { (a.0, a.1 + 1) })
+        let Some(c) = self.active() else { return (12, HOUSE as u32 - 13) };
+        self.blueprint(c).iter().filter(|b| b.1 != TORCH && free(w.get(b.0))).fold((0, 0), |a, b| if b.1 == LOG { (a.0 + 1, a.1) } else { (a.0, a.1 + 1) })
     }
     fn enough(&self, w: &World) -> bool {
         let (logs, rest) = self.missing(w);
@@ -180,9 +234,10 @@ impl Person {
     }
     /// Um tick de obra: anda até o lugar, sobe numa torre se for alto e coloca agachado.
     fn build(&mut self, w: &mut World, bl: &Blocks, c: BlockPos, avoid: [f32; 3]) {
-        let house = plan(c);
+        let house = self.blueprint(c);
         while self.built < house.len() && !free(w.get(house[self.built].0)) { self.built += 1; }
-        let Some(&(q, template)) = house.get(self.built) else { return };
+        let Some(&first) = house.get(self.built) else { return };
+        let (q, template) = house[self.built..].iter().filter(|b| free(w.get(b.0))).nth(self.rank).copied().unwrap_or(first);
         let p = self.body.pos;
         let mid = |v: f32| v.floor() + 0.5;
         if let Some(&top) = self.tower.last() {
@@ -231,7 +286,7 @@ impl Person {
         }
         self.look_at(q);
         let keep = self.missing(w).0;
-        self.hand = match template { LOG | TORCH => template, t if is_shaped(t) => planks(self.roof), _ => planks(self.wall) };
+        self.hand = match template { LOG | TORCH => template, t if is_shaped(t) || t == ACCENT => planks(self.roof), _ => planks(self.wall) };
         self.wait = self.wait.saturating_sub(1);
         if self.wait == 0 {
             self.rng ^= self.rng << 13; self.rng ^= self.rng >> 17; self.rng ^= self.rng << 5;
@@ -243,10 +298,11 @@ impl Person {
                     LOG => { let r = self.roof; self.take(|i| is_log(i) && kind(i) == r) }.or_else(|| self.take(is_log)),
                     TORCH => self.take(is_torch).or_else(|| self.plank(self.wall, keep).map(|_| TORCH)),
                     PLANKS => self.plank(self.wall, keep),
+                    ACCENT => self.plank(self.roof, keep),
                     t if is_slab(t) => self.plank(self.roof, keep).map(|x| SLAB0 + kind(x) as u16 * 2),
                     t => self.plank(self.roof, keep).map(|x| STAIR0 + kind(x) as u16 * 8 + (t - STAIR0)),
                 };
-                if let Some(id) = id { w.set(q, id); self.built += 1; }
+                if let Some(id) = id { w.set(q, id); if q == first.0 { self.built += 1 } }
             }
         }
         self.walk(w, bl, false, 0.8);
@@ -267,19 +323,22 @@ impl Person {
 
     /// Terreno plano 5×5 livre, o mais perto possível, longe das outras casas.
     fn find_site(&self, w: &World, bl: &Blocks, taken: &[BlockPos]) -> Option<BlockPos> {
+        let apart = |c: BlockPos| !taken.iter().any(|t| (t.x - c.x).abs() < 9 && (t.z - c.z).abs() < 9);
+        // lotes dos dois lados da rua principal
+        if let Some(v) = self.village {
+            for k in [0, 1, -1, 2, -2, 3, -3] { for x in [-8, 4] { for dy in [0, 1, -1, 2, -2] {
+                let c = BlockPos::new(v.x + x, v.y + dy, v.z - 2 + k * 9);
+                if apart(c) && flat(w, bl, c) { return Some(c) }
+            } } }
+        }
         let [px, py, pz] = self.body.pos.map(|v| v.floor() as i32);
         let mut spots: Vec<(i32, i32)> = (-16..=16).flat_map(|x| (-16..=16).map(move |z| (x, z))).collect();
         spots.sort_by_key(|&(x, z)| x * x + z * z);
         for (dx, dz) in spots {
             for y in [py, py + 1, py - 1, py + 2, py - 2] {
                 let c = BlockPos::new(px + dx, y, pz + dz);
-                if taken.iter().any(|t| (t.x - c.x).abs() < 9 && (t.z - c.z).abs() < 9) { continue }
-                // inclui a fileira da porta (z = -1) e a folga do beiral até o telhado
-                let ok = (-1..5).all(|z| (0..5).all(|x| {
-                    let ground = w.get(BlockPos::new(c.x + x, y - 1, c.z + z));
-                    bl.get(ground).opaque && !is_log(ground) && !is_planks(ground) && (0..7).all(|h| { let id = w.get(BlockPos::new(c.x + x, y + h, c.z + z)); id == AIR || is_plant(id) || is_leaves(id) })
-                })) && (-1..6).all(|x| (-1..6).all(|z| (3..7).all(|h| { let id = w.get(BlockPos::new(c.x + x, y + h, c.z + z)); id == AIR || is_leaves(id) })));
-                if ok { return Some(c) }
+                let pit = self.village.is_some_and(|v| (c.x + 2 - v.x).abs() < 6 && (c.z + 2 - v.z).abs() < 6);
+                if apart(c) && !pit && flat(w, bl, c) { return Some(c) }
             }
         }
         None
@@ -418,13 +477,24 @@ impl Person {
             self.anim.tick(&self.body, self.working);
             return;
         }
+        let night = (13000..23000).contains(&(w.time % 24000));
         // casa estragada: confere de tempos em tempos e conserta
-        if let Some(c) = self.site.filter(|_| self.done() && self.timer % 200 == 0) {
+        if let Some(c) = self.site.filter(|_| self.work.is_none() && self.done() && self.timer % 200 == 0) {
             if let Some(i) = plan(c).iter().position(|b| free(w.get(b.0))) { self.built = i }
         }
+        // larga a ajuda quando termina ou anoitece; com a casa pronta, procura onde ajudar
+        if self.work.is_some() && (night || self.built >= self.size() && self.tower.is_empty()) {
+            (self.work, self.built, self.rank) = (None, HOUSE, 0);
+        }
+        let busy = (avoid[0] - p[0]).hypot(avoid[2] - p[2]) < 4.0;   // jogador perto: para e cumprimenta
+        if !night && !busy && self.work.is_none() && self.done() && self.timer % 100 == 50 {
+            if let Some(j) = self.job(w, bl, taken) {
+                self.rng ^= self.rng << 13; self.rng ^= self.rng >> 17; self.rng ^= self.rng << 5;
+                (self.work, self.built, self.rank) = (Some(j), 0, 1 + self.rng as usize % 3);
+            }
+        }
         // noite com casa pronta: entra pela porta e dorme; de manhã levanta
-        let night = (13000..23000).contains(&(w.time % 24000));
-        if let Some(c) = self.site.filter(|_| night && self.done()) {
+        if let Some(c) = self.site.filter(|_| night && self.work.is_none() && self.done()) {
             self.goal = [c.x as f32 + 2.5, c.z as f32 + 2.5];
             if self.body.pose == 0 {
                 let inside = dist(self.goal) < 0.7;
@@ -437,7 +507,11 @@ impl Person {
             return;
         }
         if self.body.pose != 0 { self.body.set_pose(0) }
-        if self.site.is_none() && self.timer % 40 == 1 { self.site = self.find_site(w, bl, taken) }
+        if self.site.is_none() && self.timer % 40 == 1 {
+            self.site = self.find_site(w, bl, taken);
+            // o primeiro funda a vila: poço a leste da casa dele
+            if self.village.is_none() { self.village = self.site.map(|c| BlockPos::new(c.x + 8, c.y, c.z + 2)) }
+        }
         // folhas primeiro: uma a cada 3 ticks, parado onde cortou
         if let Some(&q) = self.crown.last() {
             (self.working, self.hand) = (true, AXE);
@@ -499,7 +573,7 @@ impl Person {
                     }
                 }
             }
-        } else if let Some(c) = self.site.filter(|_| self.built < self.size()) {
+        } else if let Some(c) = self.active().filter(|_| self.built < self.size()) {
             // limpa as folhas do terreno antes de levantar a casa
             if self.built == 0 {
                 self.style();
@@ -510,6 +584,25 @@ impl Person {
                 if !self.crown.is_empty() { self.anim.tick(&self.body, true); return }
             }
             self.build(w, bl, c, avoid);
+            self.anim.tick(&self.body, self.working);
+            return;
+        }
+        if let Some((q, id)) = self.ground_task(w).filter(|_| self.done() && self.work.is_none() && !night && !busy) {
+            self.goal = [q.x as f32 + 0.5, q.z as f32 + 0.5];
+            let far = dist(self.goal) > 2.2;
+            if far { self.reaching += 1 } else {
+                (self.working, self.hand) = (true, AXE);
+                self.look_at(q);
+                self.digging += 1;
+                if self.digging >= 8 {
+                    let up = BlockPos::new(q.x, q.y + 1, q.z);
+                    if is_plant(w.get(up)) { w.set(up, AIR) }
+                    w.set(q, id);
+                    (self.digging, self.reaching) = (0, 0);
+                }
+            }
+            if self.reaching > 300 { self.skip.push((q.x, q.z)); self.reaching = 0 }
+            self.walk(w, bl, far, 1.5);
             self.anim.tick(&self.body, self.working);
             return;
         }

@@ -882,7 +882,7 @@ fn boi_e_porco_tem_cortes_que_assam() {
     assert!(p.done(), "obra parada em {} de {HOUSE}, madeira {}", p.built, p.units());
     let house = plan(p.site.unwrap());
     assert!(house.len() <= HOUSE);
-    assert!(house.iter().all(|&(q, id)| w.get(q) == id), "faltando: {:?}", house.iter().filter(|&&(q, id)| w.get(q) != id).collect::<Vec<_>>());
+    assert!(house.iter().all(|&(q, id)| w.get(q) == id || is_planks(id) && is_planks(w.get(q))), "faltando: {:?}", house.iter().filter(|&&(q, id)| w.get(q) != id).collect::<Vec<_>>());
     // nenhuma torre sobrou
     let c = p.site.unwrap();
     for x in -3..8 { for z in -3..8 { let q = BlockPos::new(c.x + x, c.y, c.z + z); assert!(house.iter().any(|b| b.0 == q) || w.get(q) != PLANKS, "torre em {q:?}") } }
@@ -1022,5 +1022,29 @@ fn casas_variadas() {
         for _ in 0..6000 { p.tick(&mut w, &bl, &[], [-40.0, 4.0, -40.0]); if p.done() { break } }
         assert!(p.done(), "telhado {roof}: {} de {}", p.built, plan(c).len());
         assert!(plan(c).iter().all(|b| w.get(b.0) != AIR), "buraco no telhado {roof}");
+    }
+}
+
+/// Dois vizinhos: casas em lotes, poço com água feito em conjunto e ruas de terra.
+#[test]
+fn pessoas_formam_vila() {
+    use rc_core::BlockPos;
+    use rc_game::people::{path_to, well, well_at, Person};
+    use rc_world::block::*;
+    let mut g = rc_game::Game::new(&[]);
+    g.world = rc_world::World::flat(2);
+    g.player.pos = [-12.0, 4.0, -20.0];
+    for x in [0.5, 3.5] { let mut p = Person::new([x, 4.0, 0.5], false, x as u32 + 5); p.gain(LOG, 64); p.gain(LOG, 40); g.people.push(p) }
+    for _ in 0..12000 { g.world.time = 1000; g.tick() }
+    let v = g.people[0].village.unwrap();
+    assert_eq!(g.people[1].village, Some(v));
+    assert_ne!(g.people[0].site, g.people[1].site);
+    assert!(well(well_at(v)).iter().all(|b| g.world.get(b.0) != AIR), "poço incompleto");
+    assert_eq!(g.world.get(BlockPos::new(v.x, v.y - 1, v.z)), WATER);
+    for p in &g.people {
+        assert!(p.done() && p.tower.is_empty(), "casa parada em {}", p.built);
+        let road = path_to(p.site.unwrap(), v);
+        let left: Vec<_> = road.iter().filter(|&&(x, z)| g.world.get(BlockPos::new(x, v.y - 1, z)) == GRASS).collect();
+        assert!(left.is_empty(), "rua sem terra: {left:?}");
     }
 }

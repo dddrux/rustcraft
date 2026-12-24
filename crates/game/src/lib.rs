@@ -413,6 +413,10 @@ impl Game {
             if (p[0] - me[0]).hypot(p[2] - me[2]) >= 48.0 { continue }   // longe: parada (chunks podem não estar carregados)
             let taken: Vec<_> = self.people.iter().enumerate().filter(|x| x.0 != i).filter_map(|x| x.1.site).collect();
             self.person_loot(i);
+            // quem chega numa vila entra nela
+            if self.people[i].village.is_none() {
+                self.people[i].village = self.people.iter().filter_map(|o| o.village).find(|v| (v.x as f32 - p[0]).hypot(v.z as f32 - p[2]) < 48.0);
+            }
             self.people[i].tick(&mut self.world, &self.blocks, &taken, me);
             for (b, id) in std::mem::take(&mut self.people[i].broke) {
                 if let Some(item) = inv::drop_of(id) { self.pop(item, b) }

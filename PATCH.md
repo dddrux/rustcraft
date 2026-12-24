@@ -1,3 +1,9 @@
+# Patch 127
+Mudou: vila (o primeiro NPC define o centro; casas em lotes), poço com água, ruas de terra, ajuda entre vizinhos; faixa colorida e varanda nas casas
+Testado: compila; rodar ./teste.sh (teste novo: dois NPCs formam vila); rust_only segue falhando
+Conferir (VIS): /pessoa várias vezes no mesmo lugar, em terreno plano
+Obs: aplicar depois do 126; poço e casas usam madeira do inventário; a vila não é salva ao fechar o mundo
+
 # Patch 126
 Mudou: luz de céu/tocha em jogadores, NPCs, mobs e na mão (pipeline Entity, tocha não escurece à noite); casas com 3 telhados (duas águas, reto, pirâmide) e janelas normais ou largas
 Testado: compila; 64 testes de integração passam (novo: casas variadas), rust_only segue falhando
