@@ -10,7 +10,7 @@ fullscreen:true
 aa:4
 mips:true
 icons3d:true
-auto:false
+auto:true
 lod:false
 fog:true
 music:0
