@@ -55,6 +55,8 @@ pub trait Backend {
     /// Texto da GPU em uso (GL: renderer | versão). Outros backends: o nome.
     fn info(&self) -> String { self.name().to_string() }
     fn resize(&mut self, w: u32, h: u32);
+    /// Refaz a superfície da janela (Vulkan no Android, ao voltar do segundo plano).
+    fn new_surface(&mut self, _make: &mut dyn FnMut(usize, *const std::ffi::c_void) -> u64) {}
     /// Envia a lista; retorna nº de triângulos desenhados (útil p/ métricas e testes).
     fn render(&mut self, list: &DrawList) -> usize;
     /// Pixels 0xAARRGGBB prontos p/ `Platform::blit` (só backends por software; GL/Vulkan apresentam sozinhos).

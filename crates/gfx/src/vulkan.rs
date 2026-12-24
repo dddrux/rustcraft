@@ -303,9 +303,10 @@ impl Vk {
         let ext = if caps[2] != u32::MAX { (caps[2], caps[3]) } else { (self.want.0.clamp(caps[4].max(1), caps[6].max(1)), self.want.1.clamp(caps[5].max(1), caps[7].max(1))) };
         if ext.0 == 0 || ext.1 == 0 { return Err("Vulkan: janela com tamanho 0".into()) }   // minimizada: o chamador tenta de novo no próximo quadro
         let min = if caps[1] == 0 { caps[0] + 1 } else { (caps[0] + 1).min(caps[1]) };
-        let alpha = [1u32, 2, 4, 8].into_iter().find(|a| caps[10] & a != 0).unwrap_or(1);
+        let alpha = [1u32, 2, 4, 8].into_iter().find(|a| caps[11] & a != 0).unwrap_or(1);
+        let pre = if caps[9] & 1 != 0 { 1 } else { caps[10] };   // identidade: o compositor gira (celular em paisagem)
         let si = SwapInfo { st: 1000001000, next: std::ptr::null(), flags: 0, surf: self.surf, min, fmt: self.fmt, space: 0, ext: [ext.0, ext.1], layers: 1, usage: 0x10 | 0x1, share: 0, nqf: 0, qf: std::ptr::null(),
-            pre: caps[9], alpha, mode: self.mode, clipped: 1, old: 0 };
+            pre, alpha, mode: self.mode, clipped: 1, old: 0 };
         chk((d.create_swap)(dev, &si, std::ptr::null(), &mut self.sc), "vkCreateSwapchainKHR")?;
         let mut n = 0; (d.get_images)(dev, self.sc, &mut n, std::ptr::null_mut()); self.imgs = vec![0; n as usize]; (d.get_images)(dev, self.sc, &mut n, self.imgs.as_mut_ptr());
         // profundidade
@@ -361,7 +362,13 @@ impl Backend for Vk {
     fn resident(&self, id: u64) -> bool { id != 0 && self.meshes.contains_key(&id) }
     fn forget(&mut self, ids: &[u64]) { for id in ids { if let Some(m) = self.meshes.remove(id) { self.dead.push((self.frame, m)) } } }   // só libera quando nenhum quadro em voo pode usar
     fn resize(&mut self, w: u32, h: u32) { if (w, h) != self.want { self.want = (w.max(1), h.max(1)); self.dirty = true } }
+    fn new_surface(&mut self, make: &mut dyn FnMut(usize, *const c_void) -> u64) { unsafe {
+        let d = &*(&self.d as *const D); (d.wait_idle)(self.dev); self.free_swap(false); self.sc = 0;
+        if self.surf != 0 { (self.i.destroy_surface)(self.inst, self.surf, std::ptr::null()); }
+        self.surf = make(self.inst, crate::dl::sym(self.lib, "vkGetInstanceProcAddr")); self.dirty = true;
+    } }
     fn render(&mut self, l: &DrawList) -> usize { unsafe {
+        if self.surf == 0 { return 0 }
         let (d, dev) = (&*(&self.d as *const D), self.dev);
         if self.dirty || self.sc == 0 { if self.make_swap().is_err() { return 0 } }
         let f = &*(&self.fr[self.cur] as *const Frame);
@@ -428,7 +435,7 @@ impl Backend for Vk {
         let si = Submit { st: 4, next: std::ptr::null(), nw: 1, wait: &f.avail, stage: &stage, nc: 1, cmd: &f.cmd, ns: 1, sig: &done };
         if (d.submit)(self.q, 1, &si, f.fence) < 0 { return 0 }
         let pi = PresentInfo { st: 1000001001, next: std::ptr::null(), nw: 1, wait: &done, ns: 1, sc: &self.sc, idx: &idx, res: std::ptr::null_mut() };
-        let r = (d.present)(self.q, &pi); if r == OUT_OF_DATE || r == 1000001003 { self.dirty = true }
+        let r = (d.present)(self.q, &pi); if r == OUT_OF_DATE || (r == 1000001003 && !cfg!(target_os = "android")) { self.dirty = true }
         self.cur = (self.cur + 1) % FRAMES; self.frame += 1; tris
     } }
 }

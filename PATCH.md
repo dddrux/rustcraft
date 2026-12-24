@@ -1,3 +1,15 @@
+# Patch 139
+Mudou: Android com OpenGL ES 2 (padrão) e Vulkan; controles desenhados pelo backend; Vulkan lê transformação/alpha nos campos certos
+Testado: cargo check do rc-client com o módulo Android (compilador 1.75 do host, com ajustes temporários); nada rodado em aparelho
+Conferir (VIS): GL e Vulkan no celular, minimizar e voltar, controles; Vulkan no PC
+Obs: aplicar depois do 138
+
+# Patch 138
+Mudou: Android gera APK (apk.sh, chamado pelo build.sh); controles de toque multitoque com joystick; assets copiados para a pasta do app; build.sh evita cache velho do cargo
+Testado: rc-platform (módulo Android) passa no cargo check; apk.sh empacota com .so falsa
+Conferir (VIS): build real, instalar no celular, controles, menus, desempenho
+Obs: aplicar depois do 137; Android ainda sem som
+
 # Patch 137
 Mudou: build.sh aceita 32 ou 64 (sozinho ou com o sistema, também no menu: 1 64)
 Testado: seleção de alvos conferida com cargo simulado (nada compilado)

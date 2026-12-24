@@ -119,7 +119,10 @@ build_one() {   # $1 = índice em T; roda em subshell (não vaza env)
   elif [[ -n $fl ]]; then pk=(-p rc-client -p rc-server); fi
   if [[ $t == *android* ]]; then pk=(-p rc-client --lib); fi   # Android: só a .so (cdylib)
   setup_toolchain "$t" || return 1
+  if [[ $t == aarch64-linux-android ]]; then LF="-C link-arg=-Wl,-z,max-page-size=16384"; fi   # Android 15+: páginas de 16 KB
   rf="$fl $LF"; if [[ -n ${rf// /} ]]; then e=(RUSTFLAGS="$rf"); fi
+  # patches extraídos podem chegar com data antiga e o cargo reaproveita crates velhos (E0432 "no X in block")
+  find crates bins tools -name '*.rs' -exec touch {} +
   env ${e[@]+"${e[@]}"} cargo build $P ${tflag[@]+"${tflag[@]}"} "${pk[@]}" || return 1
   if (( ${#tflag[@]} )); then dir=target/$t/$D; else dir=target/$D; fi
   rm -rf "$out"; mkdir -p "$out"
@@ -128,6 +131,10 @@ build_one() {   # $1 = índice em T; roda em subshell (não vaza env)
   done
   if [[ -d assets ]]; then cp -r assets "$out/"; fi
   if (( n == 0 )); then echo "  nada gerado em $dir" >&2; return 1; fi
+  if [[ $t == *android* ]]; then
+    local abi; case $t in aarch64*) abi=arm64-v8a;; armv7*) abi=armeabi-v7a;; i686*) abi=x86;; *) abi=x86_64;; esac
+    ./apk.sh "$out" "$abi" || return 1
+  fi
   echo "  ok -> $out/"
 }
 

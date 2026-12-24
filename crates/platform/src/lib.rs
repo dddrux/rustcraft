@@ -42,6 +42,10 @@ pub trait Platform {
     fn vk_exts(&self) -> &'static [&'static str] { &[] }
     /// Cria o VkSurfaceKHR da janela. `gipa` = vkGetInstanceProcAddr. 0 = falhou.
     fn vk_surface(&mut self, _instance: usize, _gipa: *const std::ffi::c_void) -> u64 { 0 }
+    /// Retângulos `([x0, y0, x1, y1], 0xRRGGBBAA)` que o jogo desenha por cima de tudo (controles de toque).
+    fn overlay(&mut self) -> Vec<([f32; 4], u32)> { Vec::new() }
+    /// A janela foi recriada e a superfície Vulkan precisa ser refeita?
+    fn surface_changed(&mut self) -> bool { false }
     /// Leitura de arquivo (no Android cai nos assets do APK).
     fn read(&self, p: &str) -> std::io::Result<Vec<u8>> { std::fs::read(p) }
 }
