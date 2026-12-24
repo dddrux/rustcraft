@@ -1,6 +1,6 @@
 //! Conversa estilo RPG: caixa na base da tela, texto aparecendo aos poucos e perguntas para escolher.
 //! A história fica em `NODES` (dados): novo assunto = nova linha e o índice dela em `ROOT` ou no `next` de outra.
-use crate::{font, hud::quad};
+use crate::{font, hud::{quad, ring, SELECTED, SLOT}};
 use rc_gfx::{Batch, Pipeline};
 
 /// O que a conversa precisa saber sobre a pessoa.
@@ -20,7 +20,7 @@ const NODES: &[Node] = &[
     n("Quem é você?", &[], &[]),
     n("O que está fazendo?", &[], &[]),
     n("O que aconteceu com a lua?", &[
-        "Meu avô chamava ela de Lanterna Velha. Era redonda, inteira. Dava para andar à noite só com a luz dela.",
+        "Meu avô chamava ela de Lanterna Velha. Era quadrada, inteira. Dava para andar à noite só com a luz dela.",
         "Então veio a Noite dos Cacos. Um estalo, como gelo num lago... e o céu ficou cheio de riscos de fogo.",
         "Desde então ela está assim, faltando pedaços. A gente finge que se acostumou.",
     ], &[3, 4, 5]),
@@ -62,7 +62,7 @@ const NODES: &[Node] = &[
     n("Quem eram os Lanterneiros?", &[
         "Estudiosos. Olhavam para o céu como a gente olha para uma horta.",
         "Na última noite, um deles teria tocado um sino por horas, avisando. Quase ninguém saiu de casa.",
-        "Se achar uma ruína com um símbolo de meia-lua, entre com tocha. E não confie no silêncio.",
+        "Se achar uma ruína com um quadrado partido ao meio, entre com tocha. E não confie no silêncio.",
     ], &[]),
     n("Algum conselho para sobreviver?", &[
         "Antes de escurecer, tenha teto, tocha e comida. Nessa ordem.",
@@ -137,7 +137,7 @@ impl Dialog {
     /// Mouse em `c`: opção embaixo dele (também passa a ser a marcada).
     pub fn hover(&mut self, w: u32, h: u32, c: (f32, f32), now: u64) -> Option<usize> {
         let l = self.layout(w, h, now);
-        let k = (0..self.options(now).len()).find(|&k| { let y = l.opts + k as f32 * 11.0 * l.s; c.0 >= l.x0 && c.0 < l.x1 && c.1 >= y - 2.0 * l.s && c.1 < y + 9.0 * l.s });
+        let k = (0..self.options(now).len()).find(|&k| { let y = l.opts + k as f32 * 13.0 * l.s; c.0 >= l.x0 && c.0 < l.x1 && c.1 >= y && c.1 < y + 11.0 * l.s });
         if let Some(k) = k { self.sel = k }
         k
     }
@@ -148,38 +148,36 @@ impl Dialog {
         let lines = wrap(self.line(), width / s - 16.0);
         let n = self.options(now).len();
         let text = lines.len().max(3) as f32 * 10.0 + 10.0;
-        let height = (text + if n > 0 { n as f32 * 11.0 + 6.0 } else { 8.0 }) * s;
-        let y0 = h as f32 - height - 6.0 * s;
-        Layout { s, x0, x1: x0 + width, y0, y1: y0 + height, opts: y0 + (text + 4.0) * s, lines }
+        let height = (text + n as f32 * 13.0) * s;
+        let y0 = (h as f32 - height - 42.0 * s).max(14.0 * s);   // acima da hotbar e dos corações
+        Layout { s, x0, x1: x0 + width, y0, y1: y0 + height, opts: y0 + (text + 2.0) * s, lines }
     }
     pub fn draw(&self, w: u32, h: u32, now: u64) -> Batch {
         let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
         let Layout { s, x0, x1, y0, y1, opts, lines } = self.layout(w, h, now);
-        let panel = |b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32| {
-            quad(b, x0, y0, x1, y1, 0xD9B36CFF);
-            quad(b, x0 + s, y0 + s, x1 - s, y1 - s, 0x3A2A1CFF);
-            quad(b, x0 + 2.0 * s, y0 + 2.0 * s, x1 - 2.0 * s, y1 - 2.0 * s, 0x14101CF2);
-        };
-        panel(&mut b, x0, y0, x1, y1);
+        // mesmo desenho da hotbar: quadrados pretos translúcidos, separados; o escolhido ganha borda clara fina
+        let text_end = opts - 2.0 * s;
+        quad(&mut b, x0, y0, x1, text_end, SLOT);
         let who = name(self.who);
-        panel(&mut b, x0 + 6.0 * s, y0 - 13.0 * s, x0 + (font::width(who) + 18.0) * s, y0 + 2.0 * s);
-        font::draw(&mut b, x0 + 12.0 * s, y0 - 9.0 * s, s, who, 0xFFD870FF);
+        quad(&mut b, x0, y0 - 14.0 * s, x0 + (font::width(who) + 12.0) * s, y0 - 2.0 * s, SLOT);
+        font::draw(&mut b, x0 + 6.0 * s, y0 - 11.0 * s, s, who, 0xFFFFFFFF);
         let mut left = self.typed(now);
         for (i, t) in lines.iter().enumerate() {
             let part: String = t.chars().take(left).collect();
             left = left.saturating_sub(t.chars().count() + 1);
-            font::draw(&mut b, x0 + 8.0 * s, y0 + (8.0 + i as f32 * 10.0) * s, s, &part, 0xF4EEDCFF);
+            font::draw(&mut b, x0 + 8.0 * s, y0 + (8.0 + i as f32 * 10.0) * s, s, &part, 0xFFFFFFFF);
         }
         let list = self.options(now);
         for (k, &i) in list.iter().enumerate() {
             let ask = if i == usize::MAX { "Outro assunto." } else { NODES[i].ask };
             let seen = i < 32 && self.asked >> i & 1 == 1;
-            let col = if k == self.sel { 0xFFD870FF } else if seen { 0x8A8478FF } else { 0xC9D6E8FF };
-            let y = opts + k as f32 * 11.0 * s;
-            if k == self.sel { quad(&mut b, x0 + 4.0 * s, y - 2.0 * s, x1 - 4.0 * s, y + 9.0 * s, 0x4A3A28FF) }
-            font::draw(&mut b, x0 + 10.0 * s, y, s, &format!("{}. {ask}", k + 1), col);
+            let col = if k == self.sel { 0xFFFFFFFF } else if seen { 0x8A8A8AFF } else { 0xC8C8C8FF };
+            let y = opts + k as f32 * 13.0 * s;
+            quad(&mut b, x0, y, x1, y + 11.0 * s, SLOT);
+            if k == self.sel { ring(&mut b, x0, y, x1 - x0, 11.0 * s, s, SELECTED) }
+            font::draw(&mut b, x0 + 8.0 * s, y + 2.0 * s, s, &format!("{}. {ask}", k + 1), col);
         }
-        if list.is_empty() && self.done_typing(now) && now / 10 % 2 == 0 { font::draw(&mut b, x1 - 12.0 * s, y1 - 11.0 * s, s, ">", 0xFFD870FF) }
+        if list.is_empty() && self.done_typing(now) && now / 10 % 2 == 0 { font::draw(&mut b, x1 - 12.0 * s, y1 - 11.0 * s, s, ">", 0xFFFFFFFF) }
         b
     }
 }

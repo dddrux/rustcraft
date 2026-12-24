@@ -28,7 +28,7 @@ fn pq(b: &mut Batch, p: [(f32, f32); 4], c: u32) {
     for (x, y) in p { b.vertices.push(Vertex { pos: [x, y, 0.0], uv: [0, 0], rgba: c, tile: 0 }) }
     b.indices.extend([i, i + 1, i + 2, i, i + 2, i + 3]);
 }
-fn ring(b: &mut Batch, x: f32, y: f32, w: f32, h: f32, t: f32, c: u32) {
+pub(crate) fn ring(b: &mut Batch, x: f32, y: f32, w: f32, h: f32, t: f32, c: u32) {
     for (a, d, e, f) in [(x, y, x + w, y + t), (x, y + h - t, x + w, y + h), (x, y + t, x + t, y + h - t), (x + w - t, y + t, x + w, y + h - t)] { quad(b, a, d, e, f, c) }
 }
 
@@ -166,6 +166,8 @@ pub fn emotes(w: u32, h: u32, sel: Option<usize>, names: &[&str], off: &[bool]) 
     b
 }
 
+/// Cores dos quadrados da hotbar (a conversa usa as mesmas).
+pub(crate) const SLOT: u32 = 0x00000090; pub(crate) const SELECTED: u32 = 0xC8C8C8FF;
 /// HUD em pixels: mira + hotbar minimalista (9 quadrados 18x18, vão de 2, blocos em 3D).
 pub fn hud(w: u32, h: u32, sel: usize, items: &[u16; 9], bl: &Blocks) -> Batch {
     let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
@@ -176,8 +178,8 @@ pub fn hud(w: u32, h: u32, sel: usize, items: &[u16; 9], bl: &Blocks) -> Batch {
     // minimalista: só os 9 quadrados translúcidos, com vão entre eles; o escolhido ganha uma borda clara fina
     for i in 0..9 {
         let (sx, sy) = (x0 + s * (2.0 + 20.0 * i as f32), y0 + 2.0 * s);
-        quad(&mut b, sx, sy, sx + 18.0 * s, sy + 18.0 * s, 0x00000090);
-        if i == sel { ring(&mut b, sx, sy, 18.0 * s, 18.0 * s, s, 0xC8C8C8FF) }
+        quad(&mut b, sx, sy, sx + 18.0 * s, sy + 18.0 * s, SLOT);
+        if i == sel { ring(&mut b, sx, sy, 18.0 * s, 18.0 * s, s, SELECTED) }
     }
     for (i, &id) in items.iter().enumerate() { icon(&mut b, x0 + s * (3.0 + 20.0 * i as f32), y0 + 3.0 * s, s, id, bl) }
     b
@@ -234,7 +236,7 @@ pub fn item_name(id: u16) -> &'static str {
         static N: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
         return &N.get_or_init(|| ["Madeira", "Pedra", "Ferro", "Ouro", "Diamante"].iter().flat_map(|m| ["Espada", "Picareta", "Machado", "Pá", "Enxada"].iter().map(move |t| format!("{t} de {m}"))).chain(["Ovo de Galinha (gerador)", "Galinha Morta", "Galo Morto", "Pintinho Morto", "Corpo Podre", "Osso", "Frango Inteiro", "Pena", "Sementes de Trigo", "Sementes de Abóbora", "Sementes de Melancia", "Sementes de Beterraba", "Carvão Vegetal", "Lingote de Ferro", "Lingote de Ouro", "Frango Assado",
             "Picanha Crua", "Alcatra Crua", "Costela Crua", "Fraldinha Crua", "Lombo Cru", "Pernil Cru", "Bacon Cru",
-            "Picanha Assada", "Alcatra Assada", "Costela Assada", "Fraldinha Assada", "Lombo Assado", "Pernil Assado", "Bacon Assado", "Ovo de Boi (gerador)", "Ovo de Porco (gerador)", "Ovo de Ovelha (gerador)", "Ovo de Porquinho-da-índia (gerador)"].map(String::from)).collect())[(id - ITEM0) as usize];
+            "Picanha Assada", "Alcatra Assada", "Costela Assada", "Fraldinha Assada", "Lombo Assado", "Pernil Assado", "Bacon Assado", "Ovo de Boi (gerador)", "Ovo de Porco (gerador)", "Ovo de Ovelha (gerador)", "Ovo de Porquinho-da-índia (gerador)", "Carneiro Cru", "Carneiro Assado", "Porquinho-da-índia Cru", "Porquinho-da-índia Assado"].map(String::from)).collect())[(id - ITEM0) as usize];
     }
     if is_torch(id) { return "Tocha" }
     if id == LOG || id == LOG_X || id == LOG_Z { return "Tronco de Carvalho" }
@@ -371,6 +373,11 @@ pub fn sprite(id: u16) -> [u32; 256] {
             let d = (x / if y < 0.0 { 5.0 + y * 0.2 } else { 5.0 }).powi(2) + (y / 6.5).powi(2);
             if d > 1.0 { 0 } else if d > 0.72 { 0x8A8A8AFF } else if (k * 7 + k / 16 * 3) % 11 < 2 { 0xC8302AFF } else { 0xF0F0F0FF }
         });
+    }
+    // ovelha e porquinho reaproveitam o desenho de um corte (pernil/alcatra)
+    if (MUTTON..=COOKED_CAVY).contains(&id) {
+        let base = MEAT0 + if id < CAVY_MEAT { 5 } else { 1 };
+        return meat(base + if (id - MUTTON) % 2 == 1 { CUTS_N } else { 0 });
     }
     if id >= rc_world::block::MEAT0 { return meat(id) }
     if id >= rc_world::block::CHARCOAL {   // carvão vegetal, lingotes e frango assado

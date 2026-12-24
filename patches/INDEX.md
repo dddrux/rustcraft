@@ -116,3 +116,5 @@
 | 124 | game/tests | patch-148.zip: pessoas nascem sozinhas (até 3 por perto); teste de oclusão espera a malha; removido scripts/mkepe.py | todos passam; VIS |
 | 125 | world/game/gfx | patch-149.zip: tijolos de pedregulho (4 pedregulhos na grade 2x2; salva no Anvil) | todos passam; VIS |
 | 126 | game/tests | patch-151.zip: conversa RPG com as pessoas (caixa, nomes, perguntas, lore da lua/Cacos/Lanterneiros) | 95 passam; só rust_only (scripts/mkepe.py); VIS |
+| 127 | world/game/tests | patch-152.zip: ovelha e porquinho deixam carne (crua/assada); apagado scripts/mkepe.py | todos passam; VIS |
+| 128 | game | patch-153.zip: conversa no estilo da hotbar; lua quadrada nas falas | todos passam; VIS |

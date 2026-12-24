@@ -125,9 +125,14 @@ pub const COW_EGG: u16 = MEAT0 + 2 * CUTS_N;
 pub const PIG_EGG: u16 = COW_EGG + 1;
 pub const SHEEP_EGG: u16 = COW_EGG + 2;
 pub const CAVY_EGG: u16 = COW_EGG + 3;
+/// Carnes de ovelha e porquinho-da-índia (no fim p/ não mudar ids salvos); o assado é `+ 1`.
+pub const MUTTON: u16 = CAVY_EGG + 1;
+pub const COOKED_MUTTON: u16 = MUTTON + 1;
+pub const CAVY_MEAT: u16 = MUTTON + 2;
+pub const COOKED_CAVY: u16 = CAVY_MEAT + 1;
 pub fn is_corpse(id: u16) -> bool { (DEAD_HEN..=ROTTEN).contains(&id) }
 pub fn is_sword(id: u16) -> bool { (ITEM0..CHICKEN_EGG).contains(&id) && (id - ITEM0) % 5 == 0 }
-pub fn is_item(id: u16) -> bool { (ITEM0..=CAVY_EGG).contains(&id) }
+pub fn is_item(id: u16) -> bool { (ITEM0..=COOKED_CAVY).contains(&id) }
 /// Multiplicador de quebra da ferramenta `held` no bloco `id` (1.0 = como a mão).
 pub fn mine_speed(held: u16, id: u16) -> f32 {
     if !is_item(held) || held >= CHICKEN_EGG { return 1.0 }

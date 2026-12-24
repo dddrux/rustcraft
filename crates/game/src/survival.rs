@@ -16,6 +16,10 @@ pub fn food_value(id: u16) -> Option<i32> {
         COOKED_CHICKEN => Some(6),
         i if (MEAT0..MEAT0 + CUTS_N).contains(&i) => Some(3),
         i if (MEAT0 + CUTS_N..MEAT0 + 2 * CUTS_N).contains(&i) => Some(8),
+        rc_world::block::MUTTON => Some(3),
+        rc_world::block::COOKED_MUTTON => Some(8),
+        rc_world::block::CAVY_MEAT => Some(2),
+        rc_world::block::COOKED_CAVY => Some(5),
         _ => None,
     }
 }

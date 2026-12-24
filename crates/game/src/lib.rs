@@ -546,7 +546,11 @@ impl Game {
         }
         self.chickens.retain(|c| c.dead < 24);
         for (p, kind) in puffs {   // galinha vira corpo, soltando penas; boi e porco soltam os cortes de carne
-            if kind >= 5 { continue }   // ovelha e porquinho ainda não deixam nada
+            if kind >= 5 {
+                let (meat, n) = if kind == 5 { (rc_world::block::MUTTON, 2) } else { (rc_world::block::CAVY_MEAT, 1) };
+                self.spawn(meat, p, [0.0; 2], 10, n);
+                continue
+            }
             if kind >= 3 {
                 let cuts = if kind == 3 { 0..4 } else { 4..rc_world::block::CUTS_N };
                 for k in cuts {

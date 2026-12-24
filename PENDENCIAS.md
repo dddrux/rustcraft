@@ -15,11 +15,10 @@
 - [ ] Decorações e móveis (cadeiras, mesas)
 
 ## Mundo e lore
-- [ ] Lore: ampliar (ruínas com meia-lua, cacos no mundo, caminho para o leste)
+- [ ] Lore: ampliar (ruínas com quadrado partido, cacos no mundo, caminho para o leste)
 - [ ] Zumbis (pessoas transformadas), à noite
 - [ ] Mais mobs
 - [ ] Vaca e porco mais quadrados e realistas, bocas melhores
-- [ ] Item próprio de ovelha e porquinho-da-índia
 - [ ] Reprodução dos animais
 
 ## Mecânicas
@@ -45,7 +44,8 @@
 - [ ] Rede protocolo 340
 
 ## Conferir na tela (feito, falta validar)
-- [ ] Caixa de diálogo RPG (patch 151): texto, mouse, teclado, toque
+- [ ] Carne de ovelha e porquinho (patch 152): soltar, ícone, assar, comer
+- [ ] Caixa de diálogo RPG (patches 151 e 153): texto, mouse, teclado, toque
 - [ ] Árvores variadas, rastro de espada, faíscas, crítico, muitas galinhas
 - [ ] Fome e comer carne
 - [ ] Escada de canto

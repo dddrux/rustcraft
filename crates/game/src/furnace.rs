@@ -8,7 +8,7 @@ pub const COOK: u32 = 200;
 pub struct Furnace { pub s: [Stack; 3], pub burn: u32, pub max: u32, pub cook: u32 }   // entrada, combustível, saída
 
 pub fn result(id: u16) -> Option<u16> {
-    Some(match id { COBBLE => STONE, IRON_ORE => IRON_INGOT, GOLD_ORE => GOLD_INGOT, RAW_CHICKEN => COOKED_CHICKEN, i if (rc_world::block::MEAT0..rc_world::block::MEAT0 + rc_world::block::CUTS_N).contains(&i) => i + rc_world::block::CUTS_N, i if is_log(i) => CHARCOAL, _ => return None })
+    Some(match id { COBBLE => STONE, IRON_ORE => IRON_INGOT, GOLD_ORE => GOLD_INGOT, RAW_CHICKEN => COOKED_CHICKEN, rc_world::block::MUTTON => rc_world::block::COOKED_MUTTON, rc_world::block::CAVY_MEAT => rc_world::block::COOKED_CAVY, i if (rc_world::block::MEAT0..rc_world::block::MEAT0 + rc_world::block::CUTS_N).contains(&i) => i + rc_world::block::CUTS_N, i if is_log(i) => CHARCOAL, _ => return None })
 }
 /// Ticks de queima (0 = não é combustível).
 pub fn fuel(id: u16) -> u32 {

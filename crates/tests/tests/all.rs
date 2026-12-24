@@ -1290,3 +1290,17 @@ fn pessoa_sai_quando_fica_presa_e_acena() {
     assert_eq!(bl.get(STONE_BRICK).tex, "stonebrick");
     assert_ne!(rc_gfx::atlas::tile("stonebrick", 0), 0);
 }
+
+#[test]
+fn ovelha_e_porquinho_tem_carne_que_assa() {
+    use rc_world::block::*;
+    use rc_game::survival::food_value;
+    for (raw, done) in [(MUTTON, COOKED_MUTTON), (CAVY_MEAT, COOKED_CAVY)] {
+        assert_eq!(rc_game::furnace::result(raw), Some(done));
+        assert!(food_value(done) > food_value(raw));
+        for id in [raw, done] {
+            assert!(is_item(id) && !rc_game::hud::item_name(id).is_empty());
+            assert!(rc_game::hud::sprite(id).iter().any(|&c| c != 0));
+        }
+    }
+}

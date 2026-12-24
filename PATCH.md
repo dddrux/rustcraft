@@ -1,3 +1,15 @@
+# Patch 153
+Mudou: conversa e escolhas no desenho da hotbar (quadrados translúcidos separados, borda clara no escolhido), acima da hotbar; nas falas a lua agora é quadrada
+Testado: todos os testes passam
+Conferir (VIS): abrir conversa, mouse, teclado e toque
+Obs: aplicar depois do 152
+
+# Patch 152
+Mudou: ovelha solta 2 carneiros e porquinho-da-índia 1 carne; assam na fornalha e matam a fome; apagado scripts/mkepe.py
+Testado: todos os testes passam
+Conferir (VIS): derrotar os dois bichos, pegar, assar, comer; aba Materiais do criativo
+Obs: aplicar depois do 151 com `rm -f scripts/mkepe.py && ./patch.sh patch-152.zip`
+
 # Patch 150
 Mudou: menu de emotes virou uma roda com ícones (aponte com o mouse e clique; rodinha e teclas 1-7; botão direito ou B fecha; indisponíveis ficam apagados); PENDENCIAS.md só com o que falta
 Testado: teste novo da roda passa; 1 falha antiga (rust_only, por scripts/mkepe.py)
