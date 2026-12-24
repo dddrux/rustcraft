@@ -91,7 +91,7 @@ fn collect(m: &[[f32; 4]; 4], hm: &[[f32; 4]; 4], b: &Batch, bb: Option<&[f32; 6
     let ui = b.pipeline == Pipeline::Ui;
     let blend = matches!(b.pipeline, Pipeline::Ui | Pipeline::Translucent | Pipeline::Water);
     let water = b.pipeline == Pipeline::Water;
-    let cv: Vec<CV> = if ui { vec![] } else { b.vertices.iter().map(|v| { let mut v = *v; if water { v.rgba = water_rgba(v.rgba) } clip(m, &v, if b.pipeline == Pipeline::Translucent { 1.0 } else { day }) }).collect() };   // 1 transformação por vértice
+    let cv: Vec<CV> = if ui { vec![] } else { b.vertices.iter().map(|v| { let mut v = *v; if water { v.rgba = water_rgba(v.rgba) } clip(m, &v, if matches!(b.pipeline, Pipeline::Translucent | Pipeline::Entity | Pipeline::Hand) { 1.0 } else { day }) }).collect() };   // 1 transformação por vértice
     for t in b.ranges(b.indices.len()).flat_map(|(s, e)| b.indices[s..e].chunks_exact(3)) {
         if ui {
             let g = |k: usize| b.vertices.get(t[k] as usize);

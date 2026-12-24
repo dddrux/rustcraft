@@ -738,7 +738,9 @@ impl Game {
             let Some(&(_, _, item)) = self.others.get(id) else { continue };
             p.set_cam(alpha);
             if !seen(p.pos, 2.0, -2.0, 3.0) { continue }   // jogador fora da tela: nem monta o modelo
-            bs.push(model::player_with(p, &an.at(alpha), false, item, &self.blocks));
+            let mut m = model::player_with(p, &an.at(alpha), false, item, &self.blocks);
+            shadow::apply(&mut m, shadow::factor(&self.world, &self.blocks, p.eye(), sky::light((self.world.time % 24000) as f32)));
+            bs.push(m);
         }
         for h in &mut self.people {
             let p = &mut h.body;
@@ -748,7 +750,7 @@ impl Game {
             let item = h.hand;   // o que ela tirou do próprio inventário
             let mut m = skin::with(h.skin, || model::player_with(&h.body, &h.anim.at(alpha), h.body.sneak, item, &self.blocks));
             let dark = shadow::factor(&self.world, &self.blocks, h.body.eye(), sky::light((self.world.time % 24000) as f32));
-            if dark < 1.0 { for v in &mut m.vertices { v.rgba = mesh::shade(v.rgba, dark) } }
+            shadow::apply(&mut m, dark);
             bs.push(m);
         }
         if !self.drops.is_empty() || !self.flying.is_empty() { bs.push(self.drop_batch(&seen)) }
@@ -767,7 +769,7 @@ impl Game {
             let mut m = if self.view == 0 { model::first_person(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks) }
                 else { model::player_with(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks) };
             let dark = shadow::factor(&self.world, &self.blocks, self.player.eye(), sky::light((self.world.time % 24000) as f32));
-            if dark < 1.0 { for v in &mut m.vertices { v.rgba = mesh::shade(v.rgba, dark) } }
+            shadow::apply(&mut m, dark);
             if self.player.vit.hurt > 0 { for v in &mut m.vertices { v.rgba = v.rgba & 0xFF00_00FF | (v.rgba >> 1) & 0x007F_7F00 } }
             bs.push(m);
         }

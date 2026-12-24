@@ -1,3 +1,9 @@
+# Patch 126
+Mudou: luz de céu/tocha em jogadores, NPCs, mobs e na mão (pipeline Entity, tocha não escurece à noite); casas com 3 telhados (duas águas, reto, pirâmide) e janelas normais ou largas
+Testado: compila; 64 testes de integração passam (novo: casas variadas), rust_only segue falhando
+Conferir (VIS): tocha à noite perto de jogador/NPC/mob; formato dos telhados novos; no Vulkan o mundo ainda ignora dia/noite
+Obs: aplicar depois do 125
+
 # Patch 125
 Mudou: NPCs usam o próprio inventário (machado, tocha, troncos, tábuas); casa com madeiras variadas; torre de tábuas para as partes altas, desmontada depois; constroem agachados; consertam a casa; procuram árvores mais longe
 Testado: compila; 63 testes de integração passam, rust_only segue falhando (scripts/mkepe.py)

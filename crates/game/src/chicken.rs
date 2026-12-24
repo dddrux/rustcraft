@@ -412,7 +412,7 @@ pub fn ray_box(o: [f32; 3], d: [f32; 3], lo: [f32; 3], hi: [f32; 3]) -> Option<f
 }
 
 pub fn batch<'a>(list: impl IntoIterator<Item = &'a Chicken>, t: f32, light: &dyn Fn([f32; 3]) -> f32, eye: [f32; 3]) -> Batch {
-    let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0 };
+    let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Entity, vertices: vec![], indices: vec![], id: 0 };
     for c in list { c.mesh(&mut b, t, light(c.pos), (c.pos[0] - eye[0]).hypot(c.pos[2] - eye[2]) < 24.0) }   // longe: cor lisa, bem menos triângulos
     b
 }

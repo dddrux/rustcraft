@@ -881,7 +881,7 @@ fn boi_e_porco_tem_cortes_que_assam() {
     for _ in 0..6000 { p.tick(&mut w, &bl, &[], [30.0, 4.0, 30.0]); pega(&mut p); if p.done() { break } }
     assert!(p.done(), "obra parada em {} de {HOUSE}, madeira {}", p.built, p.units());
     let house = plan(p.site.unwrap());
-    assert_eq!(house.len(), HOUSE);
+    assert!(house.len() <= HOUSE);
     assert!(house.iter().all(|&(q, id)| w.get(q) == id), "faltando: {:?}", house.iter().filter(|&&(q, id)| w.get(q) != id).collect::<Vec<_>>());
     // nenhuma torre sobrou
     let c = p.site.unwrap();
@@ -1004,4 +1004,23 @@ fn pessoa_recolhe_o_que_quebra() {
     g.people.push(Person::new([0.5, 4.0, 0.5], false, 5));
     for _ in 0..900 { g.tick() }
     assert_eq!(g.people[0].units(), 16, "parou em {:?}", g.people[0].body.pos);
+}
+
+/// Os três telhados aparecem, e cada um é construído até o fim.
+#[test]
+fn casas_variadas() {
+    use rc_core::BlockPos;
+    use rc_game::people::{design, plan, Person};
+    use rc_world::block::*;
+    let bl = vanilla();
+    for roof in 0..3 {
+        let c = (3..99).map(|x| BlockPos::new(x, 4, 3)).find(|&c| design(c).0 == roof).unwrap();
+        let mut w = rc_world::World::flat(2);
+        let mut p = Person::new([c.x as f32 - 3.5, 4.0, 0.5], false, 5);
+        p.site = Some(c);
+        p.gain(LOG, 60);
+        for _ in 0..6000 { p.tick(&mut w, &bl, &[], [-40.0, 4.0, -40.0]); if p.done() { break } }
+        assert!(p.done(), "telhado {roof}: {} de {}", p.built, plan(c).len());
+        assert!(plan(c).iter().all(|b| w.get(b.0) != AIR), "buraco no telhado {roof}");
+    }
 }

@@ -4,7 +4,7 @@ use crate::{anim::Anim, inv::Inventory, player::Player, skin::Skin, skingen};
 use rc_core::BlockPos;
 use rc_world::{block::*, Blocks, World};
 
-/// Blocos de uma casa (5×5 com cantos de tronco, janelas, tocha e telhado de duas águas); 1 de madeira cada.
+/// Maior número de blocos de uma casa (o telhado de duas águas).
 pub const HOUSE: usize = 111;
 const PER_LOG: u32 = 4;
 const AXE: u16 = ITEM0 + 12;
@@ -14,28 +14,52 @@ fn free(id: u16) -> bool { id == AIR || is_plant(id) || is_leaves(id) }
 fn kind(id: u16) -> usize { let b = if is_log(id) { log_base(id) } else { id }; if (WOOD0..SLAB0).contains(&b) { (b - WOOD0) as usize / 4 + 1 } else { 0 } }
 fn planks(k: usize) -> u16 { if k == 0 { PLANKS } else { WOOD0 + k as u16 * 4 - 1 } }
 
+/// Modelo da casa no canto `c`: (telhado: 0 duas águas, 1 reto com beirada, 2 pirâmide; janelas largas).
+pub fn design(c: BlockPos) -> (u32, bool) {
+    let h = (c.x as u32).wrapping_mul(0x9E37_79B9) ^ (c.z as u32).wrapping_mul(0x85EB_CA6B);
+    let h = (h ^ h >> 15).wrapping_mul(0x2C1B_3C6D) >> 16;
+    (h % 3, h / 3 % 2 == 1)
+}
+
 /// Casa a partir do canto `c` (1º espaço livre acima do chão): (lugar, bloco) na ordem de construção.
 pub fn plan(c: BlockPos) -> Vec<(BlockPos, u16)> {
-    let mut v = Vec::with_capacity(HOUSE);
-    let mut put = |x: i32, y: i32, z: i32, id: u16| v.push((BlockPos::new(c.x + x, c.y + y, c.z + z), id));
+    let (roof, wide) = design(c);
+    let mut v: Vec<(BlockPos, u16)> = Vec::with_capacity(HOUSE);
+    let at = |x: i32, y: i32, z: i32| BlockPos::new(c.x + x, c.y + y, c.z + z);
     // contorno em volta, para quem constrói dar a volta em vez de cruzar
     let ring: Vec<(i32, i32)> = (0..5).map(|x| (x, 0)).chain((1..5).map(|z| (4, z))).chain((0..4).rev().map(|x| (x, 4))).chain((1..4).rev().map(|z| (0, z))).collect();
     for y in 0..3 {
         for &(x, z) in &ring {
             let door = x == 2 && z == 0 && y < 2;
-            let window = y == 1 && (x == 2 && z == 4 || z == 2);
+            let side = |a: i32| a == 2 || wide && (a == 1 || a == 3);
+            let window = y == 1 && (z == 4 && side(x) || (x == 0 || x == 4) && side(z));
             if door || window { continue }
-            put(x, y, z, if (x == 0 || x == 4) && (z == 0 || z == 4) { LOG } else { PLANKS });
+            v.push((at(x, y, z), if (x == 0 || x == 4) && (z == 0 || z == 4) { LOG } else { PLANKS }));
         }
     }
-    put(1, 0, 1, TORCH);
-    // frontões e telhado, subindo; beiral de 1 bloco
+    v.push((at(1, 0, 1), TORCH));
     let high = v.len();
-    let mut put = |x: i32, y: i32, z: i32, id: u16| v.push((BlockPos::new(c.x + x, c.y + y, c.z + z), id));
-    for y in 3..7 {
-        for z in [0, 4] { for x in y - 3..=7 - y { put(x, y, z, PLANKS) } }
-        for z in -1..6 {
-            if y == 6 { put(2, y, z, SLAB0) } else { put(y - 4, y, z, STAIR0); put(8 - y, y, z, STAIR0 + 1) }
+    let mut put = |x: i32, y: i32, z: i32, id: u16| v.push((at(x, y, z), id));
+    match roof {
+        // duas águas com beiral de 1 bloco
+        0 => for y in 3..7 {
+            for z in [0, 4] { for x in y - 3..=7 - y { put(x, y, z, PLANKS) } }
+            for z in -1..6 {
+                if y == 6 { put(2, y, z, SLAB0) } else { put(y - 4, y, z, STAIR0); put(8 - y, y, z, STAIR0 + 1) }
+            }
+        },
+        // reto, com beirada de lajes
+        1 => {
+            for x in 0..5 { for z in 0..5 { put(x, 3, z, PLANKS) } }
+            for x in 0..5 { for z in 0..5 { if x == 0 || x == 4 || z == 0 || z == 4 { put(x, 4, z, SLAB0) } } }
+        }
+        // pirâmide de escadas
+        _ => {
+            for k in 0..3 {
+                let (lo, hi) = (k - 1, 5 - k);
+                for i in lo..hi { put(i, 3 + k, lo, STAIR0 + 2); put(hi, 3 + k, i, STAIR0 + 1); put(lo + hi - i, 3 + k, hi, STAIR0 + 3); put(lo, 3 + k, lo + hi - i, STAIR0) }
+            }
+            put(2, 6, 2, SLAB0);
         }
     }
     // parte alta agrupada por lado e coluna: de cada torre dá para subir colocando vários blocos
@@ -93,7 +117,9 @@ impl Person {
         Self { body, anim, skin, inv, hand: 0, tower: vec![], wall: 0, roof: 0, climb: 0, base: 0, crouch: false, site: None, built: 0, tree: None, skip: vec![], timer: 0, stuck: 0, best: f32::MAX, rng: seed | 1, goal: [pos[0], pos[2]], working: false, path: vec![], path_goal: [f32::MAX; 2], path_age: 0, crown: vec![], digging: 0, since: 0, wait: 0, stare: 0, flee: 0, hits: 0, calm: 0, rest: 0, broke: vec![], items: vec![], chase: 0, reaching: 0, ignored: vec![], face: [0.0; 2], glance: [0.0; 2], greet: 0, near: false }
     }
 
-    pub fn done(&self) -> bool { self.built >= HOUSE && self.tower.is_empty() }
+    pub fn done(&self) -> bool { self.built >= self.size() && self.tower.is_empty() }
+    /// Blocos da casa desta pessoa.
+    fn size(&self) -> usize { self.site.map_or(HOUSE, |c| plan(c).len()) }
 
     fn count(&self, f: impl Fn(u16) -> bool) -> u32 { self.inv.s.iter().filter(|s| !s.is_empty() && f(s.id)).map(|s| s.n as u32).sum() }
     /// Madeira guardada, em tábuas (1 tronco = 4).
@@ -155,7 +181,7 @@ impl Person {
     /// Um tick de obra: anda até o lugar, sobe numa torre se for alto e coloca agachado.
     fn build(&mut self, w: &mut World, bl: &Blocks, c: BlockPos, avoid: [f32; 3]) {
         let house = plan(c);
-        while self.built < HOUSE && !free(w.get(house[self.built].0)) { self.built += 1; }
+        while self.built < house.len() && !free(w.get(house[self.built].0)) { self.built += 1; }
         let Some(&(q, template)) = house.get(self.built) else { return };
         let p = self.body.pos;
         let mid = |v: f32| v.floor() + 0.5;
@@ -434,7 +460,7 @@ impl Person {
         }
         let enough = self.enough(w);
         // torre sobrando (obra pronta ou sem material): desce antes de sair
-        if !self.tower.is_empty() && (self.built >= HOUSE || !enough) {
+        if !self.tower.is_empty() && (self.built >= self.size() || !enough) {
             self.dismantle(w, bl);
             self.anim.tick(&self.body, self.working);
             return;
@@ -473,7 +499,7 @@ impl Person {
                     }
                 }
             }
-        } else if let Some(c) = self.site.filter(|_| self.built < HOUSE) {
+        } else if let Some(c) = self.site.filter(|_| self.built < self.size()) {
             // limpa as folhas do terreno antes de levantar a casa
             if self.built == 0 {
                 self.style();

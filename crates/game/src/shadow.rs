@@ -1,13 +1,21 @@
 //! Sombra do personagem: quanto de luz (céu ou tocha) chega até ele pelo ar.
 use rc_core::BlockPos;
+use rc_gfx::{Batch, Pipeline};
 use rc_world::{block::{is_torch, LEAVES}, Blocks, World};
 use std::collections::{HashMap, HashSet, VecDeque};
 
-/// Fator 0..1 para a cor do personagem. `day` é o fator de dia/noite que o shader já aplica.
+/// Fator 0..1 para a cor do personagem. `day` (dia/noite) escurece só o céu, não a tocha:
+/// o modelo vai no pipeline `Entity`, em que o desenho não aplica o dia de novo.
 pub fn factor(w: &World, bl: &Blocks, p: [f32; 3], day: f32) -> f32 {
     let (sky, torch) = levels(w, bl, p.map(|v| v.floor() as i32));
     let bright = |l: i32| { let f = l as f32 / 15.0; 0.12 + 0.88 * f / (4.0 - 3.0 * f) };
-    bright(sky).max(bright(torch) / day.max(0.01)).min(1.0)
+    (bright(sky) * day).max(bright(torch)).min(1.0)
+}
+
+/// Pinta o modelo com a luz `k`.
+pub fn apply(m: &mut Batch, k: f32) {
+    if m.pipeline == Pipeline::Opaque { m.pipeline = Pipeline::Entity }
+    for v in &mut m.vertices { v.rgba = crate::mesh::shade(v.rgba, k) }
 }
 
 fn levels(w: &World, bl: &Blocks, start: [i32; 3]) -> (i32, i32) {

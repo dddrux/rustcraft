@@ -160,7 +160,7 @@ impl Backend for Gl {
                         let m = colmajor(if b.pipeline == Pipeline::Hand { &l.hand_proj } else { &l.view_proj });
                         (g.uniform_m4)(p.m, 1, 0, m.as_ptr());
                         (g.uniform_3f)(p.fogc, l.fog_rgb[0], l.fog_rgb[1], l.fog_rgb[2]);
-                        (g.uniform_1f)(p.day, if b.pipeline == Pipeline::Translucent { 1.0 } else { l.day });
+                        (g.uniform_1f)(p.day, if matches!(b.pipeline, Pipeline::Translucent | Pipeline::Entity | Pipeline::Hand) { 1.0 } else { l.day });
                         (g.uniform_1f)(p.tx, (b.pipeline != Pipeline::Translucent) as u8 as f32);   // soft: translucente nunca usa textura
                         (g.uniform_1f)(p.cut, (b.pipeline == Pipeline::Cutout) as u8 as f32); (g.uniform_1f)(p.mip, mipv);
                         if b.pipeline == Pipeline::Hand { (g.uniform_2f)(p.fog, 0.0, 0.0) } else if b.pipeline == Pipeline::Translucent && l.fog[1] > 0.0 { (g.uniform_2f)(p.fog, 180.0, 300.0) }   // nuvens: névoa bem mais longe
