@@ -7,10 +7,10 @@ view:12
 fov:70
 sens:50
 fullscreen:true
-aa:2
+aa:0
 mips:true
 icons3d:true
-auto:true
+auto:false
 lod:false
 fog:true
 music:0
