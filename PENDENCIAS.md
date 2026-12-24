@@ -6,7 +6,8 @@ Feitos no patch-93 (conferir na tela): árvores com altura variada e galhos; ras
 ## Visão do dono: um mundo com gente viva
 Diferente do Minecraft, onde a civilização morreu: aqui há pessoas vivas que pegam madeira, constroem casas etc.
 - Patch 115: 1ª versão (`/pessoa`): corta árvores, constrói casa de tábuas, passeia.
-- Falta: salvar as pessoas no mundo, nascer sozinhas, multiplayer (convidado não as vê), desviar de obstáculos, outras tarefas (plantar, minerar), vilas, conversar.
+- Patch 116: caminho A* (path.rs), nado e olhar o jogador.
+- Falta: salvar as pessoas no mundo, nascer sozinhas, multiplayer (convidado não as vê), outras tarefas (plantar, minerar), vilas, conversar.
 
 ## Auditoria da base (2026-12-23) — sem mecânicas novas
 Feito nos patches 07–13: água, nado, drops/pilhas, HUD, morte, F5, animações, sons de material, sombra de laje/escada, menus em português.

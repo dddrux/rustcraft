@@ -27,6 +27,7 @@ mod mesher;
 pub mod model;
 pub mod skin;
 pub mod skingen;
+pub mod path;
 pub mod people;
 pub mod player;
 mod particles;

@@ -1,3 +1,9 @@
+# Patch 116
+Mudou: pessoas acham caminho (contornam paredes e buracos, sobem degrau, descem até 3, evitam água), nadam em vez de afundar e, no tempo livre, param e olham o jogador perto
+Testado: compila; 58 testes de integração passam (novo: contornar parede, cortar árvore atrás dela e olhar o jogador), rust_only segue falhando
+Conferir (VIS): /pessoa com parede, buraco ou rio entre ela e as árvores; chegar perto depois da casa pronta
+Obs: aplicar depois do 115
+
 # Patch 115
 Mudou: pessoas vivas (`/pessoa [homem|mulher]`, até 8): skin aleatória, cortam árvores, constroem casa 5×5 de tábuas e passeiam por perto
 Testado: 57 testes de integração passam (novo: pessoa corta 5 árvores e ergue a casa em mundo plano), rust_only segue falhando; não visto dentro do jogo

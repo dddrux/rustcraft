@@ -885,3 +885,24 @@ fn boi_e_porco_tem_cortes_que_assam() {
     assert!(house.iter().all(|&q| w.get(q) == PLANKS));
     assert_eq!(w.get(BlockPos::new(3, 4, 2)), LOG, "não mexe em tronco sem folhas");
 }
+
+#[test]
+fn pessoa_contorna_parede_e_olha_o_jogador() {
+    use rc_core::BlockPos;
+    use rc_game::{path, people::{Person, HOUSE}};
+    use rc_world::block::*;
+    let (mut w, bl) = (rc_world::World::flat(2), vanilla());
+    for x in -6..=6 { for y in 4..7 { w.set(BlockPos::new(x, y, 4), PLANKS) } }
+    let way = path::find(&w, &bl, [0, 4, 0], [0.5, 9.5], 0.8);
+    assert_eq!(way.last(), Some(&[0, 4, 9]));
+    assert!(way.iter().all(|c| !(c[2] == 4 && c[0].abs() <= 6)), "atravessou a parede");
+    for y in 4..9 { w.set(BlockPos::new(0, y, 9), LOG) }
+    w.set(BlockPos::new(0, 9, 9), LEAVES);
+    let mut p = Person::new([0.5, 4.0, 0.5], false, 3);
+    for _ in 0..600 { p.tick(&mut w, &bl, &[], [30.0, 4.0, 30.0]); if p.wood > 0 { break } }
+    assert!(p.wood > 0, "parou em {:?}", p.body.pos);
+    p.built = HOUSE;
+    let me = [p.body.pos[0] + 2.0, p.body.pos[1], p.body.pos[2]];
+    for _ in 0..5 { p.tick(&mut w, &bl, &[], me) }
+    assert!((p.body.yaw + std::f32::consts::FRAC_PI_2).abs() < 0.1, "yaw {}", p.body.yaw);
+}

@@ -23,6 +23,7 @@ pub struct Person {
     pub body: Player, pub anim: Anim, pub skin: &'static Skin,
     pub wood: u32, pub site: Option<BlockPos>, pub built: usize,
     tree: Option<BlockPos>, skip: Vec<(i32, i32)>, timer: u32, stuck: u32, best: f32, rng: u32, goal: [f32; 2], pub working: bool,
+    path: Vec<[i32; 3]>, path_goal: [f32; 2], path_age: u32,
 }
 
 impl Person {
@@ -31,7 +32,7 @@ impl Person {
         (body.pos, body.prev, body.cam) = (pos, pos, pos);
         let skin = Box::leak(Box::new(Skin::from_pixels(skingen::generate(female, seed))));
         let anim = Anim::new(&body);
-        Self { body, anim, skin, wood: 0, site: None, built: 0, tree: None, skip: vec![], timer: 0, stuck: 0, best: f32::MAX, rng: seed | 1, goal: [pos[0], pos[2]], working: false }
+        Self { body, anim, skin, wood: 0, site: None, built: 0, tree: None, skip: vec![], timer: 0, stuck: 0, best: f32::MAX, rng: seed | 1, goal: [pos[0], pos[2]], working: false, path: vec![], path_goal: [f32::MAX; 2], path_age: 0 }
     }
 
     pub fn done(&self) -> bool { self.built >= HOUSE }
@@ -69,15 +70,29 @@ impl Person {
         None
     }
 
-    /// Anda até `goal`; pula quando empaca.
-    fn walk(&mut self, w: &World, bl: &Blocks, go: bool) {
+    /// Anda até `goal` pelo caminho calculado; pula degraus e nada para não afundar.
+    fn walk(&mut self, w: &World, bl: &Blocks, go: bool, reach: f32) {
         let mut keys = [false; 256];
-        let (dx, dz) = (self.goal[0] - self.body.pos[0], self.goal[1] - self.body.pos[2]);
+        keys[32] = self.body.wet;
         if go {
-            self.body.yaw = (-dx).atan2(dz);
+            let p = self.body.pos;
+            self.path_age += 1;
+            let lost = self.path.first().is_none_or(|c| (c[0] as f32 + 0.5 - p[0]).hypot(c[2] as f32 + 0.5 - p[2]) > 2.0);
+            // só recalcula no chão ou na água: no ar a origem seria falsa
+            if (self.body.ground || self.body.wet) && (self.goal != self.path_goal || lost || self.path_age > 40) {
+                let start = [p[0].floor() as i32, (p[1] + 0.1).floor() as i32, p[2].floor() as i32];
+                self.path = crate::path::find(w, bl, start, self.goal, reach);
+                (self.path_goal, self.path_age) = (self.goal, 0);
+            }
+            while self.path.first().is_some_and(|c| (c[0] as f32 + 0.5 - p[0]).hypot(c[2] as f32 + 0.5 - p[2]) < 0.35 && (c[1] as f32 - p[1]).abs() < 1.1) {
+                self.path.remove(0);
+                self.stuck = 0;
+            }
+            let (tx, ty, tz) = self.path.first().map_or((self.goal[0], p[1], self.goal[1]), |c| (c[0] as f32 + 0.5, c[1] as f32, c[2] as f32 + 0.5));
+            self.body.yaw = (p[0] - tx).atan2(tz - p[2]);
             keys[87] = true;
-            let moved = (self.body.pos[0] - self.body.prev[0]).hypot(self.body.pos[2] - self.body.prev[2]);
-            keys[32] = self.body.ground && moved < 0.05;
+            let moved = (p[0] - self.body.prev[0]).hypot(p[2] - self.body.prev[2]);
+            keys[32] |= self.body.ground && (ty > p[1] + 0.6 || moved < 0.02);
         }
         self.body.tick_move(w, bl, &keys);
     }
@@ -99,7 +114,7 @@ impl Person {
                 if d > 2.0 {
                     go = true;
                     if d < self.best - 0.2 { (self.best, self.stuck) = (d, 0) } else { self.stuck += 1 }
-                    if self.stuck > 100 { self.skip.push((t.x, t.z)); self.tree = None }   // não dá para chegar: tenta outra
+                    if self.stuck > 100 || self.path_age > 600 { self.skip.push((t.x, t.z)); self.tree = None }   // não dá para chegar: tenta outra
                 } else {
                     self.working = true;
                     self.body.yaw = (p[0] - self.goal[0]).atan2(self.goal[1] - p[2]);
@@ -137,8 +152,15 @@ impl Person {
                 self.goal = [c[0] + (self.rng % 9) as f32 - 4.0, c[1] - (self.rng / 9 % 4) as f32];
             }
             go = dist(self.goal) > 0.8 && self.timer % 100 < 60;
+            // jogador por perto: para e olha para ele
+            let (ax, az) = (avoid[0] - p[0], avoid[2] - p[2]);
+            if ax.hypot(az) < 4.0 && (avoid[1] - p[1]).abs() < 3.0 {
+                go = false;
+                self.body.yaw = (-ax).atan2(az);
+            }
         }
-        self.walk(w, bl, go);
+        let reach = if !self.done() && self.wood < need { 1.9 } else { 0.8 };
+        self.walk(w, bl, go, reach);
         self.anim.tick(&self.body, self.working);
     }
 }
