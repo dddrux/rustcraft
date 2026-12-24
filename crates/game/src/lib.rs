@@ -409,7 +409,7 @@ impl Game {
         }
         let mut puffs = vec![];
         for c in &mut self.chickens {
-            if let (Some(hurt), Some(s)) = (c.voice.take(), &self.sounds) { if c.kind < 3 { s.cluck(hurt, (c.pos[0] - me[0]).hypot(c.pos[2] - me[2])); } }
+            if let (Some(hurt), Some(s)) = (c.voice.take(), &self.sounds) { let d = (c.pos[0] - me[0]).hypot(c.pos[2] - me[2]); if c.kind < 3 { s.cluck(hurt, d) } else { s.cattle(c.kind == 3, hurt, d) } }
             if c.dead >= 24 { puffs.push((c.pos, c.kind)) }
         }
         self.chickens.retain(|c| c.dead < 24);
@@ -736,8 +736,8 @@ impl Game {
             let on = |c: &&chicken::Chicken| seen(c.pos, 1.5, -0.3, 2.2);
             let cache = std::cell::RefCell::new(std::collections::HashMap::new());
             let light = |p: [f32; 3]| *cache.borrow_mut().entry(p.map(|v| v.floor() as i32)).or_insert_with(|| shadow::factor(&self.world, &self.blocks, [p[0], p[1] + 0.6, p[2]], sun));
-            bs.push(chicken::batch(self.chickens.iter().filter(on), self.alpha, &light));
-            bs.push(chicken::batch(corpses.iter().filter(on), self.alpha, &light));
+            bs.push(chicken::batch(self.chickens.iter().filter(on), self.alpha, &light, e));
+            bs.push(chicken::batch(corpses.iter().filter(on), self.alpha, &light, e));
         }
         // água: depois do mundo opaco, de trás para frente
         let mut wk: Vec<ChunkPos> = vis.iter().map(|&i| self.mk[i]).filter(|c| self.water.contains_key(c)).collect();

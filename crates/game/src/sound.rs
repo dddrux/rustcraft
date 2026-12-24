@@ -100,6 +100,27 @@ impl Sounds {
         let v: Vec<i16> = (0..(src.len() as f32 / rate) as usize).map(|i| { let p = i as f32 * rate; let (j, k) = (p as usize, p.fract()); let a = src[j.min(src.len() - 1)] as f32; (a + (src[(j + 1).min(src.len() - 1)] as f32 - a) * k) as i16 }).collect();
         self.play(&Arc::new(v), (1.0 - dist / 16.0) * if hurt { 0.7 } else { 0.4 })
     }
+    /// Mugido (boi) ou grunhido (porco), sintetizados com tom sorteado; some até 20 blocos.
+    pub fn cattle(&self, cow: bool, hurt: bool, dist: f32) {
+        if dist >= 20.0 { return }
+        let t = self.turn.get().wrapping_mul(1664525).wrapping_add(1013904223);
+        self.turn.set(t);
+        let pitch = (0.92 + (t >> 8 & 255) as f32 / 255.0 * 0.16) * if hurt { 1.35 } else { 1.0 };
+        let (len, base) = match (cow, hurt) { (true, false) => (1.1, 115.0), (true, true) => (0.5, 130.0), (false, false) => (0.38, 95.0), (false, true) => (0.5, 420.0) };
+        let (mut ph, mut low) = (0.0f32, 0.0f32);
+        let v: Vec<i16> = (0..(len * 22050.0) as usize).map(|i| {
+            let u = i as f32 / (len * 22050.0);
+            // boi: sobe e cai devagar; porco: dois roncos curtos
+            let env = if cow || hurt { (u * 6.0).min(1.0) * ((1.0 - u) * 3.0).min(1.0) } else { (u * std::f32::consts::TAU).sin().abs().powf(0.6) };
+            let bend = if cow { 1.0 + 0.22 * (u * std::f32::consts::PI).sin() - 0.1 * u } else { 1.0 - 0.25 * u };
+            ph += base * pitch * bend / 22050.0;
+            let wave: f32 = (1..9).map(|h| (ph * h as f32 * std::f32::consts::TAU).sin() / h as f32).sum();
+            low += (wave - low) * if cow { 0.12 } else { 0.35 };
+            let rough = if cow { 1.0 } else { 0.65 + 0.35 * (i as f32 * 0.0125).sin() };
+            (low * env * rough * 11000.0).clamp(-32000.0, 32000.0) as i16
+        }).collect();
+        self.play(&Arc::new(v), (1.0 - dist / 20.0) * if hurt { 0.6 } else { 0.35 })
+    }
     /// Braçada: chapinhar baixo enquanto nada.
     pub fn swim(&self) { self.play(&Arc::new(synth::hit(380.0, 0.9, 0.09, 11)), 0.22) }
     fn vol() -> f32 { rc_core::settings::get().sfx as f32 / 100.0 }

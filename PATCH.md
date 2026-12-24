@@ -1,3 +1,9 @@
+# Patch 105
+Mudou: boi e porco com textura por texel, malhas do boi, úbere, rabo balançando, rabo enrolado do porco, piscar, orelhas, respiração; mugido e grunhido; fogem de quem bate; longe usam cor lisa
+Testado: compila; 6 testes de rc-game passam (suíte completa não rodou; visual e som não conferidos aqui)
+Conferir (VIS): aparência de perto e de longe, sons, bater em um e ver a fuga
+Obs: aplicar depois do 104
+
 # Patch 104
 Mudou: boi e porco refeitos (frente certa, pernas no quadril sem tremer, olhos/orelhas/rabo/cascos, pastam, olham em volta, tombam ao morrer); não voam, boiam na altura certa, não atravessam parede nem uns aos outros
 Testado: compila; 6 testes de rc-game passam (suíte completa não rodou)

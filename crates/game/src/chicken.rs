@@ -14,53 +14,74 @@ impl Chicken {
     /// 0 galinha, 1 galo, 2 pintinho.
     pub fn of(kind: u8, pos: [f32; 3], seed: u32) -> Self { let mut c = Self::new(pos, seed); c.kind = kind; c.hp = [4, 6, 2, 10, 8][kind as usize % 5]; c }
     pub fn size(&self) -> f32 { [1.0, 1.15, 0.5, 1.5, 1.1][self.kind as usize % 5] }
-    /// Boi (3) e porco (4): caixas; pernas giram no quadril, cabeça olha/pasta, tomba ao morrer.
-    fn cattle(&self, b: &mut Batch, t: f32, light: f32) {
+    /// Boi (3) e porco (4) em px do modelo (16 por bloco), pintados texel a texel; `near` = false usa cor lisa.
+    fn cattle(&self, b: &mut Batch, t: f32, light: f32, near: bool) {
         let l = |a: f32, c: f32| a + (c - a) * t;
         let feet: V3 = std::array::from_fn(|i| l(self.prev[i], self.pos[i]));
         let (s, c) = (self.prev_yaw + ((self.yaw - self.prev_yaw + 3.1416).rem_euclid(6.2832) - 3.1416) * t).sin_cos();
         let cow = self.kind == 3;
-        let (hide, spot, nose, hoof) = if cow { (0x5A3A24FF, 0xE8E4DCFF, 0xD8A8A0FF, 0x2A201AFF) } else { (0xF0A0A8FF, 0xE08890FF, 0xC86878FF, 0x8A4A50FF) };
-        let (leg, wide, long): (f32, f32, f32) = if cow { (0.65, 0.34, 0.6) } else { (0.3, 0.3, 0.45) };
-        let top = leg + if cow { 0.65 } else { 0.5 };
+        let (hide, spot, nose, hoof, inner) = if cow { (0x4A3022FF, 0xE8E4DCFF, 0xD8A8A0FF, 0x2A201AFF, 0xC89890FF) } else { (0xEEA2A8FF, 0xE08C96FF, 0xD07080FF, 0x8A4A50FF, 0xC86878FF) };
+        let (leg, wide, long, high, hw): (f32, f32, f32, f32, f32) = if cow { (10.0, 6.0, 10.0, 10.0, 4.0) } else { (5.0, 5.0, 7.0, 8.0, 4.0) };
+        let top = leg + high;
+        let age = self.age as f32 + t + (self.rng % 97) as f32;   // cada bicho no seu compasso
         let go = ((self.step - self.prev_step) * 2.0).clamp(0.0, 1.0);
-        let swing = (l(self.prev_step, self.step) * if cow { 0.8 } else { 1.0 }).sin() * 0.55 * go;
+        let phase = l(self.prev_step, self.step) * if cow { 0.8 } else { 1.0 };
+        let swing = phase.sin() * 0.55 * go;
         let fall = ((self.dead as f32 + t - 1.0) / 9.0).clamp(0.0, 1.0) * (self.dead > 0) as u8 as f32;
         let (rs, rc) = (fall * fall * 1.5708).sin_cos();
+        let bob = phase.sin().abs() * 0.5 * go;
         // frente = +z, igual ao andar: (-sen, cos)
-        let tf = |p: V3| { let (x, y) = (p[0] * rc - p[1] * rs, p[0] * rs + p[1] * rc + wide * fall); [feet[0] + x * c - p[2] * s, feet[1] + y, feet[2] + x * s + p[2] * c] };
-        let red = self.corpse == 0 && (self.hurt > 0 || self.dead > 0);
-        let state = self.corpse;
-        let mut part = |min: V3, max: V3, col: u32, joint: &dyn Fn(V3) -> V3| crate::model::cuboid(b, min, max, &|p| tf(joint(p)), &|i, _| {
-            let k = light * [0.8, 0.8, 0.6, 1.0, 0.7, 0.9][i];
+        let tf = |p: V3| { let (x, y) = (p[0] * rc - p[1] * rs, p[0] * rs + p[1] * rc + wide * fall); [feet[0] + (x * c - p[2] * s) / 16.0, feet[1] + y / 16.0, feet[2] + (x * s + p[2] * c) / 16.0] };
+        let lit = |n: V3| { let y = n[1] / n[0].hypot(n[1]).hypot(n[2]).max(1e-6); light * if y > 0.5 { 1.0 } else if y < -0.5 { 0.6 } else { 0.82 } };
+        let (red, state) = (self.corpse == 0 && (self.hurt > 0 || self.dead > 0), self.corpse);
+        let tone = |col: u32| {
             let col = match state { 2 => 0xC9786AFF, 3 => (col >> 1 & 0x6F7F_5F00) + 0x0A1E_0800 | 0xFF, _ => col };
-            Some((shade(if red { 0xE05050FF } else { col }, k), 0))
-        });
+            if red { 0xE05050FF } else { col }
+        };
+        let hash = |x: i32, y: i32, z: i32| (x.wrapping_mul(73856093) ^ y.wrapping_mul(19349663) ^ z.wrapping_mul(83492791) ^ 0x5bd1) as u32 >> 8;
+        let grain = |col: u32, p: V3| if !near { col } else { let h = hash(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32) % 4; shade(col, 1.0 - h.min(2) as f32 * 0.035) };
+        // malhado do boi: manchas de ~4 px, diferentes em cada animal
+        let coat = |p: V3| if cow && near && hash((p[0] / 4.0).floor() as i32 + (self.rng % 13) as i32, (p[1] / 4.0).floor() as i32, ((p[2] + 1.0) / 5.0).floor() as i32) % 10 < 3 { spot } else { hide };
+        type Joint<'a> = &'a dyn Fn(V3) -> V3;
+        let mut part = |min: V3, max: V3, joint: Joint, col: &dyn Fn(V3) -> u32| crate::model::paint(b, min, max, &|p| tf(joint(p)), &lit, &|_, p| tone(grain(col(p), p)));
         let still = |p: V3| p;
-        part([-wide, leg, -long], [wide, top, long], hide, &still);
-        part([-wide - 0.01, leg + 0.15, -long * 0.5], [wide + 0.01, top + 0.01, long * 0.15], spot, &still);
-        // cabeça: gira no pescoço (olhar em volta) e desce para pastar
+        let breath = |p: V3| [p[0], p[1] + bob + if p[1] > leg + 1.0 { (age * 0.12).sin() * 0.18 } else { 0.0 }, p[2]];
+        part([-wide, leg, -long], [wide, top, long], &breath, &coat);
+        if cow { part([-3.0, leg - 2.0, -6.0], [3.0, leg, -1.0], &breath, &|_| inner) }   // úbere
+        // cabeça: olha em volta, pasta e balança de leve ao andar
         let graze = if self.peck > 0 { let u = 36.0 - self.peck as f32 + t; (u / 8.0).min((36.0 - u) / 8.0).clamp(0.0, 1.0) } else { 0.0 };
-        let (ps, pc) = (graze * 0.9).sin_cos();
+        let (ps, pc) = (graze * (0.9 + (age * 0.7).sin() * 0.06) + (phase * 2.0).sin() * 0.05 * go).sin_cos();
         let (hs, hc) = (l(self.prev_head, self.head_yaw) * 0.6).sin_cos();
-        let neck = top - 0.15;
-        let head = |p: V3| { let (y, z) = (p[1] - neck, p[2] - long); let (y, z) = (y * pc - z * ps, y * ps + z * pc); [p[0] * hc - z * hs, neck + y, long + p[0] * hs + z * hc] };
-        part([-0.22, top - 0.3, long - 0.05], [0.22, top + 0.1, long + 0.35], hide, &head);
-        part([-0.14, top - 0.3, long + 0.35], [0.14, top - 0.1, long + 0.4], nose, &head);
+        let neck = top - 3.0;
+        let head = |p: V3| { let (y, z) = (p[1] - neck, p[2] - long); let (y, z) = (y * pc - z * ps, y * ps + z * pc); [p[0] * hc - z * hs, neck + y + bob, long + p[0] * hs + z * hc] };
+        let (y0, y1, z1) = (top - 6.0, top + 2.0, long + 6.0);
+        part([-hw, y0, long - 1.0], [hw, y1, z1], &head, &|p| if cow && p[2] > z1 - 1.0 && p[0].abs() < 1.0 { spot } else { hide });
+        part([-3.0, y0, z1], [3.0, y0 + 3.0, z1 + 1.0], &head, &|p| if p[0].abs() > 1.0 && p[0].abs() < 2.0 && p[1] > y0 + 1.0 && p[1] < y0 + 2.0 { hoof } else { nose });   // focinho com narinas
+        let blink = self.dead > 0 || (age as u32) % 90 < 3;
+        let flick = if (age as u32) % 140 < 8 { (age * 1.6).sin() * 1.0 } else { 0.0 };
         for x in [-1.0f32, 1.0] {
-            part([x * 0.15 - 0.035, top - 0.08, long + 0.35], [x * 0.15 + 0.035, top - 0.01, long + 0.36], 0x151515FF, &head);   // olho
-            part([x * 0.06 - 0.02, top - 0.22, long + 0.4], [x * 0.06 + 0.02, top - 0.17, long + 0.41], hoof, &head);   // narina
-            part([x * 0.27 - 0.06, top - 0.02, long + 0.08], [x * 0.27 + 0.06, top + 0.06, long + 0.18], hide, &head);   // orelha
-            if cow { part([x * 0.17 - 0.03, top + 0.1, long + 0.1], [x * 0.17 + 0.03, top + 0.24, long + 0.16], spot, &head) }
+            let e = x * (hw - 1.0);
+            part([e - 1.0, y0 + 4.0, z1], [e + 1.0, y0 + 6.0, z1 + 0.2], &head, &|p| if blink { shade(hide, 0.7) } else if (p[0] - e) * x < 0.0 { 0xF4F4F4FF } else { 0x151515FF });
+            let ear = |p: V3| head([p[0], p[1] + flick * x.max(0.0), p[2]]);
+            part([x * (hw + 1.0) - 1.0, y1 - 3.0, long + 1.0], [x * (hw + 1.0) + 1.0, y1 - 1.0, long + 3.0], &ear, &|p| if p[2] > long + 2.0 { inner } else { hide });
+            if cow { part([x * (hw - 1.0) - 0.5, y1, long + 2.0], [x * (hw - 1.0) + 0.5, y1 + 3.0, long + 3.0], &head, &|p| if p[1] > y1 + 2.0 { hoof } else { spot }) }
         }
-        part([-0.035, if cow { leg + 0.05 } else { top - 0.2 }, -long - 0.06], [0.035, top - 0.05, -long], hide, &still);   // rabo
+        // rabo: balança; o do porco é curto e enrolado
+        let sway = (age * 0.17).sin() * 0.25 + phase.sin() * 0.2 * go;
+        let tail = |p: V3| [p[0] + (top - p[1]) * sway, p[1] + bob, p[2]];
+        if cow {
+            part([-0.5, top - 9.0, -long - 1.0], [0.5, top - 1.0, -long], &tail, &|_| hide);
+            part([-1.0, top - 12.0, -long - 1.5], [1.0, top - 9.0, -long + 0.5], &tail, &|_| 0x241A14FF);
+        } else {
+            for (x, y, z) in [(0.0, 3.0, 1.0), (0.0, 2.0, 2.0), (1.0, 2.0, 2.0), (1.0, 3.0, 2.0)] { part([x - 0.5, top - y, -long - z], [x + 0.5, top - y + 1.0, -long - z + 1.0], &tail, &|_| spot) }
+        }
         // pernas em diagonal, girando no quadril; o casco acompanha
         for (x, z, d) in [(-1.0f32, -1.0f32, 1.0f32), (1.0, -1.0, -1.0), (-1.0, 1.0, -1.0), (1.0, 1.0, 1.0)] {
-            let (x, z) = (x * (wide - 0.1), z * (long - 0.12));
+            let (x, z) = (x * (wide - 2.0), z * (long - 2.0));
             let (ls, lc) = (swing * d).sin_cos();
             let hip = |p: V3| { let (y, w) = (p[1] - leg, p[2] - z); [p[0], (leg + y * lc - w * ls).max(0.0), z + y * ls + w * lc] };
-            part([x - 0.09, 0.1, z - 0.09], [x + 0.09, leg, z + 0.09], hide, &hip);
-            part([x - 0.095, 0.0, z - 0.095], [x + 0.095, 0.1, z + 0.095], hoof, &hip);
+            part([x - 1.5, 2.0, z - 1.5], [x + 1.5, leg, z + 1.5], &hip, &coat);
+            part([x - 1.5, 0.0, z - 1.5], [x + 1.5, 2.0, z + 1.6], &hip, &|_| hoof);
         }
     }
     /// Meia largura e alcance à frente (focinho), para não atravessar parede.
@@ -82,6 +103,8 @@ impl Chicken {
         let n = dir[0].hypot(dir[1]).max(0.001);
         (self.hp, self.hurt, self.panic, self.peck, self.timer) = (self.hp - damage, 10, 80, 0, 0);
         self.sit = 0;
+        // foge para longe de quem bateu
+        if n > 0.01 && (dir[0] != 0.0 || dir[1] != 0.0) { self.turn = (-dir[0]).atan2(dir[1]); self.timer = 30 }
         (self.push, self.vy, self.ground, self.voice) = ([dir[0] / n * 0.22, dir[1] / n * 0.22], 0.3, false, Some(true));
         if self.hp <= 0 { self.dead = 1 }
         true
@@ -114,7 +137,7 @@ impl Chicken {
             else if r == 9 { self.sit = 100 + self.rand() % 120; self.timer = self.sit }
             else { self.look = (self.rand() % 200) as f32 / 100.0 - 1.0 }
             if self.kind < 3 && self.moving && self.ground && self.rand() % 8 == 0 { self.fly = 9; self.voice = Some(false); self.vy = 0.3; self.ground = false; self.timer = self.timer.max(30) }   // voinho
-            if self.rand() % 6 == 0 { self.voice = Some(false) }
+            if self.rand() % if cattle { 14 } else { 6 } == 0 { self.voice = Some(false) }
         }
         if water && self.dead == 0 { (self.moving, self.sit, self.peck) = (true, 0, 0) }   // na água não para: rema até a margem
         self.timer = self.timer.saturating_sub(1);
@@ -170,8 +193,8 @@ impl Chicken {
         self.sat += (if self.sit > 0 { 1.0 } else { 0.0 } - self.sat) * 0.2;
     }
     /// Malha interpolada (px do modelo: x lado, y cima, z frente).
-    pub fn mesh(&self, b: &mut Batch, t: f32, light: f32) {
-        if self.kind >= 3 { return self.cattle(b, t, light) }
+    pub fn mesh(&self, b: &mut Batch, t: f32, light: f32, near: bool) {
+        if self.kind >= 3 { return self.cattle(b, t, light, near) }
         let l = |a: f32, c: f32| a + (c - a) * t;
         let feet: V3 = std::array::from_fn(|i| l(self.prev[i], self.pos[i]));
         let yaw = self.prev_yaw + ((self.yaw - self.prev_yaw + 3.1416).rem_euclid(6.2832) - 3.1416) * t;
@@ -310,9 +333,9 @@ pub fn ray_box(o: [f32; 3], d: [f32; 3], lo: [f32; 3], hi: [f32; 3]) -> Option<f
     (a <= b).then_some(a)
 }
 
-pub fn batch<'a>(list: impl IntoIterator<Item = &'a Chicken>, t: f32, light: &dyn Fn([f32; 3]) -> f32) -> Batch {
+pub fn batch<'a>(list: impl IntoIterator<Item = &'a Chicken>, t: f32, light: &dyn Fn([f32; 3]) -> f32, eye: [f32; 3]) -> Batch {
     let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0 };
-    for c in list { c.mesh(&mut b, t, light(c.pos)) }
+    for c in list { c.mesh(&mut b, t, light(c.pos), (c.pos[0] - eye[0]).hypot(c.pos[2] - eye[2]) < 24.0) }   // longe: cor lisa, bem menos triângulos
     b
 }
 
@@ -323,7 +346,7 @@ mod tests {
         use super::*;
         let mut c = Chicken::of(3, [0.5, 1.0, 0.5], 7);
         (c.yaw, c.prev_yaw, c.turn) = (1.5708, 1.5708, 1.5708);   // anda para -x
-        let b = batch([&c], 1.0, &|_| 1.0);
+        let b = batch([&c], 1.0, &|_| 1.0, c.pos);
         let (lo, hi) = b.vertices.iter().fold((9.0f32, -9.0f32), |(a, z), v| (a.min(v.pos[0]), z.max(v.pos[0])));
         assert!(0.5 - lo > hi - 0.5, "focinho tem de ficar do lado -x");
         let wall = |p: [f32; 3]| (p[1] < 1.0 || p[0] < -2.0, false);
