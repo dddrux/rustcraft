@@ -45,7 +45,7 @@
 
 ## Conferir na tela (feito, falta validar)
 - [ ] Terreno e vegetação (patch 162): relevo, pedra nas encostas, arbustos, pedras soltas, bétulas na floresta
-- [ ] Derrubar árvore (patches 161 e 163): cortar no pé e no meio, efeito dominó, troncos viram item, casas ficam
+- [ ] Derrubar árvore pelo pé (patch 161): troncos caem como item, folhas somem, vizinha e casas ficam
 - [ ] Patch 158: XP ao retirar da fornalha; "O que está fazendo?" → "O que você viu por aqui?"
 - [ ] XP (patch 157): matar animal enche a barra, nível aparece, salva ao sair
 - [ ] Bancada (patch 157): 3 em linha = 6 lajes; formato de escada = 4 escadas
