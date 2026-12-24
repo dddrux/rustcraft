@@ -270,7 +270,12 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
 pub fn water(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
     let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Water, vertices: vec![], indices: vec![], id: 0 };
     let top = w.chunk_top(cp) as i32;
-    let get = |x: i32, y: i32, z: i32| w.get(BlockPos::new(x, y, z));
+    // chunk sem água sai já; os 3x3 chunks são buscados uma vez (sem HashMap por bloco)
+    let Some(own) = w.chunk(cp) else { return b };
+    let at = |i: i32, y: i32| BlockPos::new(cp.x * 16 + i % 16, y, cp.z * 16 + i / 16);
+    if !(0..top).any(|y| (0..256).any(|i| own.get(at(i, y)) == WATER)) { return b }
+    let near = Near::new(w, cp);
+    let get = |x: i32, y: i32, z: i32| near.get(x, y, z);
     let opaque = |id: u16| id != 0 && !rc_world::block::is_leaves(id) && bl.get(id).opaque;
     for z in cp.z * 16..cp.z * 16 + 16 { for x in cp.x * 16..cp.x * 16 + 16 {
         let mut sky = 15u8;   // escurece sob teto e 1 nível por bloco de água

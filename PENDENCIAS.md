@@ -11,7 +11,7 @@ Feito nos patches 07–13: água, nado, drops/pilhas, HUD, morte, F5, animaçõe
 5. Inventário: boneco no inventário.
 6. Mundo/save: inventário do convidado no multiplayer.
 7. Desempenho/plataforma: Win32 compila (patch 77); mouse preso no Windows: validar (VIS); Vulkan sem mipmap.
-8. Desempenho (estilo Sodium) a fazer: occlusion culling por seção, vértice compacto, arena de buffers/multidraw na GPU.
+8. Desempenho (patch 103: culling de entidades e água mais rápida; rodar `cargo test --workspace`). A fazer: occlusion culling por seção, vértice compacto, arena de buffers/multidraw na GPU.
 ### Mecânicas (só depois da base)
 Fome/comida, mesa 3x3 e receitas, mobs, lava, água que escorre, areia/cascalho caindo, XP, armadura.
 ## Fila (INDEX)

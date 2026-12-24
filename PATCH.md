@@ -1,3 +1,9 @@
+# Patch 103
+Mudou: bichos, jogadores, drops e partículas fora da tela não montam malha; malha de água pula chunk sem água e lê blocos mais rápido
+Testado: compila; bench com hash idêntico; 5 testes de rc-game (suíte completa não terminou aqui)
+Conferir (VIS): olhar para cima/baixo e girar perto de bichos e drops (nada deve sumir na borda)
+Obs: aplicar depois do 102
+
 # Patch 102
 Mudou: ovos de galinha, boi e porco saíram de Materiais para a aba "Ovos de spawn"
 Testado: compila; 73 testes passam

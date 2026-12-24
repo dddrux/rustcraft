@@ -254,7 +254,7 @@ impl Game {
         }
     }
     /// Cubinhos girando e flutuando.
-    pub(crate) fn drop_batch(&self) -> Batch {
+    pub(crate) fn drop_batch(&self, seen: &dyn Fn([f32; 3], f32, f32, f32) -> bool) -> Batch {
         let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Cutout, vertices: vec![], indices: vec![], id: 0 };
         let time = self.ticks as f32 + self.alpha;
         let a = self.alpha;
@@ -267,7 +267,7 @@ impl Game {
             Some((f.d, mix(f.d.pos, [p[0], p[1] + 0.8, p[2]], k * k * (3.0 - 2.0 * k)), 1.0 - 0.5 * k))
         });
         for (d, pos, size) in ground.filter(|g| !block::is_corpse(g.0.item)).chain(flying) {
-            if (pos[0] - self.player.pos[0]).hypot(pos[2] - self.player.pos[2]) > 48.0 { continue }
+            if (pos[0] - self.player.pos[0]).hypot(pos[2] - self.player.pos[2]) > 48.0 || !seen(pos, 0.7, -0.2, 1.2) { continue }
             // vanilla: gira 1 rad a cada 20 ticks e sobe/desce 0.1 com período de ~63 ticks
             let (s, c) = (time / 20.0 + d.id as f32).sin_cos();
             let up = 0.1 + 0.1 * (time / 10.0 + d.id as f32).sin();

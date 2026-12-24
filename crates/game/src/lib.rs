@@ -660,6 +660,11 @@ impl Game {
         // o que está todo dentro da névoa tem a cor do céu: não desenha (só o GL aplica névoa)
         let far = if rc_core::settings::get().fog && gfx.name() == "gl" { fend * fend } else { f32::MAX };
         let hidden = |x0: f32, z0: f32, sz: f32| { let (dx, dz) = ((x0 - e[0]).max(e[0] - x0 - sz).max(0.0), (z0 - e[2]).max(e[2] - z0 - sz).max(0.0)); dx * dx + dz * dz > far };
+        // entidades: caixa (centro nos pés, meia largura r, de y0 a y1) contra o mesmo frustum e a névoa
+        let seen = |p: [f32; 3], r: f32, y0: f32, y1: f32| {
+            let (lo, hi) = ([p[0] - r, p[1] + y0, p[2] - r], [p[0] + r, p[1] + y1, p[2] + r]);
+            pl.iter().all(|q| (0..3).map(|i| q[i] * if q[i] > 0.0 { hi[i] } else { lo[i] }).sum::<f32>() + q[3] >= 0.0) && !hidden(lo[0], lo[2], 2.0 * r)
+        };
         let ks: Vec<(i32, i32)> = self.regdirty.iter().take(8).copied().collect();
         for k in ks {
             self.regdirty.remove(&k);   // regiões LOD alteradas: junta as malhas dos chunks numa só (menos chamadas de desenho)
@@ -690,10 +695,11 @@ impl Game {
         for (id, (p, an)) in &mut self.peers {
             let Some(&(_, _, item)) = self.others.get(id) else { continue };
             p.set_cam(alpha);
+            if !seen(p.pos, 2.0, -2.0, 3.0) { continue }   // jogador fora da tela: nem monta o modelo
             bs.push(model::player_with(p, &an.at(alpha), false, item, &self.blocks));
         }
-        if !self.drops.is_empty() || !self.flying.is_empty() { bs.push(self.drop_batch()) }
-        if !self.parts.is_empty() { bs.push(self.particle_batch()) }
+        if !self.drops.is_empty() || !self.flying.is_empty() { bs.push(self.drop_batch(&seen)) }
+        if !self.parts.is_empty() { bs.push(self.particle_batch(&seen)) }
         let mut cl = clouds::mesh(e, self.ticks as f32 + self.alpha);
         // à noite as nuvens ficam bem escuras, azuladas e um pouco mais transparentes
         let day = ((sky::light((self.world.time % 24000) as f32) - 0.24) / 0.76).clamp(0.0, 1.0);
@@ -716,11 +722,11 @@ impl Game {
         if !self.chickens.is_empty() || !corpses.is_empty() {
             let sun = sky::light((self.world.time % 24000) as f32);
             // muitos mobs juntos: só monta malha de quem aparece, e a sombra é calculada 1 vez por bloco
-            let seen = |c: &&chicken::Chicken| { let (x, z) = (c.pos[0] - 0.8, c.pos[2] - 0.8); !culled(x, z, 1.6, c.pos[1] + 1.6) && !hidden(x, z, 1.6) };
+            let on = |c: &&chicken::Chicken| seen(c.pos, 1.5, -0.3, 2.2);
             let cache = std::cell::RefCell::new(std::collections::HashMap::new());
             let light = |p: [f32; 3]| *cache.borrow_mut().entry(p.map(|v| v.floor() as i32)).or_insert_with(|| shadow::factor(&self.world, &self.blocks, [p[0], p[1] + 0.6, p[2]], sun));
-            bs.push(chicken::batch(self.chickens.iter().filter(seen), self.alpha, &light));
-            bs.push(chicken::batch(corpses.iter().filter(seen), self.alpha, &light));
+            bs.push(chicken::batch(self.chickens.iter().filter(on), self.alpha, &light));
+            bs.push(chicken::batch(corpses.iter().filter(on), self.alpha, &light));
         }
         // água: depois do mundo opaco, de trás para frente
         let mut wk: Vec<ChunkPos> = vis.iter().map(|&i| self.mk[i]).filter(|c| self.water.contains_key(c)).collect();

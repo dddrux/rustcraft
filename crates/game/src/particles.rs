@@ -112,7 +112,7 @@ impl Game {
         self.parts.retain(|q| q.age < q.life);
     }
     /// Quadradinhos virados para a câmera (também ao olhar para baixo), que encolhem no fim da vida.
-    pub(crate) fn particle_batch(&self) -> Batch {
+    pub(crate) fn particle_batch(&self, seen: &dyn Fn([f32; 3], f32, f32, f32) -> bool) -> Batch {
         let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Cutout, vertices: vec![], indices: vec![], id: 0 };
         let d = self.player.dir();
         let len = d[0].hypot(d[2]).max(0.001);
@@ -121,6 +121,7 @@ impl Game {
         let art = crate::hud::sprite(rc_world::block::FEATHER);
         for p in &self.parts {
             let c_: [f32; 3] = std::array::from_fn(|i| p.prev[i] + (p.pos[i] - p.prev[i]) * self.alpha);
+            if !seen(c_, 0.6, -0.6, 0.6) { continue }
             let h = p.size * ((p.life as f32 - p.age as f32 + 1.0 - self.alpha) / (p.life as f32 * 0.4)).clamp(0.0, 1.0);
             if p.spin != 0.0 {
                 // pena: o próprio sprite do item (pixels), tingido pela ave e balançando
