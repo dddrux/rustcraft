@@ -27,3 +27,11 @@ pub fn visible<'a>(cam: [f32; 3], radius: i32, links: impl Fn(ChunkPos) -> Optio
     }
     Some(seen)
 }
+
+/// true se a caixa (com 1 bloco de folga, para não "piscar" na borda) toca alguma seção visível.
+pub fn box_visible(seen: &HashMap<ChunkPos, u16>, lo: [f32; 3], hi: [f32; 3]) -> bool {
+    let a = lo.map(|v| ((v - 1.0) / 16.0).floor() as i32);
+    let b = hi.map(|v| ((v + 1.0) / 16.0).floor() as i32);
+    if a[1] < 0 || b[1] > 15 { return true }   // fora da altura do mundo: não arrisca
+    (a[0]..=b[0]).any(|x| (a[2]..=b[2]).any(|z| seen.get(&ChunkPos { x, z }).is_some_and(|m| (a[1]..=b[1]).any(|y| m >> y & 1 == 1))))
+}

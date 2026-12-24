@@ -1,3 +1,9 @@
+# Patch 131
+Mudou: NPCs, animais, jogadores, drops e partículas escondidos pelo terreno não são desenhados; F3 mostra tempo médio de quadro e o pior dos últimos 5 s
+Testado: 69 testes passam, rust_only segue falhando
+Conferir (VIS): entidades não podem sumir/piscar ao sair de trás de morro ou em buracos; linha FRAME MS no F3
+Obs: aplicar depois do 130
+
 # Patch 130
 Mudou: OpenGL usa vértice compacto (16 B) e arena por região 8x8 com glMultiDrawElements para as malhas de chunk (gfx/arena.rs, gl.rs)
 Testado: testes passam (rust_only segue falhando); gl_arena no llvmpipe: chamadas de desenho ~10x menores, até 7 pixels diferentes em 230400

@@ -2,7 +2,7 @@
 pub mod anim;
 pub mod furnace;
 pub mod chicken;
-mod gov;
+pub mod gov;
 pub mod lod;
 pub mod occlusion;
 pub mod hand;
@@ -47,7 +47,7 @@ type HudKey = (u32, u32, usize, [u16; 9], [u8; 9], bool, bool);
 /// FPS com a janela sem foco (os ticks seguem a 20 TPS; multiplayer não para).
 pub const UNFOCUSED_FPS: u32 = 10;
 pub struct Game { /// menu de emotes aberto: posição da seleção
-    pub people: Vec<people::Person>, emote: Option<f32>, emote_cam: bool, tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16)>, sent_at: u64, pub drops: Vec<drops::Item>, pub chickens: Vec<chicken::Chicken>, next_drop: u32, peers: std::collections::HashMap<u32, (Player, Anim)>, flying: Vec<drops::Fly>, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>, occ: Option<std::collections::HashMap<ChunkPos, u16>>, occ_key: Option<([i32; 3], i32)>, pub occlusion: bool,
+    pub people: Vec<people::Person>, emote: Option<f32>, emote_cam: bool, tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16)>, sent_at: u64, pub drops: Vec<drops::Item>, pub chickens: Vec<chicken::Chicken>, next_drop: u32, peers: std::collections::HashMap<u32, (Player, Anim)>, flying: Vec<drops::Fly>, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>, occ: Option<std::collections::HashMap<ChunkPos, u16>>, occ_key: Option<([i32; 3], i32)>, pub occlusion: bool, frames: gov::Frames,
     save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub table: u8, pub furnaces: std::collections::HashMap<(i32, i32, i32), furnace::Furnace>, furnace: Option<rc_core::BlockPos>, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, pub loading: bool, slash: u8, slash_side: f32, paint: Option<(bool, inv::Inventory, Vec<usize>)>, fs: bool,
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
     named: (usize, u16, u64),
@@ -68,7 +68,7 @@ impl Game {
         player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
-        Self { people: Vec::new(), table: 0, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, tab: 0, music: None, sounds: None, chat: Default::default(), title: false, os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, occ: None, occ_key: None, occlusion: true, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, slash: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
+        Self { people: Vec::new(), table: 0, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, tab: 0, music: None, sounds: None, chat: Default::default(), title: false, os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, slash: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
             save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), water: Default::default(), redo: Default::default(), parts: Vec::new() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
@@ -711,10 +711,18 @@ impl Game {
         // o que está todo dentro da névoa tem a cor do céu: não desenha (só o GL aplica névoa)
         let far = if rc_core::settings::get().fog && gfx.name() == "gl" { fend * fend } else { f32::MAX };
         let hidden = |x0: f32, z0: f32, sz: f32| { let (dx, dz) = ((x0 - e[0]).max(e[0] - x0 - sz).max(0.0), (z0 - e[2]).max(e[2] - z0 - sz).max(0.0)); dx * dx + dz * dz > far };
+        // occlusion culling: só refaz a busca quando a câmera muda de seção ou alguma malha muda
+        let key = (e.map(|v| (v / 16.0).floor() as i32), self.vr);
+        if self.occ_key != Some(key) {
+            self.occ_key = Some(key);
+            let by: std::collections::HashMap<ChunkPos, &[u64]> = self.mk.iter().copied().zip(self.meshes.iter().map(|m| &m.links[..])).collect();
+            self.occ = self.occlusion.then(|| occlusion::visible(e, self.vr + 1, |c| by.get(&c).copied())).flatten();
+        }
         // entidades: caixa (centro nos pés, meia largura r, de y0 a y1) contra o mesmo frustum e a névoa
+        let occ = self.occ.as_ref();
         let seen = |p: [f32; 3], r: f32, y0: f32, y1: f32| {
             let (lo, hi) = ([p[0] - r, p[1] + y0, p[2] - r], [p[0] + r, p[1] + y1, p[2] + r]);
-            pl.iter().all(|q| (0..3).map(|i| q[i] * if q[i] > 0.0 { hi[i] } else { lo[i] }).sum::<f32>() + q[3] >= 0.0) && !hidden(lo[0], lo[2], 2.0 * r)
+            pl.iter().all(|q| (0..3).map(|i| q[i] * if q[i] > 0.0 { hi[i] } else { lo[i] }).sum::<f32>() + q[3] >= 0.0) && !hidden(lo[0], lo[2], 2.0 * r) && occ.map_or(true, |o| occlusion::box_visible(o, lo, hi))
         };
         let ks: Vec<(i32, i32)> = self.regdirty.iter().take(8).copied().collect();
         for k in ks {
@@ -723,13 +731,6 @@ impl Game {
             let (mut vs, mut is) = (vec![], vec![]);
             for dx in 0..4 { for dz in 0..4 { if let Some(p) = self.lodp.get(&ChunkPos { x: k.0 * 4 + dx, z: k.1 * 4 + dz }).map(|x| &x.1) { let base = vs.len() as u32; vs.extend_from_slice(&p.vertices); is.extend(p.indices.iter().map(|i| i + base)) } } }
             if !vs.is_empty() { self.reg.insert(k, Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: rc_gfx::Pipeline::Opaque, vertices: vs, indices: is, id: Batch::fresh_id() }); }
-        }
-        // occlusion culling: só refaz a busca quando a câmera muda de seção ou alguma malha muda
-        let key = (e.map(|v| (v / 16.0).floor() as i32), self.vr);
-        if self.occ_key != Some(key) {
-            self.occ_key = Some(key);
-            let by: std::collections::HashMap<ChunkPos, &[u64]> = self.mk.iter().copied().zip(self.meshes.iter().map(|m| &m.links[..])).collect();
-            self.occ = self.occlusion.then(|| occlusion::visible(e, self.vr + 1, |c| by.get(&c).copied())).flatten();
         }
         let mut ord: Vec<(f32, usize)> = vec![];
         for (i, cp) in self.mk.iter().enumerate() {
@@ -844,7 +845,7 @@ impl Game {
         if self.debug {
             let (p, c) = (self.player.pos, self.player.pos.map(|v| (v / 16.0).floor() as i32));
             let look = self.player.target(&self.world).map_or("-".to_string(), |h| format!("{} {} {} ID: {}", h.pos.x, h.pos.y, h.pos.z, self.world.get(h.pos)));
-            let l = [format!("FPS: {:.0}", self.fps), format!("XYZ: {:.2} / {:.2} / {:.2}", p[0], p[1], p[2]), format!("CHUNK: {} {}", c[0], c[2]),
+            let l = [format!("FPS: {:.0}", self.fps), format!("FRAME MS: {:.1} WORST 5S: {:.1}", self.frames.avg_ms(), self.frames.worst_ms()), format!("XYZ: {:.2} / {:.2} / {:.2}", p[0], p[1], p[2]), format!("CHUNK: {} {}", c[0], c[2]),
                 format!("YAW: {:.1} PITCH: {:.1}", self.player.yaw.to_degrees().rem_euclid(360.0), self.player.pitch.to_degrees()), format!("LOOK: {look}"),
                 format!("TRIS: {} CHUNKS: {}/{}", self.tris, vis.len(), self.mk.len()), format!("GROUND: {} FLY: {}", self.player.ground as u8, self.player.flying as u8), format!("TICKS: {} PERF: {}", self.ticks, lvl), format!("ATK: {} GRAB: {} DIG: {}", self.attack as u8, self.grab as u8, self.player.dig().map_or("-".to_string(), |n| n.to_string()))];
             let mut l = l.to_vec(); l.push(format!("GPU: {}", rc_gfx::short(&gfx.info(), 46)));
@@ -921,7 +922,7 @@ impl Game {
             let want = self.camera_on() && !lost;   // mouse preso só com a câmera ligada
             if want != self.grab { self.grab = want; p.grab(want) }
             let now = p.now(); let raw = (now - last).min(0.25); last = now;   // clamp evita "espiral da morte"
-            hist[hi] = raw; hi = (hi + 1) % hist.len();
+            self.frames.add(raw); hist[hi] = raw; hi = (hi + 1) % hist.len();
             let mut srt = hist; srt.sort_by(|a, b| a.total_cmp(b));
             let smooth = if srt[0] > 0.0 { srt[3..13].iter().sum::<f64>() / 10.0 } else { raw };   // média aparada (descarta 3 menores e 3 maiores)
             let err = now - vt;
@@ -933,6 +934,7 @@ impl Game {
             self.frame(gfx);
             if now - saved_at >= 30.0 { saved_at = now; self.autosave() }
             fr.1 += 1; if now - fr.0 >= 0.5 {
+                self.frames.close();
                 self.fps = fr.1 as f32 / (now - fr.0) as f32; fr = (now, 0);
                 if std::env::var_os("RC_FPS").is_some() { let n = 1000.0 / (self.fps as f64 * 0.5).max(1.0); println!("FPS: {:.0} | CPU: {:.1} ms | SWAP: {:.1} ms | TRIS: {}", self.fps, tcpu * n, tswap * n, self.tris) }
                 (tcpu, tswap) = (0.0, 0.0);

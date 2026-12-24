@@ -1121,3 +1121,17 @@ fn pessoa_sai_quando_fica_presa_e_acena() {
         for i in 0..3 { assert_eq!(p.pos[i] as f32 * SCALE + o[i], v.pos[i]) }
     }
 }
+
+#[test] fn entidade_escondida_e_pior_quadro() {
+    use rc_core::ChunkPos;
+    let seen = std::collections::HashMap::from([(ChunkPos { x: 0, z: 0 }, 1u16 << 4)]);   // só a seção y 64..80
+    let v = |p: [f32; 3]| rc_game::occlusion::box_visible(&seen, p, [p[0] + 1.0, p[1] + 2.0, p[2] + 1.0]);
+    assert!(v([5.0, 70.0, 5.0]));
+    assert!(!v([5.0, 20.0, 5.0]) && !v([40.0, 70.0, 5.0]));
+    assert!(v([5.0, 62.0, 5.0]) && v([5.0, 300.0, 5.0]));   // borda e fora do mundo: desenha
+    let mut f = rc_game::gov::Frames::default();
+    f.add(0.010); f.add(0.030); f.close();
+    assert!((f.avg_ms() - 20.0).abs() < 1e-6 && (f.worst_ms() - 30.0).abs() < 1e-6);
+    for _ in 0..10 { f.add(0.005); f.close(); }
+    assert!((f.worst_ms() - 5.0).abs() < 1e-6);
+}

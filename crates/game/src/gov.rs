@@ -22,6 +22,20 @@ impl Gov {
     }
 }
 
+/// Tempos de quadro p/ o F3: média da última janela e o pior quadro das últimas 10 janelas (~5 s), que mostra engasgos.
+#[derive(Default)]
+pub struct Frames { sum: f64, n: u32, max: f64, avg: f64, old: [f64; 10], i: usize }
+impl Frames {
+    pub fn add(&mut self, secs: f64) { self.sum += secs; self.n += 1; self.max = self.max.max(secs) }
+    pub fn close(&mut self) {
+        if self.n > 0 { self.avg = self.sum / self.n as f64 }
+        self.old[self.i] = self.max; self.i = (self.i + 1) % self.old.len();
+        (self.sum, self.n, self.max) = (0.0, 0, 0.0);
+    }
+    pub fn avg_ms(&self) -> f64 { self.avg * 1000.0 }
+    pub fn worst_ms(&self) -> f64 { self.old.iter().copied().fold(0.0, f64::max) * 1000.0 }
+}
+
 #[cfg(test)] mod t { use super::*;
     #[test] fn sobe_e_desce_com_histerese() {
         let mut g = Gov::default();
