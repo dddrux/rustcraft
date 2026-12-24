@@ -63,6 +63,7 @@ pub fn plan(c: BlockPos) -> Vec<(BlockPos, u16)> {
     for y in 0..3 {
         // tocha por dentro enquanto a parede ainda é baixa e dá para alcançar
         if y == 1 { v.push((at(1, 0, 1), TORCH)) }
+        if y == 1 { v.push((at(3, 0, 3), STAIR0 + 1)) }   // cadeira no canto
         for &(x, z) in &ring {
             let door = x == 2 && z == 0 && y < 2;
             let side = |a: i32| a == 2 || wide && (a == 1 || a == 3);

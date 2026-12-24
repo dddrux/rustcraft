@@ -141,3 +141,7 @@
 | 149 | game/world/tests | patch-177.zip: magia de impulso (agachar + botão direito com pena, 6 de mana) | 125 passam; VIS |
 | 150 | game/world/tests | patch-178.zip: gente e bichos além de 64 blocos não são desenhados | 126 passam; VIS |
 | 151 | game/world/tests | patch-179.zip: servidor responde status e ping do protocolo 340 (lista de servidores) | 127 passam; VIS |
+| 152 | game/world/tests | patch-180.zip: pedidos além do tronco (pedregulho, frango assado ou pena, conforme a pessoa) | 128 passam; VIS |
+| 153 | game/world/tests | patch-181.zip: quadrado partido de pedra no fim do caminho do leste | 129 passam; VIS |
+| 154 | game/world/tests | patch-182.zip: casas das pessoas ganham uma cadeira no canto | 130 passam; VIS |
+| 155 | game/world/tests | patch-183.zip: login do protocolo 340 responde com aviso em vez de cair | 131 passam; VIS |

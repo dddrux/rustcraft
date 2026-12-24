@@ -1,3 +1,27 @@
+# Patch 183
+Mudou: login do protocolo 340 responde com aviso em vez de cair
+Testado: 131 passam
+Conferir (VIS): entrar no servidor com cliente 1.12.2 e ver o aviso
+Obs: aplicar depois do 182
+
+# Patch 182
+Mudou: casas das pessoas ganham uma cadeira no canto
+Testado: 130 passam
+Conferir (VIS): se a cadeira fica bem e se terminam a casa (obra já em andamento pode pular 1 bloco)
+Obs: aplicar depois do 181
+
+# Patch 181
+Mudou: quadrado partido de pedra no fim do caminho do leste
+Testado: 129 passam
+Conferir (VIS): monumento em chunks novos
+Obs: aplicar depois do 180
+
+# Patch 180
+Mudou: pedidos além do tronco (pedregulho, frango assado ou pena, conforme a pessoa)
+Testado: 128 passam
+Conferir (VIS): falas e entrega
+Obs: aplicar depois do 179
+
 # Patch 179
 Mudou: servidor responde status e ping do protocolo 340 (lista de servidores)
 Testado: 127 passam

@@ -1506,3 +1506,21 @@ fn magma_registrado() {
     assert!(!rc_game::too_far([0.0; 3], [60.0, 200.0, 0.0]));
     assert!(rc_game::too_far([0.0; 3], [50.0, 0.0, 50.0]));
 }
+
+#[test] fn pedidos_variados() {
+    use rc_game::dialog::wish;
+    assert!(wish(0).0 != wish(1).0 && wish(1).0 != wish(2).0 && wish(0).0 == wish(3).0);
+}
+
+#[test] fn monumento_no_fim_do_caminho() {
+    use rc_world::{World, block::COBBLE};
+    let (x, z) = (-20..20).filter_map(|g| World::tower_at(7, g, 0)).map(|(tx, _, tz)| (tx + 53, tz)).find(|&(x, z)| World::height(7, x, z) > 70).expect("fim em terra");
+    let p = BlockPos::new(x - 2, World::height(7, x, z) + 1, z - 2);
+    assert_eq!(World::gen_chunk(7, p.chunk()).get(p), COBBLE);
+}
+
+#[test] fn casa_tem_cadeira() {
+    use rc_game::people::plan;
+    let c = BlockPos::new(3, 4, 3);
+    assert!(plan(c).iter().any(|b| b.0 == BlockPos::new(6, 4, 6) && rc_world::block::is_shaped(b.1)));
+}

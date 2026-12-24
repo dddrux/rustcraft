@@ -107,6 +107,16 @@ fn pages(i: usize, w: Who) -> Vec<String> {
     }
 }
 
+/// O que cada pessoa pede além de tronco: item, XP, pedido e agradecimento.
+pub fn wish(seed: u32) -> (u16, u32, &'static str, &'static str) {
+    use rc_world::block::{COBBLE, COOKED_CHICKEN, FEATHER};
+    match seed % 3 {
+        0 => (COBBLE, 3, "Pedregulho também serve.", "Pedregulho! Vai firmar o meu chão."),
+        1 => (COOKED_CHICKEN, 10, "Ando sonhando com frango assado.", "Frango quente! Há quanto tempo."),
+        _ => (FEATHER, 6, "Se achar uma pena, guardo para você.", "Uma pena inteira. Obrigado."),
+    }
+}
+
 pub struct Dialog { pub person: usize, who: Who, pages: Vec<String>, page: usize, next: &'static [usize], node: usize, sel: usize, start: u64, full: bool, asked: u32 }
 
 impl Dialog {
@@ -114,8 +124,9 @@ impl Dialog {
         let hello = if who.talks == 0 { ["Ah! Um rosto novo. Faz tempo que não vejo um.", "Calma, não se assuste. Você também é dos que sobraram?"][who.seed as usize % 2] }
             else { ["Você voltou. Isso é raro hoje em dia.", "Bom te ver inteiro. O que quer saber?", "Opa! Sente-se, a noite é longa."][who.talks as usize % 3] };
         let job = ["lenhador", "construtor", "guarda", "lavrador", "minerador"][who.seed as usize / 7 % 5];
-        Self { person, who, pages: vec![format!("{hello} Eu trabalho como {job}. Se me trouxer um tronco, agradeço.")], page: 0, next: &[], node: usize::MAX, sel: 0, start: now, full: false, asked: 0 }
+        Self { person, who, pages: vec![format!("{hello} Eu trabalho como {job}. Se me trouxer um tronco, agradeço. {}", wish(who.seed).2)], page: 0, next: &[], node: usize::MAX, sel: 0, start: now, full: false, asked: 0 }
     }
+    pub fn seed(&self) -> u32 { self.who.seed }
     /// Troca a fala de abertura.
     pub fn say(&mut self, t: &str) { self.pages = vec![t.into()]; self.page = 0 }
     /// Texto corrido da fala atual.

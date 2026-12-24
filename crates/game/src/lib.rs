@@ -420,6 +420,13 @@ impl Game {
             self.player.vit.xp += 5;
             talk.say("Um tronco! Era disso que eu precisava. Obrigado.");
         }
+        let (item, xp, _, thanks) = dialog::wish(talk.seed());
+        if !self.guest() && !self.player.creative && self.player.hotbar.held() == item {
+            self.people[i].gain(item, 1);
+            self.player.hotbar.inv.take_one(self.player.hotbar.sel); self.player.hotbar.sync();
+            self.player.vit.xp += xp;
+            talk.say(thanks);
+        }
         self.dialog = Some(talk);
         self.world.unsaved = true;
         (self.attack, self.cur) = (false, (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0));

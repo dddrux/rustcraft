@@ -30,10 +30,19 @@ fn send(s: &mut impl Write, body: &[u8]) -> io::Result<()> {
     p.extend_from_slice(body);
     s.write_all(&p)
 }
-/// Handshake com próximo estado 1 (status); login ainda não existe e a conexão é fechada.
+/// Handshake: estado 1 = status; 2 = login, que por enquanto recusa com um aviso.
 fn serve(s: &mut (impl Read + Write)) -> io::Result<()> {
     let hello = packet(s)?;
-    if hello[0] != 0 || hello.last() != Some(&1) { return Ok(()) }
+    if hello[0] != 0 { return Ok(()) }
+    if hello.last() == Some(&2) {
+        packet(s)?;   // Login Start
+        let json = br#"{"text":"Rustcraft: entrar no mundo ainda nao e suportado"}"#;
+        let mut b = vec![0];
+        varint(&mut b, json.len());
+        b.extend_from_slice(json);
+        return send(s, &b);
+    }
+    if hello.last() != Some(&1) { return Ok(()) }
     loop {
         let p = packet(s)?;
         match p[0] {
@@ -69,6 +78,11 @@ mod tests {
     impl Write for Pipe {
         fn write(&mut self, b: &[u8]) -> io::Result<usize> { self.1.write(b) }
         fn flush(&mut self) -> io::Result<()> { Ok(()) }
+    }
+    #[test] fn login_recusa_com_aviso() {
+        let mut p = Pipe(io::Cursor::new(vec![7, 0, 212, 2, 0, 0x63, 0xDD, 2, 3, 0, 1, b'a']), vec![]);
+        serve(&mut p).unwrap();
+        assert!(String::from_utf8_lossy(&p.1).contains("ainda nao"));
     }
     #[test] fn status_e_ping() {
         let input = vec![6, 0, 212, 2, 0, 0, 0, /* fim */ 1, 0, 9, 1, 1, 2, 3, 4, 5, 6, 7, 8];

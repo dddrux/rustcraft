@@ -4,16 +4,16 @@
 - [ ] Minerar em áreas próprias e guardar no baú
 - [ ] Plantar e cuidar de plantações
 - [ ] Profissões com comportamento próprio e guardas (hoje só o nome na fala)
-- [ ] Diálogo: mais pedidos e missões (há só o do tronco)
+- [ ] Diálogo: mais missões (há pedidos de itens)
 
 ## Construções
 - [ ] Mais variações de casas e estruturas (há torre de pedra)
-- [ ] Decorações e móveis (cadeiras, mesas)
+- [ ] Decorações e móveis (há cadeira; falta mesa)
 
 ## Mundo e lore
 - [ ] Porquinho-da-índia e ovelha com modelos melhores
 - [ ] Animais com mais dobras no corpo e animações mais realistas
-- [ ] Lore: ampliar (mais ruínas, cacos no mundo; levar o caminho do leste a algum lugar)
+- [ ] Lore: ampliar (mais ruínas, cacos no mundo; há um marco no fim do caminho do leste)
 - [ ] Zumbis (pessoas transformadas), à noite
 - [ ] Mais mobs
 - [ ] Vaca e porco mais quadrados e realistas, bocas melhores
@@ -35,4 +35,4 @@
 
 ## Longo prazo
 - [ ] Mods WASM
-- [ ] Rede protocolo 340 (há status/ping; falta login e jogo)
+- [ ] Rede protocolo 340 (há status/ping; login só recusa com aviso; falta entrar e jogar)
