@@ -124,3 +124,4 @@
 | 132 | game | patch-157.zip: XP ao matar animais (barra e nível, salva); lajes e escadas 3x3; apagar scripts/mkepe.py | todos passam; VIS |
 | 133 | game | patch-158.zip: XP da fornalha; pessoas contam os bichos por perto e se é noite | todos passam; VIS |
 | 134 | game/tests | patch-161.zip: quebrar o pé derruba a árvore inteira; apagar scripts/mkepe.py | 106 passam; VIS |
+| 135 | world | patch-162.zip: relevo mais detalhado, encostas de pedra, arbustos, pedras soltas, floresta mista | 113 passam; VIS |

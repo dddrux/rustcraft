@@ -1,3 +1,9 @@
+# Patch 162
+Mudou: relevo com ondulações menores; pedra nas encostas íngremes das montanhas; arbustos por bioma, pedras soltas e bétulas na floresta comum
+Testado: 113 passam; rust_only falha por sobra de scripts/mkepe.py (apagar)
+Conferir (VIS): andar por chunks novos; ver a emenda com chunks já editados (pode haver degrau)
+Obs: aplicar depois do 161
+
 # Patch 161
 Mudou: quebrar o pé de uma árvore (survival) quebra a árvore inteira e solta os troncos; folhas da copa somem; construções (tronco sem folhas ou junto de tábuas) e o modo criativo não mudam
 Testado: 106 passam; rust_only falha por sobra de scripts/mkepe.py (apagar)

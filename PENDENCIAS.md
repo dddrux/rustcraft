@@ -1,9 +1,5 @@
 # PENDÊNCIAS (só o que falta; atualizar a cada patch; histórico em patches/INDEX.md)
 
-## Árvores, vegetação e terreno (pedido 2026-12-24, fazer em 3 partes)
-Regras: árvore NÃO tomba/cai graficamente; o tronco coletado continua sendo o bloco de tronco comum.
-- [ ] Parte 3: vegetação melhor e mais realista + geração de terreno melhorada
-
 ## NPCs
 - [ ] Menos bugados, mais suaves e otimizados
 - [ ] Minerar em áreas próprias e guardar no baú
@@ -48,6 +44,7 @@ Regras: árvore NÃO tomba/cai graficamente; o tronco coletado continua sendo o 
 - [ ] Rede protocolo 340
 
 ## Conferir na tela (feito, falta validar)
+- [ ] Terreno e vegetação (patch 162): relevo, pedra nas encostas, arbustos, pedras soltas, bétulas na floresta
 - [ ] Derrubar árvore pelo pé (patch 161): troncos caem como item, folhas somem, vizinha e casas ficam
 - [ ] Patch 158: XP ao retirar da fornalha; "O que está fazendo?" → "O que você viu por aqui?"
 - [ ] XP (patch 157): matar animal enche a barra, nível aparece, salva ao sair
