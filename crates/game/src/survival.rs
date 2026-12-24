@@ -24,8 +24,8 @@ pub fn food_value(id: u16) -> Option<i32> {
     }
 }
 #[derive(Clone, Copy, Debug)]
-pub struct Vitals { pub health: i32, pub air: i32, pub fall: f32, pub hurt: u8, pub food: i32, pub tired: f32, regen: u8 }
-impl Default for Vitals { fn default() -> Self { Self { health: MAX_HEALTH, air: MAX_AIR, fall: 0.0, hurt: 0, food: MAX_FOOD, tired: 0.0, regen: 0 } } }
+pub struct Vitals { pub health: i32, pub air: i32, pub fall: f32, pub hurt: u8, pub food: i32, pub tired: f32, pub xp: u32, regen: u8 }
+impl Default for Vitals { fn default() -> Self { Self { health: MAX_HEALTH, air: MAX_AIR, fall: 0.0, hurt: 0, food: MAX_FOOD, tired: 0.0, xp: 0, regen: 0 } } }
 
 impl Player {
     pub fn damage(&mut self, n: i32) { if !self.creative && n > 0 { self.vit.health = (self.vit.health - n).max(0); self.vit.hurt = 10 } }
@@ -103,13 +103,42 @@ const SHINE: [u16; 9] = [0, 0, 0b001000000, 0, 0, 0, 0, 0, 0];
 fn mask(b: &mut Batch, x: f32, y: f32, s: f32, m: &[u16; 9], cols: u32, c: u32) {
     for (j, row) in m.iter().enumerate() { for i in 0..cols { if row >> (8 - i) & 1 != 0 { let (a, d) = (x + i as f32 * s, y + j as f32 * s); quad(b, a, d, a + s, d + s, c) } } }
 }
+/// Nível e fração da barra para o total de pontos (curva do 1.12.2).
+pub fn xp_level(mut xp: u32) -> (u32, f32) {
+    let mut l = 0;
+    loop {
+        let need = if l < 16 { 2 * l + 7 } else if l < 31 { 5 * l - 38 } else { 9 * l - 158 };
+        if xp < need { return (l, xp as f32 / need as f32) }
+        xp -= need; l += 1;
+    }
+}
+/// Algarismos 3x5 (bit 14 = canto superior esquerdo).
+const DIGITS: [u16; 10] = [0o75557, 0o26227, 0o71747, 0o71717, 0o55711, 0o74717, 0o74757, 0o71111, 0o75757, 0o75717];
+fn number(b: &mut Batch, cx: f32, y: f32, s: f32, n: u32, c: u32) {
+    let t = n.to_string();
+    let x0 = cx - (t.len() * 4 - 1) as f32 * s / 2.0;
+    for (k, d) in t.bytes().enumerate() {
+        for i in 0..15 {
+            if DIGITS[(d - b'0') as usize] >> (14 - i) & 1 == 0 { continue }
+            let (x, y) = (x0 + (k * 4 + i % 3) as f32 * s, y + (i / 3) as f32 * s);
+            quad(b, x, y, x + s, y + s, c);
+        }
+    }
+}
 /// Corações, fome, bolhas e barra de XP sobre a hotbar, nas posições do vanilla.
 pub fn hud(w: u32, h: u32, v: &Vitals, ticks: u64) -> Batch {
     let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let s = rc_core::settings::gui_scale(h);
     let (x0, x1, base) = (w as f32 / 2.0 - 91.0 * s, w as f32 / 2.0 + 91.0 * s, h as f32 - 24.0 * s);
-    quad(&mut b, x0, base - 7.0 * s, x1, base - 2.0 * s, 0x000000C0);   // XP (ainda sem experiência)
+    quad(&mut b, x0, base - 7.0 * s, x1, base - 2.0 * s, 0x000000C0);   // barra de XP
     quad(&mut b, x0 + s, base - 6.0 * s, x1 - s, base - 3.0 * s, 0x2A3A18FF);
+    let (level, frac) = xp_level(v.xp);
+    if frac > 0.0 { quad(&mut b, x0 + s, base - 6.0 * s, x0 + s + (x1 - x0 - 2.0 * s) * frac, base - 3.0 * s, 0x80FF20FF) }
+    if level > 0 {
+        let (cx, ny) = (w as f32 / 2.0, base - 13.0 * s);
+        number(&mut b, cx + s, ny + s, s, level, 0x000000FF);
+        number(&mut b, cx, ny, s, level, 0x80FF20FF);
+    }
     let y = base - 17.0 * s;
     let flash = v.hurt > 0 && v.hurt / 3 % 2 == 1;
     for i in 0..10 {
@@ -157,4 +186,13 @@ pub fn crack(p: BlockPos, k: f32) -> Batch {
         }
     } }
     b
+}
+
+#[cfg(test)]
+mod xp_tests {
+    #[test] fn levels() {
+        assert_eq!(super::xp_level(0), (0, 0.0));
+        assert_eq!(super::xp_level(7), (1, 0.0));
+        assert_eq!(super::xp_level(352).0, 16);
+    }
 }

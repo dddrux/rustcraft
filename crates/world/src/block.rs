@@ -31,7 +31,7 @@ pub const TORCH: u16 = 21;
 /// (id da tocha de parede, normal da face onde está presa). O apoio fica em `pos - normal`.
 pub const WALL_TORCHES: [(u16, [i32; 3]); 4] = [(22, [1, 0, 0]), (23, [-1, 0, 0]), (24, [0, 0, 1]), (25, [0, 0, -1])];
 pub fn is_torch(id: u16) -> bool { (TORCH..=25).contains(&id) }
-pub fn is_log(id: u16) -> bool { matches!(id, LOG | LOG_X | LOG_Z) || (WOOD0..SLAB0).contains(&id) && (id - WOOD0) % 4 < 3 }
+pub fn is_log(id: u16) -> bool { is_branch(id) || matches!(id, LOG | LOG_X | LOG_Z) || (WOOD0..SLAB0).contains(&id) && (id - WOOD0) % 4 < 3 }
 /// Madeiras novas: 4 ids cada (tronco, tronco X, tronco Z, tábuas). Lajes: 2 (baixo, cima). Escadas: 8 (4 direções, +4 invertida).
 pub const WOOD0: u16 = 26;
 pub const SLAB0: u16 = WOOD0 + 20;
@@ -47,7 +47,16 @@ pub const STAIR_MATS: [u16; 8] = [PLANKS, 29, 33, 37, 41, 45, COBBLE, BRICK];
 pub fn is_planks(id: u16) -> bool { id == PLANKS || (WOOD0..SLAB0).contains(&id) && (id - WOOD0) % 4 == 3 }
 pub fn is_slab(id: u16) -> bool { (SLAB0..STAIR0).contains(&id) }
 pub fn is_stair(id: u16) -> bool { (STAIR0..BLOCKS_END).contains(&id) }
-pub fn is_shaped(id: u16) -> bool { is_slab(id) || is_stair(id) }
+pub fn is_shaped(id: u16) -> bool { is_slab(id) || is_stair(id) || is_branch(id) }
+/// Galhos (troncos finos das árvores): id = BRANCH0 + espécie*6 + eixo*2 + grossura (0 fino, 1 grosso). Soltam o tronco comum.
+pub const BRANCH0: u16 = STONE_BRICK + 1;
+pub const BRANCH_END: u16 = BRANCH0 + 36;
+pub fn is_branch(id: u16) -> bool { (BRANCH0..BRANCH_END).contains(&id) }
+pub fn branch_of(log: u16, axis: usize, thick: bool) -> u16 {
+    let base = log_base(log);
+    let species = if base == LOG { 0 } else { (base - WOOD0) / 4 + 1 };
+    BRANCH0 + species * 6 + axis as u16 * 2 + thick as u16
+}
 /// Folhas por madeira (abeto, bétula, selva, acácia, carvalho escuro); o carvalho é `LEAVES`.
 pub const LEAF0: u16 = FURNACE_LIT + 1;
 pub const LEAF_END: u16 = LEAF0 + 5;
@@ -57,14 +66,19 @@ pub fn is_leaves(id: u16) -> bool { id == LEAVES || (LEAF0..LEAF_END).contains(&
 pub fn leaves_of(log: u16) -> u16 { if (WOOD0..SLAB0).contains(&log) { LEAF0 + (log - WOOD0) / 4 } else { LEAVES } }
 /// Bloco cheio do material de uma laje/escada (os demais voltam iguais).
 pub fn full_of(id: u16) -> u16 { if is_slab(id) { SLAB_MATS[((id - SLAB0) / 2) as usize] } else if is_stair(id) { STAIR_MATS[((id - STAIR0) / 8) as usize] } else { id } }
-pub fn log_base(id: u16) -> u16 { match id { LOG | LOG_X | LOG_Z => LOG, i if is_log(i) => i - (i - WOOD0) % 4, i => i } }
-pub fn log_axis(id: u16) -> usize { match id { LOG_X => 0, LOG_Z => 2, i if (WOOD0..SLAB0).contains(&i) && (i - WOOD0) % 4 == 1 => 0, i if (WOOD0..SLAB0).contains(&i) && (i - WOOD0) % 4 == 2 => 2, _ => 1 } }
+pub fn log_base(id: u16) -> u16 { match id { i if is_branch(i) => match (i - BRANCH0) / 6 { 0 => LOG, s => WOOD0 + (s - 1) * 4 }, LOG | LOG_X | LOG_Z => LOG, i if is_log(i) => i - (i - WOOD0) % 4, i => i } }
+pub fn log_axis(id: u16) -> usize { match id { i if is_branch(i) => ((i - BRANCH0) % 6 / 2) as usize, LOG_X => 0, LOG_Z => 2, i if (WOOD0..SLAB0).contains(&i) && (i - WOOD0) % 4 == 1 => 0, i if (WOOD0..SLAB0).contains(&i) && (i - WOOD0) % 4 == 2 => 2, _ => 1 } }
 pub fn log_on_axis(id: u16, axis: usize) -> u16 { let b = log_base(id); match (b == LOG, axis) { (true, 0) => LOG_X, (true, 2) => LOG_Z, (false, 0) => b + 1, (false, 2) => b + 2, _ => b } }
 /// Bloco "parente" (cor e ferramenta): madeiras novas -> carvalho.
 pub fn like(id: u16) -> u16 { let f = full_of(id); if is_leaves(f) { LEAVES } else if is_log(f) { LOG } else if is_planks(f) { PLANKS } else { f } }
 /// Caixas [x0,y0,z0,x1,y1,z1] dentro da célula e quantas valem. Escada: [0] metade cheia, [1] degrau.
 pub fn boxes(id: u16) -> ([[f32; 6]; 3], usize) {
     let mut b = [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]; 3];
+    if is_branch(id) {
+        let (axis, half) = (log_axis(id), if (id - BRANCH0) % 2 == 1 { 5.0 / 16.0 } else { 3.0 / 16.0 });
+        for a in 0..3 { if a != axis { b[0][a] = 0.5 - half; b[0][a + 3] = 0.5 + half } }
+        return (b, 1)
+    }
     if is_slab(id) { if (id - SLAB0) % 2 == 0 { b[0][4] = 0.5 } else { b[0][1] = 0.5 } return (b, 1) }
     if !is_stair(id) { return (b, 1) }
     let v = (id - STAIR0) % 8;
@@ -131,9 +145,13 @@ pub const COOKED_MUTTON: u16 = MUTTON + 1;
 pub const CAVY_MEAT: u16 = MUTTON + 2;
 pub const COOKED_CAVY: u16 = CAVY_MEAT + 1;
 pub const STICK: u16 = COOKED_CAVY + 1;
+/// Armaduras: id = ARMOR0 + material*4 + peça (material: ferro, ouro, diamante; peça: capacete, peitoral, calças, botas).
+pub const ARMOR0: u16 = STICK + 1;
+pub const ARMOR_END: u16 = ARMOR0 + 12;
+pub fn is_armor(id: u16) -> bool { (ARMOR0..ARMOR_END).contains(&id) }
 pub fn is_corpse(id: u16) -> bool { (DEAD_HEN..=ROTTEN).contains(&id) }
 pub fn is_sword(id: u16) -> bool { (ITEM0..CHICKEN_EGG).contains(&id) && (id - ITEM0) % 5 == 0 }
-pub fn is_item(id: u16) -> bool { (ITEM0..=STICK).contains(&id) }
+pub fn is_item(id: u16) -> bool { (ITEM0..ARMOR_END).contains(&id) }
 /// Multiplicador de quebra da ferramenta `held` no bloco `id` (1.0 = como a mão).
 pub fn mine_speed(held: u16, id: u16) -> f32 {
     if !is_item(held) || held >= CHICKEN_EGG { return 1.0 }
@@ -181,5 +199,9 @@ pub fn vanilla() -> Blocks {
         r.register(n, Block { opaque: true, light: 0, hardness: 0.2, tex: t });
     }
     r.register("stone_bricks", Block { opaque: true, light: 0, hardness: 1.5, tex: "stonebrick" });
+    for i in 0..BRANCH_END - BRANCH0 {
+        let tex = r.get(log_base(BRANCH0 + i)).tex;
+        r.register(Box::leak(format!("branch_{i}").into_boxed_str()), Block { opaque: false, light: 0, hardness: 2.0, tex });
+    }
     r
 }

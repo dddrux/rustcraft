@@ -1,12 +1,17 @@
 # PENDÊNCIAS (só o que falta; atualizar a cada patch; histórico em patches/INDEX.md)
 
+## Árvores, vegetação e terreno (pedido 2026-12-24, fazer em 3 partes)
+Regras: árvore NÃO tomba/cai graficamente; o tronco coletado continua sendo o bloco de tronco comum.
+- [ ] Parte 2: quebrar embaixo quebra a árvore inteira, soltando os blocos (troncos = tronco comum)
+- [ ] Parte 3: vegetação melhor e mais realista + geração de terreno melhorada
+
 ## NPCs
 - [ ] Menos bugados, mais suaves e otimizados
 - [ ] Minerar em áreas próprias e guardar no baú
 - [ ] Plantar e cuidar de plantações
 - [ ] Profissões diferentes e guardas
 - [ ] Crianças (proporções de bebê) que crescem
-- [ ] Diálogo: responder sobre coisas do mundo (o que viu, pedidos/missões); o RPG com perguntas já existe
+- [ ] Diálogo: pedidos e missões
 - [ ] Convidado do multiplayer ver as pessoas
 - [ ] Vilas
 
@@ -26,9 +31,8 @@
 - [ ] Sistema de plantação
 - [ ] Água com níveis de altura
 - [ ] Lava
-- [ ] Armaduras (itens; os slots já existem)
 - [ ] Receitas para todos os itens
-- [ ] XP
+- [ ] XP: minérios (dropam o bloco, daria para repetir) e orbes
 - [ ] Magia simples
 
 ## Interface
@@ -45,6 +49,9 @@
 - [ ] Rede protocolo 340
 
 ## Conferir na tela (feito, falta validar)
+- [ ] Patch 158: XP ao retirar da fornalha; "O que está fazendo?" → "O que você viu por aqui?"
+- [ ] XP (patch 157): matar animal enche a barra, nível aparece, salva ao sair
+- [ ] Bancada (patch 157): 3 em linha = 6 lajes; formato de escada = 4 escadas
 - [ ] Graveto e ferramentas na bancada (patch 156)
 - [ ] Transição de cor entre biomas (patch 155)
 - [ ] Reprodução (patch 154): sementes em 2 adultos, filhote nasce e cresce

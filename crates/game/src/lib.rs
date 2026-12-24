@@ -402,7 +402,13 @@ impl Game {
             chicken::ray_box(eye, dir, [q[0] - 0.3, q[1], q[2] - 0.3], [q[0] + 0.3, q[1] + h.body.h, q[2] + 0.3]).filter(|&t| t < wall.min(3.5)).map(|t| (t, i))
         }).min_by(|a, b| a.0.total_cmp(&b.0));
         let Some((_, i)) = near else { return false };
-        let who = self.people[i].meet();
+        let mut who = self.people[i].meet();
+        who.night = (13000..23000).contains(&(self.world.time % 24000));
+        let at = self.people[i].body.pos;
+        for c in self.chickens.iter().filter(|c| c.dead == 0 && (c.pos[0] - at[0]).hypot(c.pos[2] - at[2]) < 24.0) {
+            let k = match c.kind { 0..=2 => 0, 3 | 4 => 1, _ => 2 };
+            who.animals[k] = who.animals[k].saturating_add(1);
+        }
         self.dialog = Some(dialog::Dialog::new(i, who, self.ticks));
         self.world.unsaved = true;
         (self.attack, self.cur) = (false, (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0));
@@ -561,6 +567,7 @@ impl Game {
         if !self.guest() && self.chickens.len() < 64 { chicken::breed(&mut self.chickens, self.ticks as u32) }
         for (p, kind, young) in puffs {   // galinha vira corpo, soltando penas; boi e porco soltam os cortes de carne
             if young { continue }   // filhote não solta nada
+            if !self.player.creative { self.player.vit.xp += 1 + (self.ticks % 3) as u32 }   // 1 a 3 de XP por animal
             if kind >= 5 {
                 let (meat, n) = if kind == 5 { (rc_world::block::MUTTON, 2) } else { (rc_world::block::CAVY_MEAT, 1) };
                 self.spawn(meat, p, [0.0; 2], 10, n);

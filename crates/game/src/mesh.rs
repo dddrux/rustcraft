@@ -41,7 +41,7 @@ fn skylight(w: &World, bl: &Blocks, cp: ChunkPos, h: usize) -> Vec<u8> {
     l
 }
 /// Face cheia de laje/escada, que a luz não atravessa: 1 = topo, 2 = base.
-fn cut_of(id: u16) -> u8 { if !is_shaped(id) { 0 } else if boxes(id).0[0][4] == 0.5 { 2 } else { 1 } }
+fn cut_of(id: u16) -> u8 { if !is_shaped(id) || rc_world::block::is_branch(id) { 0 } else if boxes(id).0[0][4] == 0.5 { 2 } else { 1 } }
 fn spread(l: &mut [u8], solid: &[bool], cut: &[u8], mut q: std::collections::VecDeque<(usize, usize, usize)>, h: usize) {
     let at = |x: usize, y: usize, z: usize| (y * 48 + z) * 48 + x;
     while let Some((x, y, z)) = q.pop_front() {
@@ -214,7 +214,7 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                     if opq[at(q[0], q[1], q[2])] { continue }
                     from = q;
                 } else if bi > 0 && a == 1 { continue }   // junção do degrau com a metade cheia
-                let lvl = match (a, s) { (1, 1) => 0, (0, _) => 1, (1, _) => 3, _ => 2 };
+                let lvl = if rc_world::block::is_branch(id) { (a != log_axis(id)) as usize } else { match (a, s) { (1, 1) => 0, (0, _) => 1, (1, _) => 3, _ => 2 } };
                 let tile = atlas::tile(bl.get(id).tex, lvl);
                 let sky_v = (bright(light(from)) * 255.0).round() as u8;
                 let torch_v = if torch(from) > 0.0 { (bright(torch(from)) * 255.0).round() as u8 } else { 0 };

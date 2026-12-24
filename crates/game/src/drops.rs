@@ -65,13 +65,14 @@ impl Game {
     /// Inventário, vida e fome; cursor e grade de criação voltam ao inventário na cópia salva.
     fn inventory_text(&self) -> String {
         let mut inv = self.player.hotbar.inv.clone(); inv.close();
-        format!("{}v {}\nf {}\n", inv.to_text(), self.player.vit.health, self.player.vit.food)
+        format!("{}v {}\nf {}\nx {}\n", inv.to_text(), self.player.vit.health, self.player.vit.food, self.player.vit.xp)
     }
     fn apply_inventory(&mut self, text: &str) {
         self.player.hotbar.inv = crate::inv::Inventory::from_text(text, |id| self.valid(id, [0.0; 3]));
         self.player.hotbar.sync();
         if let Some(h) = text.lines().find_map(|l| l.strip_prefix("v ")?.parse::<i32>().ok()) { self.player.vit.health = h.clamp(1, 20) }
         self.player.vit.food = text.lines().find_map(|l| l.strip_prefix("f ")?.parse::<i32>().ok()).map_or(20, |f| f.clamp(0, 20));
+        self.player.vit.xp = text.lines().find_map(|l| l.strip_prefix("x ")?.parse::<u32>().ok()).map_or(0, |x| x.min(1_000_000));
     }
     /// O convidado guarda o próprio inventário no seu aparelho, um arquivo por mundo (semente).
     fn guest_file(&self) -> Option<std::path::PathBuf> { Some(self.root.as_ref()?.join("convidado").join(format!("{}.txt", self.seed))) }
@@ -178,6 +179,8 @@ impl Game {
     }
     /// 1 tick: queda, coleta (só a autoridade) e expiração.
     pub(crate) fn tick_drops(&mut self) {
+        let points = self.player.hotbar.inv.xp_tenths / 10;
+        if points > 0 { self.player.hotbar.inv.xp_tenths -= points * 10; if !self.player.creative { self.player.vit.xp += points } }
         if let Some((b, item)) = self.player.dropped.take() { self.pop(item, b) }
         for f in &mut self.flying { f.t += 1 }
         self.flying.retain(|f| f.t < FLY);

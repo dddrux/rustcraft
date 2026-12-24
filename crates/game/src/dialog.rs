@@ -5,7 +5,8 @@ use rc_gfx::{Batch, Pipeline};
 
 /// O que a conversa precisa saber sobre a pessoa.
 #[derive(Clone, Copy)]
-pub struct Who { pub seed: u32, pub female: bool, pub talks: u32, pub building: bool, pub village: bool }
+pub struct Who { pub seed: u32, pub female: bool, pub talks: u32, pub building: bool, pub village: bool, /// é noite; bichos vivos por perto: galinhas, bois e porcos, ovelhas e porquinhos
+    pub night: bool, pub animals: [u8; 3] }
 
 struct Node { ask: &'static str, pages: &'static [&'static str], next: &'static [usize] }
 const fn n(ask: &'static str, pages: &'static [&'static str], next: &'static [usize]) -> Node { Node { ask, pages, next } }
@@ -14,11 +15,12 @@ const fn n(ask: &'static str, pages: &'static [&'static str], next: &'static [us
 const YOU: usize = 0;
 const NOW: usize = 1;
 const SECRET: usize = 14;
+const SEEN: usize = 15;
 const ROOT: &[usize] = &[YOU, NOW, 2, 6, 9, 12, SECRET];
 
 const NODES: &[Node] = &[
     n("Quem é você?", &[], &[]),
-    n("O que está fazendo?", &[], &[]),
+    n("O que está fazendo?", &[], &[SEEN]),
     n("O que aconteceu com a lua?", &[
         "Meu avô chamava ela de Lanterna Velha. Era quadrada, inteira. Dava para andar à noite só com a luz dela.",
         "Então veio a Noite dos Cacos. Um estalo, como gelo num lago... e o céu ficou cheio de riscos de fogo.",
@@ -74,6 +76,7 @@ const NODES: &[Node] = &[
         "Em noite clara ele vibra, e eu escuto algo como vozes. Uma delas repete: \"leste, leste\".",
         "Não conte a ninguém. E se um dia for para lá, volte para me dizer o que viu.",
     ], &[]),
+    n("O que você viu por aqui?", &[], &[]),
 ];
 const BYE: usize = 13;
 
@@ -94,6 +97,12 @@ fn pages(i: usize, w: Who) -> Vec<String> {
     match i {
         YOU => vec![format!("Me chamo {}. {}", name(w), PAST[w.seed as usize / 11 % 5]), if w.village { "Agora esta vila é meu lar.".into() } else { "Ainda procuro um lugar para chamar de lar.".into() }],
         NOW => vec![if w.building { "Levantando uma casa. Uma tábua de cada vez, que é como se levanta um povo.".into() } else if w.village { "Cuidando da vila e olhando o céu. Alguém precisa fazer as duas coisas.".into() } else { "Andando, juntando madeira, procurando um bom chão.".into() }],
+        SEEN => {
+            let seen: Vec<String> = [("galinha", "galinhas"), ("boi ou porco", "bois e porcos"), ("ovelha ou porquinho", "ovelhas e porquinhos")].iter().zip(w.animals)
+                .filter(|x| x.1 > 0).map(|((one, many), k)| format!("{k} {}", if k == 1 { one } else { many })).collect();
+            vec![if seen.is_empty() { "Nenhum bicho por perto. Quieto demais.".into() } else { format!("Contei aqui perto: {}.", seen.join(", ")) },
+                if w.night { "E é noite. Não se afaste da luz.".into() } else { "Aproveite o dia enquanto há sol.".into() }]
+        }
         _ => NODES[i].pages.iter().map(|s| s.to_string()).collect(),
     }
 }
@@ -192,4 +201,12 @@ fn wrap(t: &str, max: f32) -> Vec<String> {
         }
     }
     v
+}
+
+#[cfg(test)]
+mod seen_tests {
+    #[test] fn counts_animals() {
+        let w = super::Who { seed: 1, female: true, talks: 0, building: false, village: false, night: true, animals: [1, 2, 0] };
+        assert_eq!(super::pages(super::SEEN, w)[0], "Contei aqui perto: 1 galinha, 2 bois e porcos.");
+    }
 }

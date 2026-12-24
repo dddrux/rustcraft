@@ -1,3 +1,15 @@
+# Patch 160
+Mudou: árvores com galhos em 2 grossuras, ponta do tronco afinada e super árvores com tronco 2x2; galho solta o tronco comum; salvo como cerca do 1.12.2
+Testado: 113 passam
+Conferir (VIS): andar em floresta nova (chunks não editados), olhar e quebrar galhos, sair e reabrir
+Obs: aplicar depois do 159
+
+# Patch 159
+Mudou: 12 armaduras (ferro, ouro, diamante) com receitas na bancada, ícones, slots por peça, shift para vestir e aba Ferramentas; apagada a sobra scripts/mkepe.py. Ainda não reduzem dano (só há queda, afogamento e fome)
+Testado: 112 passam
+Conferir (VIS): fabricar, vestir, sair e reabrir
+Obs: aplicar com `rm -f scripts/mkepe.py && ./patch.sh patch-159.zip`
+
 # Patch 156
 Mudou: graveto (2 tábuas em coluna = 4) e receitas 3x3 das 25 ferramentas na bancada
 Testado: todos os testes passam

@@ -183,7 +183,7 @@ impl Person {
         let talks = self.talks;
         self.talks = talks.saturating_add(1);
         self.attend();
-        crate::dialog::Who { seed: self.seed, female: self.female, talks, building: self.site.is_some() && !self.done(), village: self.village.is_some() }
+        crate::dialog::Who { seed: self.seed, female: self.female, talks, building: self.site.is_some() && !self.done(), village: self.village.is_some(), night: false, animals: [0; 3] }
     }
     /// Fica parada olhando quem conversa com ela.
     pub fn attend(&mut self) { self.stare = 60 }

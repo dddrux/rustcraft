@@ -230,8 +230,13 @@ pub fn item_name(id: u16) -> &'static str {
     if id == SNOW { return "Bloco de Neve" }
     if id == WATER { return "Água" }
     if id == rc_world::block::STONE_BRICK { return "Tijolos de Pedregulho" }
+    if is_branch(id) { return "Galho" }
     if id == CRAFT_TABLE { return "Bancada de Trabalho" }
     if id == FURNACE || id == FURNACE_LIT { return "Fornalha" }
+    if is_armor(id) {
+        return ["Capacete de Ferro", "Peitoral de Ferro", "Calças de Ferro", "Botas de Ferro", "Capacete de Ouro", "Peitoral de Ouro", "Calças de Ouro", "Botas de Ouro",
+            "Capacete de Diamante", "Peitoral de Diamante", "Calças de Diamante", "Botas de Diamante"][(id - ARMOR0) as usize];
+    }
     if is_item(id) {
         static N: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
         return &N.get_or_init(|| ["Madeira", "Pedra", "Ferro", "Ouro", "Diamante"].iter().flat_map(|m| ["Espada", "Picareta", "Machado", "Pá", "Enxada"].iter().map(move |t| format!("{t} de {m}"))).chain(["Ovo de Galinha (gerador)", "Galinha Morta", "Galo Morto", "Pintinho Morto", "Corpo Podre", "Osso", "Frango Inteiro", "Pena", "Sementes de Trigo", "Sementes de Abóbora", "Sementes de Melancia", "Sementes de Beterraba", "Carvão Vegetal", "Lingote de Ferro", "Lingote de Ouro", "Frango Assado",
@@ -375,6 +380,18 @@ pub fn sprite(id: u16) -> [u32; 256] {
         });
     }
     // ovelha e porquinho reaproveitam o desenho de um corte (pernil/alcatra)
+    if rc_world::block::is_armor(id) {
+        let n = id - rc_world::block::ARMOR0;
+        let (light, dark) = [(0xD8D8D8FF, 0x6E6E6EFF), (0xF6D83CFF, 0x9A7A10FF), (0x5CE0D8FF, 0x1C807AFF)][(n / 4) as usize];
+        let art: [&str; 8] = match n % 4 {
+            0 => ["        ", " ###### ", "########", "##    ##", "##    ##", "        ", "        ", "        "],
+            1 => ["##    ##", "########", "########", " ###### ", " ###### ", " ###### ", " ###### ", "        "],
+            2 => ["########", "########", "###  ###", "##    ##", "##    ##", "##    ##", "##    ##", "        "],
+            _ => ["        ", "        ", " ##  ## ", " ##  ## ", " ##  ## ", "###  ###", "###  ###", "        "],
+        };
+        let on = |x: usize, y: usize| art[y / 2].as_bytes()[x / 2] == b'#';
+        return std::array::from_fn(|k| { let (x, y) = (k % 16, k / 16); if !on(x, y) { 0 } else if x == 0 || x == 15 || y == 0 || y == 15 || !on(x - 1, y) || !on(x + 1, y) || !on(x, y - 1) || !on(x, y + 1) { dark } else { light } });
+    }
     if id == rc_world::block::STICK {   // graveto na diagonal
         return std::array::from_fn(|k| { let (x, y) = ((k % 16) as i32, (k / 16) as i32); if (3..13).contains(&x) && (x + y - 15).abs() <= 1 { if x + y > 15 { 0x4A3418FF } else { 0x8B6A35FF } } else { 0 } });
     }

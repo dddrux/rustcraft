@@ -4,7 +4,7 @@ use rc_world::block::*;
 
 pub const MAX: u8 = 64;
 /// Pilha máxima do item (ferramentas não empilham).
-pub fn max_of(id: u16) -> u8 { if is_item(id) && id < CHICKEN_EGG { 1 } else { MAX } }
+pub fn max_of(id: u16) -> u8 { if is_item(id) && id < CHICKEN_EGG || rc_world::block::is_armor(id) { 1 } else { MAX } }
 pub const ARMOR: usize = 36; pub const OFF: usize = 40; pub const CRAFT: usize = 41; pub const OUT: usize = 50; pub const FIN: usize = 51; pub const FFUEL: usize = 52; pub const FOUT: usize = 53; pub const N: usize = 54;   // grade: 9 slots (o inventário usa 4)
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -18,7 +18,13 @@ fn shaped(c: &[u16], w: usize) -> Stack {
     let (Some(x0), Some(y0)) = (used.iter().map(|u| u.0).min(), used.iter().map(|u| u.1).min()) else { return Stack::default() };
     let mut g = [[0u16; 3]; 3];
     for (x, y, id) in used { g[y - y0][x - x0] = id }
-    let m = g[0][0].max(g[0][1]); // material: sempre na linha de cima
+    let m = g[0].iter().copied().find(|&i| i != 0).unwrap_or(0); // material: sempre na linha de cima
+    // bancada: 3 iguais em linha → 6 lajes; formato de escada (e espelhado) → 4 escadas
+    if w == 3 && c.iter().all(|&i| i == 0 || i == m) {
+        let rows: [u8; 3] = std::array::from_fn(|y| (0..3).fold(0, |a, x| a << 1 | (g[y][x] == m) as u8));
+        if rows == [7, 0, 0] { if let Some(k) = SLAB_MATS.iter().position(|&x| x == m) { return Stack { id: SLAB0 + k as u16 * 2, n: 6 } } }
+        if rows == [4, 6, 7] || rows == [1, 3, 7] { if let Some(k) = STAIR_MATS.iter().position(|&x| x == m) { return Stack { id: STAIR0 + k as u16 * 8 + 2, n: 4 } } }
+    }
     let is = |rows: [&str; 3], m: u16| (0..3).all(|y| rows[y].bytes().enumerate().all(|(x, p)| match p {
         b'm' => if is_planks(m) { is_planks(g[y][x]) } else { g[y][x] == m }, b's' => g[y][x] == STICK, _ => g[y][x] == 0 }));
     if is(["m  ", "m  ", "   "], m) && is_planks(m) { return Stack { id: STICK, n: 4 } }
@@ -26,6 +32,10 @@ fn shaped(c: &[u16], w: usize) -> Stack {
     // ordem de `TOOLS`: espada, picareta, machado, pá, enxada (machado e enxada também espelhados)
     let shapes: [&[[&str; 3]]; 5] = [&[["m  ", "m  ", "s  "]], &[["mmm", " s ", " s "]], &[["mm ", "ms ", " s "], ["mm ", "sm ", "s  "]],
         &[["m  ", "s  ", "s  "]], &[["mm ", " s ", " s "], ["mm ", "s  ", "s  "]]];
+    if mat >= 2 {   // armaduras (ferro, ouro, diamante), só na bancada
+        let armor = [["mmm", "m m", "   "], ["m m", "mmm", "mmm"], ["mmm", "m m", "m m"], ["m m", "m m", "   "]];
+        if let Some(p) = armor.iter().position(|&r| is(r, m)) { return Stack { id: rc_world::block::ARMOR0 + (mat - 2) * 4 + p as u16, n: 1 } }
+    }
     match shapes.iter().position(|v| v.iter().any(|&r| is(r, m))) { Some(t) => Stack { id: ITEM0 + mat * 5 + t as u16, n: 1 }, None => Stack::default() }
 }
 /// Receita sem forma da grade 2x2 (`g` = ids ordenados): tronco → 4 tábuas; carvão + tábua → 4 tochas;
@@ -42,15 +52,21 @@ fn recipe(g: &[u16]) -> Stack {
     }
     Stack::default()
 }
+/// XP (em décimos) por item retirado da fornalha, como no 1.12.2.
+fn smelt_xp(id: u16) -> u32 {
+    use rc_world::block::{CHARCOAL, GOLD_INGOT, IRON_INGOT};
+    match id { GOLD_INGOT => 10, IRON_INGOT => 7, STONE => 1, CHARCOAL => 2, i if crate::survival::food_value(i).is_some() => 3, _ => 0 }
+}
 /// O que quebrar um bloco entrega (None = nada).
 pub fn drop_of(id: u16) -> Option<u16> { match id { AIR | BEDROCK => None, i if rc_world::block::is_leaves(i) => None, STONE => Some(COBBLE), GRASS => Some(DIRT), i if is_log(i) => Some(log_base(i)), i if is_slab(i) => Some(i - (i - SLAB0) % 2), i if is_stair(i) => Some(i - (i - STAIR0) % 8 + 2), i if is_torch(i) => Some(TORCH), FURNACE_LIT => Some(FURNACE), i => Some(i) } }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Inventory { pub s: [Stack; N], pub cursor: Stack, pub furnace: bool, pub wide: bool }
+pub struct Inventory { pub s: [Stack; N], pub cursor: Stack, pub furnace: bool, pub wide: bool, /// XP da fornalha ainda não entregue, em décimos de ponto
+    pub xp_tenths: u32 }
 
 impl Default for Inventory {
     /// Sobrevivência começa sem nada (como no vanilla).
-    fn default() -> Self { Self { s: [Stack::default(); N], cursor: Stack::default(), furnace: false, wide: false } }
+    fn default() -> Self { Self { s: [Stack::default(); N], cursor: Stack::default(), furnace: false, wide: false, xp_tenths: 0 } }
 }
 
 impl Inventory {
@@ -71,7 +87,11 @@ impl Inventory {
         v
     }
     fn fix(&mut self) { for s in self.s.iter_mut().chain([&mut self.cursor]) { if s.is_empty() { *s = Stack::default() } } }
-    fn accepts(i: usize, id: u16) -> bool { id == 0 || !((ARMOR..OFF).contains(&i) || i == OUT || i == FOUT) }   // sem itens de armadura ainda; saída não recebe
+    fn accepts(i: usize, id: u16) -> bool {   // cada slot de armadura só recebe a sua peça; saída não recebe
+        use rc_world::block::{is_armor, ARMOR0};
+        if (ARMOR..OFF).contains(&i) { return id == 0 || is_armor(id) && (id - ARMOR0) as usize % 4 == i - ARMOR }
+        id == 0 || !(i == OUT || i == FOUT)
+    }
     /// Recalcula a saída da grade de criação.
     pub fn refresh(&mut self) {
         self.fix();
@@ -124,11 +144,21 @@ impl Inventory {
             let to = if crate::furnace::result(st.id).is_some() { Some(FIN) } else if crate::furnace::fuel(st.id) > 0 { Some(FFUEL) } else { None };
             if let Some(to) = to { self.s[i] = self.merge(st, &[to]); return }
         }
+        // shift numa armadura: veste se o slot da peça estiver livre
+        if i < 36 && rc_world::block::is_armor(st.id) {
+            let to = ARMOR + (st.id - rc_world::block::ARMOR0) as usize % 4;
+            if self.s[to].is_empty() { self.s[to] = st; self.s[i] = Stack::default(); return }
+        }
         let order: Vec<usize> = if i < 9 { (9..36).collect() } else if i < 36 { (0..9).collect() } else { (9..36).chain(0..9).collect() };
         self.s[i] = self.merge(st, &order);
     }
-    /// Clique do mouse no slot `i`.
+    /// Clique do mouse no slot `i`. Retirar da saída da fornalha rende XP.
     pub fn click(&mut self, i: usize, right: bool, shift: bool) {
+        let out = self.s[FOUT];
+        self.click_slot(i, right, shift);
+        if i == FOUT { self.xp_tenths += smelt_xp(out.id) * out.n.saturating_sub(self.s[FOUT].n) as u32 }
+    }
+    fn click_slot(&mut self, i: usize, right: bool, shift: bool) {
         let (c, s) = (self.cursor, self.s[i]);
         if i == OUT { self.take_out(shift) }
         else if i == FOUT && !shift {   // saída da fornalha: só retira
@@ -268,7 +298,7 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
 // ---------- Criativo (178x154): abas em cima, catálogo 9x5, hotbar embaixo ----------
 pub const SURVIVAL: usize = 4;
 /// (nome, ícone, itens). A aba `SURVIVAL` mostra o inventário comum.
-const TOOL_IDS: [u16; 25] = { let mut a = [0; 25]; let mut i = 0; while i < 25 { a[i] = ITEM0 + i as u16; i += 1 } a };
+const TOOL_IDS: [u16; 37] = { let mut a = [0; 37]; let mut i = 0; while i < 37 { a[i] = if i < 25 { ITEM0 + i as u16 } else { rc_world::block::ARMOR0 + (i - 25) as u16 }; i += 1 } a };   // ferramentas e armaduras
 const WOOD_IDS: [u16; 27] = [29, 33, 37, 41, 45, 26, 30, 34, 38, 42, 46, 48, 50, 52, 54, 56, 58, 60, 62, 66, 74, 82, 90, 98, 106, 114, 122];
 const TABS: [(&str, u16, &[u16]); 7] = [
     ("Blocos", BRICK, &[STONE, GRASS, DIRT, COBBLE, PLANKS, BEDROCK, SAND, GRAVEL, LOG, BRICK, rc_world::block::STONE_BRICK, rc_world::block::SNOW, rc_world::block::WATER, rc_world::block::CRAFT_TABLE, rc_world::block::FURNACE]),
@@ -347,4 +377,28 @@ pub fn doll(b: &mut Batch, w: u32, h: u32, cur: (f32, f32)) {
     let m = crate::model::player(&p0, &crate::anim::Anim::new(&p0).at(1.0), false);
     let yaw = ((cur.0 - (ox + 46.0 * s)) / (90.0 * s)).atan() * 0.8;
     crate::model::project(&m, b, yaw, [ox + 24.0 * s, oy + 5.0 * s, 45.0 * s, 68.0 * s]);
+}
+
+#[cfg(test)]
+mod shape_tests {
+    use super::*;
+    #[test] fn bench_slabs_and_stairs() {
+        let m = SLAB_MATS[0];
+        assert_eq!(shaped(&[0, 0, 0, m, m, m, 0, 0, 0], 3), Stack { id: SLAB0, n: 6 });
+        let m = STAIR_MATS[0];
+        for g in [[m, 0, 0, m, m, 0, m, m, m], [0, 0, m, 0, m, m, m, m, m]] { assert_eq!(shaped(&g, 3), Stack { id: STAIR0 + 2, n: 4 }) }
+    }
+}
+
+#[cfg(test)]
+mod smelt_tests {
+    use super::*;
+    #[test] fn furnace_output_gives_xp() {
+        let mut v = Inventory::default();
+        v.s[FOUT] = Stack { id: rc_world::block::IRON_INGOT, n: 3 };
+        v.click(FOUT, false, false);
+        assert_eq!(v.xp_tenths, 21);
+        v.click(FOUT, false, false);
+        assert_eq!(v.xp_tenths, 21);
+    }
 }

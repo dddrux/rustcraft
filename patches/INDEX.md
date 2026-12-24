@@ -121,3 +121,5 @@
 | 129 | game | patch-154.zip: reprodução dos animais; pendências novas | aplicado |
 | 130 | game | patch-155.zip: transição de cor entre biomas mais larga; apagar scripts/mkepe.py | 105 passam; VIS |
 | 131 | world/game/tests | patch-156.zip: graveto e receitas 3x3 das ferramentas | todos passam; VIS |
+| 132 | game | patch-157.zip: XP ao matar animais (barra e nível, salva); lajes e escadas 3x3; apagar scripts/mkepe.py | todos passam; VIS |
+| 133 | game | patch-158.zip: XP da fornalha; pessoas contam os bichos por perto e se é noite | todos passam; VIS |

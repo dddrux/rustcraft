@@ -62,7 +62,7 @@ use std::path::Path;
 /// mods + game: mod registra bloco; loop headless termina e roda ticks.
 #[test] fn game_and_mods() {
     let mut g = rc_game::Game::new(&[Box::new(rc_modapi::Example)]);
-    assert_eq!(g.block_count(), rc_world::block::BLOCKS_END as usize + 12);
+    assert_eq!(g.block_count(), rc_world::block::BLOCKS_END as usize + 48);
     let mut gfx = rc_gfx::create(16, 16, None);
     g.run(&mut rc_platform::headless::Headless::new(5), gfx.as_mut());
 }
@@ -148,7 +148,9 @@ use std::path::Path;
 /// game/mesh: o mesher guloso cobre exatamente as faces expostas (área total igual à contagem bruta) com bem menos quadrados.
 #[test] fn mesh_greedy() {
     use rc_core::{BlockPos, ChunkPos};
-    let (bl, w) = (rc_world::block::vanilla(), rc_world::World::terrain(2, 7));
+    let (bl, mut w) = (rc_world::block::vanilla(), rc_world::World::terrain(2, 7));
+    // galhos são caixas finas, fora do mesher guloso
+    for x in -48..48 { for z in -48..48 { for y in 0..192 { let p = BlockPos::new(x, y, z); if rc_world::block::is_branch(w.get(p)) { w.set(p, 0); } } } }
     for (cx, cz) in [(0, 0), (1, -1), (-2, 2)] {
         let cp = ChunkPos { x: cx, z: cz };
         let b = rc_game::mesh::chunk(&w, &bl, cp);
@@ -608,7 +610,7 @@ fn folhas_transparentes() {
 #[test] fn madeiras_lajes_escadas() {
     use rc_world::block::*;
     let bl = vanilla();
-    assert_eq!(bl.len() as u16, BLOCKS_END + 11);
+    assert_eq!(bl.len() as u16, BLOCKS_END + 47);
     assert_eq!(bl.id("spruce_log"), Some(WOOD0));
     assert_eq!(bl.id("oak_slab"), Some(SLAB0));
     assert_eq!(bl.id("oak_stairs_0"), Some(STAIR0));
@@ -1319,3 +1321,30 @@ fn ovelha_e_porquinho_tem_carne_que_assa() {
     assert_ne!(craft(&[PLANKS, PLANKS, 0, 0], false), STICK);
 }
 #[test] fn graveto_tem_nome_e_desenho() { use rc_world::block::STICK; assert_eq!(rc_game::hud::item_name(STICK), "Graveto"); assert!(rc_game::hud::sprite(STICK).iter().any(|&c| c != 0)); }
+#[test] fn armaduras_fabricam_equipam_e_tem_desenho() {
+    use rc_game::inv::{Inventory, Stack, ARMOR, CRAFT, OUT};
+    use rc_world::block::*;
+    for (mat, m) in [IRON_INGOT, GOLD_INGOT, DIAMOND_ORE].into_iter().enumerate() {
+        let shapes = [[m, m, m, m, 0, m, 0, 0, 0], [m, 0, m, m, m, m, m, m, m], [m, m, m, m, 0, m, m, 0, m], [m, 0, m, m, 0, m, 0, 0, 0]];
+        for (p, g) in shapes.iter().enumerate() {
+            let mut v = Inventory::default(); v.wide = true;
+            for (k, &id) in g.iter().enumerate() { if id != 0 { v.s[CRAFT + k] = Stack { id, n: 1 } } }
+            v.refresh();
+            let id = ARMOR0 + (mat * 4 + p) as u16;
+            assert_eq!(v.s[OUT].id, id);
+            for slot in 0..4 { assert_eq!(v.paintable(ARMOR + slot, id), slot == p) }
+            assert!(!rc_game::hud::item_name(id).is_empty() && rc_game::hud::sprite(id).iter().any(|&c| c != 0));
+            let mut w = Inventory::default(); w.s[0] = Stack { id, n: 1 }; w.click(0, false, true);
+            assert!(w.s[0].is_empty() && w.s[ARMOR + p].id == id);
+        }
+    }
+}
+#[test] fn galhos_soltam_tronco_comum_e_sobrevivem_ao_save() {
+    use rc_world::block::*;
+    for log in [LOG, WOOD0, WOOD0 + 4, WOOD0 + 8, WOOD0 + 12, WOOD0 + 16] { for axis in 0..3 { for thick in [false, true] {
+        let id = branch_of(log, axis, thick);
+        assert!(is_log(id) && is_shaped(id) && log_base(id) == log && log_axis(id) == axis);
+        assert_eq!(rc_game::inv::drop_of(id), Some(log));
+        assert!(boxes(id).0[0][(axis + 1) % 3] > 0.0);
+    } } }
+}
