@@ -1,2 +1,12 @@
 Gravações reais, todas CC0 (freesound.org), via ESC-50:
 musicradiocreative 197103, felix.blume 187549, eksaa 232495
+
+Bois e porcos: trechos (cortados e reamostrados) do ESC-50 (github.com/karolpiczak/ESC-50), origem Freesound. Cada gravação abaixo é CC0 ou CC-BY; o pacote ESC-50 em si é CC BY-NC 3.0.
+cow_say.1: Cows muing.wav (http://www.freesound.org/people/Kulanen/sounds/104877/) by Kulanen [CC0]
+cow_say.2: Felix Blume - Cows Mooing 1 min (http://www.freesound.org/people/qubodup/sounds/181955/) by qubodup [CC0]
+cow_say.3: Stockyard 1.wav (http://www.freesound.org/people/ecfike/sounds/160993/) by ecfike [CC0]
+cow_hurt.1: Cow.wav (http://www.freesound.org/people/Benboncan/sounds/58277/) by Benboncan [CC-BY]
+pig_say.1: grunting_and_munching_Pigs.wav (http://www.freesound.org/people/1pjladd2/sounds/127990/) by 1pjladd2 [CC0]
+pig_say.2: Pigs in an intensive pigs farming, in Texas, USA. (http://www.freesound.org/people/felix.blume/sounds/208757/) by felix.blume [CC0]
+pig_hurt.1: Pig - Scream 5 - 96kHz.wav (http://www.freesound.org/people/JarredGibb/sounds/233151/) by JarredGibb [CC0]
+pig_hurt.2: Pig Squealing.mp3 (http://www.freesound.org/people/TheAcidRomance/sounds/260640/) by TheAcidRomance [CC0]

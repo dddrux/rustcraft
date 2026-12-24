@@ -70,7 +70,7 @@ impl Game {
         if let Err(e) = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(dir.join("inv.txt"), format!("{}v {}\n", inv.to_text(), self.player.vit.health))) { eprintln!("falha ao salvar o inventário: {e}") }
         if let Err(e) = std::fs::write(dir.join("furnaces.txt"), self.furnaces_text()) { eprintln!("falha ao salvar as fornalhas: {e}") }
         // animais vivos: "tipo x y z"
-        let animals: String = self.chickens.iter().filter(|c| c.dead == 0).map(|c| format!("{} {} {} {}\n", c.kind, c.pos[0], c.pos[1], c.pos[2])).collect();
+        let animals: String = self.chickens.iter().filter(|c| c.dead == 0).map(|c| format!("{} {} {} {} {}\n", c.kind, c.pos[0], c.pos[1], c.pos[2], c.coat)).collect();
         if let Err(e) = std::fs::write(dir.join("animals.txt"), animals) { eprintln!("falha ao salvar os animais: {e}") }
         let text: String = self.drops.iter().map(|d| format!("{} {} {} {} {} {}\n", d.item, d.pos[0], d.pos[1], d.pos[2], d.age, d.n)).collect();
         if let Err(e) = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(dir.join("drops.txt"), text)) { eprintln!("falha ao salvar os itens: {e}") }
@@ -79,7 +79,11 @@ impl Game {
         self.chickens.clear();
         for (i, l) in text.lines().take(64).enumerate() {
             let v: Vec<f32> = l.split(' ').filter_map(|w| w.parse().ok()).filter(|n: &f32| n.is_finite()).collect();
-            if let [k, x, y, z] = v[..] { if k >= 0.0 && k < 5.0 { self.chickens.push(crate::chicken::Chicken::of(k as u8, [x, y, z], (i as u32 + 1).wrapping_mul(2654435761))) } }
+            if let [k, x, y, z, ref rest @ ..] = v[..] { if k >= 0.0 && k < 5.0 {
+                let mut c = crate::chicken::Chicken::of(k as u8, [x, y, z], (i as u32 + 1).wrapping_mul(2654435761));
+                if let Some(&coat) = rest.first() { c.coat = coat as u32 }   // save antigo não tem
+                self.chickens.push(c)
+            } }
         }
     }
     pub(crate) fn load_drops(&mut self, dir: &std::path::Path) {

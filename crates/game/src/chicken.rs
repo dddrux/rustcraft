@@ -4,12 +4,14 @@ use rc_gfx::{Batch, Pipeline};
 
 pub struct Chicken { pub kind: u8, pub corpse: u8, pub pos: [f32; 3], prev: [f32; 3], vy: f32, yaw: f32, prev_yaw: f32, turn: f32, ground: bool, moving: bool, timer: u32, rng: u32, step: f32, prev_step: f32, age: u32,
     speed: f32, peck: u32, look: f32, head_yaw: f32, prev_head: f32, hp: i32, hurt: u32, panic: u32, pub dead: u32, push: [f32; 2], pub voice: Option<bool>,
-    fly: u32, sit: u32, land: u32, air: f32, prev_air: f32, sat: f32, prev_sat: f32 }
+    fly: u32, sit: u32, land: u32, air: f32, prev_air: f32, sat: f32, prev_sat: f32, gait: f32, prev_gait: f32,
+    /// Sorteio fixo do animal (pelagem e compasso); vai para o save.
+    pub coat: u32 }
 
 impl Chicken {
     pub fn new(pos: [f32; 3], seed: u32) -> Self {
         let yaw = (seed % 628) as f32 / 100.0;
-        Self { kind: 0, corpse: 0, pos, prev: pos, vy: 0.0, yaw, prev_yaw: yaw, turn: yaw, ground: false, moving: false, timer: 20, rng: seed | 1, step: 0.0, prev_step: 0.0, age: 0, speed: 0.0, peck: 0, look: 0.0, head_yaw: 0.0, prev_head: 0.0, hp: 4, hurt: 0, panic: 0, dead: 0, push: [0.0; 2], voice: None, fly: 0, sit: 0, land: 0, air: 0.0, prev_air: 0.0, sat: 0.0, prev_sat: 0.0 }
+        Self { coat: seed % 10000, gait: 0.0, prev_gait: 0.0, kind: 0, corpse: 0, pos, prev: pos, vy: 0.0, yaw, prev_yaw: yaw, turn: yaw, ground: false, moving: false, timer: 20, rng: seed | 1, step: 0.0, prev_step: 0.0, age: 0, speed: 0.0, peck: 0, look: 0.0, head_yaw: 0.0, prev_head: 0.0, hp: 4, hurt: 0, panic: 0, dead: 0, push: [0.0; 2], voice: None, fly: 0, sit: 0, land: 0, air: 0.0, prev_air: 0.0, sat: 0.0, prev_sat: 0.0 }
     }
     /// 0 galinha, 1 galo, 2 pintinho.
     pub fn of(kind: u8, pos: [f32; 3], seed: u32) -> Self { let mut c = Self::new(pos, seed); c.kind = kind; c.hp = [4, 6, 2, 10, 8][kind as usize % 5]; c }
@@ -23,13 +25,17 @@ impl Chicken {
         let (hide, spot, nose, hoof, inner) = if cow { (0x4A3022FF, 0xE8E4DCFF, 0xD8A8A0FF, 0x2A201AFF, 0xC89890FF) } else { (0xEEA2A8FF, 0xE08C96FF, 0xD07080FF, 0x8A4A50FF, 0xC86878FF) };
         let (leg, wide, long, high, hw): (f32, f32, f32, f32, f32) = if cow { (10.0, 6.0, 10.0, 10.0, 4.0) } else { (5.0, 5.0, 7.0, 8.0, 4.0) };
         let top = leg + high;
-        let age = self.age as f32 + t + (self.rng % 97) as f32;   // cada bicho no seu compasso
-        let go = ((self.step - self.prev_step) * 2.0).clamp(0.0, 1.0);
-        let phase = l(self.prev_step, self.step) * if cow { 0.8 } else { 1.0 };
-        let swing = phase.sin() * 0.55 * go;
+        let age = self.age as f32 + t + (self.coat % 97) as f32;   // cada bicho no seu compasso
+        let go = l(self.prev_gait, self.gait);
+        let run = ((self.speed - 0.055) / 0.06).clamp(0.0, 1.0);
+        let cycle = l(self.prev_step, self.step) / if cow { 12.0 } else { 6.0 };   // 1 ciclo = 1 bloco (boi), meio (porco): o casco não patina
+        let phase = cycle * std::f32::consts::TAU;
+        let ease = |v: f32| v * v * (3.0 - 2.0 * v);
+        let rest = ease(l(self.prev_sat, self.sat).clamp(0.0, 1.0));   // deitado
         let fall = ((self.dead as f32 + t - 1.0) / 9.0).clamp(0.0, 1.0) * (self.dead > 0) as u8 as f32;
         let (rs, rc) = (fall * fall * 1.5708).sin_cos();
-        let bob = phase.sin().abs() * 0.5 * go;
+        let bob = (phase * 2.0).cos() * (0.25 + 0.45 * run) * go - (leg - 2.0) * rest;
+        let flinch = if self.hurt > 0 { (self.hurt as f32 - t).max(0.0) / 10.0 } else { 0.0 };
         // frente = +z, igual ao andar: (-sen, cos)
         let tf = |p: V3| { let (x, y) = (p[0] * rc - p[1] * rs, p[0] * rs + p[1] * rc + wide * fall); [feet[0] + (x * c - p[2] * s) / 16.0, feet[1] + y / 16.0, feet[2] + (x * s + p[2] * c) / 16.0] };
         let lit = |n: V3| { let y = n[1] / n[0].hypot(n[1]).hypot(n[2]).max(1e-6); light * if y > 0.5 { 1.0 } else if y < -0.5 { 0.6 } else { 0.82 } };
@@ -41,7 +47,7 @@ impl Chicken {
         let hash = |x: i32, y: i32, z: i32| (x.wrapping_mul(73856093) ^ y.wrapping_mul(19349663) ^ z.wrapping_mul(83492791) ^ 0x5bd1) as u32 >> 8;
         let grain = |col: u32, p: V3| if !near { col } else { let h = hash(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32) % 4; shade(col, 1.0 - h.min(2) as f32 * 0.035) };
         // malhado do boi: manchas de ~4 px, diferentes em cada animal
-        let coat = |p: V3| if cow && near && hash((p[0] / 4.0).floor() as i32 + (self.rng % 13) as i32, (p[1] / 4.0).floor() as i32, ((p[2] + 1.0) / 5.0).floor() as i32) % 10 < 3 { spot } else { hide };
+        let coat = |p: V3| if cow && near && hash((p[0] / 4.0).floor() as i32 + (self.coat % 13) as i32, (p[1] / 4.0).floor() as i32, ((p[2] + 1.0) / 5.0).floor() as i32) % 10 < 3 { spot } else { hide };
         type Joint<'a> = &'a dyn Fn(V3) -> V3;
         let mut part = |min: V3, max: V3, joint: Joint, col: &dyn Fn(V3) -> u32| crate::model::paint(b, min, max, &|p| tf(joint(p)), &lit, &|_, p| tone(grain(col(p), p)));
         let still = |p: V3| p;
@@ -49,13 +55,19 @@ impl Chicken {
         part([-wide, leg, -long], [wide, top, long], &breath, &coat);
         if cow { part([-3.0, leg - 2.0, -6.0], [3.0, leg, -1.0], &breath, &|_| inner) }   // úbere
         // cabeça: olha em volta, pasta e balança de leve ao andar
-        let graze = if self.peck > 0 { let u = 36.0 - self.peck as f32 + t; (u / 8.0).min((36.0 - u) / 8.0).clamp(0.0, 1.0) } else { 0.0 };
-        let (ps, pc) = (graze * (0.9 + (age * 0.7).sin() * 0.06) + (phase * 2.0).sin() * 0.05 * go).sin_cos();
-        let (hs, hc) = (l(self.prev_head, self.head_yaw) * 0.6).sin_cos();
+        let graze = ease(if self.peck > 0 { let u = 36.0 - self.peck as f32 + t; (u / 9.0).min((36.0 - u) / 9.0).clamp(0.0, 1.0) } else { 0.0 });
+        let (ps, pc) = (graze * 0.75 + (phase * 2.0 + 1.0).sin() * 0.07 * go * (1.0 - run) - flinch * 0.35 + run * 0.12).sin_cos();
+        let (hs, hc) = (l(self.prev_head, self.head_yaw) * 0.6 + (age * 0.035).sin().powi(5) * 0.25 * (1.0 - go)).sin_cos();
         let neck = top - 3.0;
-        let head = |p: V3| { let (y, z) = (p[1] - neck, p[2] - long); let (y, z) = (y * pc - z * ps, y * ps + z * pc); [p[0] * hc - z * hs, neck + y + bob, long + p[0] * hs + z * hc] };
+        let drop = graze * (top - 11.0).max(0.0);
+        let head = |p: V3| { let (y, z) = (p[1] - neck, p[2] - long); let (y, z) = (y * pc - z * ps, y * ps + z * pc); [p[0] * hc - z * hs, neck + y + bob - drop, long + p[0] * hs + z * hc] };
+        let stretch = |p: V3| [p[0], p[1] + bob - drop * ((p[2] - long + 3.0) / 4.0).clamp(0.0, 1.0), p[2]];
+        part([-3.0, top - 7.0, long - 3.0], [3.0, top - 1.0, long + 1.0], &stretch, &coat);   // pescoço
+        let chew = if rest > 0.5 || graze > 0.9 { (age * 0.55).sin().abs() } else { 0.0 };
         let (y0, y1, z1) = (top - 6.0, top + 2.0, long + 6.0);
         part([-hw, y0, long - 1.0], [hw, y1, z1], &head, &|p| if cow && p[2] > z1 - 1.0 && p[0].abs() < 1.0 { spot } else { hide });
+        let jaw = |p: V3| head([p[0] + (age * 0.27).sin() * chew * 0.5, p[1] - chew, p[2]]);
+        part([-2.0, y0 - 1.0, z1 - 3.0], [2.0, y0, z1], &jaw, &|_| nose);
         part([-3.0, y0, z1], [3.0, y0 + 3.0, z1 + 1.0], &head, &|p| if p[0].abs() > 1.0 && p[0].abs() < 2.0 && p[1] > y0 + 1.0 && p[1] < y0 + 2.0 { hoof } else { nose });   // focinho com narinas
         let blink = self.dead > 0 || (age as u32) % 90 < 3;
         let flick = if (age as u32) % 140 < 8 { (age * 1.6).sin() * 1.0 } else { 0.0 };
@@ -67,7 +79,8 @@ impl Chicken {
             if cow { part([x * (hw - 1.0) - 0.5, y1, long + 2.0], [x * (hw - 1.0) + 0.5, y1 + 3.0, long + 3.0], &head, &|p| if p[1] > y1 + 2.0 { hoof } else { spot }) }
         }
         // rabo: balança; o do porco é curto e enrolado
-        let sway = (age * 0.17).sin() * 0.25 + phase.sin() * 0.2 * go;
+        let swat = if (age as u32) % 170 < 24 { (age * 0.8).sin() * 0.7 } else { 0.0 };
+        let sway = (age * 0.09).sin() * 0.15 + phase.sin() * 0.2 * go + swat;
         let tail = |p: V3| [p[0] + (top - p[1]) * sway, p[1] + bob, p[2]];
         if cow {
             part([-0.5, top - 9.0, -long - 1.0], [0.5, top - 1.0, -long], &tail, &|_| hide);
@@ -75,13 +88,26 @@ impl Chicken {
         } else {
             for (x, y, z) in [(0.0, 3.0, 1.0), (0.0, 2.0, 2.0), (1.0, 2.0, 2.0), (1.0, 3.0, 2.0)] { part([x - 0.5, top - y, -long - z], [x + 0.5, top - y + 1.0, -long - z + 1.0], &tail, &|_| spot) }
         }
-        // pernas em diagonal, girando no quadril; o casco acompanha
-        for (x, z, d) in [(-1.0f32, -1.0f32, 1.0f32), (1.0, -1.0, -1.0), (-1.0, 1.0, -1.0), (1.0, 1.0, 1.0)] {
+        // pernas: caminhada (um casco por vez) que vira trote (diagonais); apoio para trás, voo dobrando o joelho
+        let duty = 0.65 - 0.2 * run;
+        let amp = if cow { 0.5 } else { 0.55 };
+        // (x, z, fase andando, fase trotando)
+        for (x, z, walk, trot) in [(-1.0f32, -1.0f32, 0.0f32, 0.0f32), (-1.0, 1.0, 0.25, 0.5), (1.0, -1.0, 0.5, 0.5), (1.0, 1.0, 0.75, 1.0)] {
+            let u = (cycle + walk + (trot - walk) * run).rem_euclid(1.0);
+            let (reach, lift) = if u < duty { (1.0 - 2.0 * u / duty, 0.0) } else { let v = (u - duty) / (1.0 - duty); (2.0 * ease(v) - 1.0, (v * std::f32::consts::PI).sin()) };
             let (x, z) = (x * (wide - 2.0), z * (long - 2.0));
-            let (ls, lc) = (swing * d).sin_cos();
-            let hip = |p: V3| { let (y, w) = (p[1] - leg, p[2] - z); [p[0], (leg + y * lc - w * ls).max(0.0), z + y * ls + w * lc] };
-            part([x - 1.5, 2.0, z - 1.5], [x + 1.5, leg, z + 1.5], &hip, &coat);
-            part([x - 1.5, 0.0, z - 1.5], [x + 1.5, 2.0, z + 1.6], &hip, &|_| hoof);
+            let a = -reach * amp * go * (1.0 - rest) - 1.45 * rest - 0.3 * fall * z.signum();
+            let knee = lift * go * if z > 0.0 { 1.3 } else { 0.8 } * (1.0 - rest) + 2.9 * rest;
+            let half = leg * 0.5;
+            let sink = leg * (1.0 - a.cos()) * (1.0 - rest) * (1.0 - knee.min(1.0));
+            let turn = |p: V3, y0: f32, z0: f32, a: f32| { let (s, c) = a.sin_cos(); let (y, w) = (p[1] - y0, p[2] - z0); [p[0], y0 + y * c - w * s, z0 + y * s + w * c] };
+            let hy = leg - sink - (leg - 2.0) * rest;
+            let upper = |p: V3| { let q = turn(p, leg, z, a); [q[0], (q[1] - leg + hy).max(0.0), q[2]] };
+            let joint = turn([x, half, z], leg, z, a);
+            let lower = |p: V3| { let q = turn(p, half, z, a + knee); [q[0], (q[1] - half + joint[1] - leg + hy).max(0.0), q[2] + joint[2] - z] };
+            part([x - 1.5, half - 0.5, z - 1.5], [x + 1.5, leg + 0.5, z + 1.5], &upper, &coat);
+            part([x - 1.5, 2.0, z - 1.5], [x + 1.5, half + 0.5, z + 1.5], &lower, &coat);
+            part([x - 1.5, 0.0, z - 1.5], [x + 1.5, 2.0, z + 1.5], &lower, &|_| hoof);
         }
     }
     /// Meia largura e alcance à frente (focinho), para não atravessar parede.
@@ -188,6 +214,8 @@ impl Chicken {
             }
         }
         if self.ground || water { self.step += walked * 12.0 }
+        self.prev_gait = self.gait;
+        self.gait += ((walked / 0.04).min(1.0) - self.gait) * 0.3;   // começa e para de andar sem tranco
         let air = if self.ground || water || self.dead > 0 { 0.0 } else { 1.0 };
         self.air += (air - self.air) * 0.4;
         self.sat += (if self.sit > 0 { 1.0 } else { 0.0 } - self.sat) * 0.2;
@@ -341,6 +369,29 @@ pub fn batch<'a>(list: impl IntoIterator<Item = &'a Chicken>, t: f32, light: &dy
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pelagem_nao_muda_com_o_tempo() {
+        use super::*;
+        let mut c = Chicken::of(3, [0.5, 1.0, 0.5], 7);
+        let colors = |c: &Chicken| { let mut v: Vec<u32> = batch([c], 1.0, &|_| 1.0, c.pos).vertices.iter().map(|v| v.rgba).collect(); v.sort_unstable(); v.iter().filter(|&&x| x == 0xE8E4DCFF).count() > 0 };
+        let (first, coat) = (colors(&c), c.coat);
+        for _ in 0..300 { c.tick(&|p| (p[1] < 1.0, false)); }
+        assert!(c.coat == coat && colors(&c) == first);
+    }
+    #[test]
+    fn bicho_nao_afunda_no_chao_andando_nem_deitado() {
+        use super::*;
+        let floor = |p: [f32; 3]| (p[1] < 1.0, false);
+        for kind in [3, 4] {
+            let mut c = Chicken::of(kind, [0.5, 1.0, 0.5], 7);
+            for i in 0..120 {
+                if i < 60 { (c.moving, c.timer, c.sit) = (true, 9, 0) } else { (c.moving, c.timer, c.sit) = (false, 9, 9) }
+                c.tick(&floor);
+                let low = batch([&c], 0.5, &|_| 1.0, c.pos).vertices.iter().map(|v| v.pos[1]).fold(9.0f32, f32::min);
+                assert!(low > 0.93 && low < 1.12, "{kind} {i} {low}");
+            }
+        }
+    }
     #[test]
     fn boi_olha_para_onde_anda_e_para_antes_da_parede() {
         use super::*;

@@ -1,3 +1,21 @@
+# Patch 108
+Mudou: mugidos e grunhidos gravados (Freesound via ESC-50, CC0/CC-BY, ver assets/sounds/mobs/CREDITOS.txt) no lugar dos sintetizados
+Testado: compila; 8 testes de rc-game passam; áudio não ouvido aqui
+Conferir (VIS): ouvir boi e porco parados e apanhando
+Obs: aplicar depois do 107; antes de uso comercial, revisar a licença do pacote ESC-50
+
+# Patch 107
+Mudou: manchas do boi não trocam mais (e o compasso das animações não pula); pelagem é salva no mundo
+Testado: compila; 8 testes de rc-game passam; suíte completa não rodou
+Conferir (VIS): vaca parada e andando; sair e voltar ao mundo
+Obs: aplicar depois do 106; em save antigo a pelagem pode mudar uma vez
+
+# Patch 106
+Mudou: animação de boi e porco: pernas com joelho, caminhada que vira trote na fuga, casco sem patinar, pastar com pescoço até o chão, ruminar, deitar, chicotada de rabo, reação ao golpe
+Testado: compila; 7 testes de rc-game passam (novo: não afunda no chão); animação não conferida na tela; suíte completa não rodou
+Conferir (VIS): andando, fugindo, pastando, deitado e morrendo
+Obs: aplicar depois do 105
+
 # Patch 105
 Mudou: boi e porco com textura por texel, malhas do boi, úbere, rabo balançando, rabo enrolado do porco, piscar, orelhas, respiração; mugido e grunhido; fogem de quem bate; longe usam cor lisa
 Testado: compila; 6 testes de rc-game passam (suíte completa não rodou; visual e som não conferidos aqui)
