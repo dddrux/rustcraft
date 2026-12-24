@@ -1,11 +1,11 @@
 //! Pessoas vivas: a civilização aqui não morreu. Cortam árvores, juntam tábuas, erguem uma casa e ficam por perto.
 //! Usam a física, o corpo e as animações do jogador. Ainda não são salvas no mundo (as casas sim).
-use crate::{anim::Anim, inv::Inventory, player::Player, skin::Skin, skingen};
+use crate::{anim::Anim, inv::Inventory, player::{Player, REACH}, skin::Skin, skingen};
 use rc_core::BlockPos;
-use rc_world::{block::*, Blocks, World};
+use rc_world::{block::*, world::Hit, Blocks, World};
 
 /// Maior número de blocos de uma casa (duas águas com varanda).
-pub const HOUSE: usize = 114;
+pub const HOUSE: usize = 122;
 /// Tábua de destaque na planta: vira a madeira do telhado.
 const ACCENT: u16 = WOOD0 + 3;
 
@@ -61,6 +61,8 @@ pub fn plan(c: BlockPos) -> Vec<(BlockPos, u16)> {
     // contorno em volta, para quem constrói dar a volta em vez de cruzar
     let ring: Vec<(i32, i32)> = (0..5).map(|x| (x, 0)).chain((1..5).map(|z| (4, z))).chain((0..4).rev().map(|x| (x, 4))).chain((1..4).rev().map(|z| (0, z))).collect();
     for y in 0..3 {
+        // tocha por dentro enquanto a parede ainda é baixa e dá para alcançar
+        if y == 1 { v.push((at(1, 0, 1), TORCH)) }
         for &(x, z) in &ring {
             let door = x == 2 && z == 0 && y < 2;
             let side = |a: i32| a == 2 || wide && (a == 1 || a == 3);
@@ -69,7 +71,6 @@ pub fn plan(c: BlockPos) -> Vec<(BlockPos, u16)> {
             v.push((at(x, y, z), if (x == 0 || x == 4) && (z == 0 || z == 4) { LOG } else if band && y == 0 { ACCENT } else { PLANKS }));
         }
     }
-    v.push((at(1, 0, 1), TORCH));
     let high = v.len();
     if porch { for x in 1..4 { v.push((at(x, 2, -1), SLAB0)) } }
     let mut put = |x: i32, y: i32, z: i32, id: u16| v.push((at(x, y, z), id));
@@ -88,6 +89,10 @@ pub fn plan(c: BlockPos) -> Vec<(BlockPos, u16)> {
         }
         // pirâmide de escadas
         _ => {
+            // apoios por dentro: sem eles os degraus ficariam soltos (jogador só coloca encostado em outro bloco)
+            for x in 0..5 { for z in 0..5 { if x == 0 || x == 4 || z == 0 || z == 4 { put(x, 3, z, PLANKS) } } }
+            for x in 1..4 { for z in 1..4 { if x != 2 || z != 2 { put(x, 4, z, PLANKS) } } }
+            put(2, 5, 2, PLANKS);
             for k in 0..3 {
                 let (lo, hi) = (k - 1, 5 - k);
                 for i in lo..hi { put(i, 3 + k, lo, STAIR0 + 2); put(hi, 3 + k, i, STAIR0 + 1); put(lo + hi - i, 3 + k, hi, STAIR0 + 3); put(lo, 3 + k, lo + hi - i, STAIR0) }
@@ -104,15 +109,8 @@ pub fn plan(c: BlockPos) -> Vec<(BlockPos, u16)> {
     v
 }
 
-/// De onde colocar o bloco `q`: do lado de fora, na face mais próxima.
-fn stand(c: BlockPos, q: BlockPos) -> [f32; 2] {
-    let (x, z) = (q.x - c.x, q.z - c.z);
-    let along = |v: i32, o: i32| (o + v.clamp(0, 4)) as f32 + 0.5;
-    if x <= 1 { [c.x as f32 - 1.5, along(z, c.z)] }
-    else if x >= 3 { [c.x as f32 + 6.5, along(z, c.z)] }
-    else if z <= 2 { [along(x, c.x), c.z as f32 - 1.5] }
-    else { [along(x, c.x), c.z as f32 + 6.5] }
-}
+/// O jogador (pés em `f`) ocupa o bloco `q`.
+fn inside_of(f: [f32; 3], q: BlockPos) -> bool { (f[0] - q.x as f32 - 0.5).abs() < 0.8 && (f[2] - q.z as f32 - 0.5).abs() < 0.8 && f[1] < q.y as f32 + 1.0 && f[1] + 1.8 > q.y as f32 }
 
 /// Folhas da copa do tronco cortado em `t`; poupa as encostadas em outro tronco.
 fn crown(w: &World, t: BlockPos) -> Vec<BlockPos> {
@@ -127,7 +125,7 @@ fn crown(w: &World, t: BlockPos) -> Vec<BlockPos> {
 
 pub struct Person {
     pub body: Player, pub anim: Anim, pub skin: &'static Skin,
-    pub inv: Inventory, pub hand: u16, pub tower: Vec<BlockPos>, pub village: Option<BlockPos>, pub work: Option<BlockPos>, rank: usize, wall: usize, roof: usize, climb: u32, base: i32, crouch: bool, pub site: Option<BlockPos>, pub built: usize,
+    pub inv: Inventory, pub hand: u16, pub tower: Vec<BlockPos>, pub village: Option<BlockPos>, pub work: Option<BlockPos>, rank: usize, wall: usize, roof: usize, base: i32, crouch: bool, pub site: Option<BlockPos>, pub built: usize,
     tree: Option<BlockPos>, skip: Vec<(i32, i32)>, timer: u32, stuck: u32, best: f32, rng: u32, goal: [f32; 2], pub working: bool,
     path: Vec<[i32; 3]>, path_goal: [f32; 2], path_age: u32,
     crown: Vec<BlockPos>,
@@ -137,6 +135,12 @@ pub struct Person {
     /// Quebrados neste tick (o jogo vira item) e troncos caídos por perto (o jogo informa).
     pub broke: Vec<(BlockPos, u16)>, pub items: Vec<[f32; 3]>, chase: u32, reaching: u32, ignored: Vec<(i32, i32)>,
     face: [f32; 2], glance: [f32; 2], greet: u32, near: bool,
+    anchor: [f32; 3], jam: u32, escape: u32,
+    still: u32, miss: u32,
+    /// Bloco da obra em andamento, célula de onde clicar e altura da torre.
+    aim: Option<(BlockPos, u16, [i32; 3], i32)>,
+    /// Lugares aonde não conseguiu chegar (esquecidos quando coloca um bloco).
+    bad: Vec<[i32; 3]>,
 }
 
 impl Person {
@@ -147,7 +151,7 @@ impl Person {
         let anim = Anim::new(&body);
         let mut inv = Inventory::default();
         for id in [AXE, TORCH] { inv.give(id); }
-        Self { body, anim, skin, inv, hand: 0, tower: vec![], village: None, work: None, rank: 0, wall: 0, roof: 0, climb: 0, base: 0, crouch: false, site: None, built: 0, tree: None, skip: vec![], timer: 0, stuck: 0, best: f32::MAX, rng: seed | 1, goal: [pos[0], pos[2]], working: false, path: vec![], path_goal: [f32::MAX; 2], path_age: 0, crown: vec![], digging: 0, since: 0, wait: 0, stare: 0, flee: 0, hits: 0, calm: 0, rest: 0, broke: vec![], items: vec![], chase: 0, reaching: 0, ignored: vec![], face: [0.0; 2], glance: [0.0; 2], greet: 0, near: false }
+        Self { body, anim, skin, inv, hand: 0, tower: vec![], village: None, work: None, rank: 0, wall: 0, roof: 0, base: 0, crouch: false, site: None, built: 0, tree: None, skip: vec![], timer: 0, stuck: 0, best: f32::MAX, rng: seed | 1, goal: [pos[0], pos[2]], working: false, path: vec![], path_goal: [f32::MAX; 2], path_age: 0, crown: vec![], digging: 0, since: 0, wait: 0, stare: 0, flee: 0, hits: 0, calm: 0, rest: 0, broke: vec![], items: vec![], chase: 0, reaching: 0, ignored: vec![], face: [0.0; 2], glance: [0.0; 2], greet: 0, near: false, anchor: pos, jam: 0, escape: 0, still: 0, miss: 0, aim: None, bad: vec![] }
     }
 
     pub fn done(&self) -> bool { self.built >= self.size() && self.tower.is_empty() }
@@ -218,9 +222,15 @@ impl Person {
         let p = self.body.pos;
         self.goal = [top.x as f32 + 0.5, top.z as f32 + 0.5];
         if (self.goal[0] - p[0]).hypot(self.goal[1] - p[2]) > 3.5 { self.walk(w, bl, true, 1.5); return }
+        let Some(t) = self.aim_break(w, top) else {
+            self.miss += 1;
+            if self.miss > 100 { self.tower.pop(); self.miss = 0 }   // não alcança: deixa lá
+            self.walk(w, bl, true, 0.3);
+            return
+        };
         self.working = true;
         self.hand = AXE;
-        self.look_at(top);
+        self.look_to(t);
         self.digging += 1;
         if self.digging >= 6 {
             self.inv.give(w.get(top));
@@ -232,68 +242,145 @@ impl Person {
         keys[16] = true;
         self.step(w, bl, keys);
     }
-    /// Um tick de obra: anda até o lugar, sobe numa torre se for alto e coloca agachado.
+    /// Um tick preso: abre passagem em bloco natural na direção do destino; em buraco (ou parede dura), sobe.
+    fn unstick(&mut self, w: &mut World, bl: &Blocks) {
+        let p = self.body.pos;
+        if self.body.ground || self.body.wet { self.base = (p[1] + 0.1).floor() as i32 }
+        let (x, y, z) = (p[0].floor() as i32, self.base, p[2].floor() as i32);
+        let (dx, dz) = (self.goal[0] - p[0], self.goal[1] - p[2]);
+        let (sx, sz) = if dx.abs() > dz.abs() { (dx.signum() as i32, 0) } else { (0, dz.signum() as i32) };
+        let solid = |w: &World, q: BlockPos| { let id = w.get(q); !free(id) && id != WATER && !is_torch(id) };
+        let natural = |id: u16| matches!(id, STONE | GRASS | DIRT | COBBLE | SAND | GRAVEL | SNOW | COAL_ORE | IRON_ORE | GOLD_ORE | DIAMOND_ORE) || is_leaves(id);
+        let (low, high) = (BlockPos::new(x + sx, y, z + sz), BlockPos::new(x + sx, y + 1, z + sz));
+        if self.body.ground && !solid(w, low) && !solid(w, high) { self.escape = 0; return }
+        // buraco: paredes de 2 em pelo menos 3 lados
+        let hole = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().filter(|&&(a, b)| solid(w, BlockPos::new(x + a, y + 1, z + b))).count() >= 3;
+        let head = BlockPos::new(x, y + 2, z);
+        let wall = [high, low].into_iter().find(|&q| solid(w, q));
+        let breakable = |w: &World, q: &BlockPos| natural(w.get(*q));
+        let dig = if solid(w, head) { Some(head).filter(|q| breakable(w, q)) } else { wall.filter(|q| !hole && solid(w, high) && breakable(w, q)) };
+        if let Some(q) = dig.filter(|&q| self.aim_break(w, q).is_some()) {
+            (self.working, self.hand) = (true, AXE);
+            self.look_at(q);
+            self.digging += 1;
+            if self.digging >= 8 {
+                // o que quebra vai para o inventário, para servir de degrau
+                if let Some(item) = crate::inv::drop_of(w.get(q)) { self.inv.give(item); }
+                w.set(q, AIR);
+                self.digging = 0;
+            }
+            self.step(w, bl, [false; 256]);
+            return;
+        }
+        let mut keys = [false; 256];
+        let (cx, cz) = (x as f32 + 0.5 - p[0], z as f32 + 0.5 - p[2]);
+        if cx.hypot(cz) > 0.18 {
+            self.body.yaw = (-cx).atan2(cz);
+            (keys[87], keys[16]) = (true, true);
+        } else {
+            (self.body.pitch, keys[32]) = (1.5, true);
+            let cell = BlockPos::new(x, y, z);
+            if p[1] >= y as f32 + 1.0 && free(w.get(cell)) {
+                let id = if self.aim_place(w, cell).is_none() { None } else { self.take(|i| i == DIRT || i == COBBLE).or_else(|| self.plank(self.wall, 0)) };
+                match id { Some(id) => { w.set(cell, id); self.hand = id } None => self.escape = 0 }
+            }
+        }
+        self.step(w, bl, keys);
+    }
+    /// Procura de onde dá para clicar e colocar `q`: chão mais perto; se não der, subindo numa torre.
+    fn spot(&mut self, w: &World, bl: &Blocks, c: BlockPos, q: BlockPos) -> Option<([i32; 3], i32)> {
+        let old = self.body.pos;
+        let solid = |x: i32, y: i32, z: i32| { let id = w.get(BlockPos::new(x, y, z)); is_shaped(id) || bl.get(id).opaque };
+        let mut best: Option<(f32, [i32; 3], i32)> = None;
+        for x in q.x - 4..=q.x + 4 { for z in q.z - 4..=q.z + 4 {
+            let Some(base) = (c.y - 2..=c.y + 1).find(|&y| solid(x, y - 1, z) && !solid(x, y, z) && !solid(x, y + 1, z)) else { continue };
+            if self.bad.contains(&[x, base, z]) { continue }
+            let inside = (c.x..c.x + 5).contains(&x) && (c.z..c.z + 5).contains(&z);
+            let near = (x as f32 + 0.5 - old[0]).hypot(z as f32 + 0.5 - old[2]) + if inside { 8.0 } else { 0.0 };
+            for h in 0..=8 {
+                let score = h as f32 * 20.0 + near;
+                if best.is_some_and(|b| b.0 <= score) { break }
+                if solid(x, base + h, z) || solid(x, base + h + 1, z) { break }
+                self.body.pos = [x as f32 + 0.5, (base + h) as f32, z as f32 + 0.5];
+                if self.aim_place(w, q).is_some() { best = Some((score, [x, base, z], h)); break }
+            }
+        } }
+        self.body.pos = old;
+        best.map(|b| (b.1, b.2))
+    }
+
+    /// Um tick de obra: vai até onde alcança, sobe numa torre se for alto e clica agachado, como um jogador.
     fn build(&mut self, w: &mut World, bl: &Blocks, c: BlockPos, avoid: [f32; 3]) {
         let house = self.blueprint(c);
         while self.built < house.len() && !free(w.get(house[self.built].0)) { self.built += 1; }
-        let Some(&first) = house.get(self.built) else { return };
-        let (q, template) = house[self.built..].iter().filter(|b| free(w.get(b.0))).nth(self.rank).copied().unwrap_or(first);
+        if self.built >= house.len() { return }
+        if self.aim.is_some_and(|a| !free(w.get(a.0))) { self.aim = None }
+        if self.aim.is_none() {
+            // próximo da planta que tenha apoio e um lugar de onde clicar (quem ajuda começa mais à frente)
+            let open: Vec<(BlockPos, u16)> = house[self.built..].iter().filter(|b| free(w.get(b.0))).copied().collect();
+            let n = open.len();
+            for k in 0..n {
+                let (q, t) = open[(self.rank + k) % n];
+                if inside_of(avoid, q) { continue }
+                if let Some((cell, h)) = self.spot(w, bl, c, q) { self.aim = Some((q, t, cell, h)); self.reaching = 0; break }
+            }
+            if self.aim.is_none() { self.bad.clear() }
+        }
         let p = self.body.pos;
-        let mid = |v: f32| v.floor() + 0.5;
+        let Some((q, template, cell, h)) = self.aim else {
+            if !self.tower.is_empty() { self.dismantle(w, bl) } else { self.walk(w, bl, false, 0.8) }
+            return
+        };
+        let (cx, cz) = (cell[0] as f32 + 0.5, cell[2] as f32 + 0.5);
         if let Some(&top) = self.tower.last() {
-            let far = (top.x - q.x) as f32;
             let off = p[0].floor() as i32 != top.x || p[2].floor() as i32 != top.z || p[1] < top.y as f32;
-            if off || far.hypot((top.z - q.z) as f32) > 4.6 { self.dismantle(w, bl); return }
+            if off || top.x != cell[0] || top.z != cell[2] || self.tower.len() as i32 > h { self.dismantle(w, bl); return }
         } else {
-            self.goal = stand(c, q);
-            if (self.goal[0] - p[0]).hypot(self.goal[1] - p[2]) > 1.2 && self.reaching < 160 {
+            self.goal = [cx, cz];
+            if (cx - p[0]).hypot(cz - p[2]) > 0.4 || (p[1] - cell[1] as f32).abs() > 1.2 {
                 self.reaching += 1;
-                self.walk(w, bl, true, 0.8);
+                if self.reaching > 200 { (self.aim, self.reaching) = (None, 0); self.bad.push(cell) }
+                self.walk(w, bl, true, 0.2);
                 return;
             }
         }
         self.working = true;
         self.crouch = true;
-        // altura do chão em que pisa (no pulo vale a última)
-        if self.body.ground || self.body.wet { self.base = (p[1] + 0.1).floor() as i32 }
-        let feet = self.base;
-        // alto demais: faz uma torre de tábuas embaixo de si (desiste se travar e coloca de baixo)
-        if q.y - feet > 2 && self.climb < 80 {
-            self.climb += 1;
+        self.reaching += 1;
+        if self.reaching > 400 { (self.aim, self.reaching) = (None, 0); self.bad.push(cell); return }
+        if (self.tower.len() as i32) < h {
             let mut keys = [false; 256];
             keys[16] = true;
-            let (dx, dz) = (mid(p[0]) - p[0], mid(p[2]) - p[2]);
-            let cell = BlockPos::new(p[0].floor() as i32, self.tower.last().map_or(feet, |t| t.y + 1), p[2].floor() as i32);
-            let head = BlockPos::new(cell.x, cell.y + 2, cell.z);
-            if is_leaves(w.get(head)) { self.punch(w, head) }
+            let (dx, dz) = (cx - p[0], cz - p[2]);
+            let under = BlockPos::new(cell[0], cell[1] + self.tower.len() as i32, cell[2]);
+            let head = BlockPos::new(under.x, under.y + 2, under.z);
+            if is_leaves(w.get(head)) { self.punch(w, head); }
             else if dx.hypot(dz) > 0.18 {
                 self.body.yaw = (-dx).atan2(dz);
                 keys[87] = true;
             } else {
                 self.hand = planks(self.wall);
                 (self.body.pitch, keys[32]) = (1.5, true);
-                if p[1] >= cell.y as f32 + 1.0 && free(w.get(cell)) {
+                if p[1] >= under.y as f32 + 1.0 && free(w.get(under)) && self.aim_place(w, under).is_some() {
                     let keep = self.missing(w).0;
                     if let Some(id) = self.plank(self.wall, keep) {
-                        w.set(cell, id);
-                        self.tower.push(cell);
-                        self.climb = 0;
+                        w.set(under, id);
+                        self.tower.push(under);
                     }
                 }
             }
             self.step(w, bl, keys);
             return;
         }
-        self.look_at(q);
         let keep = self.missing(w).0;
         self.hand = match template { LOG | TORCH => template, t if is_shaped(t) || t == ACCENT => planks(self.roof), _ => planks(self.wall) };
+        match self.aim_place(w, q) { Some(a) => self.look_to(a), None => self.look_at(q) }
         self.wait = self.wait.saturating_sub(1);
         if self.wait == 0 {
             self.rng ^= self.rng << 13; self.rng ^= self.rng >> 17; self.rng ^= self.rng << 5;
             self.wait = 5 + self.rng % 6;
-            (self.reaching, self.climb) = (0, 0);
-            let inside = |f: [f32; 3]| (f[0] - q.x as f32 - 0.5).abs() < 0.8 && (f[2] - q.z as f32 - 0.5).abs() < 0.8 && f[1] < q.y as f32 + 1.0 && f[1] + 1.8 > q.y as f32;
-            if !inside(avoid) {
+            if is_leaves(w.get(q)) { self.punch(w, q); self.wait = 1 }
+            else if !inside_of(avoid, q) && self.aim_place(w, q).is_some() {
                 let id = match template {
                     LOG => { let r = self.roof; self.take(|i| is_log(i) && kind(i) == r) }.or_else(|| self.take(is_log)),
                     TORCH => self.take(is_torch).or_else(|| self.plank(self.wall, keep).map(|_| TORCH)),
@@ -302,7 +389,7 @@ impl Person {
                     t if is_slab(t) => self.plank(self.roof, keep).map(|x| SLAB0 + kind(x) as u16 * 2),
                     t => self.plank(self.roof, keep).map(|x| STAIR0 + kind(x) as u16 * 8 + (t - STAIR0)),
                 };
-                if let Some(id) = id { w.set(q, id); if q == first.0 { self.built += 1 } }
+                if let Some(id) = id { w.set(q, id); (self.aim, self.reaching) = (None, 0); self.bad.clear() }
             }
         }
         self.walk(w, bl, false, 0.8);
@@ -401,6 +488,67 @@ impl Person {
             .min_by(|a, b| (a[0] - p[0]).hypot(a[2] - p[2]).total_cmp(&(b[0] - p[0]).hypot(b[2] - p[2])))
     }
 
+    fn eye(&self) -> [f32; 3] { [self.body.pos[0], self.body.pos[1] + 1.62, self.body.pos[2]] }
+
+    /// Primeiro bloco no raio do olho até `t`, com o mesmo alcance do jogador. Plantas não tampam a mira.
+    fn sight(&self, w: &World, t: [f32; 3], want: BlockPos) -> Option<Hit> {
+        let mut o = self.eye();
+        let v: [f32; 3] = std::array::from_fn(|i| t[i] - o[i]);
+        let len = v[0].hypot(v[1]).hypot(v[2]);
+        if len > REACH || len < 1e-3 { return None }
+        let d = v.map(|a| a / len);
+        let mut left = len + 0.02;
+        loop {
+            let h = w.raycast(o, d, left)?;
+            if h.pos == want || !is_plant(w.get(h.pos)) { return Some(h) }
+            // atravessa a célula da planta
+            let c = [h.pos.x as f32, h.pos.y as f32, h.pos.z as f32];
+            let mut skip = 0.05;
+            while skip < 2.0 && (0..3).all(|i| { let a = o[i] + d[i] * skip; a < c[i] || a > c[i] + 1.0 }) { skip += 0.05 }
+            while skip < 4.0 && (0..3).all(|i| { let a = o[i] + d[i] * skip; a >= c[i] && a <= c[i] + 1.0 }) { skip += 0.05 }
+            if skip >= left { return None }
+            o = std::array::from_fn(|i| o[i] + d[i] * skip);
+            left -= skip;
+        }
+    }
+
+    /// Ponto de `q` que dá para ver e alcançar (para quebrar).
+    fn aim_break(&self, w: &World, q: BlockPos) -> Option<[f32; 3]> {
+        let c = [q.x as f32 + 0.5, q.y as f32 + 0.5, q.z as f32 + 0.5];
+        std::iter::once(c).chain((0..6).map(|k| { let mut t = c; t[k / 2] += if k % 2 == 0 { 0.45 } else { -0.45 }; t }))
+            .find(|&t| self.sight(w, t, q).is_some_and(|h| h.pos == q))
+    }
+
+    /// Como o botão direito do jogador: só dá para colocar em `q` clicando na face visível de um bloco encostado.
+    fn aim_place(&self, w: &World, q: BlockPos) -> Option<[f32; 3]> {
+        // não dentro do próprio corpo
+        let p = self.body.pos;
+        let cell = [q.x as f32, q.y as f32, q.z as f32];
+        let (lo, hi) = ([p[0] - 0.3, p[1], p[2] - 0.3], [p[0] + 0.3, p[1] + 1.8, p[2] + 0.3]);
+        if (0..3).all(|a| hi[a] > cell[a] + 1e-3 && lo[a] < cell[a] + 1.0 - 1e-3) { return None }
+        for (dx, dy, dz) in [(0, -1, 0), (1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, 1, 0)] {
+            let n = BlockPos::new(q.x + dx, q.y + dy, q.z + dz);
+            let id = w.get(n);
+            if id == AIR || id == WATER || is_plant(id) || is_torch(id) { continue }
+            let d = [dx as f32, dy as f32, dz as f32];
+            let axis = if dx != 0 { 0 } else if dy != 0 { 1 } else { 2 };
+            for (a, b) in [(0.0, 0.0), (-0.3, 0.0), (0.3, 0.0), (0.0, -0.3), (0.0, 0.3)] {
+                let mut t: [f32; 3] = std::array::from_fn(|i| cell[i] + 0.5 + d[i] * 0.501);
+                t[(axis + 1) % 3] += a;
+                t[(axis + 2) % 3] += b;
+                if self.sight(w, t, n).is_some_and(|h| h.pos == n && h.prev == q) { return Some(t) }
+            }
+        }
+        None
+    }
+
+    fn look_to(&mut self, t: [f32; 3]) {
+        let e = self.eye();
+        let (dx, dy, dz) = (t[0] - e[0], t[1] - e[1], t[2] - e[2]);
+        self.body.yaw = (-dx).atan2(dz);
+        self.body.pitch = (-dy).atan2(dx.hypot(dz));
+    }
+
     fn look_at(&mut self, q: BlockPos) {
         let p = self.body.pos;
         let (dx, dy, dz) = (q.x as f32 + 0.5 - p[0], q.y as f32 + 0.5 - p[1] - 1.62, q.z as f32 + 0.5 - p[2]);
@@ -409,11 +557,20 @@ impl Person {
     }
 
     /// Olha para o bloco e bate até quebrar (como um jogador com a mão).
-    fn punch(&mut self, w: &mut World, q: BlockPos) {
-        self.look_at(q);
+    /// Falso se não alcança: folha na frente é quebrada primeiro.
+    fn punch(&mut self, w: &mut World, q: BlockPos) -> bool {
+        let (q, t) = match self.aim_break(w, q) {
+            Some(t) => (q, t),
+            None => {
+                let c = [q.x as f32 + 0.5, q.y as f32 + 0.5, q.z as f32 + 0.5];
+                match self.sight(w, c, q) { Some(h) if is_leaves(w.get(h.pos)) => (h.pos, c), _ => return false }
+            }
+        };
+        self.look_to(t);
         self.working = true;
         self.digging += 1;
         if self.digging >= 6 { self.broke.push((q, w.get(q))); w.set(q, AIR); self.digging = 0 }
+        true
     }
 
     /// Anda até `goal` pelo caminho calculado; pula degraus e nada para não afundar.
@@ -421,7 +578,15 @@ impl Person {
         let mut keys = [false; 256];
         keys[32] = self.body.wet;
         // cumprimento: agacha e levanta, como jogador
-        keys[16] = !go && (self.crouch || !self.working && self.greet / 4 % 2 == 1);
+        keys[16] = !go && (self.crouch || !self.working && (8..24).contains(&self.greet) && self.greet / 4 % 2 == 1);
+        // quer andar e não sai do lugar há 2 s: está preso
+        let at = self.body.pos;
+        if !go || (self.goal[0] - at[0]).hypot(self.goal[1] - at[2]) < 2.5 || (at[0] - self.anchor[0]).hypot(at[2] - self.anchor[2]) > 0.8 || (at[1] - self.anchor[1]).abs() > 1.4 {   // pular no lugar não conta
+            (self.anchor, self.jam) = (at, 0);
+        } else {
+            self.jam += 1;
+            if self.jam > 40 { (self.jam, self.escape) = (0, 120) }
+        }
         if go {
             let p = self.body.pos;
             self.path_age += 1;
@@ -448,12 +613,14 @@ impl Person {
             self.body.yaw = (p[0] - tx).atan2(tz - p[2]);
             keys[87] = true;
             keys[17] = (self.goal[0] - p[0]).hypot(self.goal[1] - p[2]) > 6.0;   // corre quando está longe
-            // bem longe e no plano: corre pulando, como jogador
-            keys[32] |= keys[17] && self.body.ground && ty <= p[1] + 0.1 && (self.goal[0] - p[0]).hypot(self.goal[1] - p[2]) > 10.0;
             self.body.pitch = 0.0;
             let moved = (p[0] - self.body.prev[0]).hypot(p[2] - self.body.prev[2]);
-            keys[32] |= self.body.ground && (ty > p[1] + 0.6 || moved < 0.02);
+            // só pula para subir degrau, ou se ficou um tempo empurrando sem sair do lugar
+            self.still = if self.body.ground && moved < 0.02 { self.still + 1 } else { 0 };
+            keys[32] |= self.body.ground && (ty > p[1] + 0.6 || self.still > 10);
         }
+        // em cima da mureta anda agachado, para não cair no poço
+        keys[16] |= go && self.crouch && self.body.ground && (self.goal[0] - at[0]).hypot(self.goal[1] - at[2]) < 1.2 && self.village.is_some_and(|v| at[1] > v.y as f32 + 0.5);
         self.step(w, bl, keys);
     }
 
@@ -481,6 +648,28 @@ impl Person {
         // casa estragada: confere de tempos em tempos e conserta
         if let Some(c) = self.site.filter(|_| self.work.is_none() && self.done() && self.timer % 200 == 0) {
             if let Some(i) = plan(c).iter().position(|b| free(w.get(b.0))) { self.built = i }
+        }
+        // jogador chegou: para o que está fazendo, acena, faz que sim com a cabeça e agacha
+        let (ax, az) = (avoid[0] - p[0], avoid[2] - p[2]);
+        let near = ax.hypot(az) < 4.0 && (avoid[1] - p[1]).abs() < 3.0;
+        if near && !self.near && self.tower.is_empty() { self.greet = 28 }
+        self.near = near;
+        if self.greet > 0 {
+            self.greet -= 1;
+            self.body.yaw = (-ax).atan2(az);
+            self.body.pitch = (p[1] - avoid[1]).atan2(ax.hypot(az)) + if self.greet < 12 { (self.greet as f32 * 1.05).sin().max(0.0) * 0.45 } else { 0.0 };
+            self.walk(w, bl, false, 0.8);
+            self.anim.tick(&self.body, false);
+            self.anim.cur.wave += ((self.greet > 8) as u8 as f32 - self.anim.cur.wave) * 0.4;
+            return;
+        }
+        self.anim.cur.wave = 0.0;
+        // preso: quebra o que é da natureza ou sobe colocando blocos
+        if self.escape > 0 {
+            self.escape -= 1;
+            self.unstick(w, bl);
+            self.anim.tick(&self.body, self.working);
+            return;
         }
         // larga a ajuda quando termina ou anoitece; com a casa pronta, procura onde ajudar
         if self.work.is_some() && (night || self.built >= self.size() && self.tower.is_empty()) {
@@ -515,8 +704,14 @@ impl Person {
         // folhas primeiro: uma a cada 3 ticks, parado onde cortou
         if let Some(&q) = self.crown.last() {
             (self.working, self.hand) = (true, AXE);
-            if is_leaves(w.get(q)) { self.punch(w, q) } else { self.crown.pop(); }
-            self.walk(w, bl, false, 0.8);
+            let mut go = false;
+            if !is_leaves(w.get(q)) || !self.punch(w, q) {
+                // longe: chega perto; alto demais ou tampada: deixa
+                self.goal = [q.x as f32 + 0.5, q.z as f32 + 0.5];
+                go = is_leaves(w.get(q)) && dist(self.goal) > 1.5 && self.miss < 60;
+                if go { self.miss += 1 } else { self.crown.pop(); self.miss = 0 }
+            }
+            self.walk(w, bl, go, 1.0);
             self.anim.tick(&self.body, self.working);
             return;
         }
@@ -559,8 +754,21 @@ impl Person {
                     self.body.yaw = (p[0] - self.goal[0]).atan2(self.goal[1] - p[2]);
                     // bate no tronco mais baixo até quebrar, olhando para ele
                     match (t.y..t.y + 12).map(|y| BlockPos::new(t.x, y, t.z)).find(|&q| is_log(w.get(q))) {
+                        Some(q) if self.aim_break(w, q).is_none() => {
+                            let c = [q.x as f32 + 0.5, q.y as f32 + 0.5, q.z as f32 + 0.5];
+                            match self.sight(w, c, q) {
+                                Some(h) if is_leaves(w.get(h.pos)) => { self.punch(w, h.pos); }
+                                // chega mais perto; alto demais, larga essa árvore
+                                _ => {
+                                    self.miss += 1;
+                                    go = d > 0.4;
+                                    if self.miss > 60 { self.skip.push((t.x, t.z)); self.crown = crown(w, t); self.tree = None; self.miss = 0 }
+                                }
+                            }
+                        }
                         Some(q) => {
-                            self.look_at(q);
+                            (self.miss, go) = (0, false);
+                            if let Some(a) = self.aim_break(w, q) { self.look_to(a) }
                             self.digging += 1;
                             if self.digging >= 24 {
                                 self.broke.push((q, w.get(q)));
@@ -588,21 +796,27 @@ impl Person {
             return;
         }
         if let Some((q, id)) = self.ground_task(w).filter(|_| self.done() && self.work.is_none() && !night && !busy) {
-            self.goal = [q.x as f32 + 0.5, q.z as f32 + 0.5];
-            let far = dist(self.goal) > 2.2;
-            if far { self.reaching += 1 } else {
+            // o poço é cercado: para enxergar o fundo sobe na mureta, como um jogador
+            let rim = id == WATER;
+            self.goal = [q.x as f32 + if rim { 1.5 } else { 0.5 }, q.z as f32 + 0.5];
+            let far = dist(self.goal) > if rim { 0.35 } else { 2.2 };
+            // água entra num buraco: quebra o que estiver lá e depois coloca
+            let fill = id == WATER && w.get(q) == AIR;
+            let aim = if fill { self.aim_place(w, q) } else { self.aim_break(w, q) };
+            if far || aim.is_none() { self.reaching += 1 } else if let Some(a) = aim {
                 (self.working, self.hand) = (true, AXE);
-                self.look_at(q);
+                self.look_to(a);
                 self.digging += 1;
                 if self.digging >= 8 {
                     let up = BlockPos::new(q.x, q.y + 1, q.z);
                     if is_plant(w.get(up)) { w.set(up, AIR) }
-                    w.set(q, id);
+                    w.set(q, if id == WATER && !fill { AIR } else { id });
                     (self.digging, self.reaching) = (0, 0);
                 }
             }
             if self.reaching > 300 { self.skip.push((q.x, q.z)); self.reaching = 0 }
-            self.walk(w, bl, far, 1.5);
+            self.crouch = rim;
+            self.walk(w, bl, far, if rim { 0.2 } else { 1.5 });
             self.anim.tick(&self.body, self.working);
             return;
         }
@@ -614,13 +828,9 @@ impl Person {
                 self.goal = [c[0] + (self.rng % 9) as f32 - 4.0, c[1] - (self.rng / 9 % 4) as f32];
             }
             go = dist(self.goal) > 0.8 && self.timer % 100 < 60;
-            // jogador por perto: para, olha nos olhos e cumprimenta na chegada
+            // jogador por perto: fica parada olhando para ele
             let (ax, az) = (avoid[0] - p[0], avoid[2] - p[2]);
-            let near = ax.hypot(az) < 4.0 && (avoid[1] - p[1]).abs() < 3.0;
-            if near && !self.near { self.greet = 16 }
-            self.near = near;
-            self.greet = self.greet.saturating_sub(1);
-            if near {
+            if self.near {
                 go = false;
                 self.body.yaw = (-ax).atan2(az);
                 self.body.pitch = (p[1] - avoid[1]).atan2(ax.hypot(az));

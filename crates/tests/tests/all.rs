@@ -1048,3 +1048,31 @@ fn pessoas_formam_vila() {
         assert!(left.is_empty(), "rua sem terra: {left:?}");
     }
 }
+
+/// Num buraco sobe colocando blocos; atrás de um muro de pedra, abre passagem; ao ver o jogador, acena.
+#[test]
+fn pessoa_sai_quando_fica_presa_e_acena() {
+    use rc_core::BlockPos;
+    use rc_game::people::Person;
+    use rc_world::block::*;
+    let bl = vanilla();
+    for pit in [true, false] {
+        let mut w = rc_world::World::flat(2);
+        for x in -4..=4i32 { for z in -4..=4i32 { for y in 4..7 {
+            let ring = x.abs().max(z) == 4 || z == -4;
+            let around = (x, z) != (0, 0) && x.abs() <= 1 && z.abs() <= 1;
+            if pit && around || !pit && ring { w.set(BlockPos::new(x, y, z), STONE) }
+        } } }
+        for y in 4..8 { w.set(BlockPos::new(0, y, 12), LOG) }
+        w.set(BlockPos::new(0, 8, 12), LEAVES);
+        let mut p = Person::new([0.5, 4.0, 0.5], false, 5);
+        if pit { p.gain(DIRT, 8) }
+        for _ in 0..2000 { p.tick(&mut w, &bl, &[], [40.0, 4.0, 40.0]); pega(&mut p); if p.body.pos[2] > 8.0 { break } }
+        assert!(p.body.pos[2] > 8.0, "preso (buraco {pit}) em {:?}", p.body.pos);
+    }
+    let mut w = rc_world::World::flat(2);
+    let mut p = Person::new([0.5, 4.0, 0.5], false, 5);
+    let mut wave = 0f32;
+    for _ in 0..30 { p.tick(&mut w, &bl, &[], [2.5, 4.0, 0.5]); wave = wave.max(p.anim.cur.wave) }
+    assert!(wave > 0.8 && p.anim.cur.wave == 0.0, "aceno {wave}");
+}

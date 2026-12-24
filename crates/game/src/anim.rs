@@ -19,6 +19,7 @@ pub struct Snap {
     pub bob: f32,     // amplitude do balanço
     pub tilt: f32,    // inclinação da câmera ao pular/cair (cameraPitch do vanilla, graus)
     pub age: f32,
+    pub wave: f32,    // 0..1: braço direito erguido acenando
     pub swim: f32,    // 0..1: dentro d'água
     pub air: f32,     // 0..1: no ar (pulo/queda)
     pub land: f32,    // amortecimento ao pousar, sobe rápido e volta a 0
@@ -101,7 +102,7 @@ impl Anim {
         let mut sw = b.swing - a.swing; if sw < 0.0 { sw += 1.0 }
         Snap { limb: lerp(a.limb, b.limb, t), amt: lerp(a.amt, b.amt, t), body: a.body + wrap(b.body - a.body) * t, swing: (a.swing + sw * t).min(1.0),
             equip: lerp(a.equip, b.equip, t), arm_pitch: lerp(a.arm_pitch, b.arm_pitch, t), arm_yaw: lerp(a.arm_yaw, b.arm_yaw, t),
-            walk: lerp(a.walk, b.walk, t), bob: lerp(a.bob, b.bob, t), tilt: lerp(a.tilt, b.tilt, t), age: lerp(a.age, b.age, t),
+            walk: lerp(a.walk, b.walk, t), bob: lerp(a.bob, b.bob, t), tilt: lerp(a.tilt, b.tilt, t), age: lerp(a.age, b.age, t), wave: lerp(a.wave, b.wave, t),
             swim: lerp(a.swim, b.swim, t), air: lerp(a.air, b.air, t), land: lerp(a.land, b.land, t), hit: b.hit, pose: b.pose, pw: lerp(a.pw, b.pw, t), run: lerp(a.run, b.run, t), water: lerp(a.water, b.water, t), bank: lerp(a.bank, b.bank, t), vy: lerp(a.vy, b.vy, t), fly: lerp(a.fly, b.fly, t), back: lerp(a.back, b.back, t), spd: b.spd, acc: lerp(a.acc, b.acc, t) }
     }
     pub fn swinging(&self) -> bool { self.swinging }

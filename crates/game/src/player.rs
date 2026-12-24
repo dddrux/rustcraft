@@ -17,7 +17,7 @@ impl Hotbar {
 const EYE: f32 = 1.62;
 /// Altura da superfície da água dentro do bloco (vanilla: 1 - 1/9).
 pub const WATER_H: f32 = 8.0 / 9.0;
-const REACH: f32 = 5.0;
+pub(crate) const REACH: f32 = 5.0;
 const SENS: f32 = 0.0026179938;   // 0.15° em radianos
 const STEP: f32 = 0.6;   // altura de degrau automático
 

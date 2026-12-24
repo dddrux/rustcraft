@@ -1,3 +1,9 @@
+# Patch 128
+Mudou: cumprimento (acena, assente com a cabeça, agacha), mesmo durante o trabalho; preso: quebra blocos naturais ou sobe colocando terra/pedra/tábua
+Testado: compila; 66 testes passam (novo: buraco, muro de pedra e aceno), rust_only segue falhando
+Conferir (VIS): pose do braço no aceno; prender um NPC num buraco
+Obs: aplicar depois do 127; não quebra tábuas nem troncos, para não destruir construções
+
 # Patch 127
 Mudou: vila (o primeiro NPC define o centro; casas em lotes), poço com água, ruas de terra, ajuda entre vizinhos; faixa colorida e varanda nas casas
 Testado: compila; rodar ./teste.sh (teste novo: dois NPCs formam vila); rust_only segue falhando
