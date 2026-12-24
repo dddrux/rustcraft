@@ -251,3 +251,17 @@ pub fn torch() -> Tex { each(|x, y| {
     if !(7..=8).contains(&x) || y < 6 { return 0 }
     op(match (x, y) { (7, 6) => 0xFFF6B0, (8, 6) => 0xFFD33A, (7, 7) => 0xFFB11E, (8, 7) => 0xF27A12, (7, _) => 0x8A6433, _ => 0x5E4220 })
 }) }
+
+/// Trigo: talos que sobem a cada estágio; maduro fica dourado com espigas.
+fn wheat(top: usize, stem: u32, head: u32) -> Tex {
+    let mut t: Tex = [0x0026_4A1B; 256];
+    for (i, x) in [1usize, 4, 6, 9, 11, 14].into_iter().enumerate() {
+        let h = top + i % 3;
+        for y in h..16 { t[y * 16 + x] = 0xFF00_0000 | if y < h + 4 { head } else { stem } }
+        if top < 6 { for y in h + 1..h + 4 { t[y * 16 + x + 1] = 0xFF00_0000 | head } }
+    }
+    t
+}
+pub fn wheat_0() -> Tex { wheat(11, 0x3E7A22, 0x5FA030) }
+pub fn wheat_1() -> Tex { wheat(7, 0x4C8A26, 0x78B438) }
+pub fn wheat_2() -> Tex { wheat(2, 0x9A8A30, 0xE0C050) }

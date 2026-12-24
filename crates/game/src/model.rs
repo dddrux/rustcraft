@@ -146,6 +146,11 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     let crawl_a = (s.amt * 5.0).min(1.0);
     let cph = s.limb * 1.3;
     let lean = (swim * (0.2 + 1.2 * go_w) + (1.0 - swim) * (s.run * 0.26 * (1.0 - fly) + amt * (0.05 - 0.14 * s.back)) + go * 1.2 + (1.0 - swim) * (1.0 - fly) * (1.0 - s.air) * (s.acc * 0.16 * (1.0 - 2.0 * s.back) + (2.0 * ph).sin().max(0.0) * amt * (0.012 + 0.033 * s.run)) - (s.vy * 0.9).clamp(-0.35, 0.35) * fly) * (1.0 - w_e) + tilt_e * w_e;
+    // escalada: `pull` = puxando o corpo, `top` = passando a perna por cima da borda
+    let (cw, ct_) = (s.climb, s.ck);
+    let pull = (((ct_ - 0.15) / 0.55).clamp(0.0, 1.0) * PI).sin();
+    let top = ((ct_ - 0.55) / 0.45).clamp(0.0, 1.0);
+    let lean = lean + cw * (top * PI).sin() * 0.6;
     let run = s.run;
     let head_rx = p.pitch - lean * 0.85;
     // parado: respiração (~4 s por ciclo, inspira mais rápido do que solta) e peso trocando de um lado para o outro
@@ -241,11 +246,18 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         };
         for i in 0..3 { arm[i] += (t[i] - arm[i]) * w_e }
     }
+    // mãos sobem até a borda, puxam alternadas e terminam empurrando para baixo
+    for (arm, side) in [(&mut ra, 1.0f32), (&mut la, -1.0)] {
+        let hand = side * (ct_ * PI * 6.0).sin() * 0.3 * pull;
+        let t = [-2.9 + 2.5 * top + hand, 0.0, side * (0.08 + 0.3 * (top * PI).sin())];
+        for i in 0..3 { arm[i] += (t[i] - arm[i]) * cw }
+    }
     let elbow_e = match k_e { 1 => -0.15, 2 => -0.5, 4 => -1.5, _ => -0.05 };
     // cotovelos: dobram mais quando o braço vai à frente; ~80° correndo
     let elbow = |a: f32| -(0.5 * rise + 0.35 * fall + 0.14 * calm + 0.05 * breath + 0.12 * amt + 1.2 * run + (-a).clamp(0.0, 1.2) * 0.45 * gait);
     for (piv, rot, x0, part) in [(rp, ra, -3.0, &ARM_R), (lp, la, -1.0, &ARM_L)] {
         let e0 = elbow(rot[0]); let elbow = e0 + (elbow_e - e0) * w_e;
+        let elbow = elbow + (-0.2 - 1.4 * pull - elbow) * cw;
         let (base, over, wide) = (skin_px(part, false, x0 + 2.0, -2.0), skin_px(part, true, x0 + 2.0, -2.0), |q| grow(q, [x0 + 2.0, 4.0, 0.0], [1.12, 1.01, 1.12]));
         for (y0, y1, a) in [(-2.0, 4.0, 0.0), (4.0, 10.0, elbow)] {
             paint(&mut b, [x0, y0, -2.0], [x0 + 4.0, y1, 2.0], &|q| world(&c, piv, rot, bend(q, 4.0, a)), &level, &base);
@@ -294,6 +306,11 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         let (te, ke) = match k_e { 1 => ([-1.45, 0.0, -side * 0.14], 0.1), 2 => ([0.0, 0.0, -side * 0.12], 0.08 + 0.8 * kick.max(0.0)), 3 => ([0.0, 0.0, -side * 0.08], 0.0), 4 => ([if side < 0.0 { -0.3 } else { 0.0 }, 0.0, -side * 0.04], if side < 0.0 { 0.6 } else { 0.05 }), _ => (rot, knee) };
         for i in 0..3 { rot[i] += (te[i] - rot[i]) * w_e }
         let knee = knee + (ke - knee) * w_e;
+        // pés raspando a parede alternados; no fim o joelho direito sobe na borda
+        let step = (ct_ * PI * 6.0 + if side < 0.0 { 0.0 } else { PI }).sin() * pull;
+        let high = (top * PI).sin() * if side < 0.0 { 1.0 } else { 0.25 };
+        for (i, t) in [-0.35 - 0.6 * step.max(0.0) - 1.4 * high, 0.0, -side * 0.05].into_iter().enumerate() { rot[i] += (t - rot[i]) * cw }
+        let knee = knee + (0.3 + 1.1 * step.max(0.0) + 1.6 * high - knee) * cw;
         reach = reach.max(6.0 * rot[0].cos() + 6.0 * (rot[0] + knee).cos());
         let (base, over, wide) = (skin_px(part, false, 0.0, 0.0), skin_px(part, true, 0.0, 0.0), |q| grow(q, [0.0, 6.0, 0.0], [1.1, 1.008, 1.1]));
         for (y0, y1, a) in [(0.0, 6.0, 0.0), (6.0, 12.0, knee)] {
@@ -324,7 +341,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     // corpo inteiro: inclina em torno do quadril, sobe/desce no passo e afunda ao pousar
     // 2 subidas por ciclo (pernas se cruzando) e o peso vai para o lado da perna de apoio
     // sobe e desce vem da geometria das pernas; correndo há uma fase de voo entre as passadas
-    let plant = (12.0 - reach + (12.0 - 12.0 * bend_t.cos()) * (1.0 - ck)).max(0.0) * 0.0586 * (1.0 - s.air * (1.0 - s.land)) * (1.0 - fly) * (1.0 - swim) * (1.0 - s.water);
+    let plant = (12.0 - reach + (12.0 - 12.0 * bend_t.cos()) * (1.0 - ck)).max(0.0) * 0.0586 * (1.0 - s.air * (1.0 - s.land)) * (1.0 - fly) * (1.0 - swim) * (1.0 - s.water) * (1.0 - cw);
     let (bob, dip) = (ph.cos().abs() * 0.11 * run * gait * (1.0 - s.air) + float * 0.05 * (fly - go) + (s.age * 0.2).sin() * 0.06 * swim, s.land * 0.03);
     let sway = ph.sin() * 0.035 * gait * (1.0 - 0.6 * run) + shift * 0.022;
     let (ls, lc) = lean.sin_cos();

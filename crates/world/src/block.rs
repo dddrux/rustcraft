@@ -53,6 +53,10 @@ pub const BRANCH0: u16 = STONE_BRICK + 1;
 pub const BRANCH_END: u16 = BRANCH0 + 36;
 /// Bloco de magma: brilha e queima quem pisa.
 pub const MAGMA: u16 = BRANCH_END;
+/// Trigo plantado: 3 estágios (broto, verde, maduro).
+pub const CROP0: u16 = MAGMA + 1;
+pub const CROP_RIPE: u16 = CROP0 + 2;
+pub fn is_crop(id: u16) -> bool { (CROP0..=CROP_RIPE).contains(&id) }
 pub fn is_branch(id: u16) -> bool { (BRANCH0..BRANCH_END).contains(&id) }
 pub fn branch_of(log: u16, axis: usize, thick: bool) -> u16 {
     let base = log_base(log);
@@ -153,7 +157,9 @@ pub const ARMOR_END: u16 = ARMOR0 + 12;
 pub const SNOWBALL: u16 = ARMOR_END;
 pub const CLAY_BALL: u16 = SNOWBALL + 1;
 pub const BRICK_ITEM: u16 = CLAY_BALL + 1;
-pub const ITEM_END: u16 = BRICK_ITEM + 1;
+pub const WHEAT: u16 = BRICK_ITEM + 1;
+pub const BREAD: u16 = WHEAT + 1;
+pub const ITEM_END: u16 = BREAD + 1;
 pub fn is_armor(id: u16) -> bool { (ARMOR0..ARMOR_END).contains(&id) }
 pub fn is_corpse(id: u16) -> bool { (DEAD_HEN..=ROTTEN).contains(&id) }
 pub fn is_sword(id: u16) -> bool { (ITEM0..CHICKEN_EGG).contains(&id) && (id - ITEM0) % 5 == 0 }
@@ -173,7 +179,7 @@ pub fn mine_speed(held: u16, id: u16) -> f32 {
     if !fits { 1.0 } else if t == 0 { 1.5 } else { MATERIALS[m].2 }
 }
 /// Plantas: desenhadas em X, sem colisão, precisam de grama/terra embaixo.
-pub fn is_plant(id: u16) -> bool { (TALL_GRASS..=POPPY).contains(&id) }
+pub fn is_plant(id: u16) -> bool { (TALL_GRASS..=POPPY).contains(&id) || is_crop(id) }
 
 /// Blocos vanilla básicos (ordem = constantes acima). Expandir por patch.
 pub fn vanilla() -> Blocks {
@@ -210,5 +216,6 @@ pub fn vanilla() -> Blocks {
         r.register(Box::leak(format!("branch_{i}").into_boxed_str()), Block { opaque: false, light: 0, hardness: 2.0, tex });
     }
     r.register("magma", Block { opaque: true, light: 10, hardness: 0.5, tex: "magma" });
+    for t in ["wheat_0", "wheat_1", "wheat_2"] { r.register(t, Block { opaque: false, light: 0, hardness: 0.0, tex: t }); }
     r
 }

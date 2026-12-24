@@ -62,7 +62,7 @@ use std::path::Path;
 /// mods + game: mod registra bloco; loop headless termina e roda ticks.
 #[test] fn game_and_mods() {
     let mut g = rc_game::Game::new(&[Box::new(rc_modapi::Example)]);
-    assert_eq!(g.block_count(), rc_world::block::BLOCKS_END as usize + 49);
+    assert_eq!(g.block_count(), rc_world::block::BLOCKS_END as usize + 52);
     let mut gfx = rc_gfx::create(16, 16, None);
     g.run(&mut rc_platform::headless::Headless::new(5), gfx.as_mut());
 }
@@ -530,7 +530,7 @@ fn folhas_transparentes() {
     use rc_gfx::atlas::{pixels, NAMES, STRIDE};
     for (i, p) in pixels().chunks(STRIDE).enumerate() {
         let n = NAMES[i / 4];
-        assert_eq!(p[..256].iter().any(|&c| c >> 24 == 0), n.starts_with("leaves_") || n.starts_with("tallgrass") || (17..21).contains(&(i / 4)), "alfa em {n}");
+        assert_eq!(p[..256].iter().any(|&c| c >> 24 == 0), n.starts_with("leaves_") || n.starts_with("tallgrass") || n.starts_with("wheat_") || (17..21).contains(&(i / 4)), "alfa em {n}");
     }
 }
 
@@ -610,7 +610,7 @@ fn folhas_transparentes() {
 #[test] fn madeiras_lajes_escadas() {
     use rc_world::block::*;
     let bl = vanilla();
-    assert_eq!(bl.len() as u16, BLOCKS_END + 48);
+    assert_eq!(bl.len() as u16, BLOCKS_END + 51);
     assert_eq!(bl.id("spruce_log"), Some(WOOD0));
     assert_eq!(bl.id("oak_slab"), Some(SLAB0));
     assert_eq!(bl.id("oak_stairs_0"), Some(STAIR0));
@@ -1523,4 +1523,31 @@ fn magma_registrado() {
     use rc_game::people::plan;
     let c = BlockPos::new(3, 4, 3);
     assert!(plan(c).iter().any(|b| b.0 == BlockPos::new(6, 4, 6) && rc_world::block::is_shaped(b.1)));
+}
+
+#[test] fn plantacao_de_trigo() {
+    use rc_world::{World, block::{CROP0, CROP_RIPE, DIRT, is_plant, vanilla}};
+    let mut w = World::default();
+    w.stream(1, rc_core::ChunkPos { x: 0, z: 0 }, 1, 16);
+    let p = BlockPos::new(3, 65, 3);
+    w.set(BlockPos::new(3, 64, 3), DIRT);
+    w.set(p, CROP0);
+    for t in 0..200_000 { rc_game::grow_crops(&mut w, [3.0, 65.0, 3.0], t); if w.get(p) == CROP_RIPE { break } }
+    assert!(w.get(p) == CROP_RIPE && is_plant(CROP0) && vanilla().id("wheat_2") == Some(CROP_RIPE));
+}
+
+#[test] fn escala_ate_tres_blocos() {
+    use rc_world::{World, block::{AIR, STONE}};
+    let mut w = World::default();
+    w.stream(1, rc_core::ChunkPos { x: 0, z: 0 }, 1, 16);
+    let bl = rc_world::block::vanilla();
+    let k = [false; 256];
+    for h in [1, 3, 4] {
+        for x in 1..8 { for y in 100..110 { for z in 1..8 { w.set(BlockPos::new(x, y, z), if y == 100 || z >= 5 && y <= 100 + h { STONE } else { AIR }) } } }
+        let mut p = rc_game::player::Player::default();
+        p.pos = [3.5, 101.0, 4.6]; p.yaw = 0.0;
+        assert_eq!(p.try_climb(&w, &bl), h <= 3, "altura {h}");
+        for _ in 0..40 { p.tick_move(&w, &bl, &k) }
+        if h <= 3 { assert!((p.pos[1] - (101 + h) as f32).abs() < 0.1 && p.pos[2] > 5.0 && p.ground, "{:?}", p.pos) }
+    }
 }

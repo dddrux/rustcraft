@@ -21,9 +21,16 @@ pub(crate) const REACH: f32 = 5.0;
 const SENS: f32 = 0.0026179938;   // 0.15° em radianos
 const STEP: f32 = 0.6;   // altura de degrau automático
 
+/// Escalada em andamento: de `from` até `to` (pés), em `dur` ticks; `yaw` = de frente para a parede.
+#[derive(Clone, Copy)]
+pub struct Climb { pub from: [f32; 3], pub to: [f32; 3], pub t: u8, pub dur: u8, pub yaw: f32 }
+impl Climb { pub fn k(&self) -> f32 { self.t as f32 / self.dur as f32 } }
+/// Altura máxima escalável, em blocos.
+const CLIMB_MAX: f32 = 3.0;
+
 /// Jogador: posição dos pés, olhar (radianos), hotbar e progresso de quebra.
 /// Movimento em TICKS de 50 ms como no vanilla 1.12.2: `vel` em blocos/tick; `prev`/`cam` servem à interpolação de câmera.
-pub struct Player { pub vit: crate::survival::Vitals, pub wet: bool, pub dropped: Option<(BlockPos, u16)>, pub felled: Vec<(u32, BlockPos, u16)>, pub creative: bool, dig_cd: u8, pub dip: f32, pub sens: f32, pub fov_base: f32, pub pos: [f32; 3], pub prev: [f32; 3], pub cam: [f32; 3], pub yaw: f32, pub pitch: f32, pub hotbar: Hotbar, breaking: Option<(BlockPos, u32)>, progress: f32,
+pub struct Player { pub climb: Option<Climb>, pub vit: crate::survival::Vitals, pub wet: bool, pub dropped: Option<(BlockPos, u16)>, pub felled: Vec<(u32, BlockPos, u16)>, pub creative: bool, dig_cd: u8, pub dip: f32, pub sens: f32, pub fov_base: f32, pub pos: [f32; 3], pub prev: [f32; 3], pub cam: [f32; 3], pub yaw: f32, pub pitch: f32, pub hotbar: Hotbar, breaking: Option<(BlockPos, u32)>, progress: f32,
     pub vel: [f32; 3], pub ground: bool, pub flying: bool, pub sprint: bool, pub sneak: bool, /// altura da caixa (1.8 em pé, 1.65 agachado)
     pub h: f32, /// emote: 0 nenhum, 1 sentado, 2 rastejando, 3 deitado, 4 dormindo
     pub pose: u8, jump_cd: u8, hcol: bool, fly_t: u8, spr_t: u8, jump_prev: bool, fwd_prev: bool, sneak_prev: bool, fovm: f32, fovm_prev: f32,
@@ -31,7 +38,7 @@ pub struct Player { pub vit: crate::survival::Vitals, pub wet: bool, pub dropped
     crouch: f32, crouch_prev: f32, alpha: f32,
     /// mouse ainda não aplicado (câmera suave) e o instante do último quadro; `dip_prev` = `dip` do tick anterior
     look_acc: [f32; 2], look_t: Option<std::time::Instant>, dip_prev: f32 }
-impl Default for Player { fn default() -> Self { Self { vit: Default::default(), wet: false, dropped: None, felled: Vec::new(), creative: false, dig_cd: 0, dip: 0.0, sens: 1.0, fov_base: 70.0, pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, progress: 0.0, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, pose: 0, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0, crouch: 0.0, crouch_prev: 0.0, alpha: 1.0, look_acc: [0.0; 2], look_t: None, dip_prev: 0.0 } } }
+impl Default for Player { fn default() -> Self { Self { climb: None, vit: Default::default(), wet: false, dropped: None, felled: Vec::new(), creative: false, dig_cd: 0, dip: 0.0, sens: 1.0, fov_base: 70.0, pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, progress: 0.0, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, pose: 0, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0, crouch: 0.0, crouch_prev: 0.0, alpha: 1.0, look_acc: [0.0; 2], look_t: None, dip_prev: 0.0 } } }
 
 impl Player {
     pub fn look(&mut self, dx: f32, dy: f32) {
@@ -65,7 +72,7 @@ impl Player {
             let id = w.get(h.pos);
             // capim: só semente de trigo ou de beterraba, sorteada pela posição
             let seed = rc_world::block::SEEDS[[0, 3][(h.pos.x.wrapping_mul(73) ^ h.pos.z.wrapping_mul(31) ^ h.pos.y).rem_euclid(2) as usize]];
-            self.dropped = crate::inv::drop_of(id).map(|d| (h.pos, if id == rc_world::block::TALL_GRASS { seed } else { d }));
+            self.dropped = crate::inv::drop_of(id).map(|d| (h.pos, if id == rc_world::block::TALL_GRASS { seed } else if id == rc_world::block::CROP_RIPE { rc_world::block::WHEAT } else if rc_world::block::is_crop(id) { rc_world::block::SEEDS[0] } else { d }));
             let wet = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 0, -1)].iter().any(|&(x, y, z)| w.get(BlockPos { x: h.pos.x + x, y: h.pos.y + y, z: h.pos.z + z }) == rc_world::block::WATER);
             if wet && matches!(id, rc_world::block::DIRT | rc_world::block::SAND) { self.dropped = Some((h.pos, rc_world::block::CLAY_BALL)) }
             self.felled.extend(crate::fell::fell(w, h.pos));
@@ -84,6 +91,12 @@ impl Player {
         // mirando na grama alta, o bloco entra no lugar dela; planta só assenta em grama ou terra
         let c = if w.get(h.pos) == TALL_GRASS { h.pos } else { h.prev };
         if is_plant(id) && !matches!(w.get(BlockPos { y: c.y - 1, ..c }), GRASS | DIRT) { return false }
+        if id == rc_world::block::SEEDS[0] {   // planta trigo em grama ou terra
+            if w.get(c) != AIR || !matches!(w.get(BlockPos { y: c.y - 1, ..c }), GRASS | DIRT) { return false }
+            w.set(c, rc_world::block::CROP0);
+            if !self.creative { self.hotbar.inv.take_one(self.hotbar.sel); self.hotbar.sync(); }
+            return true;
+        }
         if id == AIR || is_item(id) { return false }
         let n = [h.prev.x - h.pos.x, h.prev.y - h.pos.y, h.prev.z - h.pos.z];
         let (mut c, mut id) = (c, id);
@@ -182,10 +195,53 @@ impl Player {
         }
         false
     }
+    /// Agarra a borda à frente (até `CLIMB_MAX` blocos acima dos pés) e começa a subir. false = não há onde.
+    pub fn try_climb(&mut self, w: &World, bl: &Blocks) -> bool {
+        if self.climb.is_some() || self.flying || self.pose != 0 { return false }
+        let (x, z) = (-self.yaw.sin(), self.yaw.cos());
+        let (a, sg) = if x.abs() > z.abs() { (0, x.signum()) } else { (2, z.signum()) };
+        let p = self.pos;
+        for reach in [0.45, 0.75, 1.1] {
+            let cell = (p[a] + sg * reach).floor();
+            if cell == p[a].floor() { continue }
+            let mut to = p;
+            to[a] = if sg > 0.0 { cell + 0.31 } else { cell + 0.69 };
+            // topos possíveis são múltiplos de meio bloco (cubo ou laje)
+            for i in 1..=8 {
+                let y = ((p[1] * 2.0 + 1e-2).floor() + i as f32) * 0.5;
+                let rise = y - p[1];
+                if rise <= STEP { continue }
+                if rise > CLIMB_MAX + 0.01 { break }
+                to[1] = y + 1e-3;
+                let below = [to[0], y - 0.05, to[2]];
+                if Self::solid(w, bl, to, 1.8) || !Self::solid(w, bl, below, 0.04) { continue }
+                // o caminho reto para cima tem que estar livre (sem teto)
+                if (1..=(rise * 2.0).ceil() as i32).any(|j| Self::solid(w, bl, [p[0], p[1] + (j as f32 * 0.5).min(to[1] - p[1]), p[2]], 1.8)) { continue }
+                let yaw = if a == 0 { -sg * PI / 2.0 } else if sg > 0.0 { 0.0 } else { PI };
+                self.climb = Some(Climb { from: p, to, t: 0, dur: (12.0 + rise * 6.0) as u8, yaw });
+                (self.vel, self.sprint, self.sneak, self.h) = ([0.0; 3], false, false, 1.8);
+                return true;
+            }
+        }
+        false
+    }
+    /// 1 tick da escalada: agarra (0..0.2), puxa o corpo (0.2..0.75), passa para cima (0.65..1).
+    fn tick_climb(&mut self, w: &World, bl: &Blocks, mut c: Climb) {
+        (self.prev, self.vel, self.ground, self.wet, self.vit.fall) = (self.pos, [0.0; 3], false, false, 0.0);
+        (self.crouch_prev, self.crouch, self.dip_prev, self.dip) = (0.0, 0.0, 0.0, 0.0);
+        // apoio quebrado ou tampado no meio do caminho: solta e cai
+        if Self::solid(w, bl, c.to, 1.8) || !Self::solid(w, bl, [c.to[0], c.to[1] - 0.05, c.to[2]], 0.04) { self.climb = None; return }
+        c.t += 1;
+        let ease = |a: f32, b: f32| { let t = ((c.k() - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) };
+        let (up, fw) = (ease(0.15, 0.7), ease(0.7, 1.0));
+        self.pos = std::array::from_fn(|i| c.from[i] + (c.to[i] - c.from[i]) * if i == 1 { up } else { fw });
+        if c.t >= c.dur { self.climb = None; self.ground = true } else { self.climb = Some(c) }
+    }
     /// 1 tick de física (20/s), mesmas constantes do vanilla 1.12.2: gravidade 0.08 e arrasto 0.98, pulo 0.42 (1.25 bloco),
     /// atrito 0.6·0.91 no chão e 0.91 no ar, aceleração 0.1 (corre ×1.3; ar 0.02/0.026), degrau 0.6, pulo a cada 10 ticks segurando.
     /// Teclas: WASD, Espaço pula/sobe (2 toques = voar), Shift agacha/desce (borda protegida), Ctrl ou 2×W corre.
     pub fn tick_move(&mut self, w: &World, bl: &Blocks, k: &[bool; 256]) {
+        if let Some(c) = self.climb { return self.tick_climb(w, bl, c) }
         self.prev = self.pos;
         let g = |c: usize| k[c] as i32 as f32;
         self.dip_prev = self.dip;

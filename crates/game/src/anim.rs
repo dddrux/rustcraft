@@ -34,6 +34,8 @@ pub struct Snap {
     pub vy: f32,      // velocidade vertical suavizada (blocos/tick)
     pub fly: f32,     // 0..1: voando (entra e sai suave)
     pub back: f32,    // 0..1: andando de costas
+    pub climb: f32,   // 0..1: peso da pose de escalada
+    pub ck: f32,      // 0..1: progresso da escalada
     pub spd: f32,     // velocidade horizontal do tick (blocos)
     pub acc: f32,     // -1..1: arrancando (+) ou freando (-)
 }
@@ -68,7 +70,8 @@ impl Anim {
         let step = PI / 0.6662;   // fase em que as pernas estão mais abertas (ver `model`)
         c.limb += (((c.limb + 0.9) / step).round() * step - c.limb) * 0.35 * c.air * c.run; c.age += 1.0;
         c.tilt += ((if p.ground { 0.0 } else { (-p.vel[1] * 0.2).atan() * 15.0 }) - c.tilt) * 0.8;
-        let airborne = !p.ground && !p.wet && !p.flying;
+        let airborne = !p.ground && !p.wet && !p.flying && p.climb.is_none();
+        if let Some(cl) = p.climb { c.climb += (1.0 - c.climb) * 0.6; c.ck = cl.k() } else { c.climb *= 0.5; if c.climb < 0.02 { c.climb = 0.0 } }
         // força do impacto pela velocidade da queda (usa `vy` do tick anterior); queda alta demora mais a levantar
         c.hit = if p.ground && c.air > 0.5 { c.hit.max((-c.vy * 1.4).clamp(0.4, 1.0) * if c.vy > -0.6 { 1.0 - 0.7 * c.run } else { 1.0 }) } else if c.hit < 0.05 { 0.0 } else { c.hit * 0.75 };
         c.land += (c.hit - c.land) * if c.hit > 0.9 { 1.0 } else { 0.5 };   // queda forte é imediata
@@ -92,6 +95,7 @@ impl Anim {
         let f2 = wrap(p.yaw - c.body).clamp(-lim, lim);
         c.body = p.yaw - f2;
         if f2 * f2 > lim * lim * 4.0 / 9.0 { c.body += f2 * 0.2 }   // 2500 graus² no vanilla
+        if let Some(cl) = p.climb { c.body = body + wrap(cl.yaw - body) * 0.5 }
         if matches!(p.pose, 1 | 3 | 4) { c.body = body }   // sentado/deitado: olhar não gira o corpo
         c.arm_pitch += (p.pitch.to_degrees() - c.arm_pitch) * 0.5; c.arm_yaw += (p.yaw.to_degrees() - c.arm_yaw) * 0.5;
         // o item novo aparece no mesmo tick; só um leve movimento de subida (antes: descia e subia, ~0,3 s)
@@ -105,7 +109,7 @@ impl Anim {
         Snap { baby: 0.0, limb: lerp(a.limb, b.limb, t), amt: lerp(a.amt, b.amt, t), body: a.body + wrap(b.body - a.body) * t, swing: (a.swing + sw * t).min(1.0),
             equip: lerp(a.equip, b.equip, t), arm_pitch: lerp(a.arm_pitch, b.arm_pitch, t), arm_yaw: lerp(a.arm_yaw, b.arm_yaw, t),
             walk: lerp(a.walk, b.walk, t), bob: lerp(a.bob, b.bob, t), tilt: lerp(a.tilt, b.tilt, t), age: lerp(a.age, b.age, t), wave: lerp(a.wave, b.wave, t), cheer: lerp(a.cheer, b.cheer, t),
-            swim: lerp(a.swim, b.swim, t), air: lerp(a.air, b.air, t), land: lerp(a.land, b.land, t), hit: b.hit, pose: b.pose, pw: lerp(a.pw, b.pw, t), run: lerp(a.run, b.run, t), water: lerp(a.water, b.water, t), bank: lerp(a.bank, b.bank, t), vy: lerp(a.vy, b.vy, t), fly: lerp(a.fly, b.fly, t), back: lerp(a.back, b.back, t), spd: b.spd, acc: lerp(a.acc, b.acc, t) }
+            swim: lerp(a.swim, b.swim, t), air: lerp(a.air, b.air, t), land: lerp(a.land, b.land, t), hit: b.hit, pose: b.pose, pw: lerp(a.pw, b.pw, t), run: lerp(a.run, b.run, t), water: lerp(a.water, b.water, t), bank: lerp(a.bank, b.bank, t), vy: lerp(a.vy, b.vy, t), fly: lerp(a.fly, b.fly, t), back: lerp(a.back, b.back, t), climb: lerp(a.climb, b.climb, t), ck: lerp(a.ck, b.ck, t), spd: b.spd, acc: lerp(a.acc, b.acc, t) }
     }
     pub fn swinging(&self) -> bool { self.swinging }
 }

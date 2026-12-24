@@ -145,3 +145,5 @@
 | 153 | game/world/tests | patch-181.zip: quadrado partido de pedra no fim do caminho do leste | 129 passam; VIS |
 | 154 | game/world/tests | patch-182.zip: casas das pessoas ganham uma cadeira no canto | 130 passam; VIS |
 | 155 | game/world/tests | patch-183.zip: login do protocolo 340 responde com aviso em vez de cair | 131 passam; VIS |
+| 156 | game/world/tests | patch-184.zip: plantação de trigo: plantar sementes em grama/terra, cresce em 3 estágios, colher (trigo + semente), pão com 3 trigos | 132 passam; VIS |
+| 157 | game/tests | patch-185.zip: escalada de até 3 blocos com botão direito, animada | 133 passam; VIS |

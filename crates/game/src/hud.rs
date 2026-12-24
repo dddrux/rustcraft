@@ -232,6 +232,9 @@ pub fn item_name(id: u16) -> &'static str {
     if id == SNOWBALL { return "Bola de Neve" }
     if id == CLAY_BALL { return "Argila" }
     if id == BRICK_ITEM { return "Tijolo" }
+    if id == WHEAT { return "Trigo" }
+    if id == BREAD { return "Pão" }
+    if is_crop(id) { return "Plantação de Trigo" }
     if id == WATER { return "Água" }
     if id == rc_world::block::STONE_BRICK { return "Tijolos de Pedregulho" }
     if is_branch(id) { return "Galho" }
@@ -376,6 +379,15 @@ fn meat(id: u16) -> [u32; 256] {
 }
 pub fn sprite(id: u16) -> [u32; 256] {
     use rc_world::block::*;
+    if id == WHEAT { return std::array::from_fn(|k| {   // feixe de espigas
+        let (x, y) = ((k % 16) as i32, (k / 16) as i32);
+        if (x + y - 15).abs() <= 2 && (2..14).contains(&x) { if x > 7 { if (x + y) % 2 == 0 { 0xE8C850FF } else { 0xC8A030FF } } else { 0x9A8A30FF } } else { 0 }
+    }); }
+    if id == BREAD { return std::array::from_fn(|k| {   // pão alongado
+        let (x, y) = ((k % 16) as f32 - 7.5, (k / 16) as f32 - 8.0);
+        let d = x * x / 49.0 + y * y / 14.0;
+        if d > 1.0 { 0 } else if d > 0.7 { 0x7A4A18FF } else if y < -1.0 { 0xD89C48FF } else { 0xB87828FF }
+    }); }
     if id == CHICKEN_EGG {   // ovo branco com pintas vermelhas
         return std::array::from_fn(|k| {
             let (x, y) = ((k % 16) as f32 - 7.5, (k / 16) as f32 - 8.0);

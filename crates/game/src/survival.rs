@@ -12,6 +12,7 @@ pub const MAX_FOOD: i32 = 20;
 pub fn food_value(id: u16) -> Option<i32> {
     use rc_world::block::{COOKED_CHICKEN, CUTS_N, MEAT0, RAW_CHICKEN};
     match id {
+        rc_world::block::BREAD => Some(5),
         RAW_CHICKEN => Some(2),
         COOKED_CHICKEN => Some(6),
         i if (MEAT0..MEAT0 + CUTS_N).contains(&i) => Some(3),
@@ -102,7 +103,7 @@ impl Game {
         self.world.stream(self.seed, rc_core::ChunkPos { x: 0, z: 0 }, 2, 64);
         let top = (0..256).rev().find(|&y| self.world.get(BlockPos::new(0, y, 0)) != 0).unwrap_or(80);
         let p = [0.5, top as f32 + 1.0, 0.5];
-        self.player.pos = p; self.player.prev = p; self.player.cam = p; self.player.vel = [0.0; 3]; self.player.vit = Default::default();
+        self.player.pos = p; self.player.prev = p; self.player.cam = p; self.player.vel = [0.0; 3]; self.player.climb = None; self.player.vit = Default::default();
         self.anim = crate::anim::Anim::new(&self.player);
         self.menu = 0;
     }

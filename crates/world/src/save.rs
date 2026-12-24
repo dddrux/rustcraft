@@ -22,6 +22,7 @@ fn vanilla_of(id: u16) -> (u8, u8) {
     if let Some(&v) = BASE.get(id as usize) { return v }
     // galhos: uma cerca do 1.12.2 por espécie; o data guarda eixo e grossura
     if id == MAGMA { return (213, 0) }
+    if is_crop(id) { return (59, [0, 4, 7][(id - CROP0) as usize]) }
     if is_branch(id) { let k = id - BRANCH0; return ([85, 188, 189, 190, 192, 191][(k / 6) as usize], (k % 6) as u8) }
     if id >= BLOCKS_END { return match id { crate::block::STONE_BRICK => (98, 0), WATER => (9, 0), SNOW => (80, 0), CRAFT_TABLE => (58, 0), FURNACE => (61, 2), FURNACE_LIT => (62, 2), LEAF0..=LEAF_LAST => if id - LEAF0 < 3 { (18, (id - LEAF0) as u8 + 1) } else { (161, (id - LEAF0) as u8 - 3) }, _ => (0, 0) } }
     if id < SLAB0 {
@@ -37,6 +38,7 @@ fn vanilla_of(id: u16) -> (u8, u8) {
     ([53, 134, 135, 136, 163, 164, 67, 108][((id - STAIR0) / 8) as usize], ((id - STAIR0) % 8) as u8)
 }
 fn from_vanilla(id: u16, data: u8) -> u16 {
+    if id == 59 { return crate::block::CROP0 + if data >= 7 { 2 } else if data >= 3 { 1 } else { 0 } }
     (0..=crate::block::MAGMA).find(|&i| { let v = vanilla_of(i); v.0 as u16 == id && v.1 == data }).or_else(|| (0..=crate::block::SNOW).find(|&i| vanilla_of(i).0 as u16 == id)).unwrap_or(0)
 }   // variantes (data) viram o bloco base
 

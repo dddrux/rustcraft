@@ -19,7 +19,7 @@
 - [ ] Vaca e porco mais quadrados e realistas, bocas melhores
 
 ## Mecânicas
-- [ ] Sistema de plantação
+- [ ] Sistema de plantação (há trigo; falta arado, água e outras culturas)
 - [ ] Água com níveis de altura
 - [ ] Lava líquida (há só o bloco de magma, fundo das cavernas)
 - [ ] XP: minérios (dropam o bloco, daria para repetir) e orbes

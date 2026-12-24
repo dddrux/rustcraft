@@ -274,6 +274,8 @@ impl Game {
                 else if self.sneaking() && held == rc_world::block::FEATHER && self.player.leap_spell() { self.anim.punch() }
                 else if self.feed_animal() || self.use_corpse() || self.eat() { self.anim.punch() }
                 else if [rc_world::block::CHICKEN_EGG, rc_world::block::COW_EGG, rc_world::block::PIG_EGG, rc_world::block::SHEEP_EGG, rc_world::block::CAVY_EGG].contains(&held) { self.use_egg() }
+                // de mão vazia ou com item (não bloco): escala a parede à frente
+                else if (held == 0 || rc_world::block::is_item(held) && !rc_world::block::SEEDS.contains(&held)) && self.player.try_climb(&self.world, &self.blocks) {}
                 else if self.player.place(&mut self.world) { self.anim.punch(); let from = self.heard(); if let Some(s) = &self.sounds { s.block(held, sound::Kind::Place, from) } }
             }
             Event::Key { code: c @ 49..=57, down: true } => self.player.hotbar.select((c - 49) as usize),
@@ -624,6 +626,7 @@ impl Game {
     pub fn tick(&mut self) {
         if self.loading { self.stream(); self.tick_peers(); return }   // mundo abrindo: sem física, mas rede e chunks seguem
         self.ticks += 1;
+        if !self.guest() { grow_crops(&mut self.world, self.player.pos, self.ticks as u64) }
         self.world.time += 1;
         if self.guest() { self.world.loose.clear() } else { self.world.fall() }
         self.stream();
@@ -1176,3 +1179,16 @@ impl Game {
 
 /// Gente e bicho além de 64 blocos (na horizontal) não são montados nem desenhados.
 pub fn too_far(a: [f32; 3], b: [f32; 3]) -> bool { (a[0] - b[0]).powi(2) + (a[2] - b[2]).powi(2) > 64.0 * 64.0 }
+
+/// Como o tick aleatório do vanilla: 3 sorteios por seção, a até 4 chunks do jogador (y 48..128).
+pub fn grow_crops(w: &mut World, at: [f32; 3], tick: u64) {
+    use rc_world::block::{is_crop, CROP_RIPE};
+    let (cx, cz) = ((at[0] as i32) >> 4, (at[2] as i32) >> 4);
+    let mut r = tick.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    for x in cx - 4..=cx + 4 { for z in cz - 4..=cz + 4 { for s in 3..8 { for _ in 0..3 {
+        r ^= r << 13; r ^= r >> 7; r ^= r << 17;
+        let p = rc_core::BlockPos::new(x * 16 + (r & 15) as i32, s * 16 + (r >> 4 & 15) as i32, z * 16 + (r >> 8 & 15) as i32);
+        let id = w.get(p);
+        if is_crop(id) && id < CROP_RIPE { w.set(p, id + 1) }
+    } } } }
+}

@@ -1,3 +1,15 @@
+# Patch 185
+Mudou: escalada de 1 a 3 blocos com o botão direito (mão vazia ou item), animada
+Testado: 133 passam; rust_only falha por scripts/mkepe.py (já estava)
+Conferir (VIS): animação em 1ª e 3ª pessoa
+Obs: aplicar depois do 184
+
+# Patch 184
+Mudou: plantação de trigo: plantar sementes em grama/terra, cresce em 3 estágios, colher (trigo + semente), pão com 3 trigos
+Testado: 132 passam
+Conferir (VIS): textura, tempo de crescimento, colheita e pão
+Obs: aplicar depois do 183
+
 # Patch 183
 Mudou: login do protocolo 340 responde com aviso em vez de cair
 Testado: 131 passam
