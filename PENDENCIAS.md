@@ -6,7 +6,6 @@
 - [ ] Profissões diferentes e guardas
 - [ ] Crianças (proporções de bebê) que crescem
 - [ ] Diálogo: pedidos e missões
-- [ ] Convidado do multiplayer ver as pessoas
 - [ ] Vilas
 
 ## Construções
@@ -25,7 +24,7 @@
 - [ ] Sistema de plantação
 - [ ] Água com níveis de altura
 - [ ] Lava
-- [ ] Receitas para todos os itens
+- [ ] Receitas para todos os itens (faltam tijolo e neve: dependem de argila e bola de neve, que não existem)
 - [ ] XP: minérios (dropam o bloco, daria para repetir) e orbes
 - [ ] Magia simples
 
@@ -43,6 +42,8 @@
 - [ ] Rede protocolo 340
 
 ## Conferir na tela (feito, falta validar)
+- [ ] Multiplayer (patch 166): convidado vê as pessoas andando; tocha com graveto
+- [ ] Rachadura na textura (patch 165): cubo, laje, escada, galho, folha, planta, tocha
 - [ ] NPCs (patch 164): virada suave, sem engasgo perto de vila, sem travar; anotar bug que sobrar
 - [ ] Terreno e vegetação (patch 162): relevo, pedra nas encostas, arbustos, pedras soltas, bétulas na floresta
 - [ ] Derrubar árvore (patches 161 e 163): cortar no pé e no meio, efeito dominó, troncos viram item, casas ficam

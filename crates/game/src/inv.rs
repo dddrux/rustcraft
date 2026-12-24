@@ -45,7 +45,9 @@ fn recipe(g: &[u16]) -> Stack {
     if g.len() == 4 && g.iter().all(|&i| i == COBBLE) { return Stack { id: rc_world::block::STONE_BRICK, n: 4 } }
     if g.len() == 4 && g.iter().all(|&i| is_planks(i)) { return Stack { id: CRAFT_TABLE, n: 1 } }
     if let [a] = *g { if is_log(a) { return Stack { id: if log_base(a) == LOG { PLANKS } else { log_base(a) + 3 }, n: 4 } } }
-    if let [a, b] = *g { if (a == COAL_ORE || a == CHARCOAL) && is_planks(b) || (b == COAL_ORE || b == CHARCOAL) && is_planks(a) { return Stack { id: TORCH, n: 4 } } }
+    let fuel = |i| i == COAL_ORE || i == CHARCOAL;
+    let base = |i| is_planks(i) || i == STICK;   // graveto como no vanilla; tábua continua valendo
+    if let [a, b] = *g { if fuel(a) && base(b) || fuel(b) && base(a) { return Stack { id: TORCH, n: 4 } } }
     if g.len() >= 2 && g.iter().all(|&i| i == g[0]) {
         if g.len() == 2 { if let Some(m) = SLAB_MATS.iter().position(|&x| x == g[0]) { return Stack { id: SLAB0 + m as u16 * 2, n: 4 } } }
         if g.len() == 3 { if let Some(m) = STAIR_MATS.iter().position(|&x| x == g[0]) { return Stack { id: STAIR0 + m as u16 * 8 + 2, n: 4 } } }

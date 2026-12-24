@@ -18,6 +18,7 @@ impl Game {
             self.sent_at = self.ticks;
             let p = &self.player;
             n.send(&format!("P 0 {} {} {} {} {}", p.pos[0], p.pos[1], p.pos[2], p.yaw, p.hotbar.held()), None);
+            if n.is_host() && self.ticks % 2 == 0 { for (i, h) in self.people.iter().enumerate() { n.send(&h.net_line(i), None) } }
         }
         let (lines, gone) = n.pump();
         for (from, l) in lines {
@@ -34,7 +35,8 @@ impl Game {
                     self.others.insert(id, ([x, y, z], yaw, item));
                     if n.is_host() { n.send(&format!("P {id} {x} {y} {z} {yaw} {item}"), Some(from)) }
                 },
-                ["S", seed] => if let (false, Ok(seed)) = (n.is_host(), seed.parse::<u32>()) { if seed != self.seed { self.reset_world(seed) } self.load_guest() },
+                ["S", seed] => if let (false, Ok(seed)) = (n.is_host(), seed.parse::<u32>()) { if seed != self.seed { self.reset_world(seed) } self.people.clear(); self.load_guest() },   // as pessoas vêm do anfitrião
+                ["V", ..] => if !n.is_host() { crate::people::apply_net(&mut self.people, &w) },
                 ["C", ..] => { self.chat_remote(&l[2..]); if n.is_host() { n.send(&l, Some(from)) } }
                 ["X", id] => if let Ok(id) = id.parse::<u32>() { self.others.remove(&id); },
                 ["d" | "D" | "R" | "A", ..] => { let host = n.is_host(); self.net = Some(n); self.drop_msg(&w, host); n = self.net.take().unwrap() }

@@ -36,7 +36,7 @@ pub struct Snap {
     pub acc: f32,     // -1..1: arrancando (+) ou freando (-)
 }
 
-pub struct Anim { pub prev: Snap, pub cur: Snap, swing_t: i32, swinging: bool, /// Id do item que a mão está mostrando (muda quando a mão termina de descer).
+pub struct Anim { pub prev: Snap, pub cur: Snap, swing_t: i32, swinging: bool, /// Id do item que a mão está mostrando (troca na hora).
     pub shown: u16 }
 
 impl Anim {
@@ -92,9 +92,8 @@ impl Anim {
         if f2 * f2 > lim * lim * 4.0 / 9.0 { c.body += f2 * 0.2 }   // 2500 graus² no vanilla
         if matches!(p.pose, 1 | 3 | 4) { c.body = body }   // sentado/deitado: olhar não gira o corpo
         c.arm_pitch += (p.pitch.to_degrees() - c.arm_pitch) * 0.5; c.arm_yaw += (p.yaw.to_degrees() - c.arm_yaw) * 0.5;
-        let want = if p.hotbar.held() == self.shown { 1.0 } else { 0.0 };
-        c.equip += (want - c.equip).clamp(-0.4, 0.4);
-        if c.equip < 0.1 { self.shown = p.hotbar.held() }
+        // o item novo aparece no mesmo tick; só um leve movimento de subida (antes: descia e subia, ~0,3 s)
+        if p.hotbar.held() != self.shown { self.shown = p.hotbar.held(); c.equip = 0.6 } else { c.equip = (c.equip + 0.4).min(1.0) }
     }
 
     /// Estado interpolado entre o tick anterior e o atual (`t` = fração do tick, 0..1).

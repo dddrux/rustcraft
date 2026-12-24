@@ -522,7 +522,7 @@ impl Game {
     }
     /// Galinhas perto do jogador (longe, o pedaço pode nem estar carregado).
     fn tick_people(&mut self) {
-        if self.guest() { return }
+        if self.guest() { for p in &mut self.people { p.follow() } return }
         let me = self.player.pos;
         for i in 0..self.people.len() {
             let p = self.people[i].body.pos;
@@ -980,7 +980,7 @@ impl Game {
         let (wat_at, wat_n) = (bs.len(), wk.len());
         for c in &wk { bs.push(self.water.remove(c).unwrap()) }
         if self.slash > 0 && self.view == 0 { bs.push(slash::arc(e, self.player.dir(), (6.0 - self.slash as f32 + self.alpha) / 6.0, self.slash_side)) }
-        if let Some((p, k)) = self.player.crack() { bs.push(survival::crack(p, k)) }
+        if let Some((p, k)) = self.player.crack() { bs.push(survival::crack(&self.world, &self.blocks, p, k)) }
         let under = Player::submerged(&self.world, e);
         if under { bs.push(hud::underwater(self.size.0, self.size.1)) }
         let nworld = bs.len();

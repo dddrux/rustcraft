@@ -253,24 +253,28 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
         b.pipeline = Pipeline::Cutout;
         let tile = atlas::tile("torch", 0);
         let o = [(cp.x * 16) as f32 + x as f32 - 1.0, y as f32 - 1.0, (cp.z * 16) as f32 + z as f32 - 1.0];
-        let n = WALL_TORCHES.iter().find(|t| t.0 == id).map(|t| t.1);
-        let at_ = |dx: f32, h: f32, dz: f32| -> [f32; 3] {
-            let (bx, by, bz) = n.map_or((0.0, 0.0, 0.0), |n| { let k = -0.42 + 0.3 * h / 0.625; (n[0] as f32 * k, 0.2, n[2] as f32 * k) });
-            [o[0] + 0.5 + dx + bx, o[1] + h + by, o[2] + 0.5 + dz + bz]
-        };
-        let (e, t) = (0.0625, 0.625);
-        let faces = [[(-e, -e), (e, -e)], [(e, -e), (e, e)], [(e, e), (-e, e)], [(-e, e), (-e, -e)]];
         let mut quad = |p: [[f32; 3]; 4], uv: [[u16; 2]; 4]| {
             let q = b.vertices.len() as u32;
             for i in 0..4 { b.vertices.push(Vertex { pos: p[i], uv: uv[i], rgba: lit(255, 255), tile }) }
             b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2]);
             tags.push((((y - 1) / 16 * 7 + 6) as u8, 12));
         };
-        for [(x0, z0), (x1, z1)] in faces { quad([at_(x0, 0.0, z0), at_(x1, 0.0, z1), at_(x1, t, z1), at_(x0, t, z0)], [[113, 255], [143, 255], [143, 97], [113, 97]]) }
-        quad([at_(-e, t, -e), at_(e, t, -e), at_(e, t, e), at_(-e, t, e)], [[113, 97], [143, 97], [143, 127], [113, 127]]);
+        for (p, uv) in torch_quads(id, o) { quad(p, uv) }
     } } }
     group(&mut b, &tags, top / 16);
     b
+}
+
+/// As 5 faces (posição, uv) da tocha no bloco de origem `o`.
+pub(crate) fn torch_quads(id: u16, o: [f32; 3]) -> [([[f32; 3]; 4], [[u16; 2]; 4]); 5] {
+    let n = WALL_TORCHES.iter().find(|t| t.0 == id).map(|t| t.1);
+    let at_ = |dx: f32, h: f32, dz: f32| -> [f32; 3] {
+        let (bx, by, bz) = n.map_or((0.0, 0.0, 0.0), |n| { let k = -0.42 + 0.3 * h / 0.625; (n[0] as f32 * k, 0.2, n[2] as f32 * k) });
+        [o[0] + 0.5 + dx + bx, o[1] + h + by, o[2] + 0.5 + dz + bz]
+    };
+    let (e, t) = (0.0625, 0.625);
+    let side = |x0: f32, z0: f32, x1: f32, z1: f32| ([at_(x0, 0.0, z0), at_(x1, 0.0, z1), at_(x1, t, z1), at_(x0, t, z0)], [[113, 255], [143, 255], [143, 97], [113, 97]]);
+    [side(-e, -e, e, -e), side(e, -e, e, e), side(e, e, -e, e), side(-e, e, -e, -e), ([at_(-e, t, -e), at_(e, t, -e), at_(e, t, e), at_(-e, t, e)], [[113, 97], [143, 97], [143, 127], [113, 127]])]
 }
 
 /// Reordena os índices por (seção, direção) e anota onde cada grupo termina.

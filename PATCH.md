@@ -1,3 +1,21 @@
+# Patch 167
+Mudou: item na mão troca na hora, sem esperar a mão descer
+Testado: 115 passam; rust_only falha por sobra de scripts/mkepe.py (apagar)
+Conferir (VIS): trocar com rodinha e números
+Obs: aplicar depois do 166
+
+# Patch 166
+Mudou: o convidado do multiplayer vê as pessoas (posição, olhar, agachar, mão); tocha também com carvão + graveto
+Testado: 115 passam; rust_only falha por sobra de scripts/mkepe.py (apagar)
+Conferir (VIS): duas máquinas na rede (mesma versão nas duas)
+Obs: aplicar depois do 165
+
+# Patch 165
+Mudou: a rachadura de quebra segue a forma real do bloco e só aparece nos texels visíveis da textura (laje, escada, galho, folha, planta, tocha)
+Testado: 114 passam; rust_only falha por sobra de scripts/mkepe.py (apagar)
+Conferir (VIS): quebrar cada formato
+Obs: aplicar depois do 164
+
 # Patch 164
 Mudou: NPCs não recalculam mais o caminho a cada tick quando não há rota; busca larga de árvore a cada 10 s e de terreno a cada 5 s; cabeça e corpo viram desacelerando
 Testado: 113 passam; rust_only falha por sobra de scripts/mkepe.py (apagar)

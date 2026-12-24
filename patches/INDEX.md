@@ -127,3 +127,6 @@
 | 135 | world | patch-162.zip: relevo mais detalhado, encostas de pedra, arbustos, pedras soltas, floresta mista | 113 passam; VIS |
 | 136 | game/tests | patch-163.zip: cortar no meio derruba dali para cima; dominó | 113 passam; VIS |
 | 137 | game | patch-164.zip: NPCs mais leves (caminho e buscas) e virada suave | 113 passam; VIS |
+| 138 | game/tests | patch-165.zip: rachadura nos texels, na forma do bloco | 114 passam; VIS |
+| 139 | game/tests | patch-166.zip: convidado vê as pessoas; tocha com graveto | 115 passam; VIS |
+| 140 | game | patch-167.zip: troca de item na mão sem atraso | VIS |

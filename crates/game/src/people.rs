@@ -110,6 +110,21 @@ pub fn plan(c: BlockPos) -> Vec<(BlockPos, u16)> {
 }
 
 /// O jogador (pés em `f`) ocupa o bloco `q`.
+/// Aplica uma linha `V` recebida; cria ou troca a pessoa daquele índice quando preciso.
+pub fn apply_net(list: &mut Vec<Person>, w: &[&str]) {
+    let [_, i, female, seed, x, y, z, yaw, pitch, sneak, hand, working] = w else { return };
+    let (Ok(i), Ok(seed), Ok(hand)) = (i.parse::<usize>(), seed.parse::<u32>(), hand.parse::<u16>()) else { return };
+    let f: Vec<f32> = [x, y, z, yaw, pitch].iter().filter_map(|v| v.parse().ok()).filter(|v: &f32| v.is_finite()).collect();
+    if f.len() != 5 || i >= 8 || i > list.len() { return }
+    let at = [f[0], f[1], f[2]];
+    let new = || Person::new(at, *female == "1", seed);
+    if i == list.len() { list.push(new()) } else if list[i].seed != seed { list[i] = new() }
+    let p = &mut list[i];
+    (p.remote, p.body.yaw, p.body.pitch, p.body.sneak) = (Some(at), f[3], f[4], *sneak == "1");
+    p.body.h = if p.body.sneak { 1.65 } else { 1.8 };
+    (p.hand, p.working) = (if hand == 0 || rc_world::block::is_item(hand) || hand < rc_world::block::ITEM0 { hand } else { 0 }, *working == "1");
+}
+
 fn inside_of(f: [f32; 3], q: BlockPos) -> bool { (f[0] - q.x as f32 - 0.5).abs() < 0.8 && (f[2] - q.z as f32 - 0.5).abs() < 0.8 && f[1] < q.y as f32 + 1.0 && f[1] + 1.8 > q.y as f32 }
 
 /// Folhas da copa do tronco cortado em `t`; poupa as encostadas em outro tronco.
@@ -143,7 +158,7 @@ pub struct Person {
     bad: Vec<[i32; 3]>,
     /// Ticks parado sem conseguir avançar na obra, e o jeito de cada um.
     stall: u32, temper: u32, greet_wait: u32,
-    talks: u32,
+    remote: Option<[f32; 3]>, talks: u32,
     /// Para recriar a mesma pessoa (skin e jeito) ao abrir o mundo.
     female: bool, seed: u32,
 }
@@ -156,7 +171,7 @@ impl Person {
         let anim = Anim::new(&body);
         let mut inv = Inventory::default();
         for id in [AXE, TORCH] { inv.give(id); }
-        Self { female, seed, body, anim, skin, inv, hand: 0, tower: vec![], village: None, work: None, rank: 0, wall: 0, roof: 0, base: 0, crouch: false, site: None, built: 0, tree: None, skip: vec![], timer: 0, stuck: 0, best: f32::MAX, rng: seed | 1, goal: [pos[0], pos[2]], working: false, path: vec![], path_goal: [f32::MAX; 2], path_age: 0, crown: vec![], digging: 0, since: 0, wait: 0, stare: 0, flee: 0, hits: 0, calm: 0, rest: 0, broke: vec![], items: vec![], chase: 0, reaching: 0, ignored: vec![], face: [0.0; 2], glance: [0.0; 2], greet: 0, near: false, anchor: pos, jam: 0, escape: 0, still: 0, miss: 0, aim: None, bad: vec![], stall: 0, talks: 0, greet_wait: 0, temper: seed.wrapping_mul(0x9E37_79B9).rotate_left(13) ^ 0x5bd1_e995 }
+        Self { female, seed, body, anim, skin, inv, hand: 0, tower: vec![], village: None, work: None, rank: 0, wall: 0, roof: 0, base: 0, crouch: false, site: None, built: 0, tree: None, skip: vec![], timer: 0, stuck: 0, best: f32::MAX, rng: seed | 1, goal: [pos[0], pos[2]], working: false, path: vec![], path_goal: [f32::MAX; 2], path_age: 0, crown: vec![], digging: 0, since: 0, wait: 0, stare: 0, flee: 0, hits: 0, calm: 0, rest: 0, broke: vec![], items: vec![], chase: 0, reaching: 0, ignored: vec![], face: [0.0; 2], glance: [0.0; 2], greet: 0, near: false, anchor: pos, jam: 0, escape: 0, still: 0, miss: 0, aim: None, bad: vec![], stall: 0, talks: 0, remote: None, greet_wait: 0, temper: seed.wrapping_mul(0x9E37_79B9).rotate_left(13) ^ 0x5bd1_e995 }
     }
 
     /// Uma linha do save: `mulher semente x y z falas blocos obra vila | inventário`.
@@ -179,6 +194,17 @@ impl Person {
     }
 
     /// Começa uma conversa: olha para o jogador e conta a visita (o total é salvo).
+    /// Estado visível para o convidado: `V índice mulher semente x y z yaw pitch agachado mão trabalhando`.
+    pub fn net_line(&self, i: usize) -> String {
+        let (b, p) = (&self.body, self.body.pos);
+        format!("V {i} {} {} {} {} {} {} {} {} {} {}", self.female as u8, self.seed, p[0], p[1], p[2], b.yaw, b.pitch, b.sneak as u8, self.hand, self.working as u8)
+    }
+    /// Convidado: anda suavemente até onde o anfitrião disse e anima (sem IA).
+    pub fn follow(&mut self) {
+        self.body.prev = self.body.pos;
+        if let Some(t) = self.remote { for a in 0..3 { self.body.pos[a] += (t[a] - self.body.pos[a]) * 0.5 } }
+        self.anim.tick(&self.body, self.working);
+    }
     pub fn meet(&mut self) -> crate::dialog::Who {
         let talks = self.talks;
         self.talks = talks.saturating_add(1);

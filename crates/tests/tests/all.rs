@@ -221,7 +221,7 @@ use std::path::Path;
     assert!(p.pos[2] < 2.75 && p.ground, "não pode atravessar/subir parede de 1 bloco: z={}", p.pos[2]);
 }
 
-/// game/anim: golpe dura 6 ticks e volta a 0; trocar de item abaixa a mão (equip) e ela sobe de novo; andar gera amplitude de balanço.
+/// game/anim: golpe dura 6 ticks e volta a 0; trocar de item mostra o novo na hora; andar gera amplitude de balanço.
 #[test] fn anim_vanilla() {
     use rc_game::{anim::Anim, player::Player};
     let mut p = Player::default(); let mut a = Anim::new(&p);
@@ -230,7 +230,7 @@ use std::path::Path;
     assert!(max > 0.5 && a.cur.swing == 0.0 && !a.swinging(), "golpe: max={max}");
     p.hotbar.inv = rc_game::inv::Inventory::filled(); p.hotbar.sync(); p.hotbar.select(3); let mut baixo = 1f32;
     for _ in 0..12 { a.tick(&p, false); baixo = baixo.min(a.cur.equip) }
-    assert!(baixo < 0.1 && a.cur.equip > 0.99 && a.shown == p.hotbar.held(), "equip: min={baixo} fim={}", a.cur.equip);
+    assert!(baixo > 0.5 && a.cur.equip > 0.99 && a.shown == p.hotbar.held(), "equip: min={baixo} fim={}", a.cur.equip);
     for _ in 0..10 { p.prev = p.pos; p.pos[2] += 0.3; p.ground = true; a.tick(&p, false) }
     assert!(a.cur.amt > 0.9 && a.cur.limb > 3.0, "balanço: amt={}", a.cur.amt);
 }
@@ -1376,4 +1376,44 @@ fn fell_whole_tree() {
     w.set(BlockPos::new(b.x, 199, b.z), GRASS);
     for h in 0..3 { w.set(BlockPos::new(b.x, 200 + h, b.z), LOG) }
     assert!(rc_game::fell::fell(&w, b).is_empty());
+}
+
+/// A rachadura acompanha a forma: fica dentro da laje e do galho, e a planta/tocha não vira um cubo.
+#[test]
+fn crack_follows_shape() {
+    use rc_core::BlockPos;
+    use rc_world::{block::*, World};
+    let (mut w, bl, p) = (World::terrain(1, 7), rc_world::block::vanilla(), BlockPos::new(1, 200, 1));
+    for id in [STONE, SLAB0, BRANCH0 + 2, TALL_GRASS, TORCH] {
+        w.set(p, id);
+        let b = rc_game::survival::crack(&w, &bl, p, 0.99);
+        assert!(!b.vertices.is_empty(), "{id}");
+        for v in &b.vertices {
+            let (x, y, z) = (v.pos[0] - 1.0, v.pos[1] - 200.0, v.pos[2] - 1.0);
+            assert!([x, y, z].iter().all(|&c| (-0.01..1.01).contains(&c)), "{id}");
+            if id == SLAB0 { assert!(y < 0.51) }
+            if id == TORCH { assert!((0.43..0.57).contains(&x) && (0.43..0.57).contains(&z)) }
+        }
+    }
+}
+
+/// O convidado cria e atualiza as pessoas pelas linhas do anfitrião; tocha também sai de graveto.
+#[test]
+fn guest_sees_people_and_stick_torch() {
+    use rc_game::people::{apply_net, Person};
+    let host = Person::new([3.0, 70.0, 4.0], true, 99);
+    let mut list = Vec::new();
+    let line = host.net_line(0);
+    let w: Vec<&str> = line.split(' ').collect();
+    apply_net(&mut list, &w);
+    apply_net(&mut list, &w);
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].body.pos, [3.0, 70.0, 4.0]);
+    apply_net(&mut list, &["V", "7", "x"]);
+    assert_eq!(list.len(), 1);
+    let mut inv = rc_game::inv::Inventory::default();
+    inv.s[rc_game::inv::CRAFT] = rc_game::inv::Stack { id: rc_world::block::CHARCOAL, n: 1 };
+    inv.s[rc_game::inv::CRAFT + 2] = rc_game::inv::Stack { id: rc_world::block::STICK, n: 1 };
+    inv.refresh();
+    assert_eq!(inv.s[rc_game::inv::OUT].id, rc_world::block::TORCH);
 }

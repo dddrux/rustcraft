@@ -2,8 +2,8 @@
 //! Fome: andar, pular e regenerar cansam; comer carne (botão direito) recupera.
 use crate::{hud::quad, menu, player::Player, Game};
 use rc_core::BlockPos;
-use rc_gfx::{Batch, Pipeline, Vertex};
-use rc_world::World;
+use rc_gfx::{atlas, Batch, Pipeline, Vertex};
+use rc_world::{block::{boxes_in, is_plant, is_torch}, Blocks, World};
 
 pub const MAX_HEALTH: i32 = 20;
 pub const MAX_AIR: i32 = 300;
@@ -158,8 +158,9 @@ pub fn hud(w: u32, h: u32, v: &Vitals, ticks: u64) -> Batch {
     b
 }
 
-/// Rachaduras no bloco mirado; `k` = progresso 0..1 em 10 estágios.
-pub fn crack(p: BlockPos, k: f32) -> Batch {
+/// Rachaduras pintadas nos texels do próprio bloco mirado (só onde a textura existe, na forma real dele);
+/// `k` = progresso 0..1 em 10 estágios.
+pub fn crack(w: &World, bl: &Blocks, p: BlockPos, k: f32) -> Batch {
     let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Translucent, vertices: vec![], indices: vec![], id: 0 };
     let stage = (k * 10.0) as i32 + 1;
     let mut px = [false; 256];
@@ -173,18 +174,64 @@ pub fn crack(p: BlockPos, k: f32) -> Batch {
             if (0..16).contains(&x) && (0..16).contains(&y) { px[(y * 16 + x) as usize] = true }
         }
     }
+    let id = w.get(p);
     let o = [p.x as f32, p.y as f32, p.z as f32];
-    for a in 0..3 { for plane in [-0.002f32, 1.002] {
-        let (u, v) = ((a + 1) % 3, (a + 2) % 3);
-        for i in (0..256).filter(|&i| px[i]) {
-            let q = b.vertices.len() as u32;
-            for (du, dv) in [(0, 0), (1, 0), (1, 1), (0, 1)] {
-                let mut c = o; c[a] += plane; c[u] += (i % 16 + du) as f32 / 16.0; c[v] += (i / 16 + dv) as f32 / 16.0;
-                b.vertices.push(Vertex { pos: c, uv: [0, 0], rgba: 0x00000090, tile: 0 });
+    let tile = atlas::tile(bl.get(id).tex, 0);
+    if tile == 0 { return b }
+    let tex = &atlas::pixels()[(tile as usize - 1) * atlas::STRIDE..][..256];
+    // uma face (4 cantos + uv, 256 = textura inteira): leva cada texel rachado e visível até a posição nela
+    let mut face = |q: [[f32; 3]; 4], uv: [[u16; 2]; 4], out: &[f32]| {
+        let d = |i: usize| [0, 1, 2].map(|a| q[i][a] - q[0][a]);
+        let t = |i: usize| [0, 1].map(|a| uv[i][a] as f32 - uv[0][a] as f32);
+        let (e1, e3, t1, t3) = (d(1), d(3), t(1), t(3));
+        let det = t1[0] * t3[1] - t3[0] * t1[1];
+        if det == 0.0 { return }
+        let n = [e1[1] * e3[2] - e1[2] * e3[1], e1[2] * e3[0] - e1[0] * e3[2], e1[0] * e3[1] - e1[1] * e3[0]];
+        let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-6);
+        let lo = [0, 1].map(|a| uv.iter().map(|c| c[a]).min().unwrap_or(0) as f32);
+        let hi = [0, 1].map(|a| uv.iter().map(|c| c[a]).max().unwrap_or(0) as f32);
+        for i in (0..256).filter(|&i| px[i] && tex[i] >> 24 != 0) {
+            let (x0, y0) = (((i % 16) as f32 * 16.0).max(lo[0]), ((i / 16) as f32 * 16.0).max(lo[1]));
+            let (x1, y1) = (((i % 16 + 1) as f32 * 16.0).min(hi[0]), ((i / 16 + 1) as f32 * 16.0).min(hi[1]));
+            if x0 >= x1 || y0 >= y1 { continue }   // texel fora desta face
+            for &side in out {
+                let base = b.vertices.len() as u32;
+                for (x, y) in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)] {
+                    let (du, dv) = (x - uv[0][0] as f32, y - uv[0][1] as f32);
+                    let (s, r) = ((du * t3[1] - t3[0] * dv) / det, (t1[0] * dv - du * t1[1]) / det);
+                    let pos = [0, 1, 2].map(|a| q[0][a] + e1[a] * s + e3[a] * r + n[a] / len * side * 0.002);
+                    b.vertices.push(Vertex { pos, uv: [0, 0], rgba: 0x00000090, tile: 0 });
+                }
+                b.indices.extend([base, base + 1, base + 2, base, base + 2, base + 3, base, base + 2, base + 1, base, base + 3, base + 2]);
             }
-            b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2]);
         }
-    } }
+    };
+    if is_plant(id) {
+        for (a, c) in [(0.15, 0.85), (0.85, 0.15)] {
+            let q = [(0.15, 0.0, a), (0.85, 0.0, c), (0.85, 1.0, c), (0.15, 1.0, a)].map(|(x, y, z)| [o[0] + x, o[1] + y, o[2] + z]);
+            face(q, [[4, 252], [252, 252], [252, 4], [4, 4]], &[1.0, -1.0]);
+        }
+    } else if is_torch(id) {
+        for (q, uv) in crate::mesh::torch_quads(id, o) { face(q, uv, &[1.0, -1.0]) }
+    } else {
+        let (bx, n) = boxes_in(id, |dx, dz| w.get(BlockPos::new(p.x + dx, p.y, p.z + dz)));
+        for bb in &bx[..n] {
+            for a in 0..3usize { for s in [-1.0f32, 1.0] {
+                let (u, v) = ((a + 1) % 3, (a + 2) % 3);
+                let plane = bb[a + if s > 0.0 { 3 } else { 0 }];
+                let mut uv = [[0u16; 2]; 4];
+                let mut q = [[0.0f32; 3]; 4];
+                for (i, (du, dv)) in [(0, 0), (1, 0), (1, 1), (0, 1)].into_iter().enumerate() {
+                    let mut c = [0.0f32; 3];
+                    c[a] = plane; c[u] = bb[u + du * 3]; c[v] = bb[v + dv * 3];
+                    let (tx, ty) = match a { 0 => (if s > 0.0 { 1.0 - c[2] } else { c[2] }, 1.0 - c[1]), 1 => (c[0], c[2]), _ => (if s > 0.0 { c[0] } else { 1.0 - c[0] }, 1.0 - c[1]) };
+                    uv[i] = [(tx * 256.0) as u16, (ty * 256.0) as u16];
+                    q[i] = [o[0] + c[0], o[1] + c[1], o[2] + c[2]];
+                }
+                face(q, uv, &[s]);   // normal (u x v) aponta para +a: `s` leva para fora
+            } }
+        }
+    }
     b
 }
 
