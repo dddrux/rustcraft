@@ -176,6 +176,8 @@ impl World {
         let tmp = dir.join("level.tmp");
         std::fs::write(&tmp, gzip_compress(&compound([("Data", data)]).to_bytes("")))?;
         std::fs::rename(&tmp, dir.join("level.dat"))?;
+        let wet: String = self.wet.iter().map(|(p, r)| format!("{} {} {} {r}\n", p.x, p.y, p.z)).collect();
+        std::fs::write(dir.join("agua.txt"), wet)?;
         self.saveq.clear();
         self.unsaved = false;
         Ok(())
@@ -211,6 +213,12 @@ impl World {
             }
         }
         for (k, c) in chunks { self.restore_chunk(k, c) }
+        // água corrente (sem o arquivo, como em saves antigos, toda água é fonte)
+        self.wet = std::fs::read_to_string(dir.join("agua.txt")).unwrap_or_default().lines().filter_map(|l| {
+            let mut n = l.split(' ').map(|v| v.parse::<i32>().ok());
+            Some((rc_core::BlockPos::new(n.next()??, n.next()??, n.next()??), n.next()??.clamp(0, 7) as u8))
+        }).collect();
+        self.check = self.wet.keys().copied().collect();
         Ok(sp)
     }
 }

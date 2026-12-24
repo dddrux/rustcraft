@@ -1227,14 +1227,26 @@ fn pessoa_sai_quando_fica_presa_e_acena() {
     assert_eq!((b.translate(83), b.translate(87)), (87, 83));
     assert!(!b.set("pular", "t") && !b.set("voar", "k"));
     assert_eq!(Binds::from_text(&b.to_text()).0, b.0);
+    // tela: todos os botões cabem sem se sobrepor e mostram a tecla
+    use rc_game::{binds, menu};
+    let st = rc_core::settings::get();
+    for (w, h) in [(320, 240), (854, 480), (1920, 1080)] {
+        let k = menu::buttons(menu::CONTROLS, &st, w, h);
+        assert_eq!(k.len(), 13);
+        for (n, a) in k.iter().enumerate() {
+            assert!(k[n + 1..].iter().all(|b| a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y), "sobrepostos");
+        }
+    }
+    assert_eq!(binds::button_label(binds::KEY0 + 4), "Pular: Espaço");
+    assert!(!b.bind(4, 27) && b.bind(4, 75));
 }
 
 #[test] fn agua_escorre() {
     use rc_core::BlockPos;
     use rc_world::block::{STONE, WATER};
     let mut w = rc_world::World::default();
-    w.insert_chunk(BlockPos::new(0, 0, 0).chunk(), Default::default());
-    for x in 0..16 { for z in 0..16 { w.set(BlockPos::new(x, 10, z), STONE) } }
+    for x in -1..=1 { for z in -1..=1 { w.insert_chunk(BlockPos::new(x * 16, 0, z * 16).chunk(), Default::default()) } }
+    for x in -16..32 { for z in -16..32 { w.set(BlockPos::new(x, 10, z), STONE) } }
     w.loose.clear();
     w.set(BlockPos::new(1, 11, 8), WATER);
     w.set(BlockPos::new(2, 11, 8), STONE);
@@ -1244,4 +1256,15 @@ fn pessoa_sai_quando_fica_presa_e_acena() {
     assert_eq!(w.get(BlockPos::new(2, 11, 8)), WATER);
     assert_eq!(w.get(BlockPos::new(8, 11, 8)), WATER, "alcance de 6 a partir do buraco");
     assert_eq!(w.get(BlockPos::new(9, 11, 8)), 0, "não se espalha sem fim");
+    // salvar e carregar guarda o que é corrente; tapar o buraco faz secar
+    let dir = std::env::temp_dir().join(format!("rc-agua-{}", std::process::id()));
+    w.save(&dir, 1, &rc_world::save::SavedPlayer { pos: [0.0; 3], yaw: 0.0, pitch: 0.0, flying: false, creative: false }).unwrap();
+    let mut v = rc_world::World::default();
+    v.load(&dir, 1).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(v.wet, w.wet);
+    w.set(BlockPos::new(2, 11, 8), STONE);
+    for t in 200..600 { w.time = t; w.fall() }
+    assert!((7..16).all(|x| w.get(BlockPos::new(x, 11, 8)) == 0), "sem origem, seca");
+    assert_eq!(w.get(BlockPos::new(1, 11, 8)), WATER, "a fonte fica");
 }

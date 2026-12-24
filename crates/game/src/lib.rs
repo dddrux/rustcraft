@@ -154,6 +154,12 @@ impl Game {
         let root = &self.root;
         *self.binds.get_or_insert_with(|| root.as_ref().and_then(|r| std::fs::read_to_string(r.join("teclas.txt")).ok()).map_or_else(Default::default, |t| binds::Binds::from_text(&t)))
     }
+    /// Aplica e grava os controles (chat e tela de controles).
+    fn save_binds(&mut self, b: binds::Binds) {
+        self.binds = Some(b);
+        *binds::SCREEN.lock().unwrap() = (b.0, None);
+        if let Some(r) = &self.root { let _ = std::fs::write(r.join("teclas.txt"), b.to_text()); }
+    }
     pub fn handle(&mut self, mut e: Event) -> bool {
         // no chat e nos menus as letras são texto: só traduz durante o jogo
         if let Event::Key { code, down } = e { if !self.chat.open && self.menu == 0 { e = Event::Key { code: self.binds().translate(code), down } } }
@@ -274,6 +280,10 @@ impl Game {
             if menu::hit(self.menu, &st, self.size.0, self.size.1, self.cur.0, self.cur.1).is_some() { if let Some(s) = &self.sounds { s.click() } }
         }
         self.screen_input(e);
+        if let (menu::CONTROLS, Event::Key { code, down: true }) = (self.menu, e) {
+            let wait = binds::SCREEN.lock().unwrap().1;
+            if let Some(i) = wait { let mut b = self.binds(); if b.bind(i, code) { self.save_binds(b) } }
+        }
         match e {
             Event::Quit => return true,
             Event::MouseMove { dx, dy } => { self.cur = ((self.cur.0 + dx).clamp(0.0, self.size.0 as f32), (self.cur.1 + dy).clamp(0.0, self.size.1 as f32)); self.drag_to() }
@@ -287,7 +297,9 @@ impl Game {
                 (menu::PAUSE, Some(1)) => self.menu = menu::OPTIONS,
                 (menu::PAUSE, Some(3)) => return true,
                 (menu::OPTIONS, Some(menu::GFX)) => self.menu = menu::GRAPHICS,
-                (menu::OPTIONS, Some(menu::CTRL)) => self.menu = menu::CONTROLS,
+                (menu::OPTIONS, Some(menu::CTRL)) => { *binds::SCREEN.lock().unwrap() = (self.binds().0, None); self.menu = menu::CONTROLS }
+                (menu::CONTROLS, Some(i)) if (binds::KEY0..binds::RESET).contains(&i) => binds::SCREEN.lock().unwrap().1 = Some(i - binds::KEY0),
+                (menu::CONTROLS, Some(binds::RESET)) => self.save_binds(Default::default()),
                 (menu::OPTIONS, Some(menu::DONE)) => self.menu = self.options_back(),
                 (menu::GRAPHICS | menu::CONTROLS, Some(menu::DONE)) => self.menu = menu::OPTIONS,
                 (_, Some(i)) if menu::slider(i) => { self.drag = Some(i); self.drag_to() }
@@ -329,6 +341,7 @@ impl Game {
         if self.loading { return }
         if self.emote.take().is_some() { return }
         if self.chat.open { self.chat.open = false; return }
+        if self.menu == menu::CONTROLS && binds::SCREEN.lock().unwrap().1.take().is_some() { return }
         match (self.menu, self.inv_open) {
             (menu::MAIN | menu::DEAD, _) => {}
             (menu::WORLDS | menu::MULTIPLAYER, _) => { self.menu = menu::MAIN; self.finder = None }

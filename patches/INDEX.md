@@ -111,3 +111,5 @@
 | 119 | game | patch-135.zip: corações e coxinhas novos; boneco 3D com a sua skin no inventário; ovos de spawn viram o bicho em 3D; areia e cascalho caem | passam; VIS |
 | 120 | game | patch-136.zip: ovelha e porquinho-da-índia (ovo, nascimento natural, andar, pastar, dormir); sem som nem item próprios; ícones dos bichos virados de frente | passam; VIS |
 | 121 | game | patch-137.zip: build.sh aceita 32 ou 64 (sozinho ou com o sistema, também no menu: 1 64) | passam; VIS |
+| 122 | world/tests | patch-146.zip: água corrente seca sem origem e é salva; removido scripts/mkepe.py | 94 passam; só oclusão (antiga); VIS |
+| 123 | game | patch-147.zip: tela de controles no menu | 94 passam; só oclusão (antiga); VIS |

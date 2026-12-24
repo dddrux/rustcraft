@@ -1,3 +1,15 @@
+# Patch 147
+Mudou: ESC > Opções > Controles mostra as 10 ações; clicar e apertar a tecla remapeia (ESC cancela); botão Restaurar teclas
+Testado: 94 testes passam (inclui layout da tela); 1 falha antiga (occlusion_nao_muda_a_imagem)
+Conferir (VIS): remapear pular, voltar ao jogo, reabrir
+Obs: aplicar depois do 146
+
+# Patch 146
+Mudou: água corrente seca quando perde a origem; o estado é salvo no mundo (agua.txt); removido scripts/mkepe.py
+Testado: 94 testes passam, 1 falha antiga (occlusion_nao_muda_a_imagem); rust_only voltou a passar
+Conferir (VIS): tapar a entrada de um canal e ver secar; salvar, reabrir e tapar de novo
+Obs: aplicar depois do 145 com `rm -f scripts/mkepe.py && ./patch.sh patch-146.zip`; água escorrida antes deste patch continua fonte
+
 # Patch 145
 Mudou: água escorre para buracos abertos ao lado ou embaixo (cai sempre; espalha até 7 blocos quando apoiada); também vale para o que o convidado quebra
 Testado: 76 testes passam (oclusão fora da rodada; rust_only falha por scripts/mkepe.py)

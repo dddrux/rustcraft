@@ -47,7 +47,7 @@ Diferente do Minecraft, onde a civilização morreu: aqui há pessoas vivas que 
 Feito nos patches 07–13: água, nado, drops/pilhas, HUD, morte, F5, animações, sons de material, sombra de laje/escada, menus em português.
 ### A corrigir (base existente; partículas e respingo feitos no 14)
 3. Blocos: escada de canto feita no patch 110 (validar: VIS).
-4. Interface: controles remapeáveis. (patch-144: feito por /tecla; falta tela no menu)
+4. Interface: controles remapeáveis. (feito: /tecla no 144, tela no menu no 147; validar VIS)
 Oclusão: occlusion_nao_muda_a_imagem falha às vezes (sala subterrânea); a busca em largura não é a causa.
 6. Mundo/save: inventário do convidado no multiplayer feito (patch-142).
 7. Desempenho/plataforma: Win32 compila (patch 77); mouse preso no Windows: validar (VIS); Vulkan sem mipmap.
@@ -63,4 +63,4 @@ Fome/comida, mesa 3x3 e receitas, mobs, lava, água que escorre, XP, armadura.
 ## Soft (portátil) — segue em desenvolvimento
 - paridade com o GL por `./glcheck.sh`; recursos novos de render entram nos dois backends
 
-Água escorre: feito (patch-145), sem secar e sem níveis de altura.
+Água: escorre (145) e seca sem origem (146). Falta: níveis de altura.

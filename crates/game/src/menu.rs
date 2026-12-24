@@ -37,6 +37,7 @@ pub fn label(i: usize, s: &Settings) -> String {
         13 => format!("LOD distante: {}", on(s.lod)),
         12 => format!("Desempenho auto: {}", on(s.auto)),
         10 => format!("Mipmaps: {}", on(s.mips)), 11 => format!("Ícones 3D: {}", on(s.icons3d)),
+        i if (crate::binds::KEY0..=crate::binds::RESET).contains(&i) => crate::binds::button_label(i),
         RESPAWN => "Renascer".into(), GFX => "Vídeo...".into(), CTRL => "Controles...".into(), DONE => "Concluído".into(),
         SINGLE => "Um jogador".into(), MULTI => "Multijogador".into(), LAN => "Abrir na LAN".into(), QUIT => "Sair".into(), OPTS => "Opções...".into(),
         _ => String::new(),
@@ -63,7 +64,8 @@ pub fn buttons(menu: u8, st: &Settings, w: u32, h: u32) -> Vec<Btn> {
         PAUSE => vec![b(0, 60.0, 72.0, 200.0).named("Voltar ao jogo"), b(1, 60.0, 144.0, 98.0).named("Opções..."), b(LAN, 162.0, 144.0, 98.0), b(3, 60.0, 168.0, 200.0).named("Sair do jogo")].into_iter().filter(|k| k.id != LAN || !crate::net::UI.lock().unwrap().lan).collect(),
         OPTIONS => vec![b(1, l, 36.0, 150.0), b(15, r, 36.0, 150.0), b(16, l, 60.0, 150.0), b(17, r, 60.0, 150.0), b(18, l, 84.0, 150.0), b(19, r, 84.0, 150.0), b(GFX, l, 108.0, 150.0), b(CTRL, r, 108.0, 150.0), done],
         GRAPHICS => vec![b(0, l, 36.0, 150.0), b(3, r, 36.0, 150.0), b(4, l, 60.0, 150.0), b(5, r, 60.0, 150.0), b(6, l, 84.0, 150.0), b(7, r, 84.0, 150.0), b(8, l, 108.0, 150.0), b(9, r, 108.0, 150.0), b(10, l, 132.0, 150.0), b(11, r, 132.0, 150.0), b(12, l, 156.0, 150.0), b(13, r, 156.0, 150.0), b(14, l, 180.0, 150.0), b(22, r, 180.0, 150.0), b(DONE, 60.0, 214.0, 200.0)],
-        _ => vec![b(2, l, 36.0, 150.0), done],
+        _ => (0..10).map(|i| b(crate::binds::KEY0 + i, if i < 5 { l } else { r }, 60.0 + (i % 5) as f32 * 23.0, 150.0))
+            .chain([b(2, 85.0, 36.0, 150.0), b(crate::binds::RESET, 60.0, 176.0, 200.0), done]).collect(),
     }
 }
 impl Btn { fn named(mut self, t: &str) -> Self { self.label = t.into(); self } }
