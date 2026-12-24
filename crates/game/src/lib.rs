@@ -15,6 +15,7 @@ pub mod menu;
 mod multi;
 pub mod drops;
 mod screens;
+pub mod dialog;
 pub use screens::worlds;
 pub mod net;
 mod clouds;
@@ -48,7 +49,7 @@ type HudKey = (u32, u32, usize, [u16; 9], [u8; 9], bool, bool);
 /// FPS com a janela sem foco (os ticks seguem a 20 TPS; multiplayer não para).
 pub const UNFOCUSED_FPS: u32 = 10;
 pub struct Game { /// roda de emotes aberta: cursor virtual em relação ao centro
-    pub people: Vec<people::Person>, emote: Option<[f32; 2]>, emote_cam: bool, /// gesto em andamento: (índice do emote, ticks restantes)
+    pub people: Vec<people::Person>, pub dialog: Option<dialog::Dialog>, emote: Option<[f32; 2]>, emote_cam: bool, /// gesto em andamento: (índice do emote, ticks restantes)
     gesture: (usize, u32), tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, guest_ready: bool, binds: Option<binds::Binds>, overlay: Vec<([f32; 4], u32)>, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16)>, sent_at: u64, pub drops: Vec<drops::Item>, pub chickens: Vec<chicken::Chicken>, next_drop: u32, peers: std::collections::HashMap<u32, (Player, Anim)>, flying: Vec<drops::Fly>, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>, occ: Option<std::collections::HashMap<ChunkPos, u16>>, occ_key: Option<([i32; 3], i32)>, pub occlusion: bool, frames: gov::Frames,
     save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub table: u8, pub furnaces: std::collections::HashMap<(i32, i32, i32), furnace::Furnace>, furnace: Option<rc_core::BlockPos>, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, pub loading: bool, slash: u8, slash_side: f32, paint: Option<(bool, inv::Inventory, Vec<usize>)>, fs: bool,
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
@@ -77,7 +78,7 @@ impl Game {
         player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
-        Self { people: Vec::new(), table: 0, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, gesture: (0, 0), tab: 0, music: None, sounds: None, chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, slash: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
+        Self { dialog: None, people: Vec::new(), table: 0, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, gesture: (0, 0), tab: 0, music: None, sounds: None, chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, slash: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
             save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), water: Default::default(), redo: Default::default(), hsent: Default::default(), parts: Vec::new() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
@@ -138,12 +139,12 @@ impl Game {
         self.loaded = false; self.save_path = None; self.guest_ready = false;
         let top = (0..256).rev().find(|&y| self.world.get(rc_core::BlockPos::new(0, y, 0)) != 0).unwrap_or(40);
         let (sens, fov) = (self.player.sens, self.player.fov_base);
-        self.chickens.clear(); self.people.clear();
+        self.chickens.clear(); self.people.clear(); self.dialog = None;
         self.player = Player::default(); self.player.sens = sens; self.player.fov_base = fov;
         self.player.pos = [0.5, top as f32 + 1.0, 0.5]; self.player.prev = self.player.pos;
         self.anim = Anim::new(&self.player);
     }
-    fn camera_on(&self) -> bool { !self.loading && self.menu == 0 && !self.inv_open && !self.chat.open }
+    fn camera_on(&self) -> bool { !self.loading && self.menu == 0 && !self.inv_open && !self.chat.open && self.dialog.is_none() }
     pub fn triangles(&self) -> usize { self.tris }
     /// Ainda há chunk esperando ou sendo malhado (testes que comparam imagens precisam esperar).
     pub fn meshing(&self) -> bool { !self.pending.is_empty() || !self.inflight.is_empty() }
@@ -183,6 +184,7 @@ impl Game {
             match e { Event::Quit => return true, Event::Resize { w, h } => self.size = (w, h), e => self.chat_input(e) }
             return false;
         }
+        if self.dialog.is_some() && !matches!(e, Event::Quit) { self.dialog_input(e); return false }
         if !self.inv_open && self.handle_emote(e) { return false }
         if let (false, Event::Char(c @ ('t' | 'T' | '/'))) = (self.inv_open, e) { self.open_chat(c); return false }
         if self.inv_open {   // inventário aberto: o mouse (deltas) move um cursor virtual; o jogo não recebe ataque/colocar
@@ -347,7 +349,7 @@ impl Game {
     /// ESC: volta um nível (Options → pausa → jogo; inventário → jogo); no jogo abre a pausa.
     pub fn esc(&mut self) {
         if self.loading { return }
-        if self.emote.take().is_some() { return }
+        if self.emote.take().is_some() || self.dialog.take().is_some() { return }
         if self.chat.open { self.chat.open = false; return }
         if self.menu == menu::CONTROLS && binds::SCREEN.lock().unwrap().1.take().is_some() { return }
         match (self.menu, self.inv_open) {
@@ -395,14 +397,45 @@ impl Game {
         let p = &self.player;
         let (eye, dir) = ([p.pos[0], p.pos[1] + p.eye_h(), p.pos[2]], p.dir());
         let wall = p.target(&self.world).and_then(|h| { let lo = [h.pos.x as f32, h.pos.y as f32, h.pos.z as f32]; chicken::ray_box(eye, dir, lo, lo.map(|v| v + 1.0)) }).unwrap_or(f32::MAX);
-        let near = self.people.iter_mut().filter_map(|h| {
+        let near = self.people.iter().enumerate().filter_map(|(i, h)| {
             let q = h.body.pos;
-            chicken::ray_box(eye, dir, [q[0] - 0.3, q[1], q[2] - 0.3], [q[0] + 0.3, q[1] + h.body.h, q[2] + 0.3]).filter(|&t| t < wall.min(3.5)).map(|t| (t, h))
+            chicken::ray_box(eye, dir, [q[0] - 0.3, q[1], q[2] - 0.3], [q[0] + 0.3, q[1] + h.body.h, q[2] + 0.3]).filter(|&t| t < wall.min(3.5)).map(|t| (t, i))
         }).min_by(|a, b| a.0.total_cmp(&b.0));
-        let Some((_, h)) = near else { return false };
-        let line = h.talk();
-        self.print(0xFFFFFFFF, format!("<Pessoa> {line}"));
+        let Some((_, i)) = near else { return false };
+        let who = self.people[i].meet();
+        self.dialog = Some(dialog::Dialog::new(i, who, self.ticks));
+        self.world.unsaved = true;
+        (self.attack, self.cur) = (false, (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0));
         true
+    }
+    /// Teclado e mouse durante a conversa; o resto do jogo não recebe nada.
+    fn dialog_input(&mut self, e: Event) {
+        let (w, h, now) = (self.size.0, self.size.1, self.ticks);
+        let Some(d) = &mut self.dialog else { return };
+        let mut end = false;
+        match e {
+            Event::Resize { w, h } => self.size = (w, h),
+            Event::MouseMove { dx, dy } => { self.cur = ((self.cur.0 + dx as f32).clamp(0.0, w as f32), (self.cur.1 + dy as f32).clamp(0.0, h as f32)); d.hover(w, h, self.cur, now); }
+            Event::MousePos { x, y } => { self.cur = (x, y); d.hover(w, h, self.cur, now); }
+            Event::Button { btn: 0, down: true } => match d.hover(w, h, self.cur, now) { Some(k) => end = d.choose(k, now), None => d.advance(now) },
+            Event::Scroll(s) => d.step(-(s as i32).signum(), now),
+            Event::Key { code: c @ 49..=57, down: true } => end = d.choose(c as usize - 49, now),
+            Event::Key { code: 87 | 38, down: true } => d.step(-1, now),
+            Event::Key { code: 83 | 40, down: true } => d.step(1, now),
+            Event::Key { code: 13 | 32, down: true } => if d.options(now).is_empty() { d.advance(now) } else { end = d.choose(d.selected(), now) },
+            Event::Key { code: 69, down: true } => end = true,
+            _ => {}
+        }
+        if end { self.dialog = None }
+    }
+    /// A pessoa presta atenção; a conversa acaba se ela ficar longe ou o jogador se machucar.
+    fn tick_dialog(&mut self) {
+        let Some(i) = self.dialog.as_ref().map(|d| d.person) else { return };
+        let (me, hurt) = (self.player.pos, self.player.vit.hurt > 0 || self.menu == menu::DEAD);
+        match self.people.get_mut(i) {
+            Some(p) if !hurt && (p.body.pos[0] - me[0]).hypot(p.body.pos[2] - me[2]) < 6.0 => p.attend(),
+            _ => self.dialog = None,
+        }
     }
     /// Golpe na galinha que está na mira (antes de qualquer bloco). true = havia uma.
     fn hit_chicken(&mut self) -> bool {
@@ -555,7 +588,7 @@ impl Game {
             for cp in ch { if !self.pending.contains(&cp) { self.pending.push(cp) } }
         }
         let (was, vy, was_wet) = (self.player.ground, self.player.vel[1], self.player.wet);
-        self.player.tick_move(&self.world, &self.blocks, if self.inv_open || self.menu != 0 { &[false; 256] } else { &self.keys });
+        self.player.tick_move(&self.world, &self.blocks, if self.inv_open || self.menu != 0 || self.dialog.is_some() { &[false; 256] } else { &self.keys });
         let hit = self.attack && self.grab && self.player.target(&self.world).is_some();
         let from = self.heard();   // bloco mirado antes de quebrar
         let aimed = self.player.target(&self.world).filter(|_| self.attack).map_or(0, |h| self.world.get(h.pos));
@@ -568,6 +601,7 @@ impl Game {
         if self.ticks % 1200 == 600 { self.spawn_people((self.ticks as u32 ^ self.seed).wrapping_mul(2246822519)) }
         self.tick_chickens();
         self.tick_people();
+        self.tick_dialog();
         if broke { if let Some(at) = mined { self.burst(aimed, at) } }
         if self.player.wet && !was_wet && vy < -0.2 { self.splash(self.player.pos); if let Some(s) = &self.sounds { s.splash() } }
         self.tick_particles();
@@ -937,11 +971,11 @@ impl Game {
         bs.push(hb); bs.push(cb);
         let survive = !self.player.creative;
         if survive && self.menu == 0 && !self.inv_open { bs.push(survival::hud(self.size.0, self.size.1, &self.player.vit, self.ticks)) }
-        if self.menu == 0 { bs.push(self.chat_hud()) }
+        if self.menu == 0 && self.dialog.is_none() { bs.push(self.chat_hud()) }
         if let Some(at) = self.emote.filter(|_| self.menu == 0) { bs.push(hud::emotes(self.size.0, self.size.1, wheel_pick(at), &EMOTES, &self.emotes_off())) }
         let (sel, held) = (self.player.hotbar.sel, self.player.hotbar.held());
         if (sel, held) != (self.named.0, self.named.1) { self.named = (sel, held, self.ticks) }
-        if !self.inv_open && self.menu == 0 {
+        if !self.inv_open && self.menu == 0 && self.dialog.is_none() {
             if let Some(mut n) = hud::selected_name(self.size.0, self.size.1, held, self.ticks - self.named.2) {
                 if survive { let up = 23.0 * hud_scale(self.size.1); for v in &mut n.vertices { v.pos[1] -= up } }   // acima dos corações
                 bs.push(n)
@@ -952,8 +986,9 @@ impl Game {
             bs.push(if p.creative && self.table == 0 && self.tab != inv::SURVIVAL { inv::creative_gui(w, h, self.tab, &p.hotbar.inv, self.cur, &self.blocks) } else { inv::gui(w, h, &p.hotbar.inv, self.cur, &self.blocks, p.creative && self.table == 0, self.table, self.furnace.and_then(|q| self.furnaces.get(&(q.x, q.y, q.z))).map_or((0.0, 0.0), |f| (f.burn as f32 / f.max.max(1) as f32, f.cook as f32 / furnace::COOK as f32))) });
             if self.table == 0 && !(p.creative && self.tab != inv::SURVIVAL) { if let Some(g) = bs.last_mut() { inv::doll(g, w, h, self.cur) } }
         } }
+        if let Some(d) = self.dialog.as_ref().filter(|_| self.menu == 0) { bs.push(d.draw(self.size.0, self.size.1, self.ticks)) }
         if self.menu != 0 { bs.push(menu::draw(self.menu, self.title, &st, self.size.0, self.size.1, self.cur)) }
-        if !self.os_cursor && (self.menu != 0 || self.inv_open) { bs.push(hud::cursor(self.size.1, self.cur)) }
+        if !self.os_cursor && (self.menu != 0 || self.inv_open || self.dialog.is_some()) { bs.push(hud::cursor(self.size.1, self.cur)) }
         if self.debug {
             let (p, c) = (self.player.pos, self.player.pos.map(|v| (v / 16.0).floor() as i32));
             let look = self.player.target(&self.world).map_or("-".to_string(), |h| format!("{} {} {} ID: {}", h.pos.x, h.pos.y, h.pos.z, self.world.get(h.pos)));

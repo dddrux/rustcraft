@@ -1147,13 +1147,23 @@ fn pessoa_sai_quando_fica_presa_e_acena() {
     assert!(v.contains("wp = p*ps+org") && v.contains("vk = mix") && f.contains("float shade()") && f.contains("shade()*a"));
 }
 
-/// pessoas falam (frases variam) e animais deitam à noite.
+/// pessoas conversam (caixa de RPG com perguntas) e animais deitam à noite.
 #[test] fn falas_e_sono() {
-    use rc_game::{chicken::Chicken, people::Person};
-    let (mut a, b) = (Person::new([0.0; 3], false, 7), Person::new([0.0; 3], true, 991));
-    let mut b = b;
-    let first = a.talk();
-    assert!(first != a.talk() && first != b.talk());
+    use rc_game::{chicken::Chicken, dialog::Dialog, people::Person};
+    let mut a = Person::new([0.0; 3], false, 7);
+    let mut d = Dialog::new(0, a.meet(), 0);
+    assert!(d.options(0).is_empty(), "perguntas só depois do texto");
+    d.advance(0);
+    assert_eq!(d.options(0).len(), 7, "6 assuntos e a despedida; segredo só depois de visitas");
+    assert!(!d.choose(2, 0));   // lua: 3 páginas
+    for _ in 0..3 { d.advance(0); d.advance(0) }
+    assert_eq!(d.options(0).len(), 5, "3 perguntas, voltar e despedida");
+    assert!(d.choose(4, 0), "despedida encerra");
+    for _ in 0..3 { a.meet(); }
+    let mut d = Dialog::new(0, a.meet(), 0);
+    d.advance(0);
+    assert_eq!(d.options(0).len(), 8);
+    assert!(d.draw(320, 240, 0).vertices.len() > 0);
     let mut c = Chicken::of(3, [0.5, 1.0, 0.5], 5);
     c.night = true;
     let ground = |p: [f32; 3]| (p[1] < 1.0, false);

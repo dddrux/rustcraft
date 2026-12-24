@@ -6,7 +6,7 @@
 - [ ] Plantar e cuidar de plantações
 - [ ] Profissões diferentes e guardas
 - [ ] Crianças (proporções de bebê) que crescem
-- [ ] Diálogo de verdade (perguntar e responder, inclusive sobre a lua)
+- [ ] Diálogo: responder sobre coisas do mundo (o que viu, pedidos/missões); o RPG com perguntas já existe
 - [ ] Convidado do multiplayer ver as pessoas
 - [ ] Vilas
 
@@ -15,7 +15,7 @@
 - [ ] Decorações e móveis (cadeiras, mesas)
 
 ## Mundo e lore
-- [ ] Lore simples, ampliada com o tempo
+- [ ] Lore: ampliar (ruínas com meia-lua, cacos no mundo, caminho para o leste)
 - [ ] Zumbis (pessoas transformadas), à noite
 - [ ] Mais mobs
 - [ ] Vaca e porco mais quadrados e realistas, bocas melhores
@@ -45,6 +45,7 @@
 - [ ] Rede protocolo 340
 
 ## Conferir na tela (feito, falta validar)
+- [ ] Caixa de diálogo RPG (patch 151): texto, mouse, teclado, toque
 - [ ] Árvores variadas, rastro de espada, faíscas, crítico, muitas galinhas
 - [ ] Fome e comer carne
 - [ ] Escada de canto

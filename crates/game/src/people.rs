@@ -178,20 +178,15 @@ impl Person {
         Some(p)
     }
 
-    /// Fala da vez: cada pessoa começa num ponto diferente e tem o seu jeito de abrir a frase.
-    pub fn talk(&mut self) -> String {
-        const HELLO: [&str; 8] = ["Oi.", "Olá!", "Ah, é você.", "Bom te ver.", "Hm?", "Opa!", "Salve.", "Ei."];
-        const LINES: [&str; 12] = [
-            "A lua está destruída. Você também reparou?", "Guardei um pouco de madeira para o inverno.", "Uma casa boa começa pelos cantos.",
-            "Os zumbis já foram gente como nós.", "De noite eu prefiro ficar perto da tocha.", "Antes havia mais gente por aqui.",
-            "O poço é o coração da vila.", "Se olhar para a lua, faltam pedaços dela.", "Cortei uma árvore enorme outro dia.",
-            "Os bichos sabem quando vai escurecer.", "Um dia ainda faço uma casa de pedra.", "Cuidado onde pisa lá fora.",
-        ];
-        let n = self.talks;
-        self.talks += 1;
-        self.stare = 60;
-        format!("{} {}", HELLO[self.trait_(3, 8) as usize], LINES[(self.trait_(4, 12) + n * 5) as usize % 12])
+    /// Começa uma conversa: olha para o jogador e conta a visita (o total é salvo).
+    pub fn meet(&mut self) -> crate::dialog::Who {
+        let talks = self.talks;
+        self.talks = talks.saturating_add(1);
+        self.attend();
+        crate::dialog::Who { seed: self.seed, female: self.female, talks, building: self.site.is_some() && !self.done(), village: self.village.is_some() }
     }
+    /// Fica parada olhando quem conversa com ela.
+    pub fn attend(&mut self) { self.stare = 60 }
 
     fn roll(&mut self, n: u32) -> u32 {
         self.rng ^= self.rng << 13; self.rng ^= self.rng >> 17; self.rng ^= self.rng << 5;
