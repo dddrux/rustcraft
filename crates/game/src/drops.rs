@@ -279,7 +279,7 @@ impl Game {
     }
     /// Cubinhos girando e flutuando.
     pub(crate) fn drop_batch(&self, seen: &dyn Fn([f32; 3], f32, f32, f32) -> bool) -> Batch {
-        let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Cutout, vertices: vec![], indices: vec![], id: 0 };
+        let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Cutout, vertices: vec![], indices: vec![], id: 0 };
         let time = self.ticks as f32 + self.alpha;
         let a = self.alpha;
         let mix = |p: [f32; 3], q: [f32; 3], k: f32| -> [f32; 3] { std::array::from_fn(|i| p[i] + (q[i] - p[i]) * k) };

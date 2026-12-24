@@ -108,7 +108,7 @@ pub(crate) fn tints(w: &World, cp: ChunkPos) -> [u8; 256] {
 
 pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
     let tints = tints(w, cp);
-    let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0 };
+    let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0 };
     let top = w.chunk_top(cp) as usize;
     if top == 0 { return b }
     // cópia local com borda de 1 bloco: (x+1, y+1, z+1); y=-1 conta como opaco (sem face de baixo em y=0).
@@ -138,6 +138,8 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
         let f = |v: f32| (ao / 4.0 * v * 255.0).round() as u16;
         f(bright(sum / count)) | if bs > 0.0 { f(bright(bs / count)) << 8 } else { 0 }
     }) };
+    b.links = links(&ids, &opq, top);
+    let mut tags: Vec<(u8, u8)> = vec![];   // (grupo = seção*7 + direção, nº de índices) de cada peça, na ordem de emissão
     let dim = [16usize, top, 16];
     let mut mask: Vec<(u16, [u16; 4])> = vec![];
     for a in 0..3usize { for s in [-1i32, 1] {
@@ -163,9 +165,9 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                 let key = mask[j * nu + i]; let (id, li) = (key.0 & 1023, key.1); let t = (key.0 >> 10) as usize;
                 if id == 0 { i += 1; continue }
                 let (along_u, along_v) = (li[0] == li[1] && li[2] == li[3], li[0] == li[3] && li[1] == li[2]);   // funde só onde a luz não muda
-                let mut w_ = 1; while along_u && i + w_ < nu && mask[j * nu + i + w_] == key { w_ += 1 }
+                let mut w_ = 1; while along_u && i + w_ < nu && (u != 1 || (i + w_) % 16 != 0) && mask[j * nu + i + w_] == key { w_ += 1 }
                 let mut h_ = 1;
-                'g: while along_v && j + h_ < nv { for x in i..i + w_ { if mask[(j + h_) * nu + x] != key { break 'g } } h_ += 1 }
+                'g: while along_v && j + h_ < nv && (v != 1 || (j + h_) % 16 != 0) { for x in i..i + w_ { if mask[(j + h_) * nu + x] != key { break 'g } } h_ += 1 }
                 for y in j..j + h_ { for x in i..i + w_ { mask[y * nu + x] = (0, [0; 4]) } }
                 // textura do atlas (grama: topo / lateral / terra embaixo); sem textura no atlas -> cor lisa
                 let name = bl.get(id).tex;
@@ -190,10 +192,11 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                 let q_ = if (li[0] & 255) + (li[2] & 255) < (li[1] & 255) + (li[3] & 255) { [1, 2, 3, 0] } else { [0, 1, 2, 3] };
                 let [q0, q1, q2, q3] = q_.map(|o| q + o);
                 b.indices.extend(if s > 0 { [q0, q1, q2, q0, q2, q3] } else { [q0, q2, q1, q0, q3, q2] });
+                let y0 = if a == 1 { l } else if a == 0 { i } else { j };
+                tags.push(((y0 / 16 * 7 + a * 2 + (s > 0) as usize) as u8, 6));
                 i += w_;
             } }
         }
-        b.faces[a * 2 + (s > 0) as usize] = b.indices.len() as u32;
     } }
     // lajes e escadas: caixas com a textura recortada, iluminadas pelo próprio espaço
     for y in 1..dy - 1 { for z in 1..17 { for x in 1..17 {
@@ -223,6 +226,7 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                     b.vertices.push(Vertex { pos: [o[0] + p[0], o[1] + p[1], o[2] + p[2]], uv: [(tx * 256.0) as u16, (ty * 256.0) as u16], rgba: lit(sky_v, torch_v), tile });
                 }
                 b.indices.extend(if s > 0 { [q, q + 1, q + 2, q, q + 2, q + 3] } else { [q, q + 2, q + 1, q, q + 3, q + 2] });
+                tags.push((((y - 1) / 16 * 7 + 6) as u8, 6));
             } }
         }
     } } }
@@ -239,6 +243,7 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                 b.vertices.push(Vertex { pos: [ox + px, oy + py, oz + pz], uv: [u, v], rgba: lit((bright(light([x, y, z])) * 255.0).round() as u8, if torch([x, y, z]) > 0.0 { (bright(torch([x, y, z])) * 255.0).round() as u8 } else { 0 }), tile });
             }
             b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2]);
+            tags.push((((y - 1) / 16 * 7 + 6) as u8, 12));
         }
     } } }
     // tochas: palito 2x10 texels; na parede fica inclinada, encostada no apoio
@@ -259,16 +264,55 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
             let q = b.vertices.len() as u32;
             for i in 0..4 { b.vertices.push(Vertex { pos: p[i], uv: uv[i], rgba: lit(255, 255), tile }) }
             b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2]);
+            tags.push((((y - 1) / 16 * 7 + 6) as u8, 12));
         };
         for [(x0, z0), (x1, z1)] in faces { quad([at_(x0, 0.0, z0), at_(x1, 0.0, z1), at_(x1, t, z1), at_(x0, t, z0)], [[113, 255], [143, 255], [143, 97], [113, 97]]) }
         quad([at_(-e, t, -e), at_(e, t, -e), at_(e, t, e), at_(-e, t, e)], [[113, 97], [143, 97], [143, 127], [113, 127]]);
     } } }
+    group(&mut b, &tags, top / 16);
     b
+}
+
+/// Reordena os índices por (seção, direção) e anota onde cada grupo termina.
+fn group(b: &mut Batch, tags: &[(u8, u8)], n: usize) {
+    let mut at = vec![0u32; n * 7];
+    for &(k, len) in tags { at[k as usize] += len as u32 }
+    let mut sum = 0; for a in at.iter_mut() { let c = *a; *a = sum; sum += c }   // início de cada grupo
+    let (mut out, mut from) = (vec![0u32; b.indices.len()], 0);
+    for &(k, len) in tags { let (to, len) = (at[k as usize] as usize, len as usize); out[to..to + len].copy_from_slice(&b.indices[from..from + len]); at[k as usize] += len as u32; from += len }
+    b.indices = out; b.secs = at;   // após copiar, cada início virou o fim do grupo
+}
+
+/// "Cave culling" (Sodium/vanilla): em cada seção 16³, quais faces se enxergam através de blocos não opacos.
+fn links(ids: &[u16], opq: &[bool], top: usize) -> Vec<u64> {
+    let (mut seen, mut stack) = ([false; 4096], Vec::with_capacity(4096));
+    (0..top / 16).map(|sec| {
+        let open: [bool; 4096] = std::array::from_fn(|i| { let c = ((sec * 16 + (i >> 8) + 1) * 18 + (i >> 4 & 15) + 1) * 18 + (i & 15) + 1; !opq[c] || is_shaped(ids[c]) });
+        seen.fill(false);
+        let mut bits = 0u64;
+        for first in 0..4096 {
+            if seen[first] || !open[first] { continue }
+            let mut faces = 0u64;
+            seen[first] = true; stack.push(first);
+            while let Some(i) = stack.pop() {
+                for (d, (shift, step)) in [(0, 1), (8, 256), (4, 16)].into_iter().enumerate() {   // x, y, z
+                    let p = i >> shift & 15;
+                    for (up, edge) in [(false, p == 0), (true, p == 15)] {
+                        if edge { faces |= 1 << (d * 2 + up as usize); continue }
+                        let j = if up { i + step } else { i - step };
+                        if open[j] && !seen[j] { seen[j] = true; stack.push(j) }
+                    }
+                }
+            }
+            for f in 0..6 { if faces >> f & 1 == 1 { bits |= faces << (f * 6) } }
+        }
+        bits
+    }).collect()
 }
 
 /// Faces de água (lote separado, translúcido): superfície a 8/9 do bloco, só faces que dão para fora da água.
 pub fn water(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
-    let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Water, vertices: vec![], indices: vec![], id: 0 };
+    let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Water, vertices: vec![], indices: vec![], id: 0 };
     let top = w.chunk_top(cp) as i32;
     // chunk sem água sai já; os 3x3 chunks são buscados uma vez (sem HashMap por bloco)
     let Some(own) = w.chunk(cp) else { return b };

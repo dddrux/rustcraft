@@ -212,7 +212,7 @@ fn slot(b: &mut Batch, x: f32, y: f32, s: f32, sel: bool) {
 }
 /// Tela do inventário: escurece o mundo, painel, slots, itens, destaque e item do cursor.
 pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Blocks, creative: bool, table: u8, (fire, cook): (f32, f32)) -> Batch {
-    let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
+    let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let (s, (ox, oy)) = (scale(h), origin(w, h));
     quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x00000090);
     let r = |b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32, c: u32| quad(b, ox + x0 * s, oy + y0 * s, ox + x1 * s, oy + y1 * s, c);
@@ -294,7 +294,7 @@ fn tabs(b: &mut Batch, (ox, oy): (f32, f32), s: f32, sel: usize, bl: &rc_world::
     }
 }
 pub fn creative_gui(w: u32, h: u32, tab: usize, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Blocks) -> Batch {
-    let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
+    let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let s = scale(h);
     let (ox, oy) = ((w as f32 - 178.0 * s) / 2.0, (h as f32 - 154.0 * s) / 2.0);
     quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x00000090);

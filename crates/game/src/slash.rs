@@ -2,7 +2,7 @@
 use rc_gfx::{Batch, Pipeline, Vertex};
 
 pub fn arc(eye: [f32; 3], d: [f32; 3], t: f32, side: f32) -> Batch {
-    let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Translucent, vertices: vec![], indices: vec![], id: 0 };
+    let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Translucent, vertices: vec![], indices: vec![], id: 0 };
     let n = d[0].hypot(d[2]).max(0.001);
     let r = [-d[2] / n, 0.0, d[0] / n];   // direita da câmera
     let u = [r[1] * d[2] - r[2] * d[1], r[2] * d[0] - r[0] * d[2], r[0] * d[1] - r[1] * d[0]];

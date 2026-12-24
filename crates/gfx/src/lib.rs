@@ -7,6 +7,7 @@ pub mod soft;
 #[cfg(feature = "vulkan")] mod dl;
 #[cfg(feature = "vulkan")] pub mod spirv;
 #[cfg(feature = "gl")] pub mod gl;
+pub mod arena;
 #[cfg(feature = "vulkan")] pub mod vulkan;
 
 /// Vértice compacto: posição, uv (1/16 de texel; repete a cada 16 texels), cor empacotada e `tile` do atlas (`atlas::tile`; 0 = só cor).
@@ -22,17 +23,23 @@ pub enum Pipeline { Opaque, Cutout, Translucent, Ui, Hand, Water, Entity }
 /// Um lote de triângulos já em espaço de mundo. Um lote por seção de chunk (16³).
 /// `id` != 0 = malha estática (chunk): o GL guarda na GPU e não reenvia; mudou a malha = id novo (`Batch::fresh_id`). 0 = reenviada todo quadro (HUD, mão).
 pub struct Batch { pub pipeline: Pipeline, pub vertices: Vec<Vertex>, pub indices: Vec<u32>, pub id: u64,
-    /// fim (em índices) dos grupos de face -x,+x,-y,+y,-z,+z; o resto não tem direção. Zeros = sem descarte.
-    pub faces: [u32; 6], /// bit = grupo de costas para a câmera (não desenha)
-    pub hide: u8 }
+    /// Fim (em índices) dos grupos, 7 por seção 16³: faces -x,+x,-y,+y,-z,+z e sem direção. Vazio = sem descarte.
+    pub secs: Vec<u32>, /// bit = direção de costas para a câmera (não desenha)
+    pub hide: u8, /// bit = seção escondida pelo terreno (occlusion culling)
+    pub skip: u16, /// por seção: bit `entrada*6+saída` = dá para ver de uma face à outra através dela
+    pub links: Vec<u64> }
 impl Batch {
-    /// Trechos (início, fim) dos `n` índices a desenhar, pulando os grupos escondidos (vizinhos unidos).
+    /// Trechos (início, fim) dos `n` índices a desenhar, pulando o que está escondido (vizinhos unidos).
     pub fn ranges(&self, n: usize) -> impl Iterator<Item = (usize, usize)> {
-        let (mut out, mut len, mut start) = ([(0, 0); 4], 0, 0);
-        let mut add = |a: usize, b: usize| if b > a { if len > 0 && out[len - 1].1 == a { out[len - 1].1 = b } else { out[len] = (a, b); len += 1 } };
-        for (k, &end) in self.faces.iter().enumerate() { let end = (end as usize).min(n); if self.hide >> k & 1 == 0 { add(start, end) } start = start.max(end) }
+        let (mut out, mut start): (Vec<(usize, usize)>, usize) = (Vec::new(), 0);
+        let mut add = |a: usize, b: usize| if b > a { match out.last_mut() { Some(l) if l.1 == a => l.1 = b, _ => out.push((a, b)) } };
+        for (k, &end) in self.secs.iter().enumerate() {
+            let end = (end as usize).min(n);
+            if (k % 7 == 6 || self.hide >> (k % 7) & 1 == 0) && self.skip >> (k / 7) & 1 == 0 { add(start, end) }
+            start = start.max(end);
+        }
         add(start, n);
-        out.into_iter().take(len)
+        out.into_iter()
     }
  pub fn fresh_id() -> u64 { static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1); N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) } }
 

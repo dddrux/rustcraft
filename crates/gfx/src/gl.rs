@@ -25,7 +25,7 @@ gl_fns! {
     uniform_m4 = "glUniformMatrix4fv"(i32, i32, u8, *const f32); uniform_2f = "glUniform2f"(i32, f32, f32); uniform_3f = "glUniform3f"(i32, f32, f32, f32); uniform_1f = "glUniform1f"(i32, f32); uniform_1i = "glUniform1i"(i32, i32);
     gen_buffers = "glGenBuffers"(i32, *mut u32); del_buffers = "glDeleteBuffers"(i32, *const u32); bind_buffer = "glBindBuffer"(u32, u32); buffer_data = "glBufferData"(u32, isize, *const c_void, u32);
     enable_attrib = "glEnableVertexAttribArray"(u32); attrib_ptr = "glVertexAttribPointer"(u32, i32, u32, u8, i32, *const c_void);
-    draw_elements = "glDrawElements"(u32, i32, u32, *const c_void); gen_textures = "glGenTextures"(i32, *mut u32); bind_texture = "glBindTexture"(u32, u32);
+    draw_elements = "glDrawElements"(u32, i32, u32, *const c_void); buffer_sub = "glBufferSubData"(u32, isize, isize, *const c_void); gen_textures = "glGenTextures"(i32, *mut u32); bind_texture = "glBindTexture"(u32, u32);
     tex_image = "glTexImage2D"(u32, i32, i32, i32, i32, i32, u32, u32, *const c_void); tex_param = "glTexParameteri"(u32, u32, i32);
     pixel_store = "glPixelStorei"(u32, i32); read_pixels = "glReadPixels"(i32, i32, i32, i32, u32, u32, *mut c_void);
 }
@@ -33,6 +33,14 @@ gl_fns! {
 /// Layout de `Vertex` (repr(C), 24 bytes): pos f32×3 @0 · uv u16×2 @12 · rgba u8×4 @16 · tile u16 @20. Conferido por teste.
 pub const VERTEX_LAYOUT: (usize, [usize; 4]) = (24, [0, 12, 16, 20]);
 use crate::atlas::COLS;
+use crate::arena::{self, Free, Packed};
+
+type Multi = unsafe extern "system" fn(u32, *const i32, u32, *const *const c_void, i32);
+struct Page { region: (i32, i32), vbo: u32, ibo: u32, v: Free, i: Free }
+/// Onde a malha mora: página, (início, tamanho) dos vértices e dos índices.
+#[derive(Clone, Copy)] struct Slot { page: usize, v: (u32, u32), i: (u32, u32) }
+/// Um desenho múltiplo pendente: trechos da mesma página e do mesmo pipeline.
+struct Run { pipe: Pipeline, page: usize, counts: Vec<i32>, offs: Vec<*const c_void> }
 
 /// Matriz do jogo (linhas, `clip[r] = Σ m[r][j]·p[j]`) -> 16 floats em ordem de coluna (glUniformMatrix4fv sem transpose, válido em GLES2).
 pub fn colmajor(m: &[[f32; 4]; 4]) -> [f32; 16] { std::array::from_fn(|i| m[i % 4][i / 4]) }
@@ -42,7 +50,7 @@ pub fn colmajor(m: &[[f32; 4]; 4]) -> [f32; 16] { std::array::from_fn(|i| m[i % 
 pub fn sources(es: bool, ui: bool, atlas: (usize, usize)) -> (String, String) {
     let head = if es { "" } else { "#version 120\n#define highp\n#define mediump\n" };
     let pos = if ui { "uniform vec2 vp;\nvoid main(){ gl_Position = vec4(p.x/vp.x*2.0-1.0, 1.0-p.y/vp.y*2.0, 0.0, 1.0);" }
-              else { "uniform mat4 m; uniform float day;\nvoid main(){ gl_Position = m*vec4(p,1.0);" };
+              else { "uniform mat4 m; uniform float day; uniform float ps; uniform vec3 org;\nvoid main(){ gl_Position = m*vec4(p*ps+org,1.0);" };
     let view = if ui { "vv = vec3(0.0);" } else { "vv = vec3(gl_Position.x / length(vec3(m[0][0], m[1][0], m[2][0])), gl_Position.y / length(vec3(m[0][1], m[1][1], m[2][1])), gl_Position.w);" };
     let dim = if ui { "" } else { " if (t > 0.5 && abs(vc.r - vc.g) > 0.001) vc.rgb = vec3(max(vc.r * day, vc.g)); else vc.rgb *= day;" };
     let v = format!("{head}attribute vec3 p; attribute vec2 uv; attribute vec4 c; attribute float t;\nvarying highp vec2 vuv; varying vec4 vc; varying float vt; varying vec3 vv;\n{pos} vuv = uv/256.0; vc = c.wzyx; vt = t; {view}{dim} }}\n");
@@ -57,9 +65,12 @@ pub fn sources(es: bool, ui: bool, atlas: (usize, usize)) -> (String, String) {
 
 const DISCARD: &str = "if (cut > 0.5 && S(0.0, i).a < 0.5) discard;";
 
-struct Prog { id: u32, m: i32, vp: i32, tx: i32, cut: i32, mip: i32, fog: i32, fogc: i32, day: i32 }
+struct Prog { id: u32, ps: i32, org: i32, m: i32, vp: i32, tx: i32, cut: i32, mip: i32, fog: i32, fogc: i32, day: i32 }
 
-pub struct Gl { f: F, w: u32, h: u32, world: Prog, cutout: Prog, ui: Prog, vbo: u32, ibo: u32, tex: u32, u32_idx: bool, idx: Vec<u16>, cache: std::collections::HashMap<u64, (u32, u32, u64, i32, bool)>, frame: u64, pub info: String }
+pub struct Gl { f: F, w: u32, h: u32, world: Prog, cutout: Prog, ui: Prog, vbo: u32, ibo: u32, tex: u32, u32_idx: bool, idx: Vec<u16>, cache: std::collections::HashMap<u64, (u32, u32, u64, i32, bool)>, frame: u64, pub info: String,
+    multi: Option<Multi>, pages: Vec<Option<Page>>, slots: std::collections::HashMap<u64, Slot>, /// false = caminho antigo (p/ comparar)
+    pub arena: bool, /// chamadas de desenho do último quadro
+    pub draws: usize }
 
 impl Gl {
     /// Cria o backend no contexto GL já corrente. Erro = o chamador cai no `Soft`.
@@ -71,8 +82,10 @@ impl Gl {
         let major: u32 = ver.trim_start_matches("OpenGL ES ").chars().next().and_then(|c| c.to_digit(10)).unwrap_or(0);
         if major < 2 { return Err(format!("OpenGL {ver}: precisa de 2.0+ / ES 2.0+")) }
         let (aw, ah, img) = crate::atlas::grid_mips();
-        let mut gl = Gl { w, h, world: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1, mip: -1, fog: -1, fogc: -1, day: -1 }, cutout: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1, mip: -1, fog: -1, fogc: -1, day: -1 }, ui: Prog { id: 0, m: -1, vp: -1, tx: -1, cut: -1, mip: -1, fog: -1, fogc: -1, day: -1 },
-            vbo: 0, ibo: 0, tex: 0, u32_idx: !es || ext.contains("GL_OES_element_index_uint"), idx: vec![], cache: Default::default(), frame: 0, info: format!("{} | {}", s(0x1F01), ver), f };
+        let mut gl = Gl { w, h, world: Prog { id: 0, ps: -1, org: -1, m: -1, vp: -1, tx: -1, cut: -1, mip: -1, fog: -1, fogc: -1, day: -1 }, cutout: Prog { id: 0, ps: -1, org: -1, m: -1, vp: -1, tx: -1, cut: -1, mip: -1, fog: -1, fogc: -1, day: -1 }, ui: Prog { id: 0, ps: -1, org: -1, m: -1, vp: -1, tx: -1, cut: -1, mip: -1, fog: -1, fogc: -1, day: -1 },
+            vbo: 0, ibo: 0, tex: 0, u32_idx: !es || ext.contains("GL_OES_element_index_uint"), idx: vec![], cache: Default::default(), frame: 0,
+            multi: { let p = load("glMultiDrawElements"); (!p.is_null() && !es).then(|| unsafe { std::mem::transmute::<*const c_void, Multi>(p) }) },
+            pages: vec![], slots: Default::default(), arena: true, draws: 0, info: format!("{} | {}", s(0x1F01), ver), f };
         unsafe {
             // `discard` no shader desliga o early-Z (caro em GCN antiga): só o programa de recorte o mantém
             let (v, fs) = sources(es, false, (aw, ah));
@@ -105,7 +118,88 @@ impl Gl {
         let mut ok = 0; (g.get_programiv)(id, 0x8B82, &mut ok);
         if ok == 0 { let mut b = vec![0 as c_char; 1024]; (g.program_log)(id, 1024, std::ptr::null_mut(), b.as_mut_ptr()); return Err(format!("link: {}", std::ffi::CStr::from_ptr(b.as_ptr()).to_string_lossy())) }
         let u = |n: &str| { let c = CString::new(n).unwrap(); (g.uniform_loc)(id, c.as_ptr()) };
-        Ok(Prog { id, m: u("m"), vp: u("vp"), tx: u("tx"), cut: u("cut"), mip: u("mip"), fog: u("fog"), fogc: u("fogc"), day: u("day") })
+        Ok(Prog { id, ps: u("ps"), org: u("org"), m: u("m"), vp: u("vp"), tx: u("tx"), cut: u("cut"), mip: u("mip"), fog: u("fog"), fogc: u("fogc"), day: u("day") })
+    }
+
+    /// Programa, estados e uniforms de um pipeline (iguais ao soft): Opaque/Cutout/Hand = z-test+z-write+cull · Translucent = z-test, sem z-write, blend · Ui = só blend.
+    unsafe fn state(&self, pipe: Pipeline, l: &DrawList, mipv: f32) -> &Prog {
+        let g = &self.f;
+        let ui = pipe == Pipeline::Ui;
+        let p = match pipe { Pipeline::Ui => &self.ui, Pipeline::Cutout => &self.cutout, _ => &self.world };
+        (g.use_program)(p.id);
+        let (blend, ztest) = (matches!(pipe, Pipeline::Ui | Pipeline::Translucent | Pipeline::Water), !ui);
+        for (cap, on) in [(0x0BE2, blend), (0x0B71, ztest), (0x0B44, !blend)] { if on { (g.enable)(cap) } else { (g.disable)(cap) } }
+        (g.depth_mask)((!blend) as u8);
+        if ui { (g.uniform_2f)(p.vp, self.w as f32, self.h as f32); (g.uniform_1f)(p.tx, 0.0); (g.uniform_1f)(p.cut, 0.0); return p }
+        let m = colmajor(if pipe == Pipeline::Hand { &l.hand_proj } else { &l.view_proj });
+        (g.uniform_m4)(p.m, 1, 0, m.as_ptr());
+        (g.uniform_1f)(p.ps, 1.0); (g.uniform_3f)(p.org, 0.0, 0.0, 0.0);
+        (g.uniform_3f)(p.fogc, l.fog_rgb[0], l.fog_rgb[1], l.fog_rgb[2]);
+        (g.uniform_1f)(p.day, if matches!(pipe, Pipeline::Translucent | Pipeline::Entity | Pipeline::Hand) { 1.0 } else { l.day });
+        (g.uniform_1f)(p.tx, (pipe != Pipeline::Translucent) as u8 as f32);   // soft: translucente nunca usa textura
+        (g.uniform_1f)(p.cut, (pipe == Pipeline::Cutout) as u8 as f32); (g.uniform_1f)(p.mip, mipv);
+        if pipe == Pipeline::Hand { (g.uniform_2f)(p.fog, 0.0, 0.0) }   // mão sem névoa
+        else if pipe == Pipeline::Translucent && l.fog[1] > 0.0 { (g.uniform_2f)(p.fog, 180.0, 300.0) }
+        else { (g.uniform_2f)(p.fog, l.fog[0], l.fog[1]) }
+        p
+    }
+
+    /// Copia a malha, já compactada, para uma página da sua região (cria a página se nenhuma tiver espaço).
+    unsafe fn store(&mut self, b: &Batch, n: usize) -> Slot {
+        let (nv, ni, region) = (b.vertices.len() as u32, n as u32, arena::region(&b.vertices[0]));
+        let mut at = None;
+        for (k, p) in self.pages.iter_mut().enumerate() {
+            let Some(p) = p.as_mut().filter(|p| p.region == region) else { continue };
+            let Some(v) = p.v.alloc(nv) else { continue };
+            match p.i.alloc(ni) { Some(i) => { at = Some((k, v, i)); break } None => p.v.free(v, nv) }
+        }
+        let g = &self.f;
+        let (page, v, i) = at.unwrap_or_else(|| {
+            let (cv, ci) = (nv.max(arena::PAGE_V), ni.max(arena::PAGE_I));
+            let mut p = Page { region, vbo: 0, ibo: 0, v: Free::new(cv), i: Free::new(ci) };
+            (g.gen_buffers)(1, &mut p.vbo); (g.gen_buffers)(1, &mut p.ibo);
+            (g.bind_buffer)(0x8892, p.vbo); (g.buffer_data)(0x8892, cv as isize * arena::STRIDE as isize, std::ptr::null(), 0x88E4);
+            (g.bind_buffer)(0x8893, p.ibo); (g.buffer_data)(0x8893, ci as isize * 4, std::ptr::null(), 0x88E4);
+            let (v, i) = (p.v.alloc(nv).unwrap(), p.i.alloc(ni).unwrap());
+            let k = self.pages.iter().position(|p| p.is_none()).unwrap_or_else(|| { self.pages.push(None); self.pages.len() - 1 });
+            self.pages[k] = Some(p);
+            (k, v, i)
+        });
+        let p = self.pages[page].as_ref().unwrap();
+        let o = arena::origin(region);
+        let verts: Vec<Packed> = b.vertices.iter().map(|x| arena::pack(x, o)).collect();
+        let idx: Vec<u32> = b.indices[..n].iter().map(|&x| x + v).collect();   // GL 2.1 não tem BaseVertex: soma aqui
+        (g.bind_buffer)(0x8892, p.vbo); (g.buffer_sub)(0x8892, v as isize * arena::STRIDE as isize, (verts.len() * arena::STRIDE) as isize, verts.as_ptr() as *const c_void);
+        (g.bind_buffer)(0x8893, p.ibo); (g.buffer_sub)(0x8893, i as isize * 4, (idx.len() * 4) as isize, idx.as_ptr() as *const c_void);
+        let s = Slot { page, v: (v, nv), i: (i, ni) };
+        self.slots.insert(b.id, s);
+        s
+    }
+
+    /// Desenha o que se acumulou da arena: opacos primeiro, depois recortes; dentro de cada um, a ordem frente→trás.
+    unsafe fn flush(&mut self, runs: &mut Vec<Run>, l: &DrawList, mipv: f32) {
+        runs.sort_by_key(|r| r.pipe == Pipeline::Cutout);
+        let mut last = None;
+        for r in runs.drain(..) {
+            let p = self.pages[r.page].as_ref().unwrap();
+            let g = &self.f;
+            let prog = self.state(r.pipe, l, mipv);
+            let o = arena::origin(p.region);
+            (g.uniform_1f)(prog.ps, arena::SCALE); (g.uniform_3f)(prog.org, o[0], o[1], o[2]);
+            if last != Some(r.page) {
+                last = Some(r.page);
+                (g.bind_buffer)(0x8892, p.vbo); (g.bind_buffer)(0x8893, p.ibo);
+                let st = arena::STRIDE as i32;
+                (g.attrib_ptr)(0, 3, 0x1403, 0, st, 0 as *const c_void);
+                (g.attrib_ptr)(3, 1, 0x1403, 0, st, 6 as *const c_void);
+                (g.attrib_ptr)(1, 2, 0x1403, 0, st, 8 as *const c_void);
+                (g.attrib_ptr)(2, 4, 0x1401, 1, st, 12 as *const c_void);
+            }
+            match self.multi {
+                Some(m) => { m(4, r.counts.as_ptr(), 0x1405, r.offs.as_ptr(), r.counts.len() as i32); self.draws += 1 }
+                None => for (&c, &o) in r.counts.iter().zip(&r.offs) { (g.draw_elements)(4, c, 0x1405, o); self.draws += 1 }
+            }
+        }
     }
 
     /// Lê o quadro atual (só p/ testes/capturas): ARGB de cima p/ baixo, como `Soft::framebuffer`.
@@ -123,8 +217,14 @@ impl Backend for Gl {
     fn name(&self) -> &'static str { "gl" }
     fn info(&self) -> String { self.info.clone() }
     fn native_present(&self) -> bool { true }
-    fn resident(&self, id: u64) -> bool { id != 0 && self.cache.contains_key(&id) }
-    fn forget(&mut self, ids: &[u64]) { for id in ids { if let Some((v, i, ..)) = self.cache.remove(id) { unsafe { (self.f.del_buffers)(1, &v); (self.f.del_buffers)(1, &i) } } } }
+    fn resident(&self, id: u64) -> bool { id != 0 && (self.cache.contains_key(&id) || self.slots.contains_key(&id)) }
+    fn forget(&mut self, ids: &[u64]) { for id in ids {
+        if let Some(s) = self.slots.remove(id) {
+            if let Some(p) = self.pages[s.page].as_mut() {
+                p.v.free(s.v.0, s.v.1); p.i.free(s.i.0, s.i.1);
+                if p.v.empty() { unsafe { (self.f.del_buffers)(1, &p.vbo); (self.f.del_buffers)(1, &p.ibo) } self.pages[s.page] = None }
+            }
+        } if let Some((v, i, ..)) = self.cache.remove(id) { unsafe { (self.f.del_buffers)(1, &v); (self.f.del_buffers)(1, &i) } } } }
     fn resize(&mut self, w: u32, h: u32) { self.w = w.max(1); self.h = h.max(1) }
     fn render(&mut self, l: &DrawList) -> usize {
         self.frame += 1;
@@ -136,37 +236,32 @@ impl Backend for Gl {
             (g.depth_mask)(1); (g.clear)(0x4100);   // COLOR | DEPTH
             (g.bind_buffer)(0x8892, self.vbo); (g.bind_buffer)(0x8893, self.ibo); (g.bind_texture)(0x0DE1, self.tex);
             for a in 0..4 { (g.enable_attrib)(a) }
-            let mut cur = None;
             let mut last: Option<Pipeline> = None;
+            let mut runs: Vec<Run> = vec![];
+            self.draws = 0;
             for b in &l.batches {
+                // malhas de chunk (têm seções) vão para a arena
+                if self.arena && self.u32_idx && !b.secs.is_empty() && matches!(b.pipeline, Pipeline::Opaque | Pipeline::Cutout) {
+                    let slot = match self.slots.get(&b.id) {
+                        Some(&s) => s,
+                        None if b.vertices.is_empty() || b.indices.len() < 3 => continue,
+                        None => self.store(b, b.indices.len() / 3 * 3),
+                    };
+                    let k = runs.iter().position(|r| r.page == slot.page && r.pipe == b.pipeline).unwrap_or_else(|| { runs.push(Run { pipe: b.pipeline, page: slot.page, counts: vec![], offs: vec![] }); runs.len() - 1 });
+                    for (s, e) in b.ranges(slot.i.1 as usize) { runs[k].counts.push((e - s) as i32); runs[k].offs.push(((slot.i.0 as usize + s) * 4) as *const c_void); tris += (e - s) / 3; }
+                    continue;
+                }
+                if !runs.is_empty() { self.flush(&mut runs, l, mipv); last = None }
+                let g = &self.f;
                 let hit = b.id != 0 && self.cache.contains_key(&b.id);
                 if !hit && (b.vertices.is_empty() || b.indices.len() < 3) { continue }
                 let (n, short) = match self.cache.get(&b.id).filter(|_| hit) { Some(e) => (e.3 as usize, e.4), None => (b.indices.len() / 3 * 3, b.vertices.len() <= 65535) };
                 if !short && !self.u32_idx { continue }
-                if last != Some(b.pipeline) {   // estado e uniforms só mudam quando o pipeline muda (centenas de chunks seguidos = zero troca)
+                if last != Some(b.pipeline) {   // estado e uniforms só mudam quando o pipeline muda
                     last = Some(b.pipeline);
-                    let ui = b.pipeline == Pipeline::Ui;
-                    let p = match b.pipeline { Pipeline::Ui => &self.ui, Pipeline::Cutout => &self.cutout, _ => &self.world };
-                    if cur != Some(p.id) {   // troca de programa só quando muda (mundo, recorte, UI)
-                        cur = Some(p.id);
-                        (g.use_program)(p.id); (g.uniform_1i)((g.uniform_loc)(p.id, b"tex\0".as_ptr() as *const c_char), 0);
-                        if ui { (g.uniform_2f)(p.vp, self.w as f32, self.h as f32) }
-                    }
-                    // estados por pipeline (iguais ao soft): Opaque/Cutout/Hand = z-test+z-write+cull · Translucent = z-test, sem z-write, blend · Ui = só blend
-                    let (blend, ztest) = (matches!(b.pipeline, Pipeline::Ui | Pipeline::Translucent | Pipeline::Water), !ui);
-                    for (cap, on) in [(0x0BE2, blend), (0x0B71, ztest), (0x0B44, !blend)] { if on { (g.enable)(cap) } else { (g.disable)(cap) } }
-                    (g.depth_mask)((!blend) as u8);
-                    if !ui {
-                        let m = colmajor(if b.pipeline == Pipeline::Hand { &l.hand_proj } else { &l.view_proj });
-                        (g.uniform_m4)(p.m, 1, 0, m.as_ptr());
-                        (g.uniform_3f)(p.fogc, l.fog_rgb[0], l.fog_rgb[1], l.fog_rgb[2]);
-                        (g.uniform_1f)(p.day, if matches!(b.pipeline, Pipeline::Translucent | Pipeline::Entity | Pipeline::Hand) { 1.0 } else { l.day });
-                        (g.uniform_1f)(p.tx, (b.pipeline != Pipeline::Translucent) as u8 as f32);   // soft: translucente nunca usa textura
-                        (g.uniform_1f)(p.cut, (b.pipeline == Pipeline::Cutout) as u8 as f32); (g.uniform_1f)(p.mip, mipv);
-                        if b.pipeline == Pipeline::Hand { (g.uniform_2f)(p.fog, 0.0, 0.0) } else if b.pipeline == Pipeline::Translucent && l.fog[1] > 0.0 { (g.uniform_2f)(p.fog, 180.0, 300.0) }   // nuvens: névoa bem mais longe
-                        else { (g.uniform_2f)(p.fog, l.fog[0], l.fog[1]) }   // mão e UI sem névoa
-                    } else { (g.uniform_1f)(p.tx, 0.0); (g.uniform_1f)(p.cut, 0.0) }
+                    self.state(b.pipeline, l, mipv);
                 }
+                (g.bind_buffer)(0x8892, self.vbo); (g.bind_buffer)(0x8893, self.ibo);
                 let (vlen, ty) = ((b.vertices.len() * 24) as isize, if short { 0x1403 } else { 0x1405 });
                 let up_idx = |s: &mut Vec<u16>, mode: u32| if short {   // índices u16 (GLES2 puro não garante u32)
                     s.clear(); s.extend(b.indices[..n].iter().map(|&i| i as u16));
@@ -191,8 +286,9 @@ impl Backend for Gl {
                 (g.attrib_ptr)(3, 1, 0x1403, 0, stride, o[3] as *const c_void);
                 if !cached { up_idx(&mut self.idx, 0x88E0) }
                 let size = if short { 2 } else { 4 };
-                for (s, e) in b.ranges(n) { (g.draw_elements)(4, (e - s) as i32, ty, (s * size) as *const c_void); tris += (e - s) / 3; }
+                for (s, e) in b.ranges(n) { (g.draw_elements)(4, (e - s) as i32, ty, (s * size) as *const c_void); tris += (e - s) / 3; self.draws += 1; }
             }
+            self.flush(&mut runs, l, mipv);
         }
         tris
     }

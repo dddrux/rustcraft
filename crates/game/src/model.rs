@@ -129,7 +129,7 @@ pub fn head_sway(p: &Player, s: &Snap, sneak: bool) -> V3 {
 }
 
 fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headless: bool) -> (Batch, V3) {
-    let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0 };
+    let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0 };
     // `ck` 0..1: transição suave entre em pé e agachado
     let ck = if sneak != p.sneak { sneak as i32 as f32 } else { p.crouch_k() };
     let mix_c = |a: f32, b: f32| a + (b - a) * ck;

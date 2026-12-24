@@ -22,7 +22,7 @@ fn noise(x: f32, z: f32, p: f32) -> f32 {
 }
 
 pub fn mesh(eye: [f32; 3], ticks: f32) -> Batch {
-    let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Translucent, vertices: vec![], indices: vec![], id: 0 };
+    let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Translucent, vertices: vec![], indices: vec![], id: 0 };
     let off = ticks * 0.03;
     let (cx, cz) = (((eye[0] + off) / CELL).floor() as i32, (eye[2] / CELL).floor() as i32);
     let n = (2 * R + 1) as u32;

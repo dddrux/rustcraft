@@ -30,7 +30,7 @@ pub struct Settings {
     pub aa: u8,          // * MSAA do GL: 0 (off), 2, 4 ou 8 amostras (cai para o maior suportado)
 }
 impl Default for Settings {
-    fn default() -> Self { Self { gfx: Gfx::Auto, vsync: false, scale: 1, threads: 0, fps: 0, view: 6, fov: 70, sens: 100, gui: 0, sfx: 100, music: 50, fullscreen: false, aa: 4, fog: true, lod: true, auto: true, mips: true, icons3d: true, bob: true, invert: false } }
+    fn default() -> Self { Self { gfx: Gfx::Auto, vsync: false, scale: 1, threads: 0, fps: 0, view: 6, fov: 70, sens: 100, gui: 0, sfx: 100, music: 50, fullscreen: false, aa: 4, fog: true, lod: false, auto: false, mips: true, icons3d: true, bob: true, invert: false } }
 }
 
 pub const FPS_STEPS: [u16; 6] = [0, 30, 60, 120, 144, 240];

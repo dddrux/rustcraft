@@ -33,11 +33,11 @@ use std::path::Path;
     use rc_gfx::*;
     let mut g = create(64, 48, None);
     let mut l = DrawList::default();
-    l.batches.push(Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![0, 1, 2, 2, 3, 0], id: 0 });
+    l.batches.push(Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![0, 1, 2, 2, 3, 0], id: 0 });
     assert_eq!(g.render(&l), 2); g.resize(32, 32); assert_eq!(g.render(&DrawList::default()), 0);
     // raster: quad de UI 100% opaco pinta só o seu retângulo; meio-transparente mistura com o céu.
     let quad = |rgba: u32| { let v = |x, y| Vertex { pos: [x, y, 0.0], uv: [0, 0], rgba, tile: 0 };
-        Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Ui, vertices: vec![v(4., 4.), v(12., 4.), v(12., 12.), v(4., 12.)], indices: vec![0, 1, 2, 0, 2, 3], id: 0 } };
+        Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Ui, vertices: vec![v(4., 4.), v(12., 4.), v(12., 12.), v(4., 12.)], indices: vec![0, 1, 2, 0, 2, 3], id: 0 } };
     for (c, dentro, fora) in [(0xFF0000FF, 0xFFFF0000, 0xFF78A7FF), (0x000000FF, 0xFF000000, 0xFF78A7FF), (0x00000080, 0xFF3C537F, 0xFF78A7FF)] {
         let mut g = create(16, 16, None); let mut l = DrawList::default(); l.batches.push(quad(c)); g.render(&l);
         let fb = g.framebuffer().unwrap().2; assert_eq!((fb[8 * 16 + 8], fb[0]), (dentro, fora), "{c:#x}");
@@ -183,7 +183,7 @@ use std::path::Path;
     for idx in [[0, 1, 2, 0, 2, 3], [0, 2, 1, 0, 3, 2]] {   // um dos dois enrolamentos é a face da frente
         let mut g = create(16, 16, None);
         let mut l = DrawList { view_proj: [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]], hand_proj: Default::default(), batches: vec![], fog: [0.0, 0.0], fog_rgb: [0.0; 3], day: 1.0 };
-        l.batches.push(Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Opaque, vertices: vec![v(-1., -1., 0, 256), v(1., -1., 256, 256), v(1., 1., 256, 0), v(-1., 1., 0, 0)], indices: idx.to_vec(), id: 0 });
+        l.batches.push(Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Opaque, vertices: vec![v(-1., -1., 0, 256), v(1., -1., 256, 256), v(1., 1., 256, 0), v(-1., 1., 0, 0)], indices: idx.to_vec(), id: 0 });
         g.render(&l);
         let fb = g.framebuffer().unwrap().2;
         let k = atlas::LEVELS[2];
@@ -252,7 +252,7 @@ use std::path::Path;
 #[test] fn mao_na_frente() {
     use rc_gfx::*;
     let v = |x: f32, y: f32, z: f32, c: u32| Vertex { pos: [x, y, z], uv: [0, 0], rgba: c, tile: 0 };
-    let quad = |p: Pipeline, z: f32, c: u32| Batch { faces: [0; 6], hide: 0, pipeline: p, vertices: vec![v(-5., -5., z, c), v(5., -5., z, c), v(5., 5., z, c), v(-5., 5., z, c)], indices: vec![0, 1, 2, 0, 2, 3], id: 0 };
+    let quad = |p: Pipeline, z: f32, c: u32| Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: p, vertices: vec![v(-5., -5., z, c), v(5., -5., z, c), v(5., 5., z, c), v(-5., 5., z, c)], indices: vec![0, 1, 2, 0, 2, 3], id: 0 };
     // câmera na origem olhando +z, projeção simples: x/y/w = z, z_ndc = (z - 0.05) / z
     let vp = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., -0.05], [0., 0., 1., 0.]];
     let mut g = create(16, 16, None);
@@ -447,7 +447,7 @@ use std::path::Path;
 /// game/font: fonte proporcional com minúsculas e acentos; letras estreitas ocupam menos que largas e todo lote é válido.
 #[test] fn fonte_proporcional() {
     use rc_game::hud::put_text;
-    let mk = |t: &str| { let mut b = rc_gfx::Batch { faces: [0; 6], hide: 0, pipeline: rc_gfx::Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 }; put_text(&mut b, 0.0, 0.0, 1.0, t, 0xFFFFFFFF); b };
+    let mk = |t: &str| { let mut b = rc_gfx::Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: rc_gfx::Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 }; put_text(&mut b, 0.0, 0.0, 1.0, t, 0xFFFFFFFF); b };
     let (a, mx) = (mk("a"), |b: &rc_gfx::Batch| b.vertices.iter().map(|v| v.pos[0] as i32).max().unwrap_or(0));
     assert!(a.indices.len() > 0 && mk("a").vertices.len() != mk("A").vertices.len());
     assert!(mx(&mk("iiii")) < mx(&mk("mmmm")) && mx(&mk("11x")) == mx(&mk("88x")));   // dígitos fixos, letras proporcionais
@@ -757,7 +757,7 @@ fn fornalha_receita_e_fundicao() {
 
 #[test]
 fn carregamento_e_descarte_de_faces() {
-    let mut b = rc_gfx::Batch { pipeline: rc_gfx::Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0, faces: [6, 12, 18, 24, 30, 36], hide: 0 };
+    let mut b = rc_gfx::Batch { pipeline: rc_gfx::Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0, secs: vec![6, 12, 18, 24, 30, 36], hide: 0, skip: 0, links: vec![] };
     assert_eq!(b.ranges(42).collect::<Vec<_>>(), [(0, 42)]);
     b.hide = 0b010101;
     assert_eq!(b.ranges(42).collect::<Vec<_>>(), [(6, 12), (18, 24), (30, 42)]);
@@ -801,7 +801,7 @@ fn boi_e_porco_tem_cortes_que_assam() {
         assert!(is_item(id) && !rc_game::hud::item_name(id).is_empty());
         assert!(rc_game::hud::sprite(id).iter().any(|&c| c != 0));
     }
-    let mut b = rc_gfx::Batch { pipeline: rc_gfx::Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0, faces: [0; 6], hide: 0 };
+    let mut b = rc_gfx::Batch { pipeline: rc_gfx::Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0, secs: vec![], hide: 0, skip: 0, links: vec![] };
     for kind in [3, 4] { rc_game::chicken::Chicken::of(kind, [0.0; 3], 1).mesh(&mut b, 0.5, 1.0, true) }
     assert!(!b.indices.is_empty());
 }
@@ -1075,4 +1075,49 @@ fn pessoa_sai_quando_fica_presa_e_acena() {
     let mut wave = 0f32;
     for _ in 0..30 { p.tick(&mut w, &bl, &[], [2.5, 4.0, 0.5]); wave = wave.max(p.anim.cur.wave) }
     assert!(wave > 0.8 && p.anim.cur.wave == 0.0, "aceno {wave}");
+}
+
+/// Occlusion culling não pode mudar NENHUM pixel: mesma cena com e sem ele, na superfície e numa sala subterrânea.
+#[test] fn occlusion_nao_muda_a_imagem() {
+    let mut s = rc_core::settings::get(); s.view = 8; s.lod = false; s.auto = false; rc_core::settings::set(s);
+    let mut g = rc_game::Game::new(&[]);
+    let mut gfx = rc_gfx::create(320, 180, None);
+    g.loading = true;
+    for _ in 0..20000 { if !g.loading { break } g.frame(gfx.as_mut()); std::thread::sleep(std::time::Duration::from_millis(1)) }
+    for _ in 0..200 { g.frame(gfx.as_mut()); std::thread::sleep(std::time::Duration::from_millis(2)) }
+    let top = g.player.pos;
+    for room in [false, true] {
+        if room {   // sala 5x4x5 a 20 blocos de altura, debaixo do terreno
+            let (x, z) = (top[0].floor() as i32, top[2].floor() as i32);
+            for dx in -2..=2 { for dz in -2..=2 { for y in 20..24 { g.world.set(rc_core::BlockPos::new(x + dx, y, z + dz), 0); } } }
+            g.player.pos = [top[0], 20.0, top[2]];
+            for _ in 0..100 { g.frame(gfx.as_mut()); std::thread::sleep(std::time::Duration::from_millis(2)) }
+        }
+        for (yaw, pitch) in [(0.0, 0.0), (1.6, -0.3), (3.1, 0.2), (4.7, -0.8), (0.8, 0.9)] {
+            g.player.yaw = yaw; g.player.pitch = pitch;
+            let mut shot = |on: bool| {
+                g.occlusion = on; g.occlusion_reset();
+                for _ in 0..2 { g.frame(gfx.as_mut()); }
+                (gfx.framebuffer().unwrap().2.to_vec(), g.triangles())
+            };
+            let ((a, ta), (b, tb)) = (shot(false), shot(true));
+            let diff = a.iter().zip(&b).filter(|(a, b)| a != b).count();
+            println!("sala={room} yaw={yaw} pitch={pitch}: triângulos {ta} -> {tb}, pixels diferentes {diff}");
+            assert_eq!(diff, 0);
+        }
+    }
+}
+
+#[test] fn arena_aloca_e_compacta() {
+    use rc_gfx::arena::*;
+    let mut f = Free::new(100);
+    let (a, b, c) = (f.alloc(40).unwrap(), f.alloc(40).unwrap(), f.alloc(20).unwrap());
+    assert_eq!(f.alloc(1), None);
+    f.free(a, 40); f.free(c, 20); f.free(b, 40); assert!(f.empty());
+    assert_eq!(std::mem::size_of::<Packed>(), STRIDE);
+    for x in [-1024.0f32, -128.0, -1.0, 0.0, 127.0, 128.0, 5000.0] {
+        let v = rc_gfx::Vertex { pos: [x, 256.0, x + 16.0], uv: [1, 2], rgba: 3, tile: 4 };
+        let o = origin(region(&v)); let p = pack(&v, o);
+        for i in 0..3 { assert_eq!(p.pos[i] as f32 * SCALE + o[i], v.pos[i]) }
+    }
 }

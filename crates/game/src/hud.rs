@@ -99,7 +99,7 @@ fn shaped_icon(b: &mut Batch, x: f32, y: f32, s: f32, id: u16, tex: &str) {
 
 /// Véu azul com a cabeça dentro d'água.
 pub(crate) fn underwater(w: u32, h: u32) -> Batch {
-    let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
+    let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x1A3C9C50);
     b
 }
@@ -109,7 +109,7 @@ fn bar(w: u32, h: u32) -> (f32, f32, f32) { let s = rc_core::settings::gui_scale
 
 /// Menu de emotes (tecla B): lista no centro, com a opção `sel` destacada.
 pub fn emotes(w: u32, h: u32, sel: usize, names: &[&str]) -> Batch {
-    let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
+    let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let s = rc_core::settings::gui_scale(h);
     let (x, y) = (w as f32 / 2.0 - 55.0 * s, h as f32 / 2.0 - (names.len() as f32 * 7.0 + 8.0) * s);
     quad(&mut b, x, y, x + 110.0 * s, y + (names.len() as f32 * 14.0 + 16.0) * s, 0x10141CD0);
@@ -124,7 +124,7 @@ pub fn emotes(w: u32, h: u32, sel: usize, names: &[&str]) -> Batch {
 
 /// HUD em pixels: mira + hotbar minimalista (9 quadrados 18x18, vão de 2, blocos em 3D).
 pub fn hud(w: u32, h: u32, sel: usize, items: &[u16; 9], bl: &Blocks) -> Batch {
-    let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
+    let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let (s, x0, y0) = bar(w, h);
     let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
     quad(&mut b, cx - 4.0 * s, cy - s / 2.0, cx + 4.0 * s, cy + s / 2.0, 0xFFFFFFC0);   // mira: horizontal
@@ -159,7 +159,7 @@ pub(crate) fn glyph(c: char) -> [u8; 7] {
 
 /// Tela de debug (F3): linhas de texto no canto superior esquerdo, com sombra.
 pub fn debug(h: u32, lines: &[String]) -> Batch {
-    let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
+    let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let s = rc_core::settings::gui_scale(h);
     for (n, l) in lines.iter().enumerate() { put_text(&mut b, 2.0 * s, (2.0 + n as f32 * 10.0) * s, s, l, 0xFFFFFFFF) }
     b
@@ -170,7 +170,7 @@ pub fn put_text(b: &mut Batch, x: f32, y: f32, s: f32, t: &str, col: u32) { crat
 
 /// Números das pilhas da hotbar (>1).
 pub fn counts(w: u32, h: u32, n: &[u8; 9]) -> Batch {
-    let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
+    let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let s = rc_core::settings::gui_scale(h);
     let (_, x0, y0) = bar(w, h);
     for (i, &k) in n.iter().enumerate() { if k > 1 { let t = k.to_string(); put_text(&mut b, x0 + s * (3.0 + 20.0 * i as f32 + 17.0 - crate::font::width(&t) - 1.0), y0 + 11.0 * s, s, &t, 0xFFFFFFFF) } }
@@ -378,7 +378,7 @@ pub fn sprite(id: u16) -> [u32; 256] {
 pub fn selected_name(w: u32, h: u32, id: u16, age: u64) -> Option<Batch> {
     let t = item_name(id);
     if t.is_empty() || age >= 40 { return None }
-    let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
+    let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let (s, _, _) = bar(w, h);
     put_text(&mut b, ((w as f32 - crate::font::width(t) * s) / 2.0).round(), h as f32 - 36.0 * s, s, t, 0xFFFFFFFF);
     let a = (40 - age).min(10) as u32;
@@ -403,7 +403,7 @@ pub(crate) fn tooltip(b: &mut Batch, w: f32, s: f32, cur: (f32, f32), t: &str) {
 
 /// Cruz usada onde o SO não desenha ponteiro (fbdev, Android, ffi).
 pub(crate) fn cursor(h: u32, c: (f32, f32)) -> Batch {
-    let (mut b, s) = (Batch { faces: [0; 6], hide: 0, pipeline: rc_gfx::Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 }, crate::menu::scale(h));
+    let (mut b, s) = (Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: rc_gfx::Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 }, crate::menu::scale(h));
     quad(&mut b, c.0 - 3.0 * s, c.1 - s / 2.0, c.0 + 3.0 * s, c.1 + s / 2.0, 0xFFFFFFFF); quad(&mut b, c.0 - s / 2.0, c.1 - 3.0 * s, c.0 + s / 2.0, c.1 + 3.0 * s, 0xFFFFFFFF);
     b
 }

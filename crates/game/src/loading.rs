@@ -3,7 +3,7 @@ use crate::{font, hud::quad};
 use rc_gfx::{Batch, Pipeline};
 
 pub fn draw(w: u32, h: u32, done: usize, total: usize) -> Batch {
-    let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0, faces: [0; 6], hide: 0 };
+    let mut b = Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0, secs: vec![], hide: 0, skip: 0, links: vec![] };
     let (fw, fh, s) = (w as f32, h as f32, rc_core::settings::gui_scale(h));
     quad(&mut b, 0.0, 0.0, fw, fh, 0x1212_16FF);
     let f = (done as f32 / total.max(1) as f32).min(1.0);

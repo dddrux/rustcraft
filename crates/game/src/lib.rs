@@ -4,6 +4,7 @@ pub mod furnace;
 pub mod chicken;
 mod gov;
 pub mod lod;
+pub mod occlusion;
 pub mod hand;
 pub mod hud;
 mod loading;
@@ -46,7 +47,7 @@ type HudKey = (u32, u32, usize, [u16; 9], [u8; 9], bool, bool);
 /// FPS com a janela sem foco (os ticks seguem a 20 TPS; multiplayer não para).
 pub const UNFOCUSED_FPS: u32 = 10;
 pub struct Game { /// menu de emotes aberto: posição da seleção
-    pub people: Vec<people::Person>, emote: Option<f32>, emote_cam: bool, tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16)>, sent_at: u64, pub drops: Vec<drops::Item>, pub chickens: Vec<chicken::Chicken>, next_drop: u32, peers: std::collections::HashMap<u32, (Player, Anim)>, flying: Vec<drops::Fly>, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>,
+    pub people: Vec<people::Person>, emote: Option<f32>, emote_cam: bool, tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16)>, sent_at: u64, pub drops: Vec<drops::Item>, pub chickens: Vec<chicken::Chicken>, next_drop: u32, peers: std::collections::HashMap<u32, (Player, Anim)>, flying: Vec<drops::Fly>, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>, occ: Option<std::collections::HashMap<ChunkPos, u16>>, occ_key: Option<([i32; 3], i32)>, pub occlusion: bool,
     save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub table: u8, pub furnaces: std::collections::HashMap<(i32, i32, i32), furnace::Furnace>, furnace: Option<rc_core::BlockPos>, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, pub loading: bool, slash: u8, slash_side: f32, paint: Option<(bool, inv::Inventory, Vec<usize>)>, fs: bool,
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
     named: (usize, u16, u64),
@@ -67,7 +68,7 @@ impl Game {
         player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
-        Self { people: Vec::new(), table: 0, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, tab: 0, music: None, sounds: None, chat: Default::default(), title: false, os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, slash: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
+        Self { people: Vec::new(), table: 0, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, tab: 0, music: None, sounds: None, chat: Default::default(), title: false, os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, occ: None, occ_key: None, occlusion: true, anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, slash: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
             save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), water: Default::default(), redo: Default::default(), parts: Vec::new() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
@@ -134,6 +135,8 @@ impl Game {
         self.anim = Anim::new(&self.player);
     }
     fn camera_on(&self) -> bool { !self.loading && self.menu == 0 && !self.inv_open && !self.chat.open }
+    pub fn triangles(&self) -> usize { self.tris }
+    pub fn occlusion_reset(&mut self) { self.occ_key = None }
     pub fn block_count(&self) -> usize { self.blocks.len() }
 
     /// Limite de FPS em vigor (0 = sem limite): sem foco cai para `UNFOCUSED_FPS`.
@@ -554,6 +557,7 @@ impl Game {
             if (cp.x - c.x).pow(2) + (cp.z - c.z).pow(2) <= (self.vr + 1).pow(2) { self.world.insert_chunk(cp, ch) }   // jogador já se afastou: descarta
         }
         for cp in self.world.drop_far(c, self.vr + 1) {
+            self.occ_key = None;
             self.pending.retain(|&k| k != cp); self.redo.remove(&cp);
             if let Some(i) = self.mk.iter().position(|&k| k == cp) { self.mk.swap_remove(i); self.dead.push(self.meshes.swap_remove(i).id); } self.put_water(cp, None);
             if self.lodp.remove(&cp).is_some() { self.regdirty.insert((cp.x.div_euclid(4), cp.z.div_euclid(4))); }
@@ -617,6 +621,7 @@ impl Game {
         if let Some(mut b) = wa.filter(|b| !b.vertices.is_empty()) { b.id = Batch::fresh_id(); self.water.insert(cp, b); }
     }
     fn put_mesh(&mut self, cp: ChunkPos, mut b: Batch, lod: u8) {
+        self.occ_key = None;
         let rk = (cp.x.div_euclid(4), cp.z.div_euclid(4));   // região 4x4 chunks: as malhas LOD de uma região viram 1 desenho só
         let i = self.mk.iter().position(|&k| k == cp);
         if lod > 0 {
@@ -717,7 +722,14 @@ impl Game {
             if let Some(old) = self.reg.remove(&k) { self.dead.push(old.id) }
             let (mut vs, mut is) = (vec![], vec![]);
             for dx in 0..4 { for dz in 0..4 { if let Some(p) = self.lodp.get(&ChunkPos { x: k.0 * 4 + dx, z: k.1 * 4 + dz }).map(|x| &x.1) { let base = vs.len() as u32; vs.extend_from_slice(&p.vertices); is.extend(p.indices.iter().map(|i| i + base)) } } }
-            if !vs.is_empty() { self.reg.insert(k, Batch { faces: [0; 6], hide: 0, pipeline: rc_gfx::Pipeline::Opaque, vertices: vs, indices: is, id: Batch::fresh_id() }); }
+            if !vs.is_empty() { self.reg.insert(k, Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: rc_gfx::Pipeline::Opaque, vertices: vs, indices: is, id: Batch::fresh_id() }); }
+        }
+        // occlusion culling: só refaz a busca quando a câmera muda de seção ou alguma malha muda
+        let key = (e.map(|v| (v / 16.0).floor() as i32), self.vr);
+        if self.occ_key != Some(key) {
+            self.occ_key = Some(key);
+            let by: std::collections::HashMap<ChunkPos, &[u64]> = self.mk.iter().copied().zip(self.meshes.iter().map(|m| &m.links[..])).collect();
+            self.occ = self.occlusion.then(|| occlusion::visible(e, self.vr + 1, |c| by.get(&c).copied())).flatten();
         }
         let mut ord: Vec<(f32, usize)> = vec![];
         for (i, cp) in self.mk.iter().enumerate() {
@@ -731,7 +743,9 @@ impl Game {
             let (cp, m) = (self.mk[i], &mut self.meshes[i]);
             let (x, z, top) = (cp.x as f32 * 16.0, cp.z as f32 * 16.0, self.world.chunk_top(cp) as f32 + 1.0);
             m.hide = [e[0] > x + 16.5, e[0] < x - 0.5, e[1] > top, e[1] < -0.5, e[2] > z + 16.5, e[2] < z - 0.5].iter().enumerate().fold(0, |h, (k, &b)| h | (b as u8) << k);
-            vis.push(i); bs.push(std::mem::replace(m, Batch { faces: [0; 6], hide: 0, pipeline: rc_gfx::Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0 })); }
+            m.skip = self.occ.as_ref().map_or(0, |o| !o.get(&cp).copied().unwrap_or(0));
+            if !m.links.is_empty() && (!m.skip) & (u16::MAX >> (16 - m.links.len().min(16))) == 0 { continue }   // chunk inteiro escondido
+            vis.push(i); bs.push(std::mem::replace(m, Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: rc_gfx::Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0 })); }
         let mut rv: Vec<((i32, i32), f32)> = self.reg.keys().filter_map(|&k| { let (x0, z0) = (k.0 as f32 * 64.0, k.1 as f32 * 64.0); let (dx, dz) = (x0 + 32.0 - e[0], z0 + 32.0 - e[2]); let d = dx * dx + dz * dz;
             (d <= lim && !culled(x0, z0, 64.0, 256.0) && !hidden(x0, z0, 64.0)).then_some((k, d)) }).collect();
         rv.sort_unstable_by(|a, b| a.1.total_cmp(&b.1));

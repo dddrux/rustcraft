@@ -421,7 +421,7 @@ pub fn ray_box(o: [f32; 3], d: [f32; 3], lo: [f32; 3], hi: [f32; 3]) -> Option<f
 }
 
 pub fn batch<'a>(list: impl IntoIterator<Item = &'a Chicken>, t: f32, light: &dyn Fn([f32; 3]) -> f32, eye: [f32; 3]) -> Batch {
-    let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Entity, vertices: vec![], indices: vec![], id: 0 };
+    let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Entity, vertices: vec![], indices: vec![], id: 0 };
     for c in list { c.mesh(&mut b, t, light(c.pos), (c.pos[0] - eye[0]).hypot(c.pos[2] - eye[2]) < 24.0) }   // longe: cor lisa, bem menos triângulos
     b
 }
@@ -434,7 +434,7 @@ mod tests {
         for kind in [3, 4] {
             let mut c = super::Chicken::of(kind, [0.0; 3], 1);
             (c.yaw, c.prev_yaw, c.coat, c.peck) = (0.0, 0.0, 0, 0);   // pose reta
-            let mut b = rc_gfx::Batch { pipeline: rc_gfx::Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0, faces: [0; 6], hide: 0 };
+            let mut b = rc_gfx::Batch { pipeline: rc_gfx::Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0, secs: vec![], hide: 0, skip: 0, links: vec![] };
             c.mesh(&mut b, 0.0, 1.0, true);
             // (eixo, lado, plano, mín, máx, cor) de cada quad alinhado aos eixos
             let q: Vec<_> = b.indices.chunks(6).filter_map(|i| {

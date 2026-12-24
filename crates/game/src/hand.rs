@@ -26,7 +26,7 @@ pub fn hand_proj(vp: &[[f32; 4]; 4]) -> [[f32; 4]; 4] { let mut m = *vp; m[2] = 
 
 /// `s` = animação interpolada; `item` = id do bloco na mão (0 = mão vazia).
 pub fn hand(p: &Player, eye: V3, s: &Snap, item: u16, bl: &Blocks) -> Batch {
-    let mut b = Batch { faces: [0; 6], hide: 0, pipeline: Pipeline::Hand, vertices: vec![], indices: vec![], id: 0 };
+    let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Hand, vertices: vec![], indices: vec![], id: 0 };
     let [r, u, f] = Player::basis(p.yaw, p.pitch);
     let to_world = |v: V3| -> V3 { std::array::from_fn(|i| eye[i] + v[0] * r[i] + v[1] * u[i] - v[2] * f[i]) };
     // balanço ao andar + atraso do braço em relação à câmera

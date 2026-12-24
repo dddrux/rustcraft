@@ -1,3 +1,14 @@
+# Patch 130
+Mudou: OpenGL usa vértice compacto (16 B) e arena por região 8x8 com glMultiDrawElements para as malhas de chunk (gfx/arena.rs, gl.rs)
+Testado: testes passam (rust_only segue falhando); gl_arena no llvmpipe: chamadas de desenho ~10x menores, até 7 pixels diferentes em 230400
+Conferir (VIS): FPS no F3 na sua GPU; andar bastante e quebrar blocos
+Obs: aplicar depois do 129; Vulkan, software e GLES2 seguem no formato antigo
+
+# Patch 129
+Mudou: occlusion culling por seção 16³ (como Sodium; game/occlusion.rs); governador (auto) e LOD desligados por padrão e auto:false no options.txt
+Testado: 67 testes passam (novo: imagem idêntica no soft com e sem culling), rust_only segue falhando
+Conferir (VIS): FPS no F3 em caverna e superfície; quebrar/colocar blocos perto de cavernas no GL/Vulkan
+
 # Patch 128
 Mudou: cumprimento (acena, assente com a cabeça, agacha), mesmo durante o trabalho; preso: quebra blocos naturais ou sobe colocando terra/pedra/tábua
 Testado: compila; 66 testes passam (novo: buraco, muro de pedra e aceno), rust_only segue falhando
