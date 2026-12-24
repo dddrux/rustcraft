@@ -46,7 +46,7 @@ impl Game {
         if self.next_drop != last { if let Some(it) = self.drops.last_mut() { it.vy = d[1] * 0.3 + 0.1 } }
     }
     /// Bloco quebrado: nasce em ponto aleatório da célula com um pulinho para o lado, como no vanilla.
-    fn pop(&mut self, item: u16, b: BlockPos) {
+    pub(crate) fn pop(&mut self, item: u16, b: BlockPos) {
         let h = (self.ticks as u32).wrapping_add(self.next_drop * 97).wrapping_mul(2_654_435_761);
         let r = |s: u32| ((h >> s) & 255) as f32 / 255.0;
         self.spawn(item, [b.x as f32 + 0.25 + 0.5 * r(0), b.y as f32 + 0.15 + 0.4 * r(8), b.z as f32 + 0.25 + 0.5 * r(16)], [r(24) * 0.2 - 0.1, r(4) * 0.2 - 0.1], DELAY, 1);
@@ -103,6 +103,26 @@ impl Game {
                 if self.drops.len() > len { self.drops[len].age = age; self.drops[len].vy = 0.0 }
             }
         }
+    }
+    /// Troca de itens com a pessoa `i`: recolhe troncos encostados nela e informa os que estão por perto.
+    pub(crate) fn person_loot(&mut self, i: usize) {
+        let p = self.people[i].body.pos;
+        let mut k = 0;
+        let mut seen = Vec::new();
+        while k < self.drops.len() {
+            let d = self.drops[k];
+            if block::is_log(d.item) && d.age >= d.delay {
+                if near(p, d.pos) {
+                    self.people[i].gain(d.n);
+                    self.drops.remove(k);
+                    if let Some(n) = &mut self.net { n.send(&format!("R {}", d.id), None) }
+                    continue;
+                }
+                if (p[0] - d.pos[0]).hypot(p[2] - d.pos[2]) < 16.0 { seen.push(d.pos) }
+            }
+            k += 1;
+        }
+        self.people[i].items = seen;
     }
     fn remove_drop(&mut self, i: usize) {
         let d = self.drops.remove(i);

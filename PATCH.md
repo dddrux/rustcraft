@@ -1,3 +1,15 @@
+# Patch 124
+Mudou: casa nova (cantos de tronco, 3 janelas abertas, telhado de duas águas com beiral e tocha dentro); a pessoa dá a volta na obra e coloca cada bloco pelo lado mais próximo
+Testado: compila; 63 testes de integração passam (casa completa conferida bloco a bloco), rust_only segue falhando
+Conferir (VIS): formato do telhado e das janelas, a volta na obra e dormir dentro
+Obs: aplicar depois do 123; a casa pede ~28 troncos (antes 18); os blocos altos são colocados do chão; sem vidro e porta (o jogo não tem)
+
+# Patch 123
+Mudou: os blocos que as pessoas quebram caem como item (mesmas regras do jogador; folhas não dropam); elas vão até os troncos e só ganham madeira ao recolher
+Testado: compila; 63 testes de integração passam (novo: cortar e recolher 4 troncos no jogo), rust_only segue falhando
+Conferir (VIS): /pessoa cortando: item caindo e ela indo buscar; você também consegue pegar antes dela
+Obs: aplicar depois do 122; o item some ao ser pego (sem animação até a pessoa)
+
 # Patch 122
 Mudou: pessoas reagem a golpes (são empurradas e encaram você; no 3º seguido fogem); param para olhar em volta depois de cada árvore
 Testado: compila; 62 testes de integração passam (novo: empurrão e fuga), rust_only segue falhando

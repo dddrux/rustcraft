@@ -412,7 +412,11 @@ impl Game {
             let p = self.people[i].body.pos;
             if (p[0] - me[0]).hypot(p[2] - me[2]) >= 48.0 { continue }   // longe: parada (chunks podem não estar carregados)
             let taken: Vec<_> = self.people.iter().enumerate().filter(|x| x.0 != i).filter_map(|x| x.1.site).collect();
+            self.person_loot(i);
             self.people[i].tick(&mut self.world, &self.blocks, &taken, me);
+            for (b, id) in std::mem::take(&mut self.people[i].broke) {
+                if let Some(item) = inv::drop_of(id) { self.pop(item, b) }
+            }
         }
     }
     fn tick_chickens(&mut self) {

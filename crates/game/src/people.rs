@@ -4,19 +4,43 @@ use crate::{anim::Anim, player::Player, skin::Skin, skingen};
 use rc_core::BlockPos;
 use rc_world::{block::*, Blocks, World};
 
-/// Tábuas de uma casa 5×5 com porta; cada tronco rende 4.
-pub const HOUSE: usize = 71;
+/// Blocos de uma casa (5×5 com cantos de tronco, janelas, tocha e telhado de duas águas); 1 de madeira cada.
+pub const HOUSE: usize = 111;
 const PER_LOG: u32 = 4;
 
-/// Blocos da casa a partir do canto `c` (1º espaço livre acima do chão), na ordem de construção.
-pub fn plan(c: BlockPos) -> Vec<BlockPos> {
+/// Casa a partir do canto `c` (1º espaço livre acima do chão): (lugar, bloco) na ordem de construção.
+pub fn plan(c: BlockPos) -> Vec<(BlockPos, u16)> {
     let mut v = Vec::with_capacity(HOUSE);
-    for y in 0..3 { for z in 0..5 { for x in 0..5 {
-        let wall = x == 0 || x == 4 || z == 0 || z == 4;
-        if wall && !(x == 2 && z == 0 && y < 2) { v.push(BlockPos::new(c.x + x, c.y + y, c.z + z)) }
-    } } }
-    for z in 0..5 { for x in 0..5 { v.push(BlockPos::new(c.x + x, c.y + 3, c.z + z)) } }
+    let mut put = |x: i32, y: i32, z: i32, id: u16| v.push((BlockPos::new(c.x + x, c.y + y, c.z + z), id));
+    // contorno em volta, para quem constrói dar a volta em vez de cruzar
+    let ring: Vec<(i32, i32)> = (0..5).map(|x| (x, 0)).chain((1..5).map(|z| (4, z))).chain((0..4).rev().map(|x| (x, 4))).chain((1..4).rev().map(|z| (0, z))).collect();
+    for y in 0..3 {
+        for &(x, z) in &ring {
+            let door = x == 2 && z == 0 && y < 2;
+            let window = y == 1 && (x == 2 && z == 4 || z == 2);
+            if door || window { continue }
+            put(x, y, z, if (x == 0 || x == 4) && (z == 0 || z == 4) { LOG } else { PLANKS });
+        }
+    }
+    put(1, 0, 1, TORCH);
+    // frontões e telhado, subindo; beiral de 1 bloco
+    for y in 3..7 {
+        for z in [0, 4] { for x in y - 3..=7 - y { put(x, y, z, PLANKS) } }
+        for z in -1..6 {
+            if y == 6 { put(2, y, z, SLAB0) } else { put(y - 4, y, z, STAIR0); put(8 - y, y, z, STAIR0 + 1) }
+        }
+    }
     v
+}
+
+/// De onde colocar o bloco `q`: do lado de fora, na face mais próxima.
+fn stand(c: BlockPos, q: BlockPos) -> [f32; 2] {
+    let (x, z) = (q.x - c.x, q.z - c.z);
+    let along = |v: i32, o: i32| (o + v.clamp(0, 4)) as f32 + 0.5;
+    if x <= 1 { [c.x as f32 - 1.5, along(z, c.z)] }
+    else if x >= 3 { [c.x as f32 + 6.5, along(z, c.z)] }
+    else if z <= 2 { [along(x, c.x), c.z as f32 - 1.5] }
+    else { [along(x, c.x), c.z as f32 + 6.5] }
 }
 
 /// Folhas da copa do tronco cortado em `t`; poupa as encostadas em outro tronco.
@@ -39,6 +63,8 @@ pub struct Person {
     digging: u32, since: u32,
     wait: u32,
     stare: u32, flee: u32, hits: u32, calm: u32, rest: u32,
+    /// Quebrados neste tick (o jogo vira item) e troncos caídos por perto (o jogo informa).
+    pub broke: Vec<(BlockPos, u16)>, pub items: Vec<[f32; 3]>, chase: u32, reaching: u32, ignored: Vec<(i32, i32)>,
     face: [f32; 2], glance: [f32; 2], greet: u32, near: bool,
 }
 
@@ -48,7 +74,7 @@ impl Person {
         (body.pos, body.prev, body.cam) = (pos, pos, pos);
         let skin = Box::leak(Box::new(Skin::from_pixels(skingen::generate(female, seed))));
         let anim = Anim::new(&body);
-        Self { body, anim, skin, wood: 0, site: None, built: 0, tree: None, skip: vec![], timer: 0, stuck: 0, best: f32::MAX, rng: seed | 1, goal: [pos[0], pos[2]], working: false, path: vec![], path_goal: [f32::MAX; 2], path_age: 0, crown: vec![], digging: 0, since: 0, wait: 0, stare: 0, flee: 0, hits: 0, calm: 0, rest: 0, face: [0.0; 2], glance: [0.0; 2], greet: 0, near: false }
+        Self { body, anim, skin, wood: 0, site: None, built: 0, tree: None, skip: vec![], timer: 0, stuck: 0, best: f32::MAX, rng: seed | 1, goal: [pos[0], pos[2]], working: false, path: vec![], path_goal: [f32::MAX; 2], path_age: 0, crown: vec![], digging: 0, since: 0, wait: 0, stare: 0, flee: 0, hits: 0, calm: 0, rest: 0, broke: vec![], items: vec![], chase: 0, reaching: 0, ignored: vec![], face: [0.0; 2], glance: [0.0; 2], greet: 0, near: false }
     }
 
     pub fn done(&self) -> bool { self.built >= HOUSE }
@@ -74,12 +100,12 @@ impl Person {
         for (dx, dz) in spots {
             for y in [py, py + 1, py - 1, py + 2, py - 2] {
                 let c = BlockPos::new(px + dx, y, pz + dz);
-                if taken.iter().any(|t| (t.x - c.x).abs() < 7 && (t.z - c.z).abs() < 7) { continue }
-                // inclui a fileira em frente à porta (z = -1)
+                if taken.iter().any(|t| (t.x - c.x).abs() < 9 && (t.z - c.z).abs() < 9) { continue }
+                // inclui a fileira da porta (z = -1) e a folga do beiral até o telhado
                 let ok = (-1..5).all(|z| (0..5).all(|x| {
                     let ground = w.get(BlockPos::new(c.x + x, y - 1, c.z + z));
-                    bl.get(ground).opaque && !is_log(ground) && !is_planks(ground) && (0..4).all(|h| { let id = w.get(BlockPos::new(c.x + x, y + h, c.z + z)); id == AIR || is_plant(id) || is_leaves(id) })
-                }));
+                    bl.get(ground).opaque && !is_log(ground) && !is_planks(ground) && (0..7).all(|h| { let id = w.get(BlockPos::new(c.x + x, y + h, c.z + z)); id == AIR || is_plant(id) || is_leaves(id) })
+                })) && (-1..6).all(|x| (-1..6).all(|z| (3..7).all(|h| { let id = w.get(BlockPos::new(c.x + x, y + h, c.z + z)); id == AIR || is_leaves(id) })));
                 if ok { return Some(c) }
             }
         }
@@ -132,6 +158,17 @@ impl Person {
         }
     }
 
+    /// Recolheu `n` troncos do chão: viram tábuas.
+    pub fn gain(&mut self, n: u8) { self.wood += n as u32 * PER_LOG; self.chase = 0 }
+
+    /// Tronco caído mais perto e ao alcance.
+    fn loot(&self) -> Option<[f32; 3]> {
+        let p = self.body.pos;
+        self.items.iter().copied()
+            .filter(|i| (-3.0..2.3).contains(&(i[1] - p[1])) && !self.ignored.contains(&(i[0].floor() as i32, i[2].floor() as i32)))
+            .min_by(|a, b| (a[0] - p[0]).hypot(a[2] - p[2]).total_cmp(&(b[0] - p[0]).hypot(b[2] - p[2])))
+    }
+
     fn look_at(&mut self, q: BlockPos) {
         let p = self.body.pos;
         let (dx, dy, dz) = (q.x as f32 + 0.5 - p[0], q.y as f32 + 0.5 - p[1] - 1.62, q.z as f32 + 0.5 - p[2]);
@@ -144,7 +181,7 @@ impl Person {
         self.look_at(q);
         self.working = true;
         self.digging += 1;
-        if self.digging >= 6 { w.set(q, AIR); self.digging = 0 }
+        if self.digging >= 6 { self.broke.push((q, w.get(q))); w.set(q, AIR); self.digging = 0 }
     }
 
     /// Anda até `goal` pelo caminho calculado; pula degraus e nada para não afundar.
@@ -245,7 +282,13 @@ impl Person {
             return;
         }
         let need = (HOUSE - self.built) as u32;
-        if !self.done() && self.wood < need {
+        let loot = self.loot().filter(|_| !self.done() && self.wood < need && self.tree.is_none());
+        if let Some(i) = loot {
+            self.goal = [i[0], i[2]];
+            go = true;
+            self.chase += 1;
+            if self.chase > 200 { self.ignored.push((i[0].floor() as i32, i[2].floor() as i32)); self.chase = 0 }
+        } else if !self.done() && self.wood < need {
             if self.tree.is_none() && self.timer % 20 == 2 { self.tree = self.find_tree(w); (self.stuck, self.best, self.since) = (0, f32::MAX, self.timer) }
             if let Some(t) = self.tree {
                 self.goal = [t.x as f32 + 0.5, t.z as f32 + 0.5];
@@ -263,8 +306,9 @@ impl Person {
                             self.look_at(q);
                             self.digging += 1;
                             if self.digging >= 24 {
+                                self.broke.push((q, w.get(q)));
                                 w.set(q, AIR);
-                                (self.wood, self.digging) = (self.wood + PER_LOG, 0);
+                                self.digging = 0;
                                 if !(t.y..t.y + 12).any(|y| is_log(w.get(BlockPos::new(t.x, y, t.z)))) { self.crown = crown(w, t); self.tree = None; self.rest = 30 + self.rng % 30 }
                             }
                         }
@@ -273,14 +317,16 @@ impl Person {
                 }
             }
         } else if let Some(c) = self.site.filter(|_| !self.done()) {
-            self.goal = [c.x as f32 + 2.5, c.z as f32 - 0.5];   // em frente à porta
-            if dist(self.goal) > 1.0 { go = true }
+            let (q, id) = plan(c)[self.built];
+            self.goal = stand(c, q);
+            // chega perto; se o lugar estiver obstruído, desiste de chegar e coloca de onde está
+            if dist(self.goal) > 1.2 && self.reaching < 160 { go = true; self.reaching += 1 }
             else {
                 self.working = true;
-                if self.built < HOUSE { self.look_at(plan(c)[self.built]) }
+                self.look_at(q);
                 // limpa as folhas do terreno antes de levantar a casa
                 if self.built == 0 {
-                    for x in 0..5 { for z in -1..5 { for y in 0..4 {
+                    for x in -1..6 { for z in -1..6 { for y in 0..7 {
                         let q = BlockPos::new(c.x + x, c.y + y, c.z + z);
                         if is_leaves(w.get(q)) { self.crown.push(q) }
                     } } }
@@ -290,11 +336,11 @@ impl Person {
                 if self.wait == 0 {
                     self.rng ^= self.rng << 13; self.rng ^= self.rng >> 17; self.rng ^= self.rng << 5;
                     self.wait = 5 + self.rng % 6;
-                    let q = plan(c)[self.built];
+                    self.reaching = 0;
                     let inside = |f: [f32; 3]| (f[0] - q.x as f32 - 0.5).abs() < 0.8 && (f[2] - q.z as f32 - 0.5).abs() < 0.8 && f[1] < q.y as f32 + 1.0 && f[1] + 1.8 > q.y as f32;
                     if !inside(avoid) {
                         let there = w.get(q);
-                        if there == AIR || is_plant(there) || is_leaves(there) { w.set(q, PLANKS); self.wood -= 1 }
+                        if there == AIR || is_plant(there) || is_leaves(there) { w.set(q, id); self.wood -= 1 }
                         self.built += 1;   // ocupado por outra coisa: fica como está
                     }
                 }
@@ -327,7 +373,7 @@ impl Person {
                 if self.timer > 45 { (self.body.yaw, self.body.pitch) = (self.glance[0], self.glance[1]) }
             }
         }
-        let reach = if !self.done() && self.wood < need { 1.9 } else { 0.8 };
+        let reach = if loot.is_some() { 0.3 } else if !self.done() && self.wood < need { 1.9 } else { 0.8 };
         self.walk(w, bl, go, reach);
         self.anim.tick(&self.body, self.working);
     }
