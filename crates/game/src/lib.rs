@@ -271,6 +271,7 @@ impl Game {
                 if let Some((p, rc_world::block::FURNACE | rc_world::block::FURNACE_LIT)) = aim { self.open_furnace(p) }
                 else if !self.sneaking() && self.player.target(&self.world).is_some_and(|h| self.world.get(h.pos) == rc_world::block::CRAFT_TABLE) { self.set_inv(true); self.player.hotbar.inv.wide = true; self.table = 1 }
                 else if self.sneaking() && held == rc_world::block::STICK && self.player.heal_spell() { self.anim.punch() }
+                else if self.sneaking() && held == rc_world::block::FEATHER && self.player.leap_spell() { self.anim.punch() }
                 else if self.feed_animal() || self.use_corpse() || self.eat() { self.anim.punch() }
                 else if [rc_world::block::CHICKEN_EGG, rc_world::block::COW_EGG, rc_world::block::PIG_EGG, rc_world::block::SHEEP_EGG, rc_world::block::CAVY_EGG].contains(&held) { self.use_egg() }
                 else if self.player.place(&mut self.world) { self.anim.punch(); let from = self.heard(); if let Some(s) = &self.sounds { s.block(held, sound::Kind::Place, from) } }
@@ -945,10 +946,13 @@ impl Game {
         for h in &mut self.people {
             let p = &mut h.body;
             p.set_cam(alpha);
+            if too_far(p.pos, self.player.pos) { continue }
             if !seen(p.pos, 2.0, -2.0, 3.0) { continue }
             // na mão: machado cortando, bloco construindo
             let item = h.hand;   // o que ela tirou do próprio inventário
-            let mut m = skin::with(h.skin, || model::player_with(&h.body, &h.anim.at(alpha), h.body.sneak, item, &self.blocks));
+            let mut an = h.anim.at(alpha);
+            an.baby = h.baby();
+            let mut m = skin::with(h.skin, || model::player_with(&h.body, &an, h.body.sneak, item, &self.blocks));
             let dark = shadow::factor(&self.world, &self.blocks, h.body.eye(), sky::light((self.world.time % 24000) as f32));
             shadow::apply(&mut m, dark);
             let k = h.scale();
@@ -982,7 +986,7 @@ impl Game {
         if !self.chickens.is_empty() || !corpses.is_empty() {
             let sun = sky::light((self.world.time % 24000) as f32);
             // muitos mobs juntos: só monta malha de quem aparece, e a sombra é calculada 1 vez por bloco
-            let on = |c: &&chicken::Chicken| seen(c.pos, 1.5, -0.3, 2.2);
+            let on = |c: &&chicken::Chicken| !too_far(c.pos, self.player.pos) && seen(c.pos, 1.5, -0.3, 2.2);
             let cache = std::cell::RefCell::new(std::collections::HashMap::new());
             let light = |p: [f32; 3]| *cache.borrow_mut().entry(p.map(|v| v.floor() as i32)).or_insert_with(|| shadow::factor(&self.world, &self.blocks, [p[0], p[1] + 0.6, p[2]], sun));
             bs.push(chicken::batch(self.chickens.iter().filter(on), self.alpha, &light, e));
@@ -1162,3 +1166,6 @@ impl Game {
         self.save();
     }
 }
+
+/// Gente e bicho além de 64 blocos (na horizontal) não são montados nem desenhados.
+pub fn too_far(a: [f32; 3], b: [f32; 3]) -> bool { (a[0] - b[0]).powi(2) + (a[2] - b[2]).powi(2) > 64.0 * 64.0 }

@@ -135,3 +135,9 @@
 | 143 | game/world/tests | patch-171.zip: mana, cura, profissão na fala, quadrado partido | 89 passam; VIS |
 | 144 | game/tests | patch-172.zip: crianças que crescem, pedido de tronco | 90 passam; VIS |
 | 145 | world/gfx/game/tests | patch-173.zip: bloco de magma | 91 passam; VIS |
+| 146 | game/world/tests | patch-174.zip: crianças com proporção de bebê (cabeça grande), tamanho certo no convidado | 122 passam; VIS |
+| 147 | game/world/tests | patch-175.zip: torres de vigia de pedra em ruínas | 123 passam; VIS |
+| 148 | game/world/tests | patch-176.zip: caminho de cascalho das torres para o leste | 124 passam; VIS |
+| 149 | game/world/tests | patch-177.zip: magia de impulso (agachar + botão direito com pena, 6 de mana) | 125 passam; VIS |
+| 150 | game/world/tests | patch-178.zip: gente e bichos além de 64 blocos não são desenhados | 126 passam; VIS |
+| 151 | game/world/tests | patch-179.zip: servidor responde status e ping do protocolo 340 (lista de servidores) | 127 passam; VIS |

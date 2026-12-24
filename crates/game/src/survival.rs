@@ -35,6 +35,14 @@ impl Player {
         self.vit.health = (self.vit.health + 4).min(MAX_HEALTH);
         true
     }
+    /// Magia de impulso: 6 de mana dão um salto alto (só do chão).
+    pub fn leap_spell(&mut self) -> bool {
+        if self.creative || self.vit.mana < 6 || !self.ground { return false }
+        self.vit.mana -= 6;
+        self.vel[1] = 0.65;
+        self.ground = false;
+        true
+    }
     pub fn damage(&mut self, n: i32) { if !self.creative && n > 0 { self.vit.health = (self.vit.health - n).max(0); self.vit.hurt = 10 } }
     /// 1 tick, depois do movimento.
     pub fn tick_vitals(&mut self, w: &World) {

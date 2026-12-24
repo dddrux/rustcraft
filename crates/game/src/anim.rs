@@ -9,6 +9,8 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 /// Valores por tick (ângulos em radianos, exceto `arm_*` em graus como no vanilla).
 #[derive(Clone, Copy, Default)]
 pub struct Snap {
+    /// Cabeça maior que o corpo: 0 = adulto, 0.5 = bebê.
+    pub baby: f32,
     pub limb: f32,    // fase do balanço de pernas/braços
     pub amt: f32,     // amplitude (0..1) ~ velocidade
     pub body: f32,    // yaw do corpo (renderYawOffset)
@@ -100,7 +102,7 @@ impl Anim {
     pub fn at(&self, t: f32) -> Snap {
         let (a, b) = (&self.prev, &self.cur);
         let mut sw = b.swing - a.swing; if sw < 0.0 { sw += 1.0 }
-        Snap { limb: lerp(a.limb, b.limb, t), amt: lerp(a.amt, b.amt, t), body: a.body + wrap(b.body - a.body) * t, swing: (a.swing + sw * t).min(1.0),
+        Snap { baby: 0.0, limb: lerp(a.limb, b.limb, t), amt: lerp(a.amt, b.amt, t), body: a.body + wrap(b.body - a.body) * t, swing: (a.swing + sw * t).min(1.0),
             equip: lerp(a.equip, b.equip, t), arm_pitch: lerp(a.arm_pitch, b.arm_pitch, t), arm_yaw: lerp(a.arm_yaw, b.arm_yaw, t),
             walk: lerp(a.walk, b.walk, t), bob: lerp(a.bob, b.bob, t), tilt: lerp(a.tilt, b.tilt, t), age: lerp(a.age, b.age, t), wave: lerp(a.wave, b.wave, t), cheer: lerp(a.cheer, b.cheer, t),
             swim: lerp(a.swim, b.swim, t), air: lerp(a.air, b.air, t), land: lerp(a.land, b.land, t), hit: b.hit, pose: b.pose, pw: lerp(a.pw, b.pw, t), run: lerp(a.run, b.run, t), water: lerp(a.water, b.water, t), bank: lerp(a.bank, b.bank, t), vy: lerp(a.vy, b.vy, t), fly: lerp(a.fly, b.fly, t), back: lerp(a.back, b.back, t), spd: b.spd, acc: lerp(a.acc, b.acc, t) }

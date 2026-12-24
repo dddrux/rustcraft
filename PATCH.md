@@ -1,3 +1,39 @@
+# Patch 179
+Mudou: servidor responde status e ping do protocolo 340 (lista de servidores)
+Testado: 127 passam
+Conferir (VIS): adicionar o servidor num cliente 1.12.2
+Obs: aplicar depois do 178
+
+# Patch 178
+Mudou: gente e bichos além de 64 blocos não são desenhados
+Testado: 126 passam
+Conferir (VIS): se o sumiço ao longe incomoda
+Obs: aplicar depois do 177
+
+# Patch 177
+Mudou: magia de impulso (agachar + botão direito com pena, 6 de mana)
+Testado: 125 passam
+Conferir (VIS): altura do salto
+Obs: aplicar depois do 176
+
+# Patch 176
+Mudou: caminho de cascalho das torres para o leste
+Testado: 124 passam
+Conferir (VIS): caminho em chunks novos
+Obs: aplicar depois do 175
+
+# Patch 175
+Mudou: torres de vigia de pedra em ruínas
+Testado: 123 passam
+Conferir (VIS): torres em chunks novos
+Obs: aplicar depois do 174
+
+# Patch 174
+Mudou: crianças com proporção de bebê (cabeça grande), tamanho certo no convidado
+Testado: 122 passam
+Conferir (VIS): crianças, nas duas máquinas (mesma versão)
+Obs: apagar scripts/mkepe.py antes
+
 # Patch 173
 Mudou: bloco de magma no fundo das cavernas (brilha, queima quem pisa sem agachar)
 Testado: 91 passam; rust_only falha por sobra de scripts/mkepe.py (apagar)

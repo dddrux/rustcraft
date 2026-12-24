@@ -112,7 +112,7 @@ pub fn plan(c: BlockPos) -> Vec<(BlockPos, u16)> {
 /// O jogador (pés em `f`) ocupa o bloco `q`.
 /// Aplica uma linha `V` recebida; cria ou troca a pessoa daquele índice quando preciso.
 pub fn apply_net(list: &mut Vec<Person>, w: &[&str]) {
-    let [_, i, female, seed, x, y, z, yaw, pitch, sneak, hand, working] = w else { return };
+    let [_, i, female, seed, x, y, z, yaw, pitch, sneak, hand, working, age] = w else { return };
     let (Ok(i), Ok(seed), Ok(hand)) = (i.parse::<usize>(), seed.parse::<u32>(), hand.parse::<u16>()) else { return };
     let f: Vec<f32> = [x, y, z, yaw, pitch].iter().filter_map(|v| v.parse().ok()).filter(|v: &f32| v.is_finite()).collect();
     if f.len() != 5 || i >= 8 || i > list.len() { return }
@@ -120,6 +120,7 @@ pub fn apply_net(list: &mut Vec<Person>, w: &[&str]) {
     let new = || Person::new(at, *female == "1", seed);
     if i == list.len() { list.push(new()) } else if list[i].seed != seed { list[i] = new() }
     let p = &mut list[i];
+    p.age = age.parse().unwrap_or(ADULT);
     (p.remote, p.body.yaw, p.body.pitch, p.body.sneak) = (Some(at), f[3], f[4], *sneak == "1");
     p.body.h = if p.body.sneak { 1.65 } else { 1.8 };
     (p.hand, p.working) = (if hand == 0 || rc_world::block::is_item(hand) || hand < rc_world::block::ITEM0 { hand } else { 0 }, *working == "1");
@@ -180,6 +181,9 @@ impl Person {
     /// Tamanho do desenho: criança começa em 60% e cresce em 3 dias de jogo.
     pub fn scale(&self) -> f32 { 0.6 + 0.4 * self.age.min(ADULT) as f32 / ADULT as f32 }
 
+    /// Proporção de bebê (cabeça grande); some ao virar adulto.
+    pub fn baby(&self) -> f32 { (1.0 - self.scale()) * 1.25 }
+
     /// Uma linha do save: `mulher semente x y z falas blocos obra vila | inventário`.
     pub fn to_line(&self) -> String {
         let at = |b: Option<BlockPos>| b.map_or("-".to_string(), |b| format!("{},{},{}", b.x, b.y, b.z));
@@ -205,7 +209,7 @@ impl Person {
     /// Estado visível para o convidado: `V índice mulher semente x y z yaw pitch agachado mão trabalhando`.
     pub fn net_line(&self, i: usize) -> String {
         let (b, p) = (&self.body, self.body.pos);
-        format!("V {i} {} {} {} {} {} {} {} {} {} {}", self.female as u8, self.seed, p[0], p[1], p[2], b.yaw, b.pitch, b.sneak as u8, self.hand, self.working as u8)
+        format!("V {i} {} {} {} {} {} {} {} {} {} {} {}", self.female as u8, self.seed, p[0], p[1], p[2], b.yaw, b.pitch, b.sneak as u8, self.hand, self.working as u8, self.age)
     }
     /// Convidado: anda suavemente até onde o anfitrião disse e anima (sem IA).
     pub fn follow(&mut self) {

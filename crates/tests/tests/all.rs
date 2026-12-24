@@ -1464,3 +1464,45 @@ fn magma_registrado() {
     let b = rc_world::block::vanilla();
     assert_eq!(b.get(rc_world::block::MAGMA).tex, "magma");
 }
+
+#[test] fn crianca_no_convidado() {
+    use rc_game::people::{apply_net, Person};
+    let mut host = Person::new([0.0, 70.0, 0.0], false, 4);
+    host.age = 0;
+    let line = host.net_line(0);
+    let mut list = Vec::new();
+    apply_net(&mut list, &line.split(' ').collect::<Vec<_>>());
+    assert!(list[0].age == 0 && list[0].scale() == host.scale() && list[0].baby() > 0.4);
+}
+
+#[test] fn torre_de_pedra() {
+    use rc_world::{World, block::{AIR, COBBLE, STONE}};
+    let (x, h, z) = (-20..20).find_map(|g| World::tower_at(7, g, 0)).expect("torre");
+    let p = BlockPos::new(x - 2, h + 3, z);
+    let c = World::gen_chunk(7, p.chunk());
+    assert!(matches!(c.get(p), COBBLE | STONE));
+    let d = BlockPos::new(x, h + 1, z + 2);
+    assert_eq!(World::gen_chunk(7, d.chunk()).get(d), AIR);
+}
+
+#[test] fn caminho_para_o_leste() {
+    use rc_world::{World, block::GRAVEL};
+    let found = (-20..20).filter_map(|g| World::tower_at(7, g, 0)).any(|(tx, _, tz)| (tx + 3..tx + 51).any(|x| {
+        let p = BlockPos::new(x, World::height(7, x, tz), tz);
+        World::gen_chunk(7, p.chunk()).get(p) == GRAVEL
+    }));
+    assert!(found);
+}
+
+#[test] fn magia_de_impulso() {
+    let mut p = rc_game::player::Player::default();
+    p.creative = false;
+    assert!(!p.leap_spell());
+    p.ground = true;
+    assert!(p.leap_spell() && p.vit.mana == 14 && p.vel[1] > 0.6);
+}
+
+#[test] fn entidades_distantes() {
+    assert!(!rc_game::too_far([0.0; 3], [60.0, 200.0, 0.0]));
+    assert!(rc_game::too_far([0.0; 3], [50.0, 0.0, 50.0]));
+}
