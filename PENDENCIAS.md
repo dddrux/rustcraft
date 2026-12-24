@@ -3,6 +3,45 @@
 1. Animais: boi e porco feitos (patch-95). Falta: ovelha e outros, sons próprios, Salvar no mundo (patch-96) e nascer sozinhos (patch-97): feitos.
 Feitos no patch-93 (conferir na tela): árvores com altura variada e galhos; rastro de espada, faíscas e crítico; muitas galinhas juntas.
 
+## Novos pedidos do dono (ainda não feitos)
+### NPCs
+- Menos bugados, mais suaves e otimizados.
+- Áreas de mineração: minerar e guardar os itens no baú.
+- Plantações: criar e cuidar.
+- Profissões diferentes; NPCs guardas.
+- Crianças NPC com proporções de bebê, que crescem.
+- Spawn aleatório de pessoas.
+- Conversar; cada NPC com uma fala diferente.
+### Construções
+- Não misturar madeiras na mesma casa.
+- Mais variações de casas e mais estruturas (pedra etc.).
+- Caminhos de terra.
+- Tijolos de pedregulho; decorações; móveis (cadeiras, mesas).
+### Lore
+- Lore simples, melhorada com o tempo.
+- NPCs comentam que a lua está destruída; se perguntados quem fez isso, simplesmente não respondem.
+- Zumbis são pessoas que se transformaram.
+### Mobs e animais
+- Mais mobs; zumbis à noite.
+- Porquinho-da-índia.
+- Vaca e porco: modelos mais quadrados, bonitos e realistas, com bocas melhores. Animais bem trabalhados.
+- Animais dormem à noite; sistema de reprodução.
+### Mecânicas
+- Sistema de plantação.
+- Água que escorre; lava.
+- Minérios; armaduras (bonitas e realistas).
+- Craft para todos os itens.
+- Sistema de magia bem simples.
+### Interface
+- Animal inteiro em 3D no inventário, em vez do ovo.
+- Botões de categoria com visual de botão, diferente dos slots.
+- HUD do survival melhor (fome e corações).
+- Mana na hotbar do inventário do survival.
+- Mais emotes e um menu de emotes mais legal.
+- HUD mobile (toque) para a versão Android: direcional, olhar arrastando, botões de pular, agachar, quebrar, colocar, inventário e pausa.
+### Desempenho
+- Mais otimizações baseadas em mods reais.
+
 ## Visão do dono: um mundo com gente viva
 Diferente do Minecraft, onde a civilização morreu: aqui há pessoas vivas que pegam madeira, constroem casas etc.
 - Patch 115: 1ª versão (`/pessoa`): corta árvores, constrói casa de tábuas, passeia.
