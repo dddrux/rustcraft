@@ -1349,7 +1349,7 @@ fn ovelha_e_porquinho_tem_carne_que_assa() {
     } } }
 }
 
-/// Quebrar o pé leva troncos, galhos e copa das árvores geradas; tronco sem folhas (construção) fica.
+/// Quebrar o tronco leva o que está dali para cima; tronco sem folhas (construção) fica.
 #[test]
 fn fell_whole_tree() {
     use rc_core::BlockPos;
@@ -1362,14 +1362,18 @@ fn fell_whole_tree() {
     } } }
     assert!(!bases.is_empty());
     let p = bases[0];
-    let rest = rc_game::fell::fell(&mut w, p);
-    assert!(rest.len() >= 3);
-    for &(q, _) in &rest { w.set(q, AIR) }
-    w.set(p, AIR);
-    assert!((1..6).all(|h| !is_log(w.get(BlockPos::new(p.x, p.y + h, p.z)))));
+    assert!(rc_game::fell::fell(&w, p).iter().filter(|f| is_log(f.2)).count() >= 3);
+    // corte no meio: só some o que está dali para cima, em ondas
+    let mid = BlockPos::new(p.x, p.y + 2, p.z);
+    let above = rc_game::fell::fell(&w, mid);
+    assert!(!above.is_empty() && above.iter().all(|f| f.1.y >= mid.y && f.0 > 0));
+    assert!(above.iter().any(|f| f.0 != above[0].0));
+    for &(_, q, _) in &above { w.set(q, AIR) }
+    w.set(mid, AIR);
+    assert!(is_log(w.get(p)));
     // pilar sem folhas em cima da grama
     let b = BlockPos::new(p.x, 200, p.z);
     w.set(BlockPos::new(b.x, 199, b.z), GRASS);
     for h in 0..3 { w.set(BlockPos::new(b.x, 200 + h, b.z), LOG) }
-    assert!(rc_game::fell::fell(&mut w, b).is_empty());
+    assert!(rc_game::fell::fell(&w, b).is_empty());
 }

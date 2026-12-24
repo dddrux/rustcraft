@@ -177,12 +177,25 @@ impl Game {
             _ => {}
         }
     }
+    /// Dominó da árvore: cada bloco some na sua vez (se ainda for o mesmo), com estilhaços; tronco vira item.
+    fn tick_felled(&mut self) {
+        let mut due = Vec::new();
+        self.player.felled.retain_mut(|f| { f.0 -= 1; if f.0 == 0 { due.push((f.1, f.2)) } f.0 > 0 });
+        for (p, id) in due {
+            if self.world.get(p) != id { continue }
+            self.world.set(p, rc_world::block::AIR);
+            crate::player::unsupported(&mut self.world, p);
+            // folhas: só 1 em 3 solta estilhaços, para não pesar
+            if rc_world::block::is_log(id) || (p.x + p.y + p.z).rem_euclid(3) == 0 { self.burst(id, p) }
+            if let Some(item) = crate::inv::drop_of(id) { self.pop(item, p) }
+        }
+    }
     /// 1 tick: queda, coleta (só a autoridade) e expiração.
     pub(crate) fn tick_drops(&mut self) {
         let points = self.player.hotbar.inv.xp_tenths / 10;
         if points > 0 { self.player.hotbar.inv.xp_tenths -= points * 10; if !self.player.creative { self.player.vit.xp += points } }
         if let Some((b, item)) = self.player.dropped.take() { self.pop(item, b) }
-        for (b, item) in std::mem::take(&mut self.player.felled) { self.pop(item, b) }
+        self.tick_felled();
         for f in &mut self.flying { f.t += 1 }
         self.flying.retain(|f| f.t < FLY);
         for d in &mut self.drops {
