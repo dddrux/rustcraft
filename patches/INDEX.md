@@ -108,3 +108,6 @@
 | 116 | game/gfx | patch-132.zip: sombras 16x do sol (GL); rust_only corrigido | passam; VIS |
 | 117 | game | patch-133.zip: casas usam uma madeira só; botão direito numa pessoa faz ela falar (inclui a lua destruída); animais deitam e dormem à noite | passam; VIS |
 | 118 | game | patch-134.zip: botões de categoria do criativo com relevo de botão; emotes Acenar e Comemorar (B, teclas 6 e 7) | passam; VIS |
+| 119 | game | patch-135.zip: corações e coxinhas novos; boneco 3D com a sua skin no inventário; ovos de spawn viram o bicho em 3D; areia e cascalho caem | passam; VIS |
+| 120 | game | patch-136.zip: ovelha e porquinho-da-índia (ovo, nascimento natural, andar, pastar, dormir); sem som nem item próprios; ícones dos bichos virados de frente | passam; VIS |
+| 121 | game | patch-137.zip: build.sh aceita 32 ou 64 (sozinho ou com o sistema, também no menu: 1 64) | passam; VIS |

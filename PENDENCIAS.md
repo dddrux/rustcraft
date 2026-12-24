@@ -1,6 +1,6 @@
 # PENDÊNCIAS (fonte da verdade — atualizar a cada patch; histórico em patches/INDEX.md)
 ## Pedidos do dono (próximos patches)
-1. Animais: boi e porco feitos (patch-95). Falta: ovelha e outros, sons próprios, Salvar no mundo (patch-96) e nascer sozinhos (patch-97): feitos.
+1. Animais: boi, porco, ovelha e porquinho-da-índia (136; sem som e sem item próprios). Falta: sons próprios, Salvar no mundo (patch-96) e nascer sozinhos (patch-97): feitos.
 Feitos no patch-93 (conferir na tela): árvores com altura variada e galhos; rastro de espada, faíscas e crítico; muitas galinhas juntas.
 
 ## Novos pedidos do dono (ainda não feitos)
@@ -21,18 +21,16 @@ Feitos no patch-93 (conferir na tela): árvores com altura variada e galhos; ras
 - Zumbis são pessoas que se transformaram.
 ### Mobs e animais
 - Mais mobs; zumbis à noite.
-- Porquinho-da-índia.
 - Vaca e porco: modelos mais quadrados, bonitos e realistas, com bocas melhores. Animais bem trabalhados.
 - Sistema de reprodução (dormir à noite feito no 133).
 ### Mecânicas
 - Sistema de plantação.
-- Água que escorre; lava.
+- Água que escorre; lava (areia/cascalho caem desde o 135).
 - Minérios; armaduras (bonitas e realistas).
 - Craft para todos os itens.
 - Sistema de magia bem simples.
 ### Interface
-- Animal inteiro em 3D no inventário, em vez do ovo.
-- HUD do survival melhor (fome e corações).
+- HUD: corações e coxinhas redesenhados (135); fome ainda não diminui.
 - Mana na hotbar do inventário do survival.
 - Menu de emotes mais bonito (Acenar e Comemorar feitos no 134).
 - HUD mobile (toque) para a versão Android: direcional, olhar arrastando, botões de pular, agachar, quebrar, colocar, inventário e pausa.
@@ -50,12 +48,11 @@ Feito nos patches 07–13: água, nado, drops/pilhas, HUD, morte, F5, animaçõe
 ### A corrigir (base existente; partículas e respingo feitos no 14)
 3. Blocos: escada de canto feita no patch 110 (validar: VIS).
 4. Interface: controles remapeáveis.
-5. Inventário: boneco no inventário.
 6. Mundo/save: inventário do convidado no multiplayer.
 7. Desempenho/plataforma: Win32 compila (patch 77); mouse preso no Windows: validar (VIS); Vulkan sem mipmap.
 8. Desempenho (patch 103: culling de entidades e água mais rápida; rodar `cargo test --workspace`). A fazer: levar vértice compacto e multidraw ao Vulkan.
 ### Mecânicas (só depois da base)
-Fome/comida, mesa 3x3 e receitas, mobs, lava, água que escorre, areia/cascalho caindo, XP, armadura.
+Fome/comida, mesa 3x3 e receitas, mobs, lava, água que escorre, XP, armadura.
 ## Sombras (patch 132, só GL)
 - Falta: soft/Vulkan; entidades não projetam nem recebem (no pipeline Entity); vãos sob pontes contam como maciços.
 ## Fila (INDEX)

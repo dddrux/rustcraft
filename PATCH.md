@@ -1,3 +1,21 @@
+# Patch 137
+Mudou: build.sh aceita 32 ou 64 (sozinho ou com o sistema, também no menu: 1 64)
+Testado: seleção de alvos conferida com cargo simulado (nada compilado)
+Conferir (VIS): compilar de verdade cada alvo na sua máquina
+Obs: aplicar depois do 136
+
+# Patch 136
+Mudou: ovelha e porquinho-da-índia (ovo, nascimento natural, andar, pastar, dormir); sem som nem item próprios; ícones dos bichos virados de frente
+Testado: cargo test --workspace passa
+Conferir (VIS): os dois no mundo, andando e deitados à noite
+Obs: aplicar depois do 135
+
+# Patch 135
+Mudou: corações e coxinhas novos; boneco 3D com a sua skin no inventário; ovos de spawn viram o bicho em 3D; areia e cascalho caem
+Testado: cargo test --workspace passa
+Conferir (VIS): inventário com o cursor de um lado e do outro; aba Ovos de spawn; cavar embaixo de areia
+Obs: aplicar depois do 134
+
 # Patch 134
 Mudou: botões de categoria do criativo com relevo de botão; emotes Acenar e Comemorar (B, teclas 6 e 7)
 Testado: cargo test --workspace passa

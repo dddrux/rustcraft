@@ -36,6 +36,13 @@ fn ring(b: &mut Batch, x: f32, y: f32, w: f32, h: f32, t: f32, c: u32) {
 /// (8x8 amostras por face) e brilho 1.0 / 0.8 / 0.65. `(x, y)` = canto da área 16x16 (em pixels), `s` = escala.
 pub fn icon(b: &mut Batch, x: f32, y: f32, s: f32, id: u16, bl: &Blocks) {
     if id == 0 { return }
+    use rc_world::block::{CAVY_EGG, CHICKEN_EGG, COW_EGG, PIG_EGG, SHEEP_EGG};
+    if let Some(&(_, kind)) = [(CHICKEN_EGG, 0u8), (COW_EGG, 3), (PIG_EGG, 4), (SHEEP_EGG, 5), (CAVY_EGG, 6)].iter().find(|e| e.0 == id) {   // o bicho em 3D, no lugar do ovo
+        let mut m = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: rc_gfx::Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
+        crate::chicken::Chicken::of(kind, [0.0; 3], 3).mesh(&mut m, 1.0, 1.0, true);
+        crate::model::project(&m, b, 0.95, [x, y, 16.0 * s, 16.0 * s]);
+        return;
+    }
     if rc_world::block::is_item(id) || rc_world::block::is_torch(id) {
         for (k, c) in sprite(id).into_iter().enumerate() { if c != 0 { let (qx, qy) = (x + (k % 16) as f32 * s, y + (k / 16) as f32 * s); quad(b, qx, qy, qx + s, qy + s, c) } }
         return;
@@ -189,7 +196,7 @@ pub fn item_name(id: u16) -> &'static str {
         static N: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
         return &N.get_or_init(|| ["Madeira", "Pedra", "Ferro", "Ouro", "Diamante"].iter().flat_map(|m| ["Espada", "Picareta", "Machado", "Pá", "Enxada"].iter().map(move |t| format!("{t} de {m}"))).chain(["Ovo de Galinha (gerador)", "Galinha Morta", "Galo Morto", "Pintinho Morto", "Corpo Podre", "Osso", "Frango Inteiro", "Pena", "Sementes de Trigo", "Sementes de Abóbora", "Sementes de Melancia", "Sementes de Beterraba", "Carvão Vegetal", "Lingote de Ferro", "Lingote de Ouro", "Frango Assado",
             "Picanha Crua", "Alcatra Crua", "Costela Crua", "Fraldinha Crua", "Lombo Cru", "Pernil Cru", "Bacon Cru",
-            "Picanha Assada", "Alcatra Assada", "Costela Assada", "Fraldinha Assada", "Lombo Assado", "Pernil Assado", "Bacon Assado", "Ovo de Boi (gerador)", "Ovo de Porco (gerador)"].map(String::from)).collect())[(id - ITEM0) as usize];
+            "Picanha Assada", "Alcatra Assada", "Costela Assada", "Fraldinha Assada", "Lombo Assado", "Pernil Assado", "Bacon Assado", "Ovo de Boi (gerador)", "Ovo de Porco (gerador)", "Ovo de Ovelha (gerador)", "Ovo de Porquinho-da-índia (gerador)"].map(String::from)).collect())[(id - ITEM0) as usize];
     }
     if is_torch(id) { return "Tocha" }
     if id == LOG || id == LOG_X || id == LOG_Z { return "Tronco de Carvalho" }

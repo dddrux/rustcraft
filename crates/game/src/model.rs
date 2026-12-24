@@ -346,3 +346,22 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     let head = sub(fit(eye), eye);
     (b, head)
 }
+
+/// Desenha um modelo 3D na interface: gira `yaw`, projeta sem perspectiva (câmera em +z), encaixa em `rect` (x, y, w, h)
+/// sem esticar e ordena de trás para frente (a interface não tem teste de profundidade).
+pub fn project(src: &Batch, out: &mut Batch, yaw: f32, [x, y, w, h]: [f32; 4]) {
+    let (s, c) = yaw.sin_cos();
+    // leve inclinação para ver o topo
+    let v: Vec<V3> = src.vertices.iter().map(|v| { let [px, py, pz] = v.pos; let (rx, rz) = (px * c + pz * s, pz * c - px * s); [rx, py * 0.97 - rz * 0.22, rz * 0.97 + py * 0.22] }).collect();
+    if v.is_empty() { return }
+    let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+    for p in &v { for a in 0..2 { lo[a] = lo[a].min(p[a]); hi[a] = hi[a].max(p[a]) } }
+    let k = (w / (hi[0] - lo[0])).min(h / (hi[1] - lo[1]));
+    let (ox, oy) = (x + w / 2.0 - (lo[0] + hi[0]) / 2.0 * k, y + h / 2.0 + (lo[1] + hi[1]) / 2.0 * k);
+    let mut tris: Vec<&[u32]> = src.indices.chunks_exact(3).collect();
+    let depth = |t: &[u32]| t.iter().map(|&i| v[i as usize][2]).sum::<f32>();
+    tris.sort_by(|a, b| depth(a).total_cmp(&depth(b)));
+    let base = out.vertices.len() as u32;
+    for (p, old) in v.iter().zip(&src.vertices) { out.vertices.push(Vertex { pos: [ox + p[0] * k, oy - p[1] * k, 0.0], uv: [0, 0], rgba: old.rgba, tile: 0 }) }
+    for t in tris { out.indices.extend(t.iter().map(|&i| base + i)) }
+}

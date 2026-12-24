@@ -3,6 +3,8 @@
 #      ./build.sh <id|triple>...   -> direto, ex.: ./build.sh pi3-64 win64 android-arm64 x86_64-pc-windows-gnu
 #      ./build.sh --all | --list | --debug
 #      ./build.sh windows|linux|android|pi -> a plataforma inteira (32 e 64 bits); no menu: 1 a 5
+#      ./build.sh 32|64             -> só os alvos desses bits, de todos os sistemas
+#      ./build.sh windows 64        -> combina: sistema + bits (também linux 32, android 64, pi 32...); no menu: "1 64"
 # Compila, gera assets, copia o resultado para dist/<id>/ e faz commit+push (autocommit.sh).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -26,10 +28,12 @@ T=(
 )
 
 HOST=$(rustc -vV | sed -n 's/^host: //p')
-P="--release"; D=release; ALL=0; LIST=0; SEL=(); IDX=()
+P="--release"; D=release; ALL=0; LIST=0; SEL=(); IDX=(); BITS=""
 for a in "$@"; do case $a in
   --debug) P=""; D=debug;; --all) ALL=1;; --list) LIST=1;;
-  -h|--help) sed -n 2,5p "$0"; exit 0;;
+  -h|--help) sed -n 2,8p "$0"; exit 0;;
+  32|--32) if [[ $BITS == 64 ]]; then BITS=""; ALL=1; else BITS=32; fi;;   # 32 e 64 juntos = os dois
+  64|--64) if [[ $BITS == 32 ]]; then BITS=""; ALL=1; else BITS=64; fi;;
   *) SEL+=("$a");; esac; done
 
 list() { local i id tr label fl; for i in "${!T[@]}"; do IFS='|' read -r id tr label fl <<<"${T[$i]}"; printf "  %-13s %s\n" "$id" "$label"; done; }
@@ -39,6 +43,16 @@ find_idx() {   # id ou triple (triple só casa com a entrada genérica, não com
   for i in "${!T[@]}"; do IFS='|' read -r id tr _ fl <<<"${T[$i]}"
     if [[ $k == "$id" ]] || [[ -n $tr && -z $fl && $k == "$tr" ]]; then echo "$i"; return 0; fi
   done; return 1
+}
+bits_of() {   # 32 ou 64 do alvo de índice $1 (native = o deste computador)
+  local id tr; IFS='|' read -r id tr _ <<<"${T[$1]}"
+  if [[ $id == native ]]; then case $HOST in x86_64*|aarch64*) echo 64;; *) echo 32;; esac
+  elif [[ $id == *64* ]]; then echo 64; else echo 32; fi
+}
+filter() {   # tira de IDX o que não tem os bits pedidos
+  if [[ -z $BITS ]]; then return 0; fi
+  local j keep=(); for j in ${IDX[@]+"${IDX[@]}"}; do if [[ $(bits_of "$j") == "$BITS" ]]; then keep+=("$j"); fi; done
+  IDX=(${keep[@]+"${keep[@]}"})
 }
 group() {   # windows|linux|android|pi|all -> alvos 32 e 64 bits (pelo começo do id)
   local pre j id; case $1 in windows) pre=win;; linux) pre=linux;; android) pre=android;; pi) pre=pi3;; all) pre="";; *) return 1;; esac
@@ -52,13 +66,20 @@ O que compilar?
   3) Android       (32 e 64 bits, ARM e x86)
   4) Raspberry Pi  (32 e 64 bits)
   5) Tudo
-Digite um ou mais números (ex.: 1 3), Enter = este computador, q = sair.
+Digite um ou mais números (ex.: 1 3). Acrescente 32 ou 64 para compilar só esses bits (ex.: 1 64, ou só 32).
+Enter = este computador, q = sair.
 M
   local s k; read -r -p "> " s || s=""
   case $s in q|Q) exit 0;; "") add 0; return;; esac
+  local only=() sys=0
   for k in $s; do
-    case $k in 1) group windows;; 2) group linux;; 3) group android;; 4) group pi;; 5) group all;;
-      *) echo "opção inválida: $k (use 1 a 5)" >&2; exit 2;; esac
+    case $k in 32|64) only+=("$k");; *) sys=1;; esac
+  done
+  if (( ${#only[@]} == 1 )); then BITS=${only[0]}; fi
+  if (( ! sys )); then group all; return; fi
+  for k in $s; do
+    case $k in 32|64) ;; 1) group windows;; 2) group linux;; 3) group android;; 4) group pi;; 5) group all;;
+      *) echo "opção inválida: $k (use 1 a 5, 32 ou 64)" >&2; exit 2;; esac
   done
 }
 
@@ -114,8 +135,11 @@ if (( LIST )); then list; exit 0; fi
 if (( ALL )); then for j in "${!T[@]}"; do add "$j"; done
 elif (( ${#SEL[@]} )); then
   for k in "${SEL[@]}"; do if group "$k"; then :; elif i=$(find_idx "$k"); then add "$i"; else echo "alvo desconhecido: $k (veja ./build.sh --list)" >&2; exit 2; fi; done
+elif [[ -n $BITS ]]; then group all
 elif [[ -t 0 ]]; then menu
 else add 0; fi
+filter
+if (( ! ${#IDX[@]} )); then echo "nenhum alvo de $BITS bits na seleção (veja ./build.sh --list)" >&2; exit 2; fi
 
 cargo run -q $P -p rc-soundgen; cargo run -q $P -p rc-texgen   # assets procedurais (no host, antes de copiar)
 OK=(); FAIL=()

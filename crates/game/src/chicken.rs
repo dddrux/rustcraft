@@ -16,8 +16,8 @@ impl Chicken {
         Self { coat: seed % 10000, gait: 0.0, prev_gait: 0.0, kind: 0, corpse: 0, pos, prev: pos, vy: 0.0, yaw, prev_yaw: yaw, turn: yaw, ground: false, moving: false, timer: 20, rng: seed | 1, step: 0.0, prev_step: 0.0, age: 0, speed: 0.0, peck: 0, look: 0.0, head_yaw: 0.0, prev_head: 0.0, hp: 4, hurt: 0, panic: 0, dead: 0, push: [0.0; 2], voice: None, fly: 0, sit: 0, land: 0, air: 0.0, prev_air: 0.0, sat: 0.0, prev_sat: 0.0, night: false }
     }
     /// 0 galinha, 1 galo, 2 pintinho.
-    pub fn of(kind: u8, pos: [f32; 3], seed: u32) -> Self { let mut c = Self::new(pos, seed); c.kind = kind; c.hp = [4, 6, 2, 10, 8][kind as usize % 5]; c }
-    pub fn size(&self) -> f32 { [1.0, 1.15, 0.5, 1.5, 1.1][self.kind as usize % 5] }
+    pub fn of(kind: u8, pos: [f32; 3], seed: u32) -> Self { let mut c = Self::new(pos, seed); c.kind = kind; c.hp = [4, 6, 2, 10, 8, 8, 3][kind as usize % 7]; c }
+    pub fn size(&self) -> f32 { [1.0, 1.15, 0.5, 1.5, 1.1, 1.25, 0.55][self.kind as usize % 7] }
     /// Boi (3) e porco (4) em px do modelo (16 por bloco), pintados texel a texel; `near` = false usa cor lisa.
     fn cattle(&self, b: &mut Batch, t: f32, light: f32, near: bool) {
         let l = |a: f32, c: f32| a + (c - a) * t;
@@ -162,8 +162,65 @@ impl Chicken {
             part([x - 1.5, 0.0, z - 1.5], [x + 1.5, 2.0, z + 2.0], &lower, &|p| if p[2] > z + 1.0 && (p[0] - x).abs() < 0.5 { 0x100C0AFF } else { hoof });   // casco fendido
         }
     }
+    /// Ovelha (5) e porquinho-da-índia (6): caixas em px (16 = 1 bloco), frente +z; anda, pasta, pisca e deita.
+    fn small(&self, b: &mut Batch, t: f32, light: f32) {
+        let l = |a: f32, c: f32| a + (c - a) * t;
+        let feet: V3 = std::array::from_fn(|i| l(self.prev[i], self.pos[i]));
+        let (s, c) = (self.prev_yaw + ((self.yaw - self.prev_yaw + 3.1416).rem_euclid(6.2832) - 3.1416) * t).sin_cos();
+        let sheep = self.kind == 5;
+        let (leg, go) = (if sheep { 6.0 } else { 1.5 }, l(self.prev_gait, self.gait));
+        let rest = l(self.prev_sat, self.sat).clamp(0.0, 1.0);
+        let step = l(self.prev_step, self.step) / if sheep { 7.0 } else { 2.5 } * std::f32::consts::TAU;
+        let fall = ((self.dead as f32 + t - 1.0) / 9.0).clamp(0.0, 1.0) * (self.dead > 0) as u8 as f32;
+        let (rs, rc) = (fall * 1.5708).sin_cos();
+        let tf = |p: V3| { let (x, y) = (p[0] * rc - p[1] * rs, p[0] * rs + p[1] * rc + 4.0 * fall); [feet[0] + (x * c - p[2] * s) / 16.0, feet[1] + y / 16.0, feet[2] + (x * s + p[2] * c) / 16.0] };
+        let lit = |n: V3| { let y = n[1] / n[0].hypot(n[1]).hypot(n[2]).max(1e-6); light * if y > 0.5 { 1.0 } else if y < -0.5 { 0.6 } else { 0.82 } };
+        let red = self.hurt > 0 || self.dead > 0;
+        let mut grow = 0.0f32;
+        let mut part = |min: V3, max: V3, col: u32, down: f32| {
+            grow += 0.005;
+            crate::model::paint(b, min.map(|v| v - grow), max.map(|v| v + grow), &|p| tf([p[0], (p[1] - down).max(0.0), p[2]]), &lit, &|_, _| if red { 0xE05050FF } else { col });
+        };
+        let down = rest * (leg - 1.0);   // deitado: o tronco assenta e as pernas somem nele
+        let graze = if self.peck > 0 { let u = 36.0 - self.peck as f32 + t; (u / 9.0).min((36.0 - u) / 9.0).clamp(0.0, 1.0) } else { 0.0 };
+        let blink = self.dead > 0 || (self.age + self.coat % 90) % 90 < 3;
+        let swing = |x: f32, z: f32| (step + if x * z > 0.0 { 0.0 } else { 3.1416 }).sin() * go * if sheep { 2.0 } else { 0.8 };
+        if sheep {
+            let (wool, shadow, skin) = (0xECE8DEFF, 0xD6D0C4FF, 0xC9A48CFF);
+            part([-5.0, leg, -7.0], [5.0, leg + 8.0, 6.0], wool, down);
+            part([-5.5, leg + 1.0, -5.5], [5.5, leg + 7.0, 4.5], shadow, down);   // tufos
+            part([-3.5, leg + 8.0, -5.5], [3.5, leg + 9.0, 4.5], wool, down);
+            part([-1.5, leg + 4.0, -8.5], [1.5, leg + 7.0, -7.0], wool, down);   // rabo
+            let h = down + graze * 8.0;
+            part([-3.0, leg + 4.0, 5.0], [3.0, leg + 10.0, 10.0], skin, h);
+            part([-3.5, leg + 8.0, 4.5], [3.5, leg + 11.0, 9.0], wool, h);   // topete
+            part([-2.0, leg + 4.0, 10.0], [2.0, leg + 6.5, 11.0], 0xB88E78FF, h);
+            part([-1.0, leg + 4.6, 11.0], [1.0, leg + 5.1, 11.2], 0x5A3A30FF, h);   // boca
+            for x in [-1.0f32, 1.0] {
+                part([x * 4.0 - 1.0, leg + 7.0, 6.0], [x * 4.0 + 1.0, leg + 8.0, 7.5], skin, h);
+                part([x * 1.8 - 0.6, leg + 7.0, 10.0], [x * 1.8 + 0.6, leg + if blink { 7.3 } else { 8.2 }, 10.2], 0x1A1410FF, h);
+                for z in [-1.0f32, 1.0] { let (px, pz) = (x * 3.0, z * 4.5 - 0.5 + swing(x, z)); part([px - 1.2, 0.0, pz - 1.2], [px + 1.2, leg + 0.5, pz + 1.2], 0x8A7060FF, 0.0) }
+            }
+        } else {
+            // pelagem sorteada: caramelo, preto, cinza ou canela, sempre com faixa branca
+            let coat = [0xB8743AFFu32, 0x342824FF, 0x8C8278FF, 0xD49A62FF][self.coat as usize % 4];
+            let white = 0xF2EDE4FF;
+            part([-3.0, leg, -5.0], [3.0, leg + 5.0, -1.0], coat, down);
+            part([-3.2, leg, -1.0], [3.2, leg + 5.2, 1.5], white, down);
+            let h = down + graze * 1.5;
+            part([-2.8, leg + 0.3, 1.5], [2.8, leg + 5.0, 5.0], coat, h);
+            part([-0.7, leg + 1.0, 5.0], [0.7, leg + 5.1, 5.2], white, h);
+            part([-1.5, leg + 0.8, 5.0], [1.5, leg + 2.6, 6.0], 0xE8B4A8FF, h);   // focinho
+            part([-0.7, leg + 1.2, 6.0], [0.7, leg + 1.6, 6.2], 0x6A3A38FF, h);
+            for x in [-1.0f32, 1.0] {
+                part([x * 2.8 - 0.8, leg + 4.2, 1.8], [x * 2.8 + 0.8, leg + 5.8, 2.8], 0xD89890FF, h);
+                part([x * 1.9 - 0.5, leg + 3.0, 5.0], [x * 1.9 + 0.5, leg + if blink { 3.3 } else { 4.0 }, 5.2], 0x14100EFF, h);
+                for z in [-1.0f32, 1.0] { let (px, pz) = (x * 2.0, z * 3.0 + swing(x, z)); part([px - 0.7, 0.0, pz - 0.7], [px + 0.7, leg + 0.3, pz + 1.0], 0xE8B4A8FF, 0.0) }
+            }
+        }
+    }
     /// Meia largura e alcance à frente (focinho), para não atravessar parede.
-    pub fn radius(&self) -> (f32, f32) { match self.kind { 3 => (0.36, 1.2), 4 => (0.32, 0.95), _ => (0.0, 0.25) } }
+    pub fn radius(&self) -> (f32, f32) { match self.kind { 3 => (0.36, 1.2), 4 => (0.32, 0.95), 5 => (0.32, 0.85), _ => (0.0, 0.25) } }
     /// Corpo deitado no chão. `state`: 1 fresco, 2 depenado, 3 podre.
     pub fn body(kind: u8, state: u8, pos: [f32; 3], yaw: f32) -> Self {
         let mut c = Self::new(pos, 1); (c.kind, c.corpse, c.dead, c.age) = (kind, state, 100, 100); (c.yaw, c.prev_yaw) = (yaw, yaw); c
@@ -196,7 +253,7 @@ impl Chicken {
         (self.prev_air, self.prev_sat) = (self.air, self.sat);
         (self.fly, self.sit, self.land) = (self.fly.saturating_sub(1), self.sit.saturating_sub(1), self.land.saturating_sub(1));
         let cattle = self.kind >= 3;
-        let line = match self.kind { 3 => 0.8, 4 => 0.5, _ => 0.35 };   // linha de boiar pelo tamanho
+        let line = match self.kind { 3 => 0.8, 4 | 5 => 0.5, 6 => 0.15, _ => 0.35 };   // linha de boiar pelo tamanho
         let water = at([self.pos[0], self.pos[1] + 0.2, self.pos[2]]).1;   // nadando
         let deep = at([self.pos[0], self.pos[1] + line, self.pos[2]]).1;   // abaixo da linha de boiar
         let firm = self.ground || water;   // no ar não muda de ideia
@@ -286,6 +343,7 @@ impl Chicken {
     }
     /// Malha interpolada (px do modelo: x lado, y cima, z frente).
     pub fn mesh(&self, b: &mut Batch, t: f32, light: f32, near: bool) {
+        if self.kind >= 5 { return self.small(b, t, light) }
         if self.kind >= 3 { return self.cattle(b, t, light, near) }
         let l = |a: f32, c: f32| a + (c - a) * t;
         let feet: V3 = std::array::from_fn(|i| l(self.prev[i], self.pos[i]));

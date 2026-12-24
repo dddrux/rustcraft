@@ -192,7 +192,7 @@ pub fn slot_xy(i: usize, table: u8) -> Option<(i32, i32)> {
     })
 }
 pub fn scale(h: u32) -> f32 { rc_core::settings::gui_scale(h) }   // mesma escala dos menus
-fn origin(w: u32, h: u32) -> (f32, f32) { let s = scale(h); ((w as f32 - 176.0 * s) / 2.0, (h as f32 - 166.0 * s) / 2.0) }
+pub(crate) fn origin(w: u32, h: u32) -> (f32, f32) { let s = scale(h); ((w as f32 - 176.0 * s) / 2.0, (h as f32 - 166.0 * s) / 2.0) }
 /// Slot sob o ponto (x, y) em pixels.
 pub fn slot_at(w: u32, h: u32, x: f32, y: f32, table: u8) -> Option<usize> {
     let (s, (ox, oy)) = (scale(h), origin(w, h));
@@ -218,11 +218,6 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
     let r = |b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32, c: u32| quad(b, ox + x0 * s, oy + y0 * s, ox + x1 * s, oy + y1 * s, c);
     if table == 0 {
     r(&mut b, 20.0, 0.0, 73.0, 78.0, SLOT);   // prévia do jogador
-    for (x0, y0, x1, y1, c) in [   // Steve de frente, pixel-art (16x32 px, dobrado)
-        (4, 0, 12, 8, 0xBD8F6BFF), (4, 0, 12, 2, 0x3B2A1AFF), (4, 2, 5, 3, 0x3B2A1AFF), (11, 2, 12, 3, 0x3B2A1AFF), (5, 4, 7, 5, 0xFFFFFFFF), (9, 4, 11, 5, 0xFFFFFFFF),
-        (6, 4, 7, 5, 0x4B3E8FFF), (9, 4, 10, 5, 0x4B3E8FFF), (6, 6, 10, 7, 0x8A5A44FF), (4, 8, 12, 20, 0x00A8A8FF), (0, 8, 4, 12, 0x00A8A8FF), (12, 8, 16, 12, 0x00A8A8FF),
-        (0, 12, 4, 20, 0xBD8F6BFF), (12, 12, 16, 20, 0xBD8F6BFF), (4, 20, 12, 30, 0x3C3F99FF), (4, 30, 12, 32, 0x4A4A4AFF), (8, 20, 8, 32, 0x2A2D78FF),
-    ] { r(&mut b, 30.0 + 2.0 * x0 as f32, 7.0 + 2.0 * y0 as f32, 30.0 + 2.0 * x1 as f32, 7.0 + 2.0 * y1 as f32, c) }
     }
     let (ax, ay) = match table { 0 => (0.0, 0.0), 1 => (-40.0, 4.0), _ => (-55.0, 6.0) };   // seta
     r(&mut b, 141.0 + ax, 37.0 + ay, 148.0 + ax, 41.0 + ay, SEL); for (a, y0, y1) in [(148.0, 33.0, 45.0), (150.0, 35.0, 43.0), (152.0, 37.0, 41.0)] { r(&mut b, a + ax, y0 + ay, a + ax + 2.0, y1 + ay, SEL) }   // seta da receita
@@ -261,7 +256,7 @@ const TABS: [(&str, u16, &[u16]); 7] = [
     ("Materiais", DIAMOND_ORE, &[COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, ITEM0 + 26, ITEM0 + 27, ITEM0 + 28, ITEM0 + 29, ITEM0 + 30, ITEM0 + 31, ITEM0 + 32, ITEM0 + 33, ITEM0 + 34, ITEM0 + 35, ITEM0 + 36, ITEM0 + 37, ITEM0 + 38, ITEM0 + 39, ITEM0 + 40, ITEM0 + 41, ITEM0 + 42, ITEM0 + 43, ITEM0 + 44, ITEM0 + 45, ITEM0 + 46, ITEM0 + 47, ITEM0 + 48, ITEM0 + 49, ITEM0 + 50, ITEM0 + 51, ITEM0 + 52, ITEM0 + 53, ITEM0 + 54]),
     ("Mochila", PLANKS, &[]),
     ("Madeiras e escadas", STAIR0 + 2, &WOOD_IDS),
-    ("Ovos de spawn", rc_world::block::COW_EGG, &[rc_world::block::CHICKEN_EGG, rc_world::block::COW_EGG, rc_world::block::PIG_EGG]),
+    ("Ovos de spawn", rc_world::block::COW_EGG, &[rc_world::block::CHICKEN_EGG, rc_world::block::COW_EGG, rc_world::block::PIG_EGG, rc_world::block::SHEEP_EGG, rc_world::block::CAVY_EGG]),
 ];
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pick { Tab(usize), Item(u16), Slot(usize), Panel, Outside }
@@ -320,4 +315,15 @@ pub fn creative_gui(w: u32, h: u32, tab: usize, inv: &Inventory, cur: (f32, f32)
         if let Some(n) = name { crate::hud::tooltip(&mut b, w as f32, s, cur, n) }
     }
     b
+}
+
+/// Boneco 3D (a skin do jogador) na caixa de prévia do inventário; vira para o lado do cursor.
+pub fn doll(b: &mut Batch, w: u32, h: u32, cur: (f32, f32)) {
+    let (s, (ox, oy)) = (scale(h), origin(w, h));
+    let mut p0 = crate::player::Player::default();
+    (p0.pos, p0.prev, p0.cam) = ([0.0; 3], [0.0; 3], [0.0; 3]);
+    (p0.yaw, p0.pitch) = (0.0, 0.0);
+    let m = crate::model::player(&p0, &crate::anim::Anim::new(&p0).at(1.0), false);
+    let yaw = ((cur.0 - (ox + 46.0 * s)) / (90.0 * s)).atan() * 0.8;
+    crate::model::project(&m, b, yaw, [ox + 24.0 * s, oy + 5.0 * s, 45.0 * s, 68.0 * s]);
 }

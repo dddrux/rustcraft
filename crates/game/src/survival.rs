@@ -59,7 +59,14 @@ impl Game {
 /// Máscaras 9x9 (bit 8 = coluna da esquerda).
 const HEART: [u16; 9] = [0b000000000, 0b011000110, 0b111101111, 0b111111111, 0b111111111, 0b011111110, 0b001111100, 0b000111000, 0b000010000];
 const BUBBLE: [u16; 9] = [0, 0b000111000, 0b001000100, 0b010100010, 0b010000010, 0b010000010, 0b001000100, 0b000111000, 0];
-const FOOD: [u16; 9] = [0, 0b000011110, 0b000111111, 0b000111111, 0b000111111, 0b001111110, 0b011100000, 0b111000000, 0b010000000];
+/// Coxinha em camadas: contorno, carne, brilho e osso.
+const FOOD: [[u16; 9]; 4] = [
+    [0b000111100, 0b001111110, 0b011111111, 0b011111111, 0b011111111, 0b001111110, 0b011111100, 0b110100000, 0b111000000],
+    [0, 0b000111100, 0b001111110, 0b001111110, 0b001111110, 0b000111100, 0, 0, 0],
+    [0, 0, 0b000001100, 0b000000100, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0b001000000, 0b010000000, 0],
+];
+const SHINE: [u16; 9] = [0, 0, 0b001000000, 0, 0, 0, 0, 0, 0];
 fn mask(b: &mut Batch, x: f32, y: f32, s: f32, m: &[u16; 9], cols: u32, c: u32) {
     for (j, row) in m.iter().enumerate() { for i in 0..cols { if row >> (8 - i) & 1 != 0 { let (a, d) = (x + i as f32 * s, y + j as f32 * s); quad(b, a, d, a + s, d + s, c) } } }
 }
@@ -77,8 +84,8 @@ pub fn hud(w: u32, h: u32, v: &Vitals, ticks: u64) -> Batch {
         let shake = if v.health <= 4 && (ticks / 2 + i as u64 * 7) % 3 == 0 { s } else { 0.0 };
         mask(&mut b, x, y + shake, s, &HEART, 9, if flash { 0xFFFFFFFF } else { 0x200808FF });
         let fill = v.health - i * 2;
-        if fill > 0 { mask(&mut b, x, y + shake, s, &HEART.map(|r| r & (r << 1) & (r >> 1)), if fill == 1 { 5 } else { 9 }, 0xE0201CFF) }
-        mask(&mut b, x1 - ((i * 8) as f32 + 9.0) * s, y, s, &FOOD, 9, 0xB5702CFF);
+        if fill > 0 { mask(&mut b, x, y + shake, s, &HEART.map(|r| r & (r << 1) & (r >> 1)), if fill == 1 { 5 } else { 9 }, 0xE0201CFF); mask(&mut b, x, y + shake, s, &SHINE, 9, 0xFFA8A0FF) }
+        for (m, c) in FOOD.iter().zip([0x241408FF, 0xA85A24FF, 0xE89A50FF, 0xF0E6D0FF]) { mask(&mut b, x1 - ((i * 8) as f32 + 9.0) * s, y, s, m, 9, c) }
     }
     if v.air < MAX_AIR {
         for i in 0..(v.air.max(0) + 29) / 30 { mask(&mut b, x1 - ((i * 8) as f32 + 9.0) * s, y - 10.0 * s, s, &BUBBLE, 9, 0x7FC4FFFF) }

@@ -245,7 +245,7 @@ impl Game {
                 if let Some((p, rc_world::block::FURNACE | rc_world::block::FURNACE_LIT)) = aim { self.open_furnace(p) }
                 else if !self.sneaking() && self.player.target(&self.world).is_some_and(|h| self.world.get(h.pos) == rc_world::block::CRAFT_TABLE) { self.set_inv(true); self.table = 1 }
                 else if self.use_corpse() { self.anim.punch() }
-                else if [rc_world::block::CHICKEN_EGG, rc_world::block::COW_EGG, rc_world::block::PIG_EGG].contains(&held) { self.use_egg() }
+                else if [rc_world::block::CHICKEN_EGG, rc_world::block::COW_EGG, rc_world::block::PIG_EGG, rc_world::block::SHEEP_EGG, rc_world::block::CAVY_EGG].contains(&held) { self.use_egg() }
                 else if self.player.place(&mut self.world) { self.anim.punch(); let from = self.heard(); if let Some(s) = &self.sounds { s.block(held, sound::Kind::Place, from) } }
             }
             Event::Key { code: c @ 49..=57, down: true } => self.player.hotbar.select((c - 49) as usize),
@@ -403,7 +403,7 @@ impl Game {
         if self.chickens.len() >= 64 { return }
         let p = [h.prev.x as f32 + 0.5, h.prev.y as f32, h.prev.z as f32 + 0.5];
         let seed = (self.ticks as u32).wrapping_mul(2654435761);
-        let kind = match self.player.hotbar.held() { rc_world::block::COW_EGG => 3, rc_world::block::PIG_EGG => 4, _ => [0, 0, 1, 2][(seed >> 29) as usize % 4] };
+        let kind = match self.player.hotbar.held() { rc_world::block::COW_EGG => 3, rc_world::block::PIG_EGG => 4, rc_world::block::SHEEP_EGG => 5, rc_world::block::CAVY_EGG => 6, _ => [0, 0, 1, 2][(seed >> 29) as usize % 4] };
         self.chickens.push(chicken::Chicken::of(kind, p, seed));   // galinha, galo ou pintinho
         self.anim.punch();
         if !self.player.creative { self.player.hotbar.inv.take_one(self.player.hotbar.sel); self.player.hotbar.sync() }
@@ -416,7 +416,7 @@ impl Game {
         let (sin, cos) = ((seed % 628) as f32 / 100.0).sin_cos();
         let d = 16.0 + ((seed >> 10) % 25) as f32;
         let (x, z) = ((me[0] + cos * d).floor() as i32, (me[2] + sin * d).floor() as i32);
-        let kind = [0, 3, 4][(seed >> 20) as usize % 3];
+        let kind = [0, 3, 4, 5, 6][(seed >> 20) as usize % 5];
         for i in 0..2 + (seed >> 28) as i32 % 2 {
             let at = |y| self.world.get(rc_core::BlockPos::new(x + i, y, z));
             let Some(y) = (1..200).rev().find(|&y| at(y) != 0) else { continue };
@@ -465,11 +465,12 @@ impl Game {
         }
         let mut puffs = vec![];
         for c in &mut self.chickens {
-            if let (Some(hurt), Some(s)) = (c.voice.take(), &self.sounds) { let d = (c.pos[0] - me[0]).hypot(c.pos[2] - me[2]); if c.kind < 3 { s.cluck(hurt, d) } else { s.cattle(c.kind == 3, hurt, d) } }
+            if let (Some(hurt), Some(s)) = (c.voice.take(), &self.sounds) { let d = (c.pos[0] - me[0]).hypot(c.pos[2] - me[2]); if c.kind < 3 { s.cluck(hurt, d) } else if c.kind < 5 { s.cattle(c.kind == 3, hurt, d) } }
             if c.dead >= 24 { puffs.push((c.pos, c.kind)) }
         }
         self.chickens.retain(|c| c.dead < 24);
         for (p, kind) in puffs {   // galinha vira corpo, soltando penas; boi e porco soltam os cortes de carne
+            if kind >= 5 { continue }   // ovelha e porquinho ainda não deixam nada
             if kind >= 3 {
                 let cuts = if kind == 3 { 0..4 } else { 4..rc_world::block::CUTS_N };
                 for k in cuts {
@@ -504,6 +505,7 @@ impl Game {
         if self.loading { self.stream(); self.tick_peers(); return }   // mundo abrindo: sem física, mas rede e chunks seguem
         self.ticks += 1;
         self.world.time += 1;
+        if self.guest() { self.world.loose.clear() } else { self.world.fall() }
         self.stream();
         if self.ticks % 10 == 0 && self.loaded {   // chunks que cruzaram a borda do LOD (ida ou volta) são malhados de novo
             let ch: Vec<ChunkPos> = self.mk.iter().copied().chain(self.lodp.keys().copied()).filter(|&k| self.want_lod(k) != self.lodp.get(&k).map_or(0, |x| x.0)).collect();
@@ -883,7 +885,8 @@ impl Game {
         }
         if self.inv_open { {
             let (p, (w, h)) = (&self.player, self.size);
-            bs.push(if p.creative && self.table == 0 && self.tab != inv::SURVIVAL { inv::creative_gui(w, h, self.tab, &p.hotbar.inv, self.cur, &self.blocks) } else { inv::gui(w, h, &p.hotbar.inv, self.cur, &self.blocks, p.creative && self.table == 0, self.table, self.furnace.and_then(|q| self.furnaces.get(&(q.x, q.y, q.z))).map_or((0.0, 0.0), |f| (f.burn as f32 / f.max.max(1) as f32, f.cook as f32 / furnace::COOK as f32))) })
+            bs.push(if p.creative && self.table == 0 && self.tab != inv::SURVIVAL { inv::creative_gui(w, h, self.tab, &p.hotbar.inv, self.cur, &self.blocks) } else { inv::gui(w, h, &p.hotbar.inv, self.cur, &self.blocks, p.creative && self.table == 0, self.table, self.furnace.and_then(|q| self.furnaces.get(&(q.x, q.y, q.z))).map_or((0.0, 0.0), |f| (f.burn as f32 / f.max.max(1) as f32, f.cook as f32 / furnace::COOK as f32))) });
+            if self.table == 0 && !(p.creative && self.tab != inv::SURVIVAL) { if let Some(g) = bs.last_mut() { inv::doll(g, w, h, self.cur) } }
         } }
         if self.menu != 0 { bs.push(menu::draw(self.menu, self.title, &st, self.size.0, self.size.1, self.cur)) }
         if !self.os_cursor && (self.menu != 0 || self.inv_open) { bs.push(hud::cursor(self.size.1, self.cur)) }

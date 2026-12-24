@@ -1157,3 +1157,32 @@ fn pessoa_sai_quando_fica_presa_e_acena() {
     for _ in 0..200 { c.tick(&ground) }
     assert!((c.pos[0] - at[0]).abs() + (c.pos[2] - at[2]).abs() < 0.01, "andou dormindo");
 }
+
+/// areia empilhada sem apoio cai até o chão; o modelo na interface cabe na caixa pedida.
+#[test] fn areia_cai_e_modelo_na_interface() {
+    use rc_core::BlockPos; use rc_world::block::{SAND, STONE};
+    let mut g = rc_game::Game::new(&[]);
+    let at = |y| BlockPos::new(2, y, 2);
+    for y in 100..112 { g.world.set(at(y), 0) }
+    g.world.set(at(100), STONE);
+    g.world.set(at(105), SAND); g.world.set(at(106), SAND);
+    for _ in 0..30 { g.world.fall() }
+    assert_eq!([g.world.get(at(101)), g.world.get(at(102)), g.world.get(at(105)), g.world.get(at(106))], [SAND, SAND, 0, 0]);
+    let mut b = rc_game::menu::draw(rc_game::menu::OPTIONS, false, &Default::default(), 854, 480, (0.0, 0.0));
+    let n = b.vertices.len();
+    rc_game::inv::doll(&mut b, 854, 480, (0.0, 0.0));
+    assert!(b.vertices.len() > n && b.vertices[n..].iter().all(|v| (0.0..854.0).contains(&v.pos[0]) && (0.0..480.0).contains(&v.pos[1])));
+}
+
+/// ovelha e porquinho-da-índia: ovo, ícone e modelo apoiado no chão.
+#[test] fn ovelha_e_porquinho() {
+    use rc_game::chicken::Chicken; use rc_world::block::{is_item, CAVY_EGG, SHEEP_EGG};
+    for (egg, kind) in [(SHEEP_EGG, 5), (CAVY_EGG, 6)] {
+        assert!(is_item(egg) && !rc_game::hud::item_name(egg).is_empty());
+        let mut m = rc_game::menu::draw(rc_game::menu::OPTIONS, false, &Default::default(), 854, 480, (0.0, 0.0));
+        let n = m.vertices.len();
+        Chicken::of(kind, [0.0; 3], 1).mesh(&mut m, 1.0, 1.0, true);
+        let low = m.vertices[n..].iter().map(|v| v.pos[1]).fold(f32::MAX, f32::min);
+        assert!(m.vertices.len() > n && low.abs() < 0.05, "{kind} {low}");
+    }
+}
