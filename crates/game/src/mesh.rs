@@ -3,7 +3,7 @@
 use crate::hud::PAL;
 use rc_core::{BlockPos, ChunkPos};
 use rc_gfx::{atlas, Batch, Pipeline, Vertex};
-use rc_world::{Biome, Chunk, block::{GRASS, WATER, boxes, is_log, is_plant, is_shaped, is_torch, log_axis, LEAVES, WALL_TORCHES}, Blocks, World};
+use rc_world::{Biome, Chunk, block::{GRASS, WATER, boxes, boxes_in, is_log, is_plant, is_shaped, is_torch, log_axis, LEAVES, WALL_TORCHES}, Blocks, World};
 
 /// Os 3x3 chunks em volta, buscados uma vez só: ler bloco não passa mais pelo HashMap.
 struct Near<'a>([Option<&'a Chunk>; 9], ChunkPos);
@@ -199,7 +199,7 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
     for y in 1..dy - 1 { for z in 1..17 { for x in 1..17 {
         let id = ids[at(x, y, z)];
         if !is_shaped(id) { continue }
-        let (bx, n) = boxes(id);
+        let (bx, n) = boxes_in(id, |dx, dz| ids[at((x as i32 + dx) as usize, y, (z as i32 + dz) as usize)]);
         let o = [(cp.x * 16) as f32 + x as f32 - 1.0, y as f32 - 1.0, (cp.z * 16) as f32 + z as f32 - 1.0];
         for (bi, bb) in bx[..n].iter().enumerate() {
             for a in 0..3usize { for s in [-1i32, 1] {
@@ -210,7 +210,7 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                     let mut q = [x, y, z]; q[a] = (q[a] as i32 + s) as usize;
                     if opq[at(q[0], q[1], q[2])] { continue }
                     from = q;
-                } else if bi == 1 && a == 1 { continue }   // junção do degrau com a metade cheia
+                } else if bi > 0 && a == 1 { continue }   // junção do degrau com a metade cheia
                 let lvl = match (a, s) { (1, 1) => 0, (0, _) => 1, (1, _) => 3, _ => 2 };
                 let tile = atlas::tile(bl.get(id).tex, lvl);
                 let sky_v = (bright(light(from)) * 255.0).round() as u8;

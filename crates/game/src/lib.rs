@@ -25,6 +25,7 @@ pub mod mesh;
 mod font;
 mod mesher;
 pub mod model;
+pub mod skin;
 pub mod player;
 mod particles;
 pub mod survival;

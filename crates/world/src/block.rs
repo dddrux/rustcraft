@@ -62,14 +62,40 @@ pub fn log_on_axis(id: u16, axis: usize) -> u16 { let b = log_base(id); match (b
 /// Bloco "parente" (cor e ferramenta): madeiras novas -> carvalho.
 pub fn like(id: u16) -> u16 { let f = full_of(id); if is_leaves(f) { LEAVES } else if is_log(f) { LOG } else if is_planks(f) { PLANKS } else { f } }
 /// Caixas [x0,y0,z0,x1,y1,z1] dentro da célula e quantas valem. Escada: [0] metade cheia, [1] degrau.
-pub fn boxes(id: u16) -> ([[f32; 6]; 2], usize) {
-    let mut b = [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]; 2];
+pub fn boxes(id: u16) -> ([[f32; 6]; 3], usize) {
+    let mut b = [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]; 3];
     if is_slab(id) { if (id - SLAB0) % 2 == 0 { b[0][4] = 0.5 } else { b[0][1] = 0.5 } return (b, 1) }
     if !is_stair(id) { return (b, 1) }
     let v = (id - STAIR0) % 8;
     if v < 4 { b[0][4] = 0.5; b[1][1] = 0.5 } else { b[0][1] = 0.5; b[1][4] = 0.5 }
     match v % 4 { 0 => b[1][0] = 0.5, 1 => b[1][3] = 0.5, 2 => b[1][2] = 0.5, _ => b[1][5] = 0.5 }
     (b, 2)
+}
+/// `boxes` com a escada de canto (regras do vanilla), decidida pelos vizinhos: `near(dx, dz)` = bloco ao lado.
+pub fn boxes_in(id: u16, near: impl Fn(i32, i32) -> u16) -> ([[f32; 6]; 3], usize) {
+    let (mut b, n) = boxes(id);
+    if !is_stair(id) { return (b, n) }
+    const DIR: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+    let v = (id - STAIR0) % 8;
+    let (f, top) = (v % 4, v / 4);
+    // direção de uma escada da mesma metade (de qualquer material)
+    let facing = |d: (i32, i32)| { let o = near(d.0, d.1); (is_stair(o) && (o - STAIR0) % 8 / 4 == top).then(|| (o - STAIR0) % 4) };
+    let same = |d: (i32, i32)| facing(d) == Some(f);
+    // corta a caixa na metade do lado `g`
+    let half = |b: &mut [f32; 6], g: u16| match g { 0 => b[0] = 0.5, 1 => b[3] = 0.5, 2 => b[2] = 0.5, _ => b[5] = 0.5 };
+    let (dx, dz) = DIR[f as usize];
+    if let Some(g) = facing((dx, dz)) {
+        if g / 2 != f / 2 && !same((-DIR[g as usize].0, -DIR[g as usize].1)) { half(&mut b[1], g); return (b, 2) }   // canto externo
+    }
+    if let Some(g) = facing((-dx, -dz)) {
+        if g / 2 != f / 2 && !same(DIR[g as usize]) {   // canto interno: degrau + um quarto
+            b[2] = b[1];
+            b[2][0] = 0.0; b[2][3] = 1.0; b[2][2] = 0.0; b[2][5] = 1.0;
+            half(&mut b[2], f ^ 1); half(&mut b[2], g);
+            return (b, 3)
+        }
+    }
+    (b, n)
 }
 /// Itens (não são blocos): ferramentas, id = ITEM0 + material*5 + tipo.
 pub const ITEM0: u16 = 1000;

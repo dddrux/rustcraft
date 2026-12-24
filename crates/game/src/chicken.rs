@@ -57,7 +57,9 @@ impl Chicken {
         let coat = |p: V3| if cow { if noise(p) > 0.56 { spot } else { hide } }
             else if p[1] > top - 1.0 { 0xE4919AFF } else if p[1] < leg + 1.5 { if near && noise(p) > 0.62 { 0xB98478FF } else { 0xF4B4B8FF } } else { hide };
         type Joint<'a> = &'a dyn Fn(V3) -> V3;
-        let mut part = |min: V3, max: V3, joint: Joint, col: &dyn Fn(V3) -> u32| crate::model::paint(b, min, max, &|p| tf(joint(p)), &lit, &|_, p| tone(grain(col(p), p)));
+        // cada peça cresce um tiquinho mais que a anterior: nunca há duas faces no mesmo plano (z-fighting)
+        let mut grow = 0.0f32;
+        let mut part = |min: V3, max: V3, joint: Joint, col: &dyn Fn(V3) -> u32| { grow += 0.005; crate::model::paint(b, min.map(|v| v - grow), max.map(|v| v + grow), &|p| tf(joint(p)), &lit, &|_, p| tone(grain(col(p), p))) };
         let still = |p: V3| p;
         let breath = |p: V3| [p[0], p[1] + bob + if p[1] > leg + 1.0 { (age * 0.12).sin() * 0.18 } else { 0.0 }, p[2]];
         if cow {
@@ -102,8 +104,8 @@ impl Chicken {
         } else {
             part([-4.0, y0, long - 1.0], [4.0, y1, z1], &head, &face);
             part([-4.5, y0 - 0.5, long - 0.5], [4.5, y0 + 2.5, z1 - 1.0], &head, &coat);   // papada
-            part([-2.5, y0 + 0.5, z1], [2.5, y0 + 4.0, z1 + 2.0], &head, &|p| if p[2] > z1 + 1.5 { if p[0].abs() > 0.5 && p[0].abs() < 1.5 && p[1] > y0 + 1.5 && p[1] < y0 + 3.5 { hoof } else { 0xF4B4B8FF } } else { nose });   // tromba achatada
-            part([-2.0, y0 - 1.0, z1 - 2.0], [2.0, y0, z1 + 0.5], &jaw, &|_| nose);
+            part([-2.5, y0 + 1.0, z1], [2.5, y0 + 4.5, z1 + 2.0], &head, &|p| if p[2] > z1 + 1.5 { if p[0].abs() > 0.5 && p[0].abs() < 1.5 && p[1] > y0 + 2.0 && p[1] < y0 + 4.0 { hoof } else { 0xF4B4B8FF } } else { nose });   // tromba achatada
+            part([-2.0, y0 - 0.8, z1 - 2.0], [2.0, y0 + 1.2, z1 + 0.4], &jaw, &|p| if p[1] > y0 + 0.2 { 0x8A4A50FF } else { 0xF4B4B8FF });   // boca: linha escura e lábio de baixo, encaixados na cabeça
         }
         for x in [-1.0f32, 1.0] {
             // caixa espelhada: de x*a até x*b
@@ -417,6 +419,32 @@ pub fn batch<'a>(list: impl IntoIterator<Item = &'a Chicken>, t: f32, light: &dy
 
 #[cfg(test)]
 mod tests {
+    /// Faces no mesmo plano, viradas p/ o mesmo lado e de cores diferentes disputam o z-buffer (pixel piscando).
+    #[test]
+    fn bicho_sem_faces_coplanares() {
+        for kind in [3, 4] {
+            let mut c = super::Chicken::of(kind, [0.0; 3], 1);
+            (c.yaw, c.prev_yaw, c.coat, c.peck) = (0.0, 0.0, 0, 0);   // pose reta
+            let mut b = rc_gfx::Batch { pipeline: rc_gfx::Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0, faces: [0; 6], hide: 0 };
+            c.mesh(&mut b, 0.0, 1.0, true);
+            // (eixo, lado, plano, mín, máx, cor) de cada quad alinhado aos eixos
+            let q: Vec<_> = b.indices.chunks(6).filter_map(|i| {
+                let p: Vec<[f32; 3]> = i.iter().map(|&i| b.vertices[i as usize].pos).collect();
+                let lo: [f32; 3] = std::array::from_fn(|a| p.iter().fold(f32::MAX, |m, v| m.min(v[a])));
+                let hi: [f32; 3] = std::array::from_fn(|a| p.iter().fold(f32::MIN, |m, v| m.max(v[a])));
+                let a = (0..3).find(|&a| hi[a] - lo[a] < 1e-5)?;
+                if p.iter().any(|v| (0..3).any(|k| v[k] - lo[k] > 1e-4 && hi[k] - v[k] > 1e-4)) { return None }   // inclinada (pescoço)
+                let (e, f): ([f32; 3], [f32; 3]) = (std::array::from_fn(|k| p[1][k] - p[0][k]), std::array::from_fn(|k| p[2][k] - p[0][k]));
+                let n = e[(a + 1) % 3] * f[(a + 2) % 3] - e[(a + 2) % 3] * f[(a + 1) % 3];
+                Some((a, n > 0.0, lo[a], lo, hi, b.vertices[i[0] as usize].rgba))
+            }).collect();
+            let mut bad = 0;
+            for (i, x) in q.iter().enumerate() { for y in &q[i + 1..] {
+                if x.0 == y.0 && x.1 == y.1 && (x.2 - y.2).abs() < 1e-5 && x.5 != y.5 && [1, 2].iter().all(|k| { let a = (x.0 + k) % 3; x.4[a].min(y.4[a]) - x.3[a].max(y.3[a]) > 2e-3 }) { bad += 1 }
+            } }
+            assert_eq!(bad, 0, "bicho {kind}");
+        }
+    }
     #[test]
     fn pelagem_nao_muda_com_o_tempo() {
         use super::*;

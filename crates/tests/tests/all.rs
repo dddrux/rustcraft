@@ -245,7 +245,7 @@ use std::path::Path;
         assert!(b.vertices.iter().all(|v| v.pos.iter().all(|c| c.is_finite())), "{nome}: NaN");
         assert_eq!(b.pipeline == Pipeline::Hand, nome == "braço" || nome == "bloco", "{nome}");
     }
-    assert!(model::player(&p, &a, false).indices.len() / 3 < 1500);
+    assert!(model::player(&p, &a, false).indices.len() / 3 < 3000);   // skin detalhada + 2ª camada
 }
 
 /// gfx: lote Hand sempre à frente do mundo, mesmo colado numa parede (profundidade espremida), e some atrás do plano near.
@@ -592,6 +592,19 @@ fn folhas_transparentes() {
     assert!(seen[0] > 100 && seen[1] + seen[2] > 0, "{seen:?}");
 }
 
+#[test] fn escada_de_canto() {
+    use rc_world::block::*;
+    // escada subindo p/ +x (variante 0); vizinha subindo p/ +z (2)
+    let near = |at: (i32, i32), id: u16| move |dx: i32, dz: i32| if (dx, dz) == at { id } else { AIR };
+    let (a, z) = (STAIR0, STAIR0 + 2);
+    let (b, n) = boxes_in(a, near((1, 0), z));   // à frente: canto externo (só um quarto em cima)
+    assert_eq!((n, b[1]), (2, [0.5, 0.5, 0.5, 1.0, 1.0, 1.0]));
+    let (b, n) = boxes_in(a, near((-1, 0), z));   // atrás: canto interno (degrau + quarto)
+    assert_eq!((n, b[1], b[2]), (3, [0.5, 0.5, 0.0, 1.0, 1.0, 1.0], [0.0, 0.5, 0.5, 0.5, 1.0, 1.0]));
+    assert_eq!(boxes_in(a, near((1, 0), z + 4)), boxes(a));   // metades diferentes não juntam
+    assert_eq!(boxes_in(a, near((1, 0), a)), boxes(a));
+}
+
 #[test] fn madeiras_lajes_escadas() {
     use rc_world::block::*;
     let bl = vanilla();
@@ -789,7 +802,7 @@ fn boi_e_porco_tem_cortes_que_assam() {
         assert!(rc_game::hud::sprite(id).iter().any(|&c| c != 0));
     }
     let mut b = rc_gfx::Batch { pipeline: rc_gfx::Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0, faces: [0; 6], hide: 0 };
-    for kind in [3, 4] { rc_game::chicken::Chicken::of(kind, [0.0; 3], 1).mesh(&mut b, 0.5, 1.0) }
+    for kind in [3, 4] { rc_game::chicken::Chicken::of(kind, [0.0; 3], 1).mesh(&mut b, 0.5, 1.0, true) }
     assert!(!b.indices.is_empty());
 }
 

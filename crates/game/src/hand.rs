@@ -2,7 +2,7 @@
 //! mão vazia = braço do Steve; com bloco = o bloco na mão (sem braço). Golpe, troca de item (equip), atraso da câmera (sway) e balanço ao andar.
 //! A cadeia de matrizes é a do vanilla (espaço da câmera: x direita, y cima, -z frente); no fim vira coordenada de mundo e
 //! vai num lote `Pipeline::Hand` (profundidade espremida: nunca atravessa paredes).
-use crate::{anim::Snap, hud::PAL, mesh::shade, model::{arm_px, cuboid, paint, V3}, player::Player};
+use crate::{anim::Snap, hud::PAL, mesh::shade, skin::ARM_R, model::{skin_px, cuboid, paint, V3}, player::Player};
 use rc_gfx::{atlas, Batch, Pipeline};
 use rc_world::Blocks;
 use std::f32::consts::PI;
@@ -56,7 +56,9 @@ pub fn hand(p: &Player, eye: V3, s: &Snap, item: u16, bl: &Blocks) -> Batch {
                   tr(-1.0, 3.6, 3.5), rot(120.0, 2), rot(200.0, 0), rot(-135.0, 1), tr(5.6, 0.0, 0.0), sc(0.0625)] { m = mul(&m, &t) }
         let tf = |q: V3| to_world(ap(&m, q));
         // braço: x -8..-4, y 0..12 (para baixo no espaço do modelo), z -2..2 px
-        paint(&mut b, [-8.0, 0.0, -2.0], [-4.0, 12.0, 2.0], &tf, &light, &|_, p| arm_px(p[1]));
+        paint(&mut b, [-8.0, 0.0, -2.0], [-4.0, 12.0, 2.0], &tf, &light, &skin_px(&ARM_R, false, -6.0, 0.0));
+        let sleeve = |q: V3| tf([-6.0 + (q[0] + 6.0) * 1.12, q[1], q[2] * 1.12]);
+        paint(&mut b, [-8.0, 0.0, -2.0], [-4.0, 12.0, 2.0], &sleeve, &light, &skin_px(&ARM_R, true, -6.0, 0.0));
     }
     if item != 0 {
         // renderItemInFirstPerson (bloco) + transformação "firstperson_righthand" do modelo de bloco: rotY 45, escala 0.4

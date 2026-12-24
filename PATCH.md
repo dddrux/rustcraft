@@ -1,3 +1,27 @@
+# Patch 113
+Mudou: o jogador usa skin no formato Minecraft (64×64 ou 64×32, com 2ª camada), em 3ª pessoa e na mão; nova skin padrão original (assets/skins/padrao.png); `skin.png` na pasta do jogo troca a skin (ao reiniciar). Caixas do modelo iguais; skin "slim" (braço de 3 px) não é suportada. Limite do teste do corpo: 1500 → 3000 triângulos
+Testado: 10 testes de rc-game e 56 de integração passam (rust_only segue falhando); prévia renderizada fora do jogo
+Conferir (VIS): F5, mão em 1ª pessoa, andar/correr (cotovelos e joelhos), uma skin baixada como skin.png
+Obs: aplicar depois do 112; no multiplayer todos aparecem com a skin local
+
+# Patch 112
+Mudou: boca do porco refeita (era uma placa solta embaixo do queixo): linha escura e lábio encaixados na cabeça; focinho 0,5 px acima
+Testado: 10 testes de rc-game passam; prévia renderizada fora do jogo (parado e mastigando); suíte completa não rodou
+Conferir (VIS): porco de frente e de lado, parado, pastando e deitado
+Obs: aplicar depois do 111
+
+# Patch 111
+Mudou: pixels piscando em boi e porco (faces no mesmo plano; texels sobrando em peças de tamanho quebrado)
+Testado: novo teste de faces coplanares (boi e porco, pose reta) passa; 56 testes de integração passam, rust_only segue falhando; visual não conferido
+Conferir (VIS): boi e porco de perto e a distância, parados e andando
+Obs: aplicar depois do 110
+
+# Patch 110
+Mudou: escada de canto (interno e externo) na malha, colisão e mira, calculada pelos vizinhos (sem ids novos nem mudança no save); corrigida a chamada de `mesh` no teste de boi/porco
+Testado: Rust 1.97; 56 testes de integração passam, 1 falha já existente (rust_only acusa scripts/mkepe.py)
+Conferir (VIS): duas escadas em L (canto de fora e de dentro), de cabeça para baixo, na divisa de chunk
+Obs: aplicar depois do 109
+
 # Patch 109
 Mudou: modelos de boi e porco refeitos (tronco arredondado, cabeça destacada, pernas afinadas, casco fendido, chifres curvos, orelhas, manchas orgânicas, listra na testa, focinho de porco)
 Testado: compila; 8 testes de rc-game passam; prévia renderizada fora do jogo

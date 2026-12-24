@@ -6,7 +6,8 @@ Feitos no patch-93 (conferir na tela): árvores com altura variada e galhos; ras
 ## Auditoria da base (2026-12-23) — sem mecânicas novas
 Feito nos patches 07–13: água, nado, drops/pilhas, HUD, morte, F5, animações, sons de material, sombra de laje/escada, menus em português.
 ### A corrigir (base existente; partículas e respingo feitos no 14)
-3. Blocos: escada de canto.
+3. Blocos: escada de canto feita no patch 110 (validar: VIS).
+- Testes: `rust_only` falha por causa de `scripts/mkepe.py` (portar p/ Rust ou abrir exceção).
 4. Interface: controles remapeáveis.
 5. Inventário: boneco no inventário.
 6. Mundo/save: inventário do convidado no multiplayer.

@@ -103,7 +103,7 @@ impl Player {
         }
         let there = w.get(c);
         if !(there == AIR || there == rc_world::block::WATER && !is_torch(id) && !is_plant(id) || is_plant(there) || is_slab(there) && full_of(id) == id) { return false }
-        let (bx, count) = boxes(id);
+        let (bx, count) = w.boxes_at(c, id);
         let (p, half) = (self.pos, [0.3, self.h, 0.3]);
         let lo = [p[0] - 0.3, p[1], p[2] - 0.3];
         let hi = [p[0] + half[0], p[1] + half[1], p[2] + half[2]];
@@ -151,7 +151,7 @@ impl Player {
         for x in r(0) { for y in r(1) { for z in r(2) {
             let id = w.get(BlockPos::new(x, y, z));
             if !is_shaped(id) && !bl.get(id).opaque { continue }
-            let (bx, n) = boxes(id);
+            let (bx, n) = w.boxes_at(BlockPos::new(x, y, z), id);
             for b in &bx[..n] {
                 let c = [x as f32, y as f32, z as f32];
                 let (b0, b1): ([f32; 3], [f32; 3]) = (std::array::from_fn(|a| c[a] + b[a]), std::array::from_fn(|a| c[a] + b[a + 3]));

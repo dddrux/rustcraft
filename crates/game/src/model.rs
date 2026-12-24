@@ -1,8 +1,8 @@
 //! Geometria de caixas + corpo do jogador (3ª pessoa, tecla F5).
 //! Proporções do ModelBiped/Steve do vanilla: cabeça 8³, tronco 8×12×4, braços e pernas 4×12×4 px, escala 0.9375 (1.875 bloco de altura).
-//! Sem PNG de skin (não há decodificador ainda): as cores são as do Steve, pintadas por face (rosto 8×8 em pixels).
+//! As cores vêm da skin (`skin.rs`), no formato padrão do Minecraft, com a 2ª camada.
 use rc_world::block::{CHICKEN_EGG, ITEM0};
-use crate::{anim::{wrap, Snap}, hand::{ap, block_item, is_flat, mul, rot as grot, sc, tr, ID}, mesh::shade, player::Player};
+use crate::{skin::{self, Part, ARM_L, ARM_R, HEAD, LEG_L, LEG_R, TORSO}, anim::{wrap, Snap}, hand::{ap, block_item, is_flat, mul, rot as grot, sc, tr, ID}, mesh::shade, player::Player};
 use rc_world::Blocks;
 use rc_gfx::{Batch, Pipeline, Vertex};
 use std::f32::consts::PI;
@@ -42,45 +42,12 @@ pub fn cuboid(b: &mut Batch, min: V3, max: V3, tf: &dyn Fn(V3) -> V3, face: &dyn
     } }
 }
 
-const SKIN: u32 = 0xC99672FF; const SKIN2: u32 = 0xB58160FF; const HAIR: u32 = 0x3B2715FF; const HAIR2: u32 = 0x513820FF;
-const SHIRT: u32 = 0x18A8A8FF; const SHIRT2: u32 = 0x118787FF; const PANTS: u32 = 0x3D47A6FF; const PANTS2: u32 = 0x303880FF;
-const SHOE: u32 = 0x6E6E74FF; const SOLE: u32 = 0x3A3A40FF; const BELT: u32 = 0x4A3420FF;
-/// Rosto 8×8 (H/h cabelo, S/s pele, W olho, E íris, B barba, M boca).
-const FACE: [&str; 8] = ["HHhHHHhH", "HhHHhHHH", "HhSSSShH", "ShhSShhS", "SWESSEWS", "SSSssSSS", "SSBMMBSS", "SsBBBBsS"];
-fn face_col(c: u8) -> u32 { match c { b'H' => HAIR, b'h' => HAIR2, b'W' => 0xFFFFFFFF, b'E' => 0x3F55A8FF, b's' => SKIN2, b'B' => 0x6B432BFF, b'M' => 0x9A584AFF, _ => SKIN } }
-fn hair(p: V3) -> u32 { if (p[0].floor() as i32 * 3 + p[1].floor() as i32 + p[2].floor() as i32 * 5).rem_euclid(5) < 2 { HAIR2 } else { HAIR } }
-
-/// Cabeça (y -8..0, frente = face 4).
-fn head_px(i: usize, p: V3) -> u32 {
-    let row = (p[1] + 8.0) as usize;
-    match i {
-        4 => face_col(FACE[row.min(7)].as_bytes()[((p[0] + 4.0) as usize).min(7)]),
-        2 | 5 => if i == 5 && row == 7 { SKIN2 } else { hair(p) },
-        3 => SKIN2,
-        _ if row < 3 || (row < 6 && p[2] > 0.0) => hair(p),
-        _ if row == 4 && p[2] > -1.0 && p[2] < 0.0 => SKIN2,   // orelha
-        _ => SKIN,
-    }
-}
-fn torso_px(i: usize, p: V3) -> u32 {
-    let (x, y) = (p[0].abs(), p[1]);
-    if i == 4 && y < 2.0 && x < 2.0 - y.floor() { SKIN }   // gola em V
-    else if y > 11.0 { BELT } else if y > 10.0 || x > 3.0 || (i == 4 && y < 3.0 && x < 3.0 - y.floor()) { SHIRT2 } else { SHIRT }
-}
-/// Braço: `y` de 0 (ombro) a 12 (mão).
-pub(crate) fn arm_px(y: f32) -> u32 { if y < 3.0 { SHIRT } else if y < 4.0 { SHIRT2 } else if y > 11.0 { SKIN2 } else { SKIN } }
-fn leg_px(i: usize, p: V3) -> u32 {
-    let y = p[1];
-    if y > 11.0 { SOLE } else if y > 9.0 { SHOE } else if i < 2 || (y > 6.0 && y < 7.0) || y < 1.0 { PANTS2 } else { PANTS }
+/// Cor da skin numa caixa cujo centro em x é `cx` e cujo topo é `top`.
+pub(crate) fn skin_px(part: &'static Part, over: bool, cx: f32, top: f32) -> impl Fn(usize, V3) -> u32 {
+    let s = skin::current();
+    move |i, p| s.color(part, over, i, [p[0] - cx, p[1] - top, p[2]])
 }
 
-// 2ª camada da skin (cor 0 = transparente): chapéu de cabelo, gola e barra da camisa, punho da manga.
-fn hat_px(i: usize, p: V3) -> u32 {
-    let row = (p[1] + 8.0) as usize;
-    let on = match i { 2 => true, 3 => false, 4 => row == 0 || (row == 1 && p[0].abs() > 2.0), 5 => row < 6, _ => row < 2 || (row < 5 && p[2] > 1.0) };
-    if on { hair(p) } else { 0 }
-}
-fn jacket_px(i: usize, p: V3) -> u32 { if i != 2 && i != 3 && (p[1] > 11.0 || (p[1] < 1.0 && p[0].abs() > 2.0)) { if p[1] > 11.0 { BELT } else { SHIRT2 } } else { 0 } }
 /// Escala `q` em torno de `c`: a camada de cima fica um pouco para fora, na mesma grade de pixels.
 fn grow(q: V3, c: V3, k: V3) -> V3 { std::array::from_fn(|i| c[i] + (q[i] - c[i]) * k[i]) }
 
@@ -91,17 +58,19 @@ pub(crate) fn paint(b: &mut Batch, min: V3, max: V3, tf: &dyn Fn(V3) -> V3, lit:
         let (u, v, i) = ((a + 1) % 3, (a + 2) % 3, a * 2 + s);
         let (nu, nv) = ((max[u] - min[u]).round() as usize, (max[v] - min[v]).round() as usize);
         let pt = |x: f32, y: f32| { let mut p = [0.0; 3]; p[a] = if s == 1 { max[a] } else { min[a] }; p[u] = min[u] + x; p[v] = min[v] + y; p };
-        let mid = tf(pt(nu as f32 * 0.5, nv as f32 * 0.5));
+        // texel esticado p/ fechar a face exatamente: tamanho quebrado não sobra nem deixa fresta
+        let (du, dv) = ((max[u] - min[u]) / nu.max(1) as f32, (max[v] - min[v]) / nv.max(1) as f32);
+        let mid = tf(pt((max[u] - min[u]) * 0.5, (max[v] - min[v]) * 0.5));
         let out = sub(mid, c);
         let k = lit(out);
         for y in 0..nv {
-            let at = |x: usize| col(i, pt(x as f32 + 0.5, y as f32 + 0.5));
+            let at = |x: usize| col(i, pt((x as f32 + 0.5) * du, (y as f32 + 0.5) * dv));
             let mut x = 0;
             while x < nu {
                 let cl = at(x);
                 let mut e = x + 1; while e < nu && at(e) == cl { e += 1 }
                 let (x0, x1, y0, y1) = (x as f32, e as f32, y as f32, y as f32 + 1.0);
-                if cl != 0 { quad(b, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| tf(pt(x, y))), [[0; 2]; 4], 0, shade(cl, k), out) }
+                if cl != 0 { quad(b, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| tf(pt(x * du, y * dv))), [[0; 2]; 4], 0, shade(cl, k), out) }
                 x = e;
             }
         }
@@ -196,8 +165,8 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     let brot = [mix_c(bend_t, 0.5), by + twist, 0.0];
     // o peito enche: cresce para a frente, para os lados e sobe, com a cintura parada
     let chest = |q: V3| { let k = (1.0 - q[1] / 12.0) * breath; world(&c, [0.0; 3], brot, [q[0] * (1.0 + 0.05 * k), q[1] - 0.35 * k, q[2] * (1.0 + if q[2] < 0.0 { 0.22 } else { 0.08 } * k)]) };
-    paint(&mut b, [-4.0, 0.0, -2.0], [4.0, 12.0, 2.0], &chest, &level, &torso_px);
-    paint(&mut b, [-4.0, 0.0, -2.0], [4.0, 12.0, 2.0], &|q| chest(grow(q, [0.0, 6.0, 0.0], [1.06, 1.01, 1.12])), &level, &jacket_px);
+    paint(&mut b, [-4.0, 0.0, -2.0], [4.0, 12.0, 2.0], &chest, &level, &skin_px(&TORSO, false, 0.0, 0.0));
+    paint(&mut b, [-4.0, 0.0, -2.0], [4.0, 12.0, 2.0], &|q| chest(grow(q, [0.0, 6.0, 0.0], [1.06, 1.01, 1.12])), &level, &skin_px(&TORSO, true, 0.0, 0.0));
     let roll = s.bank * (0.1 + 0.07 * s.run + 0.3 * go) * (1.0 - swim) + (s.age * 0.34).cos() * 0.2 * swim * go_w;
     // braços
     let (st, ct) = twist.sin_cos();
@@ -269,17 +238,20 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     let elbow_e = match k_e { 1 => -0.15, 2 => -0.5, 4 => -1.5, _ => -0.05 };
     // cotovelos: dobram mais quando o braço vai à frente; ~80° correndo
     let elbow = |a: f32| -(0.5 * rise + 0.35 * fall + 0.14 * calm + 0.05 * breath + 0.12 * amt + 1.2 * run + (-a).clamp(0.0, 1.2) * 0.45 * gait);
-    for (piv, rot, x0) in [(rp, ra, -3.0), (lp, la, -1.0)] {
+    for (piv, rot, x0, part) in [(rp, ra, -3.0, &ARM_R), (lp, la, -1.0, &ARM_L)] {
         let e0 = elbow(rot[0]); let elbow = e0 + (elbow_e - e0) * w_e;
-        paint(&mut b, [x0, -2.0, -2.0], [x0 + 4.0, 4.0, 2.0], &|q| world(&c, piv, rot, q), &level, &|_, p| arm_px(p[1] + 2.0));
-        paint(&mut b, [x0, -2.0, -2.0], [x0 + 4.0, 4.0, 2.0], &|q| world(&c, piv, rot, grow(q, [x0 + 2.0, 1.0, 0.0], [1.12, 1.02, 1.12])), &level, &|i, p| if i != 3 && p[1] > 3.0 { SHIRT2 } else { 0 });
-        paint(&mut b, [x0, 4.0, -2.0], [x0 + 4.0, 10.0, 2.0], &|q| world(&c, piv, rot, bend(q, 4.0, elbow)), &level, &|_, p| arm_px(p[1] + 2.0));
+        let (base, over, wide) = (skin_px(part, false, x0 + 2.0, -2.0), skin_px(part, true, x0 + 2.0, -2.0), |q| grow(q, [x0 + 2.0, 4.0, 0.0], [1.12, 1.01, 1.12]));
+        for (y0, y1, a) in [(-2.0, 4.0, 0.0), (4.0, 10.0, elbow)] {
+            paint(&mut b, [x0, y0, -2.0], [x0 + 4.0, y1, 2.0], &|q| world(&c, piv, rot, bend(q, 4.0, a)), &level, &base);
+            // manga: sem tampa no cotovelo, só no ombro e no punho
+            paint(&mut b, [x0, y0, -2.0], [x0 + 4.0, y1, 2.0], &|q| world(&c, piv, rot, bend(wide(q), 4.0, a)), &level, &|i, p| if i == if y0 < 0.0 { 3 } else { 2 } { 0 } else { over(i, p) });
+        }
     }
     // pernas: o joelho dobra quando a perna vem para a frente
     let (ly, lz) = (mix_c(12.0 * bend_t.cos(), 9.0), mix_c(0.1 + 12.0 * bend_t.sin(), 4.0));
     let walk_l = |v: f32, side: f32| (v * (0.72 + 0.28 * run) * (1.0 - 0.3 * s.back) * amt) * (1.0 - s.air * 0.7) + s.air * 0.45 * side;
     let mut reach = 0f32;   // altura (px) da perna de apoio: o quadril desce até o pé tocar o chão
-    for (x, ph, side) in [(-1.9f32, ph, -1.0), (1.9, ph + PI, 1.0)] {
+    for (x, ph, side, part) in [(-1.9f32, ph, -1.0, &LEG_R), (1.9, ph + PI, 1.0, &LEG_L)] {
         // de lado: a perna do lado do movimento abre o passo e a outra empurra
         let lead = if side * s.bank < 0.0 { 1.0 } else { 0.35 };
         let spread = s.bank * ph.sin().max(0.0) * 0.38 * lead * gait - side * s.bank.abs() * 0.05;
@@ -317,16 +289,19 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         for i in 0..3 { rot[i] += (te[i] - rot[i]) * w_e }
         let knee = knee + (ke - knee) * w_e;
         reach = reach.max(6.0 * rot[0].cos() + 6.0 * (rot[0] + knee).cos());
-        paint(&mut b, [-2.0, 0.0, -2.0], [2.0, 6.0, 2.0], &|q| world(&c, piv, rot, q), &level, &leg_px);
-        paint(&mut b, [-2.0, 6.0, -2.0], [2.0, 12.0, 2.0], &|q| world(&c, piv, rot, bend(q, 6.0, knee)), &level, &leg_px);
+        let (base, over, wide) = (skin_px(part, false, 0.0, 0.0), skin_px(part, true, 0.0, 0.0), |q| grow(q, [0.0, 6.0, 0.0], [1.1, 1.008, 1.1]));
+        for (y0, y1, a) in [(0.0, 6.0, 0.0), (6.0, 12.0, knee)] {
+            paint(&mut b, [-2.0, y0, -2.0], [2.0, y1, 2.0], &|q| world(&c, piv, rot, bend(q, 6.0, a)), &level, &base);
+            paint(&mut b, [-2.0, y0, -2.0], [2.0, y1, 2.0], &|q| world(&c, piv, rot, bend(wide(q), 6.0, a)), &level, &|i, p| if i == if y0 == 0.0 { 3 } else { 2 } { 0 } else { over(i, p) });
+        }
     }
     // cabeça: segue yaw/pitch do olhar (relativo ao corpo)
     let (piv, rot) = ([0.0, ck - 0.3 * breath, 0.0], [head_rx - 0.025 * breath + 0.3 * fall + 0.15 * s.land, wrap(p.yaw - s.body), shift * 0.02 + roll * 0.7]);
     let head_e = match k_e { 1 => [p.pitch, wrap(p.yaw - s.body).clamp(-1.3, 1.3), 0.0], 2 => [-1.25, 0.0, 0.0], 4 => [0.12, 0.45, 0.18], _ => [0.0; 3] };
     let rot: V3 = std::array::from_fn(|i| rot[i] + (head_e[i] - rot[i]) * w_e);
     let tf = |q: V3| world(&c, piv, rot, q);
-    if !headless { paint(&mut b, [-4.0, -8.0, -4.0], [4.0, 0.0, 4.0], &tf, &level, &head_px) }
-    if !headless { paint(&mut b, [-4.0, -8.0, -4.0], [4.0, 0.0, 4.0], &|q| tf(grow(q, [0.0, -4.0, 0.0], [1.125; 3])), &level, &hat_px) }
+    if !headless { paint(&mut b, [-4.0, -8.0, -4.0], [4.0, 0.0, 4.0], &tf, &level, &skin_px(&HEAD, false, 0.0, -8.0)) }
+    if !headless { paint(&mut b, [-4.0, -8.0, -4.0], [4.0, 0.0, 4.0], &|q| tf(grow(q, [0.0, -4.0, 0.0], [1.125; 3])), &level, &skin_px(&HEAD, true, 0.0, -8.0)) }
     if let Some((item, bl)) = held.filter(|h| h.0 != 0) {
         // LayerHeldItem: gira -90° em X e 180° em Y, vai à mão (1/16, 0.125, -0.625) e aplica o "thirdperson_righthand" do bloco
         // (translação y 2.5/16, rot X 75 e Y 45, escala 0.375); tudo no espaço do braço direito, então segue o balanço/golpe.
