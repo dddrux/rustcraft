@@ -1,3 +1,15 @@
+# Patch 134
+Mudou: botões de categoria do criativo com relevo de botão; emotes Acenar e Comemorar (B, teclas 6 e 7)
+Testado: cargo test --workspace passa
+Conferir (VIS): aparência das categorias; acenar/comemorar em 3ª pessoa
+Obs: aplicar depois do 133
+
+# Patch 133
+Mudou: casas usam uma madeira só; botão direito numa pessoa faz ela falar (inclui a lua destruída); animais deitam e dormem à noite
+Testado: cargo test --workspace passa
+Conferir (VIS): casa nova inteira de uma madeira; falar com /pessoa; /time set night perto dos animais
+Obs: aplicar depois do 132
+
 # Patch 132
 Mudou: sombras do sol presas aos pixels 16x dos blocos (só OpenGL; ESC > Opções > Vídeo > Sombras 16x, desligado por padrão); removido scripts/mkepe.py
 Testado: testes passam (inclui rust_only); paridade GL x soft 0,21% com sombras desligadas; captura no llvmpipe

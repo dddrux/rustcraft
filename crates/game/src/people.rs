@@ -143,6 +143,7 @@ pub struct Person {
     bad: Vec<[i32; 3]>,
     /// Ticks parado sem conseguir avançar na obra, e o jeito de cada um.
     stall: u32, temper: u32, greet_wait: u32,
+    talks: u32,
 }
 
 impl Person {
@@ -153,7 +154,22 @@ impl Person {
         let anim = Anim::new(&body);
         let mut inv = Inventory::default();
         for id in [AXE, TORCH] { inv.give(id); }
-        Self { body, anim, skin, inv, hand: 0, tower: vec![], village: None, work: None, rank: 0, wall: 0, roof: 0, base: 0, crouch: false, site: None, built: 0, tree: None, skip: vec![], timer: 0, stuck: 0, best: f32::MAX, rng: seed | 1, goal: [pos[0], pos[2]], working: false, path: vec![], path_goal: [f32::MAX; 2], path_age: 0, crown: vec![], digging: 0, since: 0, wait: 0, stare: 0, flee: 0, hits: 0, calm: 0, rest: 0, broke: vec![], items: vec![], chase: 0, reaching: 0, ignored: vec![], face: [0.0; 2], glance: [0.0; 2], greet: 0, near: false, anchor: pos, jam: 0, escape: 0, still: 0, miss: 0, aim: None, bad: vec![], stall: 0, greet_wait: 0, temper: seed.wrapping_mul(0x9E37_79B9).rotate_left(13) ^ 0x5bd1_e995 }
+        Self { body, anim, skin, inv, hand: 0, tower: vec![], village: None, work: None, rank: 0, wall: 0, roof: 0, base: 0, crouch: false, site: None, built: 0, tree: None, skip: vec![], timer: 0, stuck: 0, best: f32::MAX, rng: seed | 1, goal: [pos[0], pos[2]], working: false, path: vec![], path_goal: [f32::MAX; 2], path_age: 0, crown: vec![], digging: 0, since: 0, wait: 0, stare: 0, flee: 0, hits: 0, calm: 0, rest: 0, broke: vec![], items: vec![], chase: 0, reaching: 0, ignored: vec![], face: [0.0; 2], glance: [0.0; 2], greet: 0, near: false, anchor: pos, jam: 0, escape: 0, still: 0, miss: 0, aim: None, bad: vec![], stall: 0, talks: 0, greet_wait: 0, temper: seed.wrapping_mul(0x9E37_79B9).rotate_left(13) ^ 0x5bd1_e995 }
+    }
+
+    /// Fala da vez: cada pessoa começa num ponto diferente e tem o seu jeito de abrir a frase.
+    pub fn talk(&mut self) -> String {
+        const HELLO: [&str; 8] = ["Oi.", "Olá!", "Ah, é você.", "Bom te ver.", "Hm?", "Opa!", "Salve.", "Ei."];
+        const LINES: [&str; 12] = [
+            "A lua está destruída. Você também reparou?", "Guardei um pouco de madeira para o inverno.", "Uma casa boa começa pelos cantos.",
+            "Os zumbis já foram gente como nós.", "De noite eu prefiro ficar perto da tocha.", "Antes havia mais gente por aqui.",
+            "O poço é o coração da vila.", "Se olhar para a lua, faltam pedaços dela.", "Cortei uma árvore enorme outro dia.",
+            "Os bichos sabem quando vai escurecer.", "Um dia ainda faço uma casa de pedra.", "Cuidado onde pisa lá fora.",
+        ];
+        let n = self.talks;
+        self.talks += 1;
+        self.stare = 60;
+        format!("{} {}", HELLO[self.trait_(3, 8) as usize], LINES[(self.trait_(4, 12) + n * 5) as usize % 12])
     }
 
     fn roll(&mut self, n: u32) -> u32 {
@@ -218,11 +234,11 @@ impl Person {
         // +4 para a torre
         self.count(is_log) >= logs && self.units() + self.tower.len() as u32 >= logs * PER_LOG + rest + 4
     }
-    /// Escolhe as madeiras da casa: paredes com a que mais tem, telhado com outra, se houver.
+    /// Escolhe a madeira da casa: a que mais tem. Sobras de outras contam, mas saem na madeira escolhida.
     fn style(&mut self) {
         let mut n: Vec<(u32, usize)> = (0..6).map(|k| (self.count(|i| (is_log(i) || is_planks(i)) && kind(i) == k), k)).collect();
         n.sort_by(|a, b| b.cmp(a));
-        (self.wall, self.roof) = (n[0].1, if n[1].0 > 0 { n[1].1 } else { n[0].1 });
+        (self.wall, self.roof) = (n[0].1, n[0].1);   // uma madeira só por casa
     }
     /// Desmonta a torre de cima para baixo e guarda as tábuas de volta.
     fn dismantle(&mut self, w: &mut World, bl: &Blocks) {
@@ -394,12 +410,11 @@ impl Person {
             if is_leaves(w.get(q)) { self.punch(w, q); self.wait = 1 }
             else if !inside_of(avoid, q) && self.aim_place(w, q).is_some() {
                 let id = match template {
-                    LOG => { let r = self.roof; self.take(|i| is_log(i) && kind(i) == r) }.or_else(|| self.take(is_log)),
+                    LOG => { let k = self.wall; self.take(|i| is_log(i) && kind(i) == k).or_else(|| self.take(is_log)).map(|_| if k == 0 { LOG } else { WOOD0 + (k as u16 - 1) * 4 }) }
                     TORCH => self.take(is_torch).or_else(|| self.plank(self.wall, keep).map(|_| TORCH)),
-                    PLANKS => self.plank(self.wall, keep),
-                    ACCENT => self.plank(self.roof, keep),
-                    t if is_slab(t) => self.plank(self.roof, keep).map(|x| SLAB0 + kind(x) as u16 * 2),
-                    t => self.plank(self.roof, keep).map(|x| STAIR0 + kind(x) as u16 * 8 + (t - STAIR0)),
+                    PLANKS | ACCENT => self.plank(self.wall, keep).map(|_| planks(self.wall)),
+                    t if is_slab(t) => self.plank(self.wall, keep).map(|_| SLAB0 + self.wall as u16 * 2),
+                    t => self.plank(self.wall, keep).map(|_| STAIR0 + self.wall as u16 * 8 + (t - STAIR0)),
                 };
                 if let Some(id) = id {
                     w.set(q, id);

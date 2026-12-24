@@ -6,12 +6,14 @@ pub struct Chicken { pub kind: u8, pub corpse: u8, pub pos: [f32; 3], prev: [f32
     speed: f32, peck: u32, look: f32, head_yaw: f32, prev_head: f32, hp: i32, hurt: u32, panic: u32, pub dead: u32, push: [f32; 2], pub voice: Option<bool>,
     fly: u32, sit: u32, land: u32, air: f32, prev_air: f32, sat: f32, prev_sat: f32, gait: f32, prev_gait: f32,
     /// Sorteio fixo do animal (pelagem e compasso); vai para o save.
-    pub coat: u32 }
+    pub coat: u32,
+    /// Noite: deita e dorme (o jogo atualiza antes do `tick`).
+    pub night: bool }
 
 impl Chicken {
     pub fn new(pos: [f32; 3], seed: u32) -> Self {
         let yaw = (seed % 628) as f32 / 100.0;
-        Self { coat: seed % 10000, gait: 0.0, prev_gait: 0.0, kind: 0, corpse: 0, pos, prev: pos, vy: 0.0, yaw, prev_yaw: yaw, turn: yaw, ground: false, moving: false, timer: 20, rng: seed | 1, step: 0.0, prev_step: 0.0, age: 0, speed: 0.0, peck: 0, look: 0.0, head_yaw: 0.0, prev_head: 0.0, hp: 4, hurt: 0, panic: 0, dead: 0, push: [0.0; 2], voice: None, fly: 0, sit: 0, land: 0, air: 0.0, prev_air: 0.0, sat: 0.0, prev_sat: 0.0 }
+        Self { coat: seed % 10000, gait: 0.0, prev_gait: 0.0, kind: 0, corpse: 0, pos, prev: pos, vy: 0.0, yaw, prev_yaw: yaw, turn: yaw, ground: false, moving: false, timer: 20, rng: seed | 1, step: 0.0, prev_step: 0.0, age: 0, speed: 0.0, peck: 0, look: 0.0, head_yaw: 0.0, prev_head: 0.0, hp: 4, hurt: 0, panic: 0, dead: 0, push: [0.0; 2], voice: None, fly: 0, sit: 0, land: 0, air: 0.0, prev_air: 0.0, sat: 0.0, prev_sat: 0.0, night: false }
     }
     /// 0 galinha, 1 galo, 2 pintinho.
     pub fn of(kind: u8, pos: [f32; 3], seed: u32) -> Self { let mut c = Self::new(pos, seed); c.kind = kind; c.hp = [4, 6, 2, 10, 8][kind as usize % 5]; c }
@@ -203,6 +205,9 @@ impl Chicken {
         else if self.panic > 0 {   // fuga: corre e muda de rumo toda hora
             if self.timer == 0 { self.timer = 8 + self.rand() % 10; self.turn = (self.rand() % 628) as f32 / 100.0 }
             (self.moving, self.look) = (true, 0.0);
+        } else if self.night && firm && !water {   // dorme deitado, sem sons
+            (self.moving, self.sit, self.peck, self.look) = (false, 40, 0, 0.0);
+            self.timer = 20 + self.coat % 40;
         } else if self.timer == 0 && firm {
             let r = self.rand() % 10;
             (self.moving, self.sit) = (r < 5, 0);

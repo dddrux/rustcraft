@@ -1141,3 +1141,19 @@ fn pessoa_sai_quando_fica_presa_e_acena() {
     let (v, f) = rc_gfx::gl::shadowed(rc_gfx::gl::sources(false, false, (256, 256)));
     assert!(v.contains("wp = p*ps+org") && v.contains("vk = mix") && f.contains("float shade()") && f.contains("shade()*a"));
 }
+
+/// pessoas falam (frases variam) e animais deitam à noite.
+#[test] fn falas_e_sono() {
+    use rc_game::{chicken::Chicken, people::Person};
+    let (mut a, b) = (Person::new([0.0; 3], false, 7), Person::new([0.0; 3], true, 991));
+    let mut b = b;
+    let first = a.talk();
+    assert!(first != a.talk() && first != b.talk());
+    let mut c = Chicken::of(3, [0.5, 1.0, 0.5], 5);
+    c.night = true;
+    let ground = |p: [f32; 3]| (p[1] < 1.0, false);
+    for _ in 0..200 { c.tick(&ground) }
+    let at = c.pos;
+    for _ in 0..200 { c.tick(&ground) }
+    assert!((c.pos[0] - at[0]).abs() + (c.pos[2] - at[2]).abs() < 0.01, "andou dormindo");
+}

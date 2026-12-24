@@ -285,11 +285,18 @@ pub fn creative_at(w: u32, h: u32, tab: usize, x: f32, y: f32) -> Pick {
         None => Pick::Panel,
     }
 }
+/// Botão de categoria: relevo (luz em cima/esquerda, sombra embaixo/direita) para não se confundir com um slot; o escolhido fica afundado e azul.
+fn tab_button(b: &mut Batch, x: f32, y: f32, s: f32, sel: bool) {
+    let (face, hi, lo) = if sel { (0x5A6FAEFF, 0x34406AFF, 0x93A8E0FF) } else { (0x757575FF, 0xB4B4B4FF, 0x404040FF) };
+    let mut r = |a: f32, c: f32, d: f32, e: f32, k: u32| quad(b, x + a * s, y + c * s, x + d * s, y + e * s, k);
+    r(0.0, 0.0, 18.0, 18.0, if sel { 0xFFFFFFFF } else { 0x000000FF });
+    r(1.0, 1.0, 17.0, 17.0, lo); r(1.0, 1.0, 16.0, 16.0, hi); r(2.0, 2.0, 16.0, 16.0, face);
+}
 fn tabs(b: &mut Batch, (ox, oy): (f32, f32), s: f32, sel: usize, bl: &rc_world::Blocks) {
     for (i, t) in TABS.iter().enumerate() {
         let (x, y) = tab_xy(i, sel);
         let (x, y) = (ox + x as f32 * s, oy + y as f32 * s);
-        slot(b, x, y, s, i == sel);
+        tab_button(b, x, y, s, i == sel);
         crate::hud::icon(b, x + s, y + s, s, t.1, bl);
     }
 }

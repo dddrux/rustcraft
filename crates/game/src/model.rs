@@ -213,6 +213,9 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     let (iz, ix) = ((s.age * 0.09).cos() * 0.05 + 0.05, (s.age * 0.067).sin() * 0.05);
     ra[2] += iz; ra[0] += ix; la[2] -= iz; la[0] -= ix;
     // aceno: braço para o alto balançando de um lado para o outro
+    let jig = 0.25 * (s.age * 1.1).sin();
+    ra[0] += (-2.9 + jig - ra[0]) * s.cheer;
+    la[0] += (-2.9 - jig - la[0]) * s.cheer;
     ra[0] += (-2.9 - ra[0]) * s.wave;
     ra[2] += (0.4 + 0.4 * (s.age * 0.9).sin() - ra[2]) * s.wave;
     // na água: braços remam em círculos

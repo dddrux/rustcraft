@@ -11,21 +11,19 @@ Feitos no patch-93 (conferir na tela): árvores com altura variada e galhos; ras
 - Profissões diferentes; NPCs guardas.
 - Crianças NPC com proporções de bebê, que crescem.
 - Spawn aleatório de pessoas.
-- Conversar; cada NPC com uma fala diferente.
+- Conversar: falas com botão direito feitas (133). Falta diálogo de verdade.
 ### Construções
-- Não misturar madeiras na mesma casa.
 - Mais variações de casas e mais estruturas (pedra etc.).
-- Caminhos de terra.
 - Tijolos de pedregulho; decorações; móveis (cadeiras, mesas).
 ### Lore
 - Lore simples, melhorada com o tempo.
-- NPCs comentam que a lua está destruída; se perguntados quem fez isso, simplesmente não respondem.
+- Lua destruída: NPCs já comentam (133); não há como perguntar, então ninguém responde.
 - Zumbis são pessoas que se transformaram.
 ### Mobs e animais
 - Mais mobs; zumbis à noite.
 - Porquinho-da-índia.
 - Vaca e porco: modelos mais quadrados, bonitos e realistas, com bocas melhores. Animais bem trabalhados.
-- Animais dormem à noite; sistema de reprodução.
+- Sistema de reprodução (dormir à noite feito no 133).
 ### Mecânicas
 - Sistema de plantação.
 - Água que escorre; lava.
@@ -34,10 +32,9 @@ Feitos no patch-93 (conferir na tela): árvores com altura variada e galhos; ras
 - Sistema de magia bem simples.
 ### Interface
 - Animal inteiro em 3D no inventário, em vez do ovo.
-- Botões de categoria com visual de botão, diferente dos slots.
 - HUD do survival melhor (fome e corações).
 - Mana na hotbar do inventário do survival.
-- Mais emotes e um menu de emotes mais legal.
+- Menu de emotes mais bonito (Acenar e Comemorar feitos no 134).
 - HUD mobile (toque) para a versão Android: direcional, olhar arrastando, botões de pular, agachar, quebrar, colocar, inventário e pausa.
 ### Desempenho
 - Mais otimizações baseadas em mods reais.

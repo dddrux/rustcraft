@@ -106,3 +106,5 @@
 | 114 | game/gfx | patch-101.zip: desempenho: malha ~30% mais rápida, soft sem roundf (imagem idêntica) | 72 passam |
 | 115 | game | patch-102.zip: aba própria "Ovos de spawn" no criativo | 73 passam; VIS |
 | 116 | game/gfx | patch-132.zip: sombras 16x do sol (GL); rust_only corrigido | passam; VIS |
+| 117 | game | patch-133.zip: casas usam uma madeira só; botão direito numa pessoa faz ela falar (inclui a lua destruída); animais deitam e dormem à noite | passam; VIS |
+| 118 | game | patch-134.zip: botões de categoria do criativo com relevo de botão; emotes Acenar e Comemorar (B, teclas 6 e 7) | passam; VIS |
