@@ -178,6 +178,15 @@ pub fn leaves() -> Tex {
     ], "abcde", &LEAF)
 }
 
+/// Blocos de pedra cinza em duas fiadas, com junta escura e quina clara.
+pub fn stone_brick() -> Tex {
+    each(|x, y| {
+        let (row, xo) = (y % 8, (x + (y / 8) * 8) % 16);
+        if row == 7 || xo == 15 { return op(0x55555A) }
+        let k = if row == 0 || xo == 0 { 1.15 } else if row == 6 || xo == 14 { 0.85 } else if rnd(x, y, 140) > 0.75 { 0.92 } else { 1.0 };
+        shade(0x808084, k)
+    })
+}
 pub fn brick() -> Tex {
     const R: [u32; 4] = [0x8E4534, 0x9C4E3A, 0x843C30, 0xA65A41];
     each(|x, y| {

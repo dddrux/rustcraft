@@ -47,8 +47,8 @@ use std::time::Duration;
 type HudKey = (u32, u32, usize, [u16; 9], [u8; 9], bool, bool);
 /// FPS com a janela sem foco (os ticks seguem a 20 TPS; multiplayer não para).
 pub const UNFOCUSED_FPS: u32 = 10;
-pub struct Game { /// menu de emotes aberto: posição da seleção
-    pub people: Vec<people::Person>, emote: Option<f32>, emote_cam: bool, /// gesto em andamento: (índice do emote, ticks restantes)
+pub struct Game { /// roda de emotes aberta: cursor virtual em relação ao centro
+    pub people: Vec<people::Person>, emote: Option<[f32; 2]>, emote_cam: bool, /// gesto em andamento: (índice do emote, ticks restantes)
     gesture: (usize, u32), tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, guest_ready: bool, binds: Option<binds::Binds>, overlay: Vec<([f32; 4], u32)>, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16)>, sent_at: u64, pub drops: Vec<drops::Item>, pub chickens: Vec<chicken::Chicken>, next_drop: u32, peers: std::collections::HashMap<u32, (Player, Anim)>, flying: Vec<drops::Fly>, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>, occ: Option<std::collections::HashMap<ChunkPos, u16>>, occ_key: Option<([i32; 3], i32)>, pub occlusion: bool, frames: gov::Frames,
     save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub table: u8, pub furnaces: std::collections::HashMap<(i32, i32, i32), furnace::Furnace>, furnace: Option<rc_core::BlockPos>, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, pub loading: bool, slash: u8, slash_side: f32, paint: Option<(bool, inv::Inventory, Vec<usize>)>, fs: bool,
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
@@ -57,6 +57,12 @@ pub struct Game { /// menu de emotes aberto: posição da seleção
     hsent: std::collections::HashMap<(i32, i32), (ChunkPos, bool)> }
 const SEED: u32 = 1337;
 const EMOTES: [&str; 7] = ["Sentar", "Rastejar", "Deitar", "Dormir", "Levantar", "Acenar", "Comemorar"];
+/// Fatia apontada pelo cursor da roda; perto do centro não escolhe nada.
+fn wheel_pick([x, y]: [f32; 2]) -> Option<usize> {
+    if x.hypot(y) < 14.0 { return None }
+    let turn = (x.atan2(-y) / std::f32::consts::TAU).rem_euclid(1.0);
+    Some((turn * EMOTES.len() as f32).round() as usize % EMOTES.len())
+}
 fn hud_scale(h: u32) -> f32 { rc_core::settings::gui_scale(h) }
 
 impl Game {
@@ -139,6 +145,8 @@ impl Game {
     }
     fn camera_on(&self) -> bool { !self.loading && self.menu == 0 && !self.inv_open && !self.chat.open }
     pub fn triangles(&self) -> usize { self.tris }
+    /// Ainda há chunk esperando ou sendo malhado (testes que comparam imagens precisam esperar).
+    pub fn meshing(&self) -> bool { !self.pending.is_empty() || !self.inflight.is_empty() }
     pub fn occlusion_reset(&mut self) { self.occ_key = None }
     pub fn block_count(&self) -> usize { self.blocks.len() }
 
@@ -446,6 +454,19 @@ impl Game {
             self.chickens.push(chicken::Chicken::of(kind, [(x + i) as f32 + 0.5, y as f32 + 1.0, z as f32 + 0.5], seed.wrapping_add(i as u32)));
         }
     }
+    /// Pessoas chegam sozinhas: 1 por vez, na grama, a 24–40 blocos, até haver 3 por perto (8 no mundo).
+    pub fn spawn_people(&mut self, seed: u32) {
+        let me = self.player.pos;
+        let near = self.people.iter().filter(|p| (p.body.pos[0] - me[0]).hypot(p.body.pos[2] - me[2]) < 96.0).count();
+        if self.guest() || near >= 3 || self.people.len() >= 8 { return }
+        let (sin, cos) = ((seed % 628) as f32 / 100.0).sin_cos();
+        let d = 24.0 + ((seed >> 10) % 17) as f32;
+        let (x, z) = ((me[0] + cos * d).floor() as i32, (me[2] + sin * d).floor() as i32);
+        let at = |y| self.world.get(rc_core::BlockPos::new(x, y, z));
+        let Some(y) = (1..200).rev().find(|&y| at(y) != 0) else { return };
+        if at(y) != rc_world::block::GRASS { return }
+        self.people.push(people::Person::new([x as f32 + 0.5, y as f32 + 1.0, z as f32 + 0.5], seed >> 20 & 1 == 0, seed));
+    }
     /// Galinhas perto do jogador (longe, o pedaço pode nem estar carregado).
     fn tick_people(&mut self) {
         if self.guest() { return }
@@ -544,6 +565,7 @@ impl Game {
         self.tick_drops();
         self.tick_furnaces();
         if self.ticks % 200 == 0 { self.spawn_animals((self.ticks as u32 ^ self.seed).wrapping_mul(2654435761)) }
+        if self.ticks % 1200 == 600 { self.spawn_people((self.ticks as u32 ^ self.seed).wrapping_mul(2246822519)) }
         self.tick_chickens();
         self.tick_people();
         if broke { if let Some(at) = mined { self.burst(aimed, at) } }
@@ -614,20 +636,40 @@ impl Game {
     /// B abre/fecha; 1-5, ou mouse/scroll + clique, escolhe. true = evento consumido.
     fn handle_emote(&mut self, e: Event) -> bool {
         let Some(at) = self.emote else {
-            if let Event::Key { code: 66, down: true } = e { self.emote = Some(0.0); self.attack = false; return true }
+            if let Event::Key { code: 66, down: true } = e { self.emote = Some([0.0; 2]); self.attack = false; return true }
             return false
         };
-        let max = EMOTES.len() as f32 - 0.01;
         match e {
             Event::Key { code: 66, down: true } => self.emote = None,
             Event::Key { code: c @ 49..=55, down: true } => self.pick_emote(c as usize - 49),
-            Event::MouseMove { dy, .. } => self.emote = Some((at + dy / 40.0).clamp(0.0, max)),
-            Event::Scroll(d) => self.emote = Some((at - (d as f32).signum()).clamp(0.0, max).floor()),
-            Event::Button { btn: 0, down: true } => self.pick_emote(at as usize),
+            Event::MouseMove { dx, dy } => {
+                // o cursor fica preso num círculo: voltar ou trocar de fatia é sempre rápido
+                let (x, y) = (at[0] + dx as f32, at[1] + dy as f32);
+                let k = (60.0 / x.hypot(y)).min(1.0);
+                self.emote = Some([x * k, y * k]);
+            }
+            Event::Scroll(d) => {
+                let n = EMOTES.len() as i32;
+                let i = wheel_pick(at).map_or(if d > 0 { 0 } else { -1 }, |i| i as i32 - (d as i32).signum());
+                let a = i.rem_euclid(n) as f32 / n as f32 * std::f32::consts::TAU;
+                self.emote = Some([a.sin() * 60.0, -a.cos() * 60.0]);
+            }
+            Event::Button { btn: 0, down: true } => match wheel_pick(at) { Some(i) => self.pick_emote(i), None => self.emote = None },
+            Event::Button { btn: 1, down: true } => self.emote = None,
             Event::Button { .. } => {}
             _ => return false,
         }
         true
+    }
+    /// Emotes que não fariam nada agora (aparecem apagados na roda).
+    fn emotes_off(&self) -> [bool; 7] {
+        let p = &self.player;
+        let grounded = !p.flying && !p.wet && p.ground;
+        std::array::from_fn(|i| match i {
+            0..=3 => !grounded,
+            4 => !grounded || p.pose == 0,
+            _ => p.pose != 0,
+        })
     }
     fn pick_emote(&mut self, i: usize) {
         self.emote = None;
@@ -896,7 +938,7 @@ impl Game {
         let survive = !self.player.creative;
         if survive && self.menu == 0 && !self.inv_open { bs.push(survival::hud(self.size.0, self.size.1, &self.player.vit, self.ticks)) }
         if self.menu == 0 { bs.push(self.chat_hud()) }
-        if let Some(at) = self.emote.filter(|_| self.menu == 0) { bs.push(hud::emotes(self.size.0, self.size.1, at as usize, &EMOTES)) }
+        if let Some(at) = self.emote.filter(|_| self.menu == 0) { bs.push(hud::emotes(self.size.0, self.size.1, wheel_pick(at), &EMOTES, &self.emotes_off())) }
         let (sel, held) = (self.player.hotbar.sel, self.player.hotbar.held());
         if (sel, held) != (self.named.0, self.named.1) { self.named = (sel, held, self.ticks) }
         if !self.inv_open && self.menu == 0 {

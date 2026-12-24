@@ -51,6 +51,7 @@ pub fn is_shaped(id: u16) -> bool { is_slab(id) || is_stair(id) }
 /// Folhas por madeira (abeto, bétula, selva, acácia, carvalho escuro); o carvalho é `LEAVES`.
 pub const LEAF0: u16 = FURNACE_LIT + 1;
 pub const LEAF_END: u16 = LEAF0 + 5;
+pub const STONE_BRICK: u16 = LEAF_END;
 pub fn is_leaves(id: u16) -> bool { id == LEAVES || (LEAF0..LEAF_END).contains(&id) }
 /// Folha da copa de um tronco.
 pub fn leaves_of(log: u16) -> u16 { if (WOOD0..SLAB0).contains(&log) { LEAF0 + (log - WOOD0) / 4 } else { LEAVES } }
@@ -134,7 +135,7 @@ pub fn mine_speed(held: u16, id: u16) -> f32 {
     let id = like(id);
     let fits = match t {
         0 => is_leaves(id),
-        1 => matches!(id, STONE | COBBLE | BRICK | COAL_ORE..=DIAMOND_ORE),
+        1 => matches!(id, STONE | COBBLE | BRICK | STONE_BRICK | COAL_ORE..=DIAMOND_ORE),
         2 => is_log(id) || id == PLANKS,
         3 => matches!(id, GRASS | DIRT | SAND | GRAVEL | SNOW),
         _ => is_leaves(id),
@@ -173,5 +174,6 @@ pub fn vanilla() -> Blocks {
     for (n, t) in [("spruce_leaves", "leaves_spruce"), ("birch_leaves", "leaves_birch"), ("jungle_leaves", "leaves_jungle"), ("acacia_leaves", "leaves_acacia"), ("dark_oak_leaves", "leaves_big_oak")] {
         r.register(n, Block { opaque: true, light: 0, hardness: 0.2, tex: t });
     }
+    r.register("stone_bricks", Block { opaque: true, light: 0, hardness: 1.5, tex: "stonebrick" });
     r
 }

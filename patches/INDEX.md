@@ -113,3 +113,5 @@
 | 121 | game | patch-137.zip: build.sh aceita 32 ou 64 (sozinho ou com o sistema, também no menu: 1 64) | passam; VIS |
 | 122 | world/tests | patch-146.zip: água corrente seca sem origem e é salva; removido scripts/mkepe.py | 94 passam; só oclusão (antiga); VIS |
 | 123 | game | patch-147.zip: tela de controles no menu | 94 passam; só oclusão (antiga); VIS |
+| 124 | game/tests | patch-148.zip: pessoas nascem sozinhas (até 3 por perto); teste de oclusão espera a malha; removido scripts/mkepe.py | todos passam; VIS |
+| 125 | world/game/gfx | patch-149.zip: tijolos de pedregulho (4 pedregulhos na grade 2x2; salva no Anvil) | todos passam; VIS |

@@ -15,6 +15,7 @@ impl Stack { pub fn is_empty(&self) -> bool { self.n == 0 || self.id == 0 } }
 /// 2 iguais → 4 lajes; 3 iguais → 4 escadas (a grade ainda não tem o formato 3x3 do vanilla).
 fn recipe(g: &[u16]) -> Stack {
     if g.len() == 8 && g.iter().all(|&i| i == COBBLE) { return Stack { id: FURNACE, n: 1 } }
+    if g.len() == 4 && g.iter().all(|&i| i == COBBLE) { return Stack { id: rc_world::block::STONE_BRICK, n: 4 } }
     if g.len() == 4 && g.iter().all(|&i| is_planks(i)) { return Stack { id: CRAFT_TABLE, n: 1 } }
     if let [a] = *g { if is_log(a) { return Stack { id: if log_base(a) == LOG { PLANKS } else { log_base(a) + 3 }, n: 4 } } }
     if let [a, b] = *g { if (a == COAL_ORE || a == CHARCOAL) && is_planks(b) || (b == COAL_ORE || b == CHARCOAL) && is_planks(a) { return Stack { id: TORCH, n: 4 } } }
@@ -250,7 +251,7 @@ pub const SURVIVAL: usize = 4;
 const TOOL_IDS: [u16; 25] = { let mut a = [0; 25]; let mut i = 0; while i < 25 { a[i] = ITEM0 + i as u16; i += 1 } a };
 const WOOD_IDS: [u16; 27] = [29, 33, 37, 41, 45, 26, 30, 34, 38, 42, 46, 48, 50, 52, 54, 56, 58, 60, 62, 66, 74, 82, 90, 98, 106, 114, 122];
 const TABS: [(&str, u16, &[u16]); 7] = [
-    ("Blocos", BRICK, &[STONE, GRASS, DIRT, COBBLE, PLANKS, BEDROCK, SAND, GRAVEL, LOG, BRICK, rc_world::block::SNOW, rc_world::block::WATER, rc_world::block::CRAFT_TABLE, rc_world::block::FURNACE]),
+    ("Blocos", BRICK, &[STONE, GRASS, DIRT, COBBLE, PLANKS, BEDROCK, SAND, GRAVEL, LOG, BRICK, rc_world::block::STONE_BRICK, rc_world::block::SNOW, rc_world::block::WATER, rc_world::block::CRAFT_TABLE, rc_world::block::FURNACE]),
     ("Ferramentas", ITEM0 + 21, &TOOL_IDS),
     ("Enfeites", POPPY, &[TORCH, LEAVES, rc_world::block::LEAF0, rc_world::block::LEAF0 + 1, rc_world::block::LEAF0 + 2, rc_world::block::LEAF0 + 3, rc_world::block::LEAF0 + 4, TALL_GRASS, DANDELION, POPPY]),
     ("Materiais", DIAMOND_ORE, &[COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, ITEM0 + 26, ITEM0 + 27, ITEM0 + 28, ITEM0 + 29, ITEM0 + 30, ITEM0 + 31, ITEM0 + 32, ITEM0 + 33, ITEM0 + 34, ITEM0 + 35, ITEM0 + 36, ITEM0 + 37, ITEM0 + 38, ITEM0 + 39, ITEM0 + 40, ITEM0 + 41, ITEM0 + 42, ITEM0 + 43, ITEM0 + 44, ITEM0 + 45, ITEM0 + 46, ITEM0 + 47, ITEM0 + 48, ITEM0 + 49, ITEM0 + 50, ITEM0 + 51, ITEM0 + 52, ITEM0 + 53, ITEM0 + 54]),

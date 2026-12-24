@@ -1,3 +1,21 @@
+# Patch 150
+Mudou: menu de emotes virou uma roda com ícones (aponte com o mouse e clique; rodinha e teclas 1-7; botão direito ou B fecha; indisponíveis ficam apagados); PENDENCIAS.md só com o que falta
+Testado: teste novo da roda passa; 1 falha antiga (rust_only, por scripts/mkepe.py)
+Conferir (VIS): usar cada emote no jogo
+Obs: aplicar depois do 149 com `rm -f scripts/mkepe.py && ./patch.sh patch-150.zip`
+
+# Patch 149
+Mudou: bloco Tijolos de Pedregulho (4 pedregulhos na grade 2x2 = 4 blocos; também no criativo)
+Testado: todos os testes passam
+Conferir (VIS): textura, receita, colocar, sair e reabrir
+Obs: aplicar depois do 148 (contém os testes e textura novos)
+
+# Patch 148
+Mudou: pessoas nascem sozinhas na grama (1 tentativa por minuto, até 3 por perto); teste de oclusão deixou de falhar; removido scripts/mkepe.py
+Testado: todos os testes passam; oclusão 18/18 sob carga
+Conferir (VIS): andar pela grama alguns minutos e ver gente chegando
+Obs: aplicar depois do 147; apague scripts/mkepe.py (o zip não apaga arquivos)
+
 # Patch 147
 Mudou: ESC > Opções > Controles mostra as 10 ações; clicar e apertar a tecla remapeia (ESC cancela); botão Restaurar teclas
 Testado: 94 testes passam (inclui layout da tela); 1 falha antiga (occlusion_nao_muda_a_imagem)

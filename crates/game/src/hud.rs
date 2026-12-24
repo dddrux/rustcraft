@@ -114,18 +114,55 @@ pub(crate) fn underwater(w: u32, h: u32) -> Batch {
 /// Origem da hotbar vanilla (182x22, colada embaixo): (escala, x0, y0).
 fn bar(w: u32, h: u32) -> (f32, f32, f32) { let s = rc_core::settings::gui_scale(h); (s, w as f32 / 2.0 - 91.0 * s, h as f32 - 24.0 * s) }
 
-/// Menu de emotes (tecla B): lista no centro, com a opção `sel` destacada.
-pub fn emotes(w: u32, h: u32, sel: usize, names: &[&str]) -> Batch {
+/// Ícones 9x9 dos emotes, um bit por pixel (mesma ordem da lista).
+const EMOTE_ICONS: [[u16; 9]; 7] = [
+    [0x060, 0x060, 0x040, 0x040, 0x07C, 0x044, 0x044, 0x0C6, 0x000], // sentar
+    [0x000, 0x000, 0x000, 0x00C, 0x00C, 0x0F8, 0x148, 0x124, 0x000], // rastejar
+    [0x000, 0x000, 0x000, 0x000, 0x003, 0x1FB, 0x048, 0x000, 0x1FF], // deitar
+    [0x01E, 0x004, 0x008, 0x01E, 0x000, 0x003, 0x1FB, 0x1FF, 0x101], // dormir
+    [0x010, 0x038, 0x054, 0x010, 0x000, 0x038, 0x038, 0x028, 0x06C], // levantar
+    [0x031, 0x031, 0x012, 0x07C, 0x0B0, 0x130, 0x030, 0x048, 0x084], // acenar
+    [0x101, 0x0BA, 0x07C, 0x038, 0x010, 0x010, 0x028, 0x044, 0x082], // comemorar
+];
+
+/// Centro da fatia `i` da roda (direção unitária; a primeira fica no alto, sentido horário).
+fn wheel_dir(i: usize, n: usize) -> (f32, f32) {
+    let a = i as f32 / n as f32 * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+    (a.cos(), a.sin())
+}
+
+/// Roda de emotes (tecla B): um cartão por emote em volta do centro; `off` = indisponível agora.
+pub fn emotes(w: u32, h: u32, sel: Option<usize>, names: &[&str], off: &[bool]) -> Batch {
     let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let s = rc_core::settings::gui_scale(h);
-    let (x, y) = (w as f32 / 2.0 - 55.0 * s, h as f32 / 2.0 - (names.len() as f32 * 7.0 + 8.0) * s);
-    quad(&mut b, x, y, x + 110.0 * s, y + (names.len() as f32 * 14.0 + 16.0) * s, 0x10141CD0);
-    put_text(&mut b, x + 6.0 * s, y + 4.0 * s, s, "EMOTES", 0xFFE9A8FF);
-    for (i, n) in names.iter().enumerate() {
-        let ly = y + (15.0 + 14.0 * i as f32) * s;
-        if i == sel { quad(&mut b, x + 3.0 * s, ly - 2.0 * s, x + 107.0 * s, ly + 11.0 * s, 0xFFD96660) }
-        put_text(&mut b, x + 8.0 * s, ly + s, s, &format!("{} {n}", i + 1), 0xFFFFFFFF);
+    let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0 - 16.0 * s);   // acima dos corações
+    quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x00000060);
+    let center = |b: &mut Batch, y: f32, t: &str, col: u32| put_text(b, cx - crate::font::width(t) * s / 2.0, y, s, t, col);
+    for i in 0..names.len() {
+        let (dx, dy) = wheel_dir(i, names.len());
+        let (x, y) = ((cx + dx * 66.0 * s).round(), (cy + dy * 66.0 * s).round());
+        let on = sel == Some(i);
+        let g = if on { 22.0 } else { 19.0 } * s;
+        if on { quad(&mut b, x - g - s, y - g - s, x + g + s, y + g + s, 0xFFD966FF) }
+        quad(&mut b, x - g, y - g, x + g, y + g, if on { 0x3A3420F0 } else { 0x10141CD8 });
+        let col = match (off[i], on) { (true, _) => 0x6A6E78FF, (_, true) => 0xFFE9A8FF, _ => 0xFFFFFFFF };
+        for (r, bits) in EMOTE_ICONS[i % 7].iter().enumerate() {
+            for c in 0..9 {
+                if bits & (0x100 >> c) == 0 { continue }
+                let (px, py) = (x + (c as f32 - 4.5) * 3.0 * s, y + (r as f32 - 3.8) * 3.0 * s);
+                quad(&mut b, px, py, px + 3.0 * s, py + 3.0 * s, col);
+            }
+        }
+        put_text(&mut b, x - g + 2.0 * s, y - g + 2.0 * s, s, &format!("{}", i + 1), 0xA0A8B8FF);
     }
+    match sel {
+        Some(i) => {
+            center(&mut b, cy - 8.0 * s, names[i], if off[i] { 0x9A9EA8FF } else { 0xFFE9A8FF });
+            if off[i] { center(&mut b, cy + 3.0 * s, "agora não", 0x9A9EA8FF) }
+        }
+        None => center(&mut b, cy - 4.0 * s, "EMOTES", 0xFFFFFFFF),
+    }
+    center(&mut b, cy + 86.0 * s, "Clique: usar   B: fechar", 0xC8CCD8FF);
     b
 }
 
@@ -190,6 +227,7 @@ pub fn item_name(id: u16) -> &'static str {
     if (LEAF0..LEAF_END).contains(&id) { return ["Folhas de Abeto", "Folhas de Bétula", "Folhas da Selva", "Folhas de Acácia", "Folhas de Carvalho Escuro"][(id - LEAF0) as usize] }
     if id == SNOW { return "Bloco de Neve" }
     if id == WATER { return "Água" }
+    if id == rc_world::block::STONE_BRICK { return "Tijolos de Pedregulho" }
     if id == CRAFT_TABLE { return "Bancada de Trabalho" }
     if id == FURNACE || id == FURNACE_LIT { return "Fornalha" }
     if is_item(id) {

@@ -62,7 +62,7 @@ use std::path::Path;
 /// mods + game: mod registra bloco; loop headless termina e roda ticks.
 #[test] fn game_and_mods() {
     let mut g = rc_game::Game::new(&[Box::new(rc_modapi::Example)]);
-    assert_eq!(g.block_count(), rc_world::block::BLOCKS_END as usize + 11);
+    assert_eq!(g.block_count(), rc_world::block::BLOCKS_END as usize + 12);
     let mut gfx = rc_gfx::create(16, 16, None);
     g.run(&mut rc_platform::headless::Headless::new(5), gfx.as_mut());
 }
@@ -608,7 +608,7 @@ fn folhas_transparentes() {
 #[test] fn madeiras_lajes_escadas() {
     use rc_world::block::*;
     let bl = vanilla();
-    assert_eq!(bl.len() as u16, BLOCKS_END + 10);
+    assert_eq!(bl.len() as u16, BLOCKS_END + 11);
     assert_eq!(bl.id("spruce_log"), Some(WOOD0));
     assert_eq!(bl.id("oak_slab"), Some(SLAB0));
     assert_eq!(bl.id("oak_stairs_0"), Some(STAIR0));
@@ -826,6 +826,8 @@ fn boi_e_porco_tem_cortes_que_assam() {
     for s in 0..400u32 { g.spawn_animals(s.wrapping_mul(2654435761)) }
     assert!(!g.chickens.is_empty() && g.chickens.len() <= 10);
     assert!(g.chickens.iter().all(|c| c.pos[0].hypot(c.pos[2]) >= 14.0));
+    for s in 0..400u32 { g.spawn_people(s.wrapping_mul(2246822519)) }
+    assert!(!g.people.is_empty() && g.people.len() <= 3);
 }
 
 #[test] fn folhas_por_madeira() {
@@ -1041,7 +1043,7 @@ fn pessoas_formam_vila() {
     assert_ne!(g.people[0].site, g.people[1].site);
     assert!(well(well_at(v)).iter().all(|b| g.world.get(b.0) != AIR), "poço incompleto");
     assert_eq!(g.world.get(BlockPos::new(v.x, v.y - 1, v.z)), WATER);
-    for p in &g.people {
+    for p in &g.people[..2] {   // quem chegou sozinho depois ainda está em obra
         assert!(p.done() && p.tower.is_empty(), "casa parada em {}", p.built);
         let road = path_to(p.site.unwrap(), v);
         let left: Vec<_> = road.iter().filter(|&&(x, z)| g.world.get(BlockPos::new(x, v.y - 1, z)) == GRASS).collect();
@@ -1085,13 +1087,16 @@ fn pessoa_sai_quando_fica_presa_e_acena() {
     g.loading = true;
     for _ in 0..20000 { if !g.loading { break } g.frame(gfx.as_mut()); std::thread::sleep(std::time::Duration::from_millis(1)) }
     for _ in 0..200 { g.frame(gfx.as_mut()); std::thread::sleep(std::time::Duration::from_millis(2)) }
+    for _ in 0..20000 { if !g.meshing() { break } g.frame(gfx.as_mut()); std::thread::sleep(std::time::Duration::from_millis(1)) }
     let top = g.player.pos;
     for room in [false, true] {
         if room {   // sala 5x4x5 a 20 blocos de altura, debaixo do terreno
             let (x, z) = (top[0].floor() as i32, top[2].floor() as i32);
             for dx in -2..=2 { for dz in -2..=2 { for y in 20..24 { g.world.set(rc_core::BlockPos::new(x + dx, y, z + dz), 0); } } }
             g.player.pos = [top[0], 20.0, top[2]];
-            for _ in 0..100 { g.frame(gfx.as_mut()); std::thread::sleep(std::time::Duration::from_millis(2)) }
+            g.frame(gfx.as_mut());
+            for _ in 0..20000 { if !g.meshing() { break } g.frame(gfx.as_mut()); std::thread::sleep(std::time::Duration::from_millis(1)) }
+            assert!(!g.meshing(), "malha não terminou");
         }
         for (yaw, pitch) in [(0.0, 0.0), (1.6, -0.3), (3.1, 0.2), (4.7, -0.8), (0.8, 0.9)] {
             g.player.yaw = yaw; g.player.pitch = pitch;
@@ -1267,4 +1272,11 @@ fn pessoa_sai_quando_fica_presa_e_acena() {
     for t in 200..600 { w.time = t; w.fall() }
     assert!((7..16).all(|x| w.get(BlockPos::new(x, 11, 8)) == 0), "sem origem, seca");
     assert_eq!(w.get(BlockPos::new(1, 11, 8)), WATER, "a fonte fica");
+}
+
+#[test] fn tijolos_de_pedregulho() {
+    use rc_world::block::*;
+    let bl = vanilla();
+    assert_eq!(bl.get(STONE_BRICK).tex, "stonebrick");
+    assert_ne!(rc_gfx::atlas::tile("stonebrick", 0), 0);
 }
