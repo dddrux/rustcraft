@@ -141,6 +141,8 @@ pub struct Person {
     aim: Option<(BlockPos, u16, [i32; 3], i32)>,
     /// Lugares aonde não conseguiu chegar (esquecidos quando coloca um bloco).
     bad: Vec<[i32; 3]>,
+    /// Ticks parado sem conseguir avançar na obra, e o jeito de cada um.
+    stall: u32, temper: u32, greet_wait: u32,
 }
 
 impl Person {
@@ -151,8 +153,15 @@ impl Person {
         let anim = Anim::new(&body);
         let mut inv = Inventory::default();
         for id in [AXE, TORCH] { inv.give(id); }
-        Self { body, anim, skin, inv, hand: 0, tower: vec![], village: None, work: None, rank: 0, wall: 0, roof: 0, base: 0, crouch: false, site: None, built: 0, tree: None, skip: vec![], timer: 0, stuck: 0, best: f32::MAX, rng: seed | 1, goal: [pos[0], pos[2]], working: false, path: vec![], path_goal: [f32::MAX; 2], path_age: 0, crown: vec![], digging: 0, since: 0, wait: 0, stare: 0, flee: 0, hits: 0, calm: 0, rest: 0, broke: vec![], items: vec![], chase: 0, reaching: 0, ignored: vec![], face: [0.0; 2], glance: [0.0; 2], greet: 0, near: false, anchor: pos, jam: 0, escape: 0, still: 0, miss: 0, aim: None, bad: vec![] }
+        Self { body, anim, skin, inv, hand: 0, tower: vec![], village: None, work: None, rank: 0, wall: 0, roof: 0, base: 0, crouch: false, site: None, built: 0, tree: None, skip: vec![], timer: 0, stuck: 0, best: f32::MAX, rng: seed | 1, goal: [pos[0], pos[2]], working: false, path: vec![], path_goal: [f32::MAX; 2], path_age: 0, crown: vec![], digging: 0, since: 0, wait: 0, stare: 0, flee: 0, hits: 0, calm: 0, rest: 0, broke: vec![], items: vec![], chase: 0, reaching: 0, ignored: vec![], face: [0.0; 2], glance: [0.0; 2], greet: 0, near: false, anchor: pos, jam: 0, escape: 0, still: 0, miss: 0, aim: None, bad: vec![], stall: 0, greet_wait: 0, temper: seed.wrapping_mul(0x9E37_79B9).rotate_left(13) ^ 0x5bd1_e995 }
     }
+
+    fn roll(&mut self, n: u32) -> u32 {
+        self.rng ^= self.rng << 13; self.rng ^= self.rng >> 17; self.rng ^= self.rng << 5;
+        (self.rng ^ self.temper) % n.max(1)
+    }
+    /// Traço fixo da personalidade, de 0 a n-1.
+    fn trait_(&self, k: u32, n: u32) -> u32 { (self.temper.wrapping_mul(2 * k + 1) >> 11) % n }
 
     pub fn done(&self) -> bool { self.built >= self.size() && self.tower.is_empty() }
     /// Blocos da casa desta pessoa.
@@ -319,12 +328,14 @@ impl Person {
             // próximo da planta que tenha apoio e um lugar de onde clicar (quem ajuda começa mais à frente)
             let open: Vec<(BlockPos, u16)> = house[self.built..].iter().filter(|b| free(w.get(b.0))).copied().collect();
             let n = open.len();
+            let first = if open.first().is_some_and(|b| b.0.y < c.y + 2) { self.roll(4) as usize } else { 0 };
             for k in 0..n {
-                let (q, t) = open[(self.rank + k) % n];
+                let (q, t) = open[(self.rank + first + k) % n];
                 if inside_of(avoid, q) { continue }
-                if let Some((cell, h)) = self.spot(w, bl, c, q) { self.aim = Some((q, t, cell, h)); self.reaching = 0; break }
+                if let Some((cell, h)) = self.spot(w, bl, c, q) { self.aim = Some((q, t, cell, h)); (self.reaching, self.stall) = (0, 0); break }
             }
-            if self.aim.is_none() { self.bad.clear() }
+            // nada dá certo agora: descansa e tenta de outro jeito
+            if self.aim.is_none() { self.bad.clear(); self.rank += 1; self.rest = 20 + self.roll(40) }
         }
         let p = self.body.pos;
         let Some((q, template, cell, h)) = self.aim else {
@@ -346,8 +357,8 @@ impl Person {
         }
         self.working = true;
         self.crouch = true;
-        self.reaching += 1;
-        if self.reaching > 400 { (self.aim, self.reaching) = (None, 0); self.bad.push(cell); return }
+        self.stall += 1;
+        if self.stall > 45 { (self.aim, self.stall) = (None, 0); self.bad.push(cell); return }
         if (self.tower.len() as i32) < h {
             let mut keys = [false; 256];
             keys[16] = true;
@@ -366,6 +377,7 @@ impl Person {
                     if let Some(id) = self.plank(self.wall, keep) {
                         w.set(under, id);
                         self.tower.push(under);
+                        self.stall = 0;
                     }
                 }
             }
@@ -378,7 +390,7 @@ impl Person {
         self.wait = self.wait.saturating_sub(1);
         if self.wait == 0 {
             self.rng ^= self.rng << 13; self.rng ^= self.rng >> 17; self.rng ^= self.rng << 5;
-            self.wait = 5 + self.rng % 6;
+            self.wait = 3 + self.trait_(1, 7) + self.rng % 6;
             if is_leaves(w.get(q)) { self.punch(w, q); self.wait = 1 }
             else if !inside_of(avoid, q) && self.aim_place(w, q).is_some() {
                 let id = match template {
@@ -389,7 +401,13 @@ impl Person {
                     t if is_slab(t) => self.plank(self.roof, keep).map(|x| SLAB0 + kind(x) as u16 * 2),
                     t => self.plank(self.roof, keep).map(|x| STAIR0 + kind(x) as u16 * 8 + (t - STAIR0)),
                 };
-                if let Some(id) = id { w.set(q, id); (self.aim, self.reaching) = (None, 0); self.bad.clear() }
+                if let Some(id) = id {
+                    w.set(q, id);
+                    (self.aim, self.reaching, self.stall) = (None, 0, 0);
+                    self.bad.clear();
+                    // de vez em quando para e olha em volta, cada um no seu ritmo
+                    if self.tower.is_empty() && self.roll(8 + self.trait_(2, 16)) == 0 { self.rest = 15 + self.roll(50) }
+                }
             }
         }
         self.walk(w, bl, false, 0.8);
@@ -400,7 +418,8 @@ impl Person {
         let [px, py, pz] = self.body.pos.map(|v| v.floor() as i32);
         let mut best: Option<(i32, BlockPos)> = None;
         for x in px - r..=px + r { for z in pz - r..=pz + r {
-            let d = (x - px).pow(2) + (z - pz).pow(2);
+            let taste = (x.wrapping_mul(31) ^ z.wrapping_mul(17) ^ self.temper as i32).rem_euclid(80);
+            let d = (x - px).pow(2) + (z - pz).pow(2) + taste;
             if best.is_some_and(|b| b.0 <= d) || self.skip.contains(&(x, z)) { continue }
             let Some(y) = (py - 3..=py + 5).find(|&y| is_log(w.get(BlockPos::new(x, y, z)))) else { continue };
             if (1..=12).any(|up| is_leaves(w.get(BlockPos::new(x, y + up, z)))) { best = Some((d, BlockPos::new(x, y, z))) }
@@ -612,7 +631,7 @@ impl Person {
             let (tx, ty, tz) = self.path.first().map_or((self.goal[0], p[1], self.goal[1]), |c| (c[0] as f32 + 0.5, c[1] as f32, c[2] as f32 + 0.5));
             self.body.yaw = (p[0] - tx).atan2(tz - p[2]);
             keys[87] = true;
-            keys[17] = (self.goal[0] - p[0]).hypot(self.goal[1] - p[2]) > 6.0;   // corre quando está longe
+            keys[17] = self.trait_(3, 4) != 0 && (self.goal[0] - p[0]).hypot(self.goal[1] - p[2]) > 4.0 + self.trait_(4, 12) as f32;   // corre quando está longe
             self.body.pitch = 0.0;
             let moved = (p[0] - self.body.prev[0]).hypot(p[2] - self.body.prev[2]);
             // só pula para subir degrau, ou se ficou um tempo empurrando sem sair do lugar
@@ -652,7 +671,12 @@ impl Person {
         // jogador chegou: para o que está fazendo, acena, faz que sim com a cabeça e agacha
         let (ax, az) = (avoid[0] - p[0], avoid[2] - p[2]);
         let near = ax.hypot(az) < 4.0 && (avoid[1] - p[1]).abs() < 3.0;
-        if near && !self.near && self.tower.is_empty() { self.greet = 28 }
+        // cumprimenta só de vez em quando: depois de um aceno, fica minutos sem repetir
+        self.greet_wait = self.greet_wait.saturating_sub(1);
+        if near && !self.near && self.greet_wait == 0 && self.tower.is_empty() {
+            self.greet = 20 + self.roll(16);
+            self.greet_wait = 2400 + self.roll(3600);
+        }
         self.near = near;
         if self.greet > 0 {
             self.greet -= 1;
@@ -664,6 +688,17 @@ impl Person {
             return;
         }
         self.anim.cur.wave = 0.0;
+        if let Some(v) = self.village.filter(|v| self.body.wet && p[0].floor() as i32 == v.x && p[2].floor() as i32 == v.z && p[1] < v.y as f32 + 0.5) {
+            let rim = BlockPos::new(v.x + 1, v.y, v.z);
+            self.goal = [v.x as f32 + 3.5, v.z as f32 + 0.5];
+            let mut keys = [false; 256];
+            keys[32] = true;
+            if !free(w.get(rim)) { self.punch(w, rim); }
+            else { self.body.yaw = (p[0] - self.goal[0]).atan2(self.goal[1] - p[2]); keys[87] = true; }
+            self.step(w, bl, keys);
+            self.anim.tick(&self.body, self.working);
+            return;
+        }
         // preso: quebra o que é da natureza ou sobe colocando blocos
         if self.escape > 0 {
             self.escape -= 1;
@@ -822,12 +857,12 @@ impl Person {
         }
         if self.done() || self.site.is_none() && enough {
             // tempo livre: passeia perto de casa
-            if self.timer % 100 == 0 {
+            if self.timer % (70 + self.trait_(6, 90)) == 0 {
                 self.rng ^= self.rng << 13; self.rng ^= self.rng >> 17; self.rng ^= self.rng << 5;
                 let c = self.site.map_or([p[0], p[2]], |c| [c.x as f32 + 2.5, c.z as f32 - 3.0]);
                 self.goal = [c[0] + (self.rng % 9) as f32 - 4.0, c[1] - (self.rng / 9 % 4) as f32];
             }
-            go = dist(self.goal) > 0.8 && self.timer % 100 < 60;
+            go = dist(self.goal) > 0.8 && self.timer % (70 + self.trait_(6, 90)) < 30 + self.trait_(7, 40);
             // jogador por perto: fica parada olhando para ele
             let (ax, az) = (avoid[0] - p[0], avoid[2] - p[2]);
             if self.near {
@@ -836,7 +871,7 @@ impl Person {
                 self.body.pitch = (p[1] - avoid[1]).atan2(ax.hypot(az));
             } else if !go {
                 // parado: olha em volta de tempos em tempos
-                if self.timer % 45 == 0 {
+                if self.timer % (25 + self.trait_(8, 60)) == 0 {
                     self.rng ^= self.rng << 13; self.rng ^= self.rng >> 17; self.rng ^= self.rng << 5;
                     self.glance = [self.face[0] + (self.rng % 25) as f32 * 0.1 - 1.2, (self.rng / 25 % 7) as f32 * 0.1 - 0.25];
                 }

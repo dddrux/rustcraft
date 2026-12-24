@@ -236,7 +236,12 @@ impl Chicken {
         let goal = if !self.moving { 0.0 } else if !self.ground && !water { 0.11 } else if self.panic > 0 { 0.13 } else if water { 0.06 } else { 0.045 };
         self.speed += (goal - self.speed) * 0.3;
         // cai devagar (asas); na água sobe e boia meio submersa (salto para a margem não é freado)
-        self.vy = if water && self.vy < 0.2 { if deep { (self.vy + 0.02).min(0.06) } else { self.vy * 0.3 } } else if self.fly > 0 { (self.vy + 0.08).min(0.17) } else { (self.vy - 0.08) * if self.vy < 0.0 && !cattle { 0.6 } else { 0.98 } };
+        // nadando: boia firme na linha d'água, sem afundar nem quicar
+        self.vy = if water {
+            let mut top = 0.2;
+            while top < line + 0.6 && at([self.pos[0], self.pos[1] + top + 0.05, self.pos[2]]).1 { top += 0.05 }
+            ((top - line) * 0.3).clamp(-0.05, 0.08)
+        } else if self.fly > 0 { (self.vy + 0.08).min(0.17) } else { (self.vy - 0.08) * if self.vy < 0.0 && !cattle { 0.6 } else { 0.98 } };
         let y = self.pos[1] + self.vy;
         let was = self.ground;
         self.ground = false;
@@ -255,6 +260,11 @@ impl Chicken {
             let ahead = [self.pos[0] + dx * (v + reach), self.pos[1] + 0.1, self.pos[2] + dz * (v + reach)];   // inclui o bico/focinho
             let blocked = [-half, 0.0, half].iter().any(|&o| at([ahead[0] + dz * o, ahead[1], ahead[2] - dx * o]).0);   // e os dois cantos
             if !blocked { self.pos[0] += dx * v; self.pos[2] += dz * v; walked = v }
+            // na beira: escala o barranco nadando, sem pular
+            else if (water || !self.ground && at([self.pos[0], self.pos[1] - 0.6, self.pos[2]]).1) && self.dead == 0 && d.abs() < 0.3 && !at([ahead[0], ahead[1] + 1.0, ahead[2]]).0 {
+                self.pos[1] += 0.14;
+                self.vy = 0.0;
+            }
             else if (self.ground || water) && self.fly == 0 && d.abs() < 0.3 {
                 let free = |h: f32| !at([ahead[0], ahead[1] + h, ahead[2]]).0;
                 if free(1.0) { self.vy = 0.5; self.ground = false; self.timer = self.timer.max(20) }   // pulo de 1 bloco
