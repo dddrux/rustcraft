@@ -113,7 +113,7 @@ impl Game {
             let d = self.drops[k];
             if block::is_log(d.item) && d.age >= d.delay {
                 if near(p, d.pos) {
-                    self.people[i].gain(d.n);
+                    self.people[i].gain(d.item, d.n);
                     self.drops.remove(k);
                     if let Some(n) = &mut self.net { n.send(&format!("R {}", d.id), None) }
                     continue;

@@ -744,8 +744,8 @@ impl Game {
             let p = &mut h.body;
             p.set_cam(alpha);
             if !seen(p.pos, 2.0, -2.0, 3.0) { continue }
-            // na mão: machado cortando, tábua construindo
-            let item = if !h.working { 0 } else if h.wood >= (people::HOUSE - h.built) as u32 { rc_world::block::PLANKS } else { rc_world::block::ITEM0 + 12 };
+            // na mão: machado cortando, bloco construindo
+            let item = h.hand;   // o que ela tirou do próprio inventário
             let mut m = skin::with(h.skin, || model::player_with(&h.body, &h.anim.at(alpha), h.body.sneak, item, &self.blocks));
             let dark = shadow::factor(&self.world, &self.blocks, h.body.eye(), sky::light((self.world.time % 24000) as f32));
             if dark < 1.0 { for v in &mut m.vertices { v.rgba = mesh::shade(v.rgba, dark) } }

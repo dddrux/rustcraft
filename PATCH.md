@@ -1,3 +1,9 @@
+# Patch 125
+Mudou: NPCs usam o próprio inventário (machado, tocha, troncos, tábuas); casa com madeiras variadas; torre de tábuas para as partes altas, desmontada depois; constroem agachados; consertam a casa; procuram árvores mais longe
+Testado: compila; 63 testes de integração passam, rust_only segue falhando (scripts/mkepe.py)
+Conferir (VIS): pulo na torre, descida e troca de bloco na mão
+Obs: aplicar depois do 124; laje, escada e tocha gastam 1 tábua cada (simplificado)
+
 # Patch 124
 Mudou: casa nova (cantos de tronco, 3 janelas abertas, telhado de duas águas com beiral e tocha dentro); a pessoa dá a volta na obra e coloca cada bloco pelo lado mais próximo
 Testado: compila; 63 testes de integração passam (casa completa conferida bloco a bloco), rust_only segue falhando

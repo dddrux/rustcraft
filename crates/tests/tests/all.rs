@@ -871,18 +871,21 @@ fn boi_e_porco_tem_cortes_que_assam() {
     use rc_game::people::{plan, Person, HOUSE};
     use rc_world::block::*;
     let (mut w, bl) = (rc_world::World::flat(2), vanilla());
-    for i in 0..7 {
-        let (x, z) = (-12 + i * 4, 9);
+    for i in 0..10 {
+        let (x, z) = (-18 + i * 4, 9);
         for y in 4..9 { w.set(BlockPos::new(x, y, z), LOG) }
         w.set(BlockPos::new(x, 9, z), LEAVES);
     }
     w.set(BlockPos::new(3, 4, 2), LOG);
     let mut p = Person::new([0.5, 4.0, 0.5], true, 7);
     for _ in 0..6000 { p.tick(&mut w, &bl, &[], [30.0, 4.0, 30.0]); pega(&mut p); if p.done() { break } }
-    assert!(p.done(), "obra parada em {} de {HOUSE}, madeira {}", p.built, p.wood);
+    assert!(p.done(), "obra parada em {} de {HOUSE}, madeira {}", p.built, p.units());
     let house = plan(p.site.unwrap());
     assert_eq!(house.len(), HOUSE);
     assert!(house.iter().all(|&(q, id)| w.get(q) == id), "faltando: {:?}", house.iter().filter(|&&(q, id)| w.get(q) != id).collect::<Vec<_>>());
+    // nenhuma torre sobrou
+    let c = p.site.unwrap();
+    for x in -3..8 { for z in -3..8 { let q = BlockPos::new(c.x + x, c.y, c.z + z); assert!(house.iter().any(|b| b.0 == q) || w.get(q) != PLANKS, "torre em {q:?}") } }
     assert_eq!(w.get(BlockPos::new(3, 4, 2)), LOG, "não mexe em tronco sem folhas");
 }
 
@@ -899,8 +902,8 @@ fn pessoa_contorna_parede_e_olha_o_jogador() {
     for y in 4..9 { w.set(BlockPos::new(0, y, 9), LOG) }
     w.set(BlockPos::new(0, 9, 9), LEAVES);
     let mut p = Person::new([0.5, 4.0, 0.5], false, 3);
-    for _ in 0..600 { p.tick(&mut w, &bl, &[], [30.0, 4.0, 30.0]); pega(&mut p); if p.wood > 0 { break } }
-    assert!(p.wood > 0, "parou em {:?}", p.body.pos);
+    for _ in 0..600 { p.tick(&mut w, &bl, &[], [30.0, 4.0, 30.0]); pega(&mut p); if p.units() > 0 { break } }
+    assert!(p.units() > 0, "parou em {:?}", p.body.pos);
     p.built = HOUSE;
     let me = [p.body.pos[0] + 2.0, p.body.pos[1], p.body.pos[2]];
     let (mut crouched, mut last) = (false, p.body.yaw);
@@ -943,8 +946,8 @@ fn pessoa_sai_das_folhas() {
         for y in 4..8 { w.set(BlockPos::new(0, y, 9), LOG) }
         w.set(BlockPos::new(0, 8, 9), LEAVES);
         let mut p = Person::new([0.5, start, 0.5], true, 9);
-        for _ in 0..1500 { p.tick(&mut w, &bl, &[], [30.0, 4.0, 30.0]); pega(&mut p); if p.wood > 0 { break } }
-        assert!(p.wood > 0, "presa em {:?} (início {start})", p.body.pos);
+        for _ in 0..1500 { p.tick(&mut w, &bl, &[], [30.0, 4.0, 30.0]); pega(&mut p); if p.units() > 0 { break } }
+        assert!(p.units() > 0, "presa em {:?} (início {start})", p.body.pos);
     }
 }
 
@@ -985,7 +988,7 @@ fn pessoa_reage_a_golpes() {
 
 /// Sem o jogo, todo tronco quebrado vai direto para a pessoa.
 fn pega(p: &mut rc_game::people::Person) {
-    for (_, id) in std::mem::take(&mut p.broke) { if rc_world::block::is_log(id) { p.gain(1) } }
+    for (_, id) in std::mem::take(&mut p.broke) { if rc_world::block::is_log(id) { p.gain(id, 1) } }
 }
 
 #[test]
@@ -1000,5 +1003,5 @@ fn pessoa_recolhe_o_que_quebra() {
     g.world.set(BlockPos::new(0, 8, 6), LEAVES);
     g.people.push(Person::new([0.5, 4.0, 0.5], false, 5));
     for _ in 0..900 { g.tick() }
-    assert_eq!(g.people[0].wood, 16, "parou em {:?}", g.people[0].body.pos);
+    assert_eq!(g.people[0].units(), 16, "parou em {:?}", g.people[0].body.pos);
 }
