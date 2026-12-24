@@ -485,8 +485,9 @@ impl Person {
     fn step(&mut self, w: &World, bl: &Blocks, mut keys: [bool; 256]) {
         use std::f32::consts::{PI, TAU};
         let err = (self.body.yaw - self.face[0] + PI).rem_euclid(TAU) - PI;
-        self.face[0] += err.clamp(-0.5, 0.5);
-        self.face[1] += (self.body.pitch - self.face[1]).clamp(-0.25, 0.25);
+        // desacelera ao chegar no alvo, sem tranco
+        self.face[0] += (err * 0.55).clamp(-0.45, 0.45);
+        self.face[1] += ((self.body.pitch - self.face[1]) * 0.5).clamp(-0.22, 0.22);
         (self.body.yaw, self.body.pitch) = (self.face[0], self.face[1]);
         // ainda virando muito: não sai andando de lado
         if err.abs() > 1.2 { keys[87] = false; if !self.body.wet { keys[32] = false } }
@@ -640,7 +641,8 @@ impl Person {
         if go {
             let p = self.body.pos;
             self.path_age += 1;
-            let lost = self.path.first().is_none_or(|c| (c[0] as f32 + 0.5 - p[0]).hypot(c[2] as f32 + 0.5 - p[2]) > 2.0);
+            // caminho vazio (destino sem rota) só tenta de novo a cada meio segundo, não a cada tick
+            let lost = self.path.first().map_or(self.path_age > 10, |c| (c[0] as f32 + 0.5 - p[0]).hypot(c[2] as f32 + 0.5 - p[2]) > 2.0);
             // só recalcula no chão ou na água: no ar a origem seria falsa
             if (self.body.ground || self.body.wet) && (self.goal != self.path_goal || lost || self.path_age > 40) {
                 let start = [p[0].floor() as i32, (p[1] + 0.1).floor() as i32, p[2].floor() as i32];
@@ -762,7 +764,7 @@ impl Person {
             return;
         }
         if self.body.pose != 0 { self.body.set_pose(0) }
-        if self.site.is_none() && self.timer % 40 == 1 {
+        if self.site.is_none() && self.timer % 100 == 1 {
             self.site = self.find_site(w, bl, taken);
             // o primeiro funda a vila: poço a leste da casa dele
             if self.village.is_none() { self.village = self.site.map(|c| BlockPos::new(c.x + 8, c.y, c.z + 2)) }
@@ -807,7 +809,7 @@ impl Person {
             self.chase += 1;
             if self.chase > 200 { self.ignored.push((i[0].floor() as i32, i[2].floor() as i32)); self.chase = 0 }
         } else if !self.done() && !enough {
-            if self.tree.is_none() && self.timer % 20 == 2 { self.tree = self.find_tree(w, 20).or_else(|| self.find_tree(w, 40)); (self.stuck, self.best, self.since) = (0, f32::MAX, self.timer) }
+            if self.tree.is_none() && self.timer % 20 == 2 { self.tree = self.find_tree(w, 20).or_else(|| if self.timer % 200 == 2 { self.find_tree(w, 40) } else { None });   /* busca larga (cara) só a cada 10 s */ (self.stuck, self.best, self.since) = (0, f32::MAX, self.timer) }
             if let Some(t) = self.tree {
                 self.goal = [t.x as f32 + 0.5, t.z as f32 + 0.5];
                 let d = dist(self.goal);

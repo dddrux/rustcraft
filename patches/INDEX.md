@@ -125,3 +125,5 @@
 | 133 | game | patch-158.zip: XP da fornalha; pessoas contam os bichos por perto e se é noite | todos passam; VIS |
 | 134 | game/tests | patch-161.zip: quebrar o pé derruba a árvore inteira; apagar scripts/mkepe.py | 106 passam; VIS |
 | 135 | world | patch-162.zip: relevo mais detalhado, encostas de pedra, arbustos, pedras soltas, floresta mista | 113 passam; VIS |
+| 136 | game/tests | patch-163.zip: cortar no meio derruba dali para cima; dominó | 113 passam; VIS |
+| 137 | game | patch-164.zip: NPCs mais leves (caminho e buscas) e virada suave | 113 passam; VIS |

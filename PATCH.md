@@ -1,3 +1,15 @@
+# Patch 164
+Mudou: NPCs não recalculam mais o caminho a cada tick quando não há rota; busca larga de árvore a cada 10 s e de terreno a cada 5 s; cabeça e corpo viram desacelerando
+Testado: 113 passam; rust_only falha por sobra de scripts/mkepe.py (apagar)
+Conferir (VIS): suavidade e desempenho perto de várias pessoas
+Obs: aplicar depois do 163
+
+# Patch 163
+Mudou: quebrar o tronco no meio derruba dali para cima (o toco fica); os blocos somem em efeito dominó, do corte para as pontas, com estilhaços
+Testado: 113 passam; rust_only falha por sobra de scripts/mkepe.py (apagar)
+Conferir (VIS): ritmo do dominó, cortar no meio e no pé, super árvore 2x2
+Obs: aplicar depois do 162
+
 # Patch 162
 Mudou: relevo com ondulações menores; pedra nas encostas íngremes das montanhas; arbustos por bioma, pedras soltas e bétulas na floresta comum
 Testado: 113 passam; rust_only falha por sobra de scripts/mkepe.py (apagar)
