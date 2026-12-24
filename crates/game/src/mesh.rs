@@ -81,7 +81,7 @@ fn bright(level: f32) -> f32 { let f = level / 15.0; 0.05 + 0.95 * f / (4.0 - 3.
 fn gray(l: u8) -> u32 { l as u32 * 0x0101_0100 | 255 }
 
 /// Tom de grama/folha de cada coluna do chunk (índice z*16+x; 0 = planície ou mundo sem semente).
-/// Degradê: mede a mistura de biomas num raio de 12 blocos e passa de um tom ao outro pelo meio-tom, em manchas.
+/// Degradê: mede a mistura de biomas num raio de 24 blocos e passa de um tom ao outro pelo meio-tom, em manchas.
 pub(crate) fn tints(w: &World, cp: ChunkPos) -> [u8; 256] {
     let Some(s) = w.seed else { return [0; 256] };
     let (bx, bz) = (cp.x * 16, cp.z * 16);
@@ -89,19 +89,19 @@ pub(crate) fn tints(w: &World, cp: ChunkPos) -> [u8; 256] {
         Biome::Plains => 0usize, Biome::Forest => 1, Biome::Snow => 2, Biome::Mountains => 3, Biome::Birch => 4, Biome::Taiga => 5, Biome::Swamp => 6, Biome::Savanna | Biome::Desert => 7, Biome::Jungle => 8, Biome::DarkForest => 9,
     };
     // amostras a cada 4 blocos, alinhadas ao mundo (sem emenda entre chunks)
-    let grid: [usize; 121] = std::array::from_fn(|i| tone(bx + (i % 11) as i32 * 4 - 12, bz + (i / 11) as i32 * 4 - 12));
+    let grid: [usize; 225] = std::array::from_fn(|i| tone(bx + (i % 15) as i32 * 4 - 24, bz + (i / 15) as i32 * 4 - 24));
     std::array::from_fn(|i| {
         let (x, z) = ((i % 16) as i32, (i / 16) as i32);
         let mut mix = [0f32; 10];
         for (k, &t) in grid.iter().enumerate() {
-            let (dx, dz) = (((k % 11) as i32 * 4 - 12 - x) as f32, ((k / 11) as i32 * 4 - 12 - z) as f32);
-            mix[t] += (1.0 - (dx * dx + dz * dz) / 144.0).max(0.0);
+            let (dx, dz) = (((k % 15) as i32 * 4 - 24 - x) as f32, ((k / 15) as i32 * 4 - 24 - z) as f32);
+            mix[t] += (1.0 - (dx * dx + dz * dz) / 576.0).max(0.0);
         }
         let top = |skip: usize| (0..10).filter(|&t| t != skip).max_by(|&a, &b| mix[a].total_cmp(&mix[b])).unwrap_or(0);
         let a = top(10); let b = top(a);
         if mix[b] == 0.0 { return a as u8 }
         let (lo, hi) = (a.min(b), a.max(b));
-        let v = mix[hi] / (mix[lo] + mix[hi]) + (World::vnoise(s ^ 0x71, (bx + x) as f32 / 2.5, (bz + z) as f32 / 2.5) - 0.5) * 0.22;
+        let v = mix[hi] / (mix[lo] + mix[hi]) + (World::vnoise(s ^ 0x71, (bx + x) as f32 / 2.5, (bz + z) as f32 / 2.5) - 0.5) * 0.34;
         (if v < 0.32 { lo } else if v > 0.68 { hi } else { atlas::blend(lo, hi) }) as u8
     })
 }

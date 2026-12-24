@@ -268,7 +268,7 @@ impl Game {
                 let held = self.player.hotbar.held();
                 let aim = self.player.target(&self.world).map(|h| (h.pos, self.world.get(h.pos))).filter(|_| !self.sneaking());
                 if let Some((p, rc_world::block::FURNACE | rc_world::block::FURNACE_LIT)) = aim { self.open_furnace(p) }
-                else if !self.sneaking() && self.player.target(&self.world).is_some_and(|h| self.world.get(h.pos) == rc_world::block::CRAFT_TABLE) { self.set_inv(true); self.table = 1 }
+                else if !self.sneaking() && self.player.target(&self.world).is_some_and(|h| self.world.get(h.pos) == rc_world::block::CRAFT_TABLE) { self.set_inv(true); self.player.hotbar.inv.wide = true; self.table = 1 }
                 else if self.feed_animal() || self.use_corpse() || self.eat() { self.anim.punch() }
                 else if [rc_world::block::CHICKEN_EGG, rc_world::block::COW_EGG, rc_world::block::PIG_EGG, rc_world::block::SHEEP_EGG, rc_world::block::CAVY_EGG].contains(&held) { self.use_egg() }
                 else if self.player.place(&mut self.world) { self.anim.punch(); let from = self.heard(); if let Some(s) = &self.sounds { s.block(held, sound::Kind::Place, from) } }
@@ -369,7 +369,7 @@ impl Game {
         self.paint = None;
         if on == self.inv_open { return }
         if !on { self.close_furnace() }
-        self.inv_open = on; self.table = 0; self.attack = false; self.cur = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0);
+        self.inv_open = on; self.table = 0; self.player.hotbar.inv.wide = false; self.attack = false; self.cur = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0);
         if !on {
             if self.player.creative { self.player.hotbar.inv.cursor = Default::default() }
             self.player.hotbar.inv.close(); self.player.hotbar.sync()

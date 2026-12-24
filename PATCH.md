@@ -1,3 +1,15 @@
+# Patch 156
+Mudou: graveto (2 tábuas em coluna = 4) e receitas 3x3 das 25 ferramentas na bancada
+Testado: todos os testes passam
+Conferir (VIS): ícone do graveto, fabricar na bancada, sair e reabrir
+Obs: aplicar depois do 155
+
+# Patch 155
+Mudou: transição de cor entre biomas com o dobro da largura e manchas mais misturadas; apagada a sobra scripts/mkepe.py
+Testado: 105 passam
+Conferir (VIS): andar pela divisa de biomas; ver se o carregamento de chunks continua fluido
+Obs: aplicar com `rm -f scripts/mkepe.py && ./patch.sh patch-155.zip`
+
 # Patch 154
 Mudou: reprodução dos animais (sementes em 2 adultos; filhote cresce em 20 min e não solta nada; filhote não é salvo como filhote); pendências novas
 Testado: 79 passam; rust_only falha por sobra de scripts/mkepe.py (apagar)

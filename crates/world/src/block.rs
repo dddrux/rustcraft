@@ -130,9 +130,10 @@ pub const MUTTON: u16 = CAVY_EGG + 1;
 pub const COOKED_MUTTON: u16 = MUTTON + 1;
 pub const CAVY_MEAT: u16 = MUTTON + 2;
 pub const COOKED_CAVY: u16 = CAVY_MEAT + 1;
+pub const STICK: u16 = COOKED_CAVY + 1;
 pub fn is_corpse(id: u16) -> bool { (DEAD_HEN..=ROTTEN).contains(&id) }
 pub fn is_sword(id: u16) -> bool { (ITEM0..CHICKEN_EGG).contains(&id) && (id - ITEM0) % 5 == 0 }
-pub fn is_item(id: u16) -> bool { (ITEM0..=COOKED_CAVY).contains(&id) }
+pub fn is_item(id: u16) -> bool { (ITEM0..=STICK).contains(&id) }
 /// Multiplicador de quebra da ferramenta `held` no bloco `id` (1.0 = como a mão).
 pub fn mine_speed(held: u16, id: u16) -> f32 {
     if !is_item(held) || held >= CHICKEN_EGG { return 1.0 }

@@ -12,7 +12,7 @@ pub fn result(id: u16) -> Option<u16> {
 }
 /// Ticks de queima (0 = não é combustível).
 pub fn fuel(id: u16) -> u32 {
-    match id { COAL_ORE | CHARCOAL => 1600, CRAFT_TABLE => 300, i if is_log(i) || is_planks(i) => 300, i if (SLAB0..SLAB0 + 12).contains(&i) => 150, _ => 0 }
+    match id { COAL_ORE | CHARCOAL => 1600, CRAFT_TABLE => 300, rc_world::block::STICK => 100, i if is_log(i) || is_planks(i) => 300, i if (SLAB0..SLAB0 + 12).contains(&i) => 150, _ => 0 }
 }
 impl Furnace {
     /// 1 tick; true = há fogo aceso.

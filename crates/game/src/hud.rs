@@ -236,7 +236,7 @@ pub fn item_name(id: u16) -> &'static str {
         static N: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
         return &N.get_or_init(|| ["Madeira", "Pedra", "Ferro", "Ouro", "Diamante"].iter().flat_map(|m| ["Espada", "Picareta", "Machado", "Pá", "Enxada"].iter().map(move |t| format!("{t} de {m}"))).chain(["Ovo de Galinha (gerador)", "Galinha Morta", "Galo Morto", "Pintinho Morto", "Corpo Podre", "Osso", "Frango Inteiro", "Pena", "Sementes de Trigo", "Sementes de Abóbora", "Sementes de Melancia", "Sementes de Beterraba", "Carvão Vegetal", "Lingote de Ferro", "Lingote de Ouro", "Frango Assado",
             "Picanha Crua", "Alcatra Crua", "Costela Crua", "Fraldinha Crua", "Lombo Cru", "Pernil Cru", "Bacon Cru",
-            "Picanha Assada", "Alcatra Assada", "Costela Assada", "Fraldinha Assada", "Lombo Assado", "Pernil Assado", "Bacon Assado", "Ovo de Boi (gerador)", "Ovo de Porco (gerador)", "Ovo de Ovelha (gerador)", "Ovo de Porquinho-da-índia (gerador)", "Carneiro Cru", "Carneiro Assado", "Porquinho-da-índia Cru", "Porquinho-da-índia Assado"].map(String::from)).collect())[(id - ITEM0) as usize];
+            "Picanha Assada", "Alcatra Assada", "Costela Assada", "Fraldinha Assada", "Lombo Assado", "Pernil Assado", "Bacon Assado", "Ovo de Boi (gerador)", "Ovo de Porco (gerador)", "Ovo de Ovelha (gerador)", "Ovo de Porquinho-da-índia (gerador)", "Carneiro Cru", "Carneiro Assado", "Porquinho-da-índia Cru", "Porquinho-da-índia Assado", "Graveto"].map(String::from)).collect())[(id - ITEM0) as usize];
     }
     if is_torch(id) { return "Tocha" }
     if id == LOG || id == LOG_X || id == LOG_Z { return "Tronco de Carvalho" }
@@ -375,6 +375,9 @@ pub fn sprite(id: u16) -> [u32; 256] {
         });
     }
     // ovelha e porquinho reaproveitam o desenho de um corte (pernil/alcatra)
+    if id == rc_world::block::STICK {   // graveto na diagonal
+        return std::array::from_fn(|k| { let (x, y) = ((k % 16) as i32, (k / 16) as i32); if (3..13).contains(&x) && (x + y - 15).abs() <= 1 { if x + y > 15 { 0x4A3418FF } else { 0x8B6A35FF } } else { 0 } });
+    }
     if (MUTTON..=COOKED_CAVY).contains(&id) {
         let base = MEAT0 + if id < CAVY_MEAT { 5 } else { 1 };
         return meat(base + if (id - MUTTON) % 2 == 1 { CUTS_N } else { 0 });

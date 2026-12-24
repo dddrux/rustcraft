@@ -11,6 +11,23 @@ pub const ARMOR: usize = 36; pub const OFF: usize = 40; pub const CRAFT: usize =
 pub struct Stack { pub id: u16, pub n: u8 }
 impl Stack { pub fn is_empty(&self) -> bool { self.n == 0 || self.id == 0 } }
 
+/// Receitas com formato: graveto e ferramentas. `c` = grade, `w` = largura (2 no inventário, 3 na bancada).
+fn shaped(c: &[u16], w: usize) -> Stack {
+    use rc_world::block::{is_planks, DIAMOND_ORE, GOLD_INGOT, IRON_INGOT, ITEM0, STICK};
+    let used: Vec<(usize, usize, u16)> = c.iter().enumerate().filter(|(_, &id)| id != 0).map(|(k, &id)| (k % w, k / w, id)).collect();
+    let (Some(x0), Some(y0)) = (used.iter().map(|u| u.0).min(), used.iter().map(|u| u.1).min()) else { return Stack::default() };
+    let mut g = [[0u16; 3]; 3];
+    for (x, y, id) in used { g[y - y0][x - x0] = id }
+    let m = g[0][0].max(g[0][1]); // material: sempre na linha de cima
+    let is = |rows: [&str; 3], m: u16| (0..3).all(|y| rows[y].bytes().enumerate().all(|(x, p)| match p {
+        b'm' => if is_planks(m) { is_planks(g[y][x]) } else { g[y][x] == m }, b's' => g[y][x] == STICK, _ => g[y][x] == 0 }));
+    if is(["m  ", "m  ", "   "], m) && is_planks(m) { return Stack { id: STICK, n: 4 } }
+    let mat = if is_planks(m) { 0 } else { match m { COBBLE => 1, IRON_INGOT => 2, GOLD_INGOT => 3, DIAMOND_ORE => 4, _ => return Stack::default() } };
+    // ordem de `TOOLS`: espada, picareta, machado, pá, enxada (machado e enxada também espelhados)
+    let shapes: [&[[&str; 3]]; 5] = [&[["m  ", "m  ", "s  "]], &[["mmm", " s ", " s "]], &[["mm ", "ms ", " s "], ["mm ", "sm ", "s  "]],
+        &[["m  ", "s  ", "s  "]], &[["mm ", " s ", " s "], ["mm ", "s  ", "s  "]]];
+    match shapes.iter().position(|v| v.iter().any(|&r| is(r, m))) { Some(t) => Stack { id: ITEM0 + mat * 5 + t as u16, n: 1 }, None => Stack::default() }
+}
 /// Receita sem forma da grade 2x2 (`g` = ids ordenados): tronco → 4 tábuas; carvão + tábua → 4 tochas;
 /// 2 iguais → 4 lajes; 3 iguais → 4 escadas (a grade ainda não tem o formato 3x3 do vanilla).
 fn recipe(g: &[u16]) -> Stack {
@@ -29,11 +46,11 @@ fn recipe(g: &[u16]) -> Stack {
 pub fn drop_of(id: u16) -> Option<u16> { match id { AIR | BEDROCK => None, i if rc_world::block::is_leaves(i) => None, STONE => Some(COBBLE), GRASS => Some(DIRT), i if is_log(i) => Some(log_base(i)), i if is_slab(i) => Some(i - (i - SLAB0) % 2), i if is_stair(i) => Some(i - (i - STAIR0) % 8 + 2), i if is_torch(i) => Some(TORCH), FURNACE_LIT => Some(FURNACE), i => Some(i) } }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Inventory { pub s: [Stack; N], pub cursor: Stack, pub furnace: bool }
+pub struct Inventory { pub s: [Stack; N], pub cursor: Stack, pub furnace: bool, pub wide: bool }
 
 impl Default for Inventory {
     /// Sobrevivência começa sem nada (como no vanilla).
-    fn default() -> Self { Self { s: [Stack::default(); N], cursor: Stack::default(), furnace: false } }
+    fn default() -> Self { Self { s: [Stack::default(); N], cursor: Stack::default(), furnace: false, wide: false } }
 }
 
 impl Inventory {
@@ -59,7 +76,10 @@ impl Inventory {
     pub fn refresh(&mut self) {
         self.fix();
         let mut g: Vec<u16> = self.s[CRAFT..OUT].iter().filter(|s| !s.is_empty()).map(|s| s.id).collect(); g.sort();
-        self.s[OUT] = recipe(&g);
+        let w = if self.wide { 3 } else { 2 };
+        let cells: Vec<u16> = self.s[CRAFT..CRAFT + w * w].iter().map(|s| if s.is_empty() { 0 } else { s.id }).collect();
+        let out = shaped(&cells, w);
+        self.s[OUT] = if out.is_empty() { recipe(&g) } else { out };
     }
     /// Espaço livre p/ `id` no inventário principal (0..36).
     fn room(&self, id: u16) -> u32 { self.s[..36].iter().map(|s| if s.is_empty() { max_of(id) as u32 } else if s.id == id { max_of(id).saturating_sub(s.n) as u32 } else { 0 }).sum() }
@@ -254,7 +274,7 @@ const TABS: [(&str, u16, &[u16]); 7] = [
     ("Blocos", BRICK, &[STONE, GRASS, DIRT, COBBLE, PLANKS, BEDROCK, SAND, GRAVEL, LOG, BRICK, rc_world::block::STONE_BRICK, rc_world::block::SNOW, rc_world::block::WATER, rc_world::block::CRAFT_TABLE, rc_world::block::FURNACE]),
     ("Ferramentas", ITEM0 + 21, &TOOL_IDS),
     ("Enfeites", POPPY, &[TORCH, LEAVES, rc_world::block::LEAF0, rc_world::block::LEAF0 + 1, rc_world::block::LEAF0 + 2, rc_world::block::LEAF0 + 3, rc_world::block::LEAF0 + 4, TALL_GRASS, DANDELION, POPPY]),
-    ("Materiais", DIAMOND_ORE, &[COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, ITEM0 + 26, ITEM0 + 27, ITEM0 + 28, ITEM0 + 29, ITEM0 + 30, ITEM0 + 31, ITEM0 + 32, ITEM0 + 33, ITEM0 + 34, ITEM0 + 35, ITEM0 + 36, ITEM0 + 37, ITEM0 + 38, ITEM0 + 39, ITEM0 + 40, ITEM0 + 41, ITEM0 + 42, ITEM0 + 43, ITEM0 + 44, ITEM0 + 45, ITEM0 + 46, ITEM0 + 47, ITEM0 + 48, ITEM0 + 49, ITEM0 + 50, ITEM0 + 51, ITEM0 + 52, ITEM0 + 53, ITEM0 + 54, rc_world::block::MUTTON, rc_world::block::COOKED_MUTTON, rc_world::block::CAVY_MEAT, rc_world::block::COOKED_CAVY]),
+    ("Materiais", DIAMOND_ORE, &[COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, rc_world::block::STICK, ITEM0 + 26, ITEM0 + 27, ITEM0 + 28, ITEM0 + 29, ITEM0 + 30, ITEM0 + 31, ITEM0 + 32, ITEM0 + 33, ITEM0 + 34, ITEM0 + 35, ITEM0 + 36, ITEM0 + 37, ITEM0 + 38, ITEM0 + 39, ITEM0 + 40, ITEM0 + 41, ITEM0 + 42, ITEM0 + 43, ITEM0 + 44, ITEM0 + 45, ITEM0 + 46, ITEM0 + 47, ITEM0 + 48, ITEM0 + 49, ITEM0 + 50, ITEM0 + 51, ITEM0 + 52, ITEM0 + 53, ITEM0 + 54, rc_world::block::MUTTON, rc_world::block::COOKED_MUTTON, rc_world::block::CAVY_MEAT, rc_world::block::COOKED_CAVY]),
     ("Mochila", PLANKS, &[]),
     ("Madeiras e escadas", STAIR0 + 2, &WOOD_IDS),
     ("Ovos de spawn", rc_world::block::COW_EGG, &[rc_world::block::CHICKEN_EGG, rc_world::block::COW_EGG, rc_world::block::PIG_EGG, rc_world::block::SHEEP_EGG, rc_world::block::CAVY_EGG]),

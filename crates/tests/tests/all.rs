@@ -1304,3 +1304,18 @@ fn ovelha_e_porquinho_tem_carne_que_assa() {
         }
     }
 }
+
+/// Graveto e todas as 25 ferramentas saem pelo formato; no inventário 2x2 só o graveto.
+#[test] fn receitas_de_ferramentas() {
+    use rc_game::inv::{Inventory, Stack, CRAFT, OUT};
+    use rc_world::block::*;
+    let craft = |cells: &[u16], wide: bool| { let mut v = Inventory::default(); v.wide = wide; for (k, &id) in cells.iter().enumerate() { if id != 0 { v.s[CRAFT + k] = Stack { id, n: 1 } } } v.refresh(); v.s[OUT].id };
+    let s = STICK;
+    for (mat, m) in [PLANKS, COBBLE, IRON_INGOT, GOLD_INGOT, DIAMOND_ORE].into_iter().enumerate() {
+        let shapes = [[0, m, 0, 0, m, 0, 0, s, 0], [m, m, m, 0, s, 0, 0, s, 0], [m, m, 0, m, s, 0, 0, s, 0], [0, 0, m, 0, 0, s, 0, 0, s], [0, m, m, 0, s, 0, 0, s, 0]];
+        for (t, g) in shapes.iter().enumerate() { assert_eq!(craft(g, true), ITEM0 + (mat * 5 + t) as u16, "material {mat} ferramenta {t}") }
+    }
+    assert_eq!(craft(&[PLANKS, 0, PLANKS, 0], false), STICK);
+    assert_ne!(craft(&[PLANKS, PLANKS, 0, 0], false), STICK);
+}
+#[test] fn graveto_tem_nome_e_desenho() { use rc_world::block::STICK; assert_eq!(rc_game::hud::item_name(STICK), "Graveto"); assert!(rc_game::hud::sprite(STICK).iter().any(|&c| c != 0)); }
