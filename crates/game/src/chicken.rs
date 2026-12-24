@@ -22,7 +22,7 @@ impl Chicken {
         let feet: V3 = std::array::from_fn(|i| l(self.prev[i], self.pos[i]));
         let (s, c) = (self.prev_yaw + ((self.yaw - self.prev_yaw + 3.1416).rem_euclid(6.2832) - 3.1416) * t).sin_cos();
         let cow = self.kind == 3;
-        let (hide, spot, nose, hoof, inner) = if cow { (0x4A3022FF, 0xE8E4DCFF, 0xD8A8A0FF, 0x2A201AFF, 0xC89890FF) } else { (0xEEA2A8FF, 0xE08C96FF, 0xD07080FF, 0x8A4A50FF, 0xC86878FF) };
+        let (hide, spot, nose, hoof, inner) = if cow { (0x3E2A20FF, 0xE8E4DCFF, 0xD8A8A0FF, 0x2A201AFF, 0xC89890FF) } else { (0xEEA2A8FF, 0xE08C96FF, 0xD07080FF, 0x8A4A50FF, 0xC86878FF) };
         let (leg, wide, long, high, hw): (f32, f32, f32, f32, f32) = if cow { (10.0, 6.0, 10.0, 10.0, 4.0) } else { (5.0, 5.0, 7.0, 8.0, 4.0) };
         let top = leg + high;
         let age = self.age as f32 + t + (self.coat % 97) as f32;   // cada bicho no seu compasso
@@ -46,37 +46,83 @@ impl Chicken {
         };
         let hash = |x: i32, y: i32, z: i32| (x.wrapping_mul(73856093) ^ y.wrapping_mul(19349663) ^ z.wrapping_mul(83492791) ^ 0x5bd1) as u32 >> 8;
         let grain = |col: u32, p: V3| if !near { col } else { let h = hash(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32) % 4; shade(col, 1.0 - h.min(2) as f32 * 0.035) };
-        // malhado do boi: manchas de ~4 px, diferentes em cada animal
-        let coat = |p: V3| if cow && near && hash((p[0] / 4.0).floor() as i32 + (self.coat % 13) as i32, (p[1] / 4.0).floor() as i32, ((p[2] + 1.0) / 5.0).floor() as i32) % 10 < 3 { spot } else { hide };
+        // malhado do boi: ruído suave em 3D (bordas orgânicas), fixo por animal
+        let corner = |x: i32, y: i32, z: i32| (hash(x + (self.coat % 31) as i32, y + (self.coat % 17) as i32, z) % 1000) as f32 / 1000.0;
+        let noise = |p: V3| {
+            let q = [p[0] / 5.0, p[1] / 5.0, p[2] / 6.0];
+            let (i, k) = (q.map(|v| v.floor() as i32), q.map(|v| { let f = v - v.floor(); f * f * (3.0 - 2.0 * f) }));
+            (0..8).map(|n| { let d = [n & 1, n >> 1 & 1, n >> 2 & 1]; corner(i[0] + d[0], i[1] + d[1], i[2] + d[2]) * (0..3).map(|a| if d[a] == 1 { k[a] } else { 1.0 - k[a] }).product::<f32>() }).sum::<f32>()
+        };
+        // pele: boi malhado; porco com lombo mais escuro, barriga clara e um pouco de lama embaixo
+        let coat = |p: V3| if cow { if noise(p) > 0.56 { spot } else { hide } }
+            else if p[1] > top - 1.0 { 0xE4919AFF } else if p[1] < leg + 1.5 { if near && noise(p) > 0.62 { 0xB98478FF } else { 0xF4B4B8FF } } else { hide };
         type Joint<'a> = &'a dyn Fn(V3) -> V3;
         let mut part = |min: V3, max: V3, joint: Joint, col: &dyn Fn(V3) -> u32| crate::model::paint(b, min, max, &|p| tf(joint(p)), &lit, &|_, p| tone(grain(col(p), p)));
         let still = |p: V3| p;
         let breath = |p: V3| [p[0], p[1] + bob + if p[1] > leg + 1.0 { (age * 0.12).sin() * 0.18 } else { 0.0 }, p[2]];
-        part([-wide, leg, -long], [wide, top, long], &breath, &coat);
-        if cow { part([-3.0, leg - 2.0, -6.0], [3.0, leg, -1.0], &breath, &|_| inner) }   // úbere
+        if cow {
+            part([-6.0, leg + 1.0, -9.0], [6.0, top, 8.0], &breath, &coat);   // barril
+            part([-6.5, leg + 2.0, -11.0], [6.5, top + 1.0, -5.0], &breath, &coat);   // ancas
+            part([-5.5, leg + 1.5, 5.0], [5.5, top + 0.5, 10.0], &breath, &coat);   // paleta
+            part([-2.0, top, -9.0], [2.0, top + 1.5, 7.0], &breath, &coat);   // espinha
+            part([-5.0, leg, -6.0], [5.0, leg + 1.0, 6.0], &breath, &coat);   // barriga
+            part([-3.0, leg - 1.0, 6.0], [3.0, leg + 2.0, 10.5], &breath, &coat);   // peito
+            part([-3.0, leg - 2.0, -7.0], [3.0, leg, -2.0], &breath, &|_| inner);   // úbere
+            for x in [-2.0f32, 1.0] { for z in [-6.0f32, -4.0] { part([x, leg - 3.0, z], [x + 1.0, leg - 2.0, z + 1.0], &breath, &|_| nose) } }
+        } else {
+            part([-5.0, leg + 0.5, -6.0], [5.0, top, 6.0], &breath, &coat);
+            part([-5.5, leg + 1.0, -8.0], [5.5, top + 0.5, -2.0], &breath, &coat);   // pernil
+            part([-4.5, leg + 1.0, 4.0], [4.5, top - 0.5, 8.0], &breath, &coat);
+            part([-3.0, top, -6.0], [3.0, top + 1.0, 4.0], &breath, &coat);   // lombo
+            part([-4.0, leg - 0.5, -5.0], [4.0, leg + 0.5, 4.0], &breath, &coat);   // barriga
+        }
         // cabeça: olha em volta, pasta e balança de leve ao andar
         let graze = ease(if self.peck > 0 { let u = 36.0 - self.peck as f32 + t; (u / 9.0).min((36.0 - u) / 9.0).clamp(0.0, 1.0) } else { 0.0 });
         let (ps, pc) = (graze * 0.75 + (phase * 2.0 + 1.0).sin() * 0.07 * go * (1.0 - run) - flinch * 0.35 + run * 0.12).sin_cos();
         let (hs, hc) = (l(self.prev_head, self.head_yaw) * 0.6 + (age * 0.035).sin().powi(5) * 0.25 * (1.0 - go)).sin_cos();
-        let neck = top - 3.0;
+        let neck = if cow { top - 2.0 } else { top - 3.0 };
         let drop = graze * (top - 11.0).max(0.0);
-        let head = |p: V3| { let (y, z) = (p[1] - neck, p[2] - long); let (y, z) = (y * pc - z * ps, y * ps + z * pc); [p[0] * hc - z * hs, neck + y + bob - drop, long + p[0] * hs + z * hc] };
-        let stretch = |p: V3| [p[0], p[1] + bob - drop * ((p[2] - long + 3.0) / 4.0).clamp(0.0, 1.0), p[2]];
-        part([-3.0, top - 7.0, long - 3.0], [3.0, top - 1.0, long + 1.0], &stretch, &coat);   // pescoço
+        let (hy, hz) = if cow { (2.0, 3.0) } else { (2.0, 2.0) };   // cabeça destacada do tronco
+        let head = |p: V3| { let (y, z) = (p[1] - neck, p[2] - long); let (y, z) = (y * pc - z * ps, y * ps + z * pc); [p[0] * hc - z * hs, neck + y + bob - drop + hy, long + p[0] * hs + z * hc + hz] };
+        let stretch = |p: V3| [p[0], p[1] + bob + (hy - drop) * ((p[2] - long + 3.0) / 4.0).clamp(0.0, 1.0), p[2]];
+        if cow { part([-3.5, top - 7.0, long - 3.0], [3.5, top - 0.5, long + 4.0], &stretch, &coat) }
+        else { part([-4.0, top - 7.5, long - 2.0], [4.0, top - 1.5, long + 3.0], &stretch, &coat) }
         let chew = if rest > 0.5 || graze > 0.9 { (age * 0.55).sin().abs() } else { 0.0 };
-        let (y0, y1, z1) = (top - 6.0, top + 2.0, long + 6.0);
-        part([-hw, y0, long - 1.0], [hw, y1, z1], &head, &|p| if cow && p[2] > z1 - 1.0 && p[0].abs() < 1.0 { spot } else { hide });
+        let (y0, y1, z1) = if cow { (top - 5.0, top + 2.0, long + 4.0) } else { (top - 7.0, top, long + 4.0) };
         let jaw = |p: V3| head([p[0] + (age * 0.27).sin() * chew * 0.5, p[1] - chew, p[2]]);
-        part([-2.0, y0 - 1.0, z1 - 3.0], [2.0, y0, z1], &jaw, &|_| nose);
-        part([-3.0, y0, z1], [3.0, y0 + 3.0, z1 + 1.0], &head, &|p| if p[0].abs() > 1.0 && p[0].abs() < 2.0 && p[1] > y0 + 1.0 && p[1] < y0 + 2.0 { hoof } else { nose });   // focinho com narinas
         let blink = self.dead > 0 || (age as u32) % 90 < 3;
         let flick = if (age as u32) % 140 < 8 { (age * 1.6).sin() * 1.0 } else { 0.0 };
+        // testa com listra branca (boi)
+        let face = |p: V3| if cow { if p[2] > z1 - 0.5 && p[0].abs() < 1.0 + (y1 - p[1]) * 0.12 { spot } else { hide } } else { coat(p) };
+        if cow {
+            part([-4.0, y0, long - 1.0], [4.0, y1, z1], &head, &face);   // crânio
+            part([-2.0, y0 + 2.0, z1], [2.0, y1 - 1.0, z1 + 1.0], &head, &face);   // chanfro
+            part([-3.0, y0 - 1.0, z1], [3.0, y0 + 3.0, z1 + 3.0], &head, &|p| if p[2] > z1 + 2.0 && p[0].abs() > 1.0 && p[0].abs() < 2.0 && p[1] > y0 + 1.0 { hoof } else { nose });   // focinho
+            part([-2.0, y0 - 2.0, z1 - 2.0], [2.0, y0 - 1.0, z1 + 2.0], &jaw, &|_| inner);   // queixo
+        } else {
+            part([-4.0, y0, long - 1.0], [4.0, y1, z1], &head, &face);
+            part([-4.5, y0 - 0.5, long - 0.5], [4.5, y0 + 2.5, z1 - 1.0], &head, &coat);   // papada
+            part([-2.5, y0 + 0.5, z1], [2.5, y0 + 4.0, z1 + 2.0], &head, &|p| if p[2] > z1 + 1.5 { if p[0].abs() > 0.5 && p[0].abs() < 1.5 && p[1] > y0 + 1.5 && p[1] < y0 + 3.5 { hoof } else { 0xF4B4B8FF } } else { nose });   // tromba achatada
+            part([-2.0, y0 - 1.0, z1 - 2.0], [2.0, y0, z1 + 0.5], &jaw, &|_| nose);
+        }
         for x in [-1.0f32, 1.0] {
-            let e = x * (hw - 1.0);
-            part([e - 1.0, y0 + 4.0, z1], [e + 1.0, y0 + 6.0, z1 + 0.2], &head, &|p| if blink { shade(hide, 0.7) } else if (p[0] - e) * x < 0.0 { 0xF4F4F4FF } else { 0x151515FF });
-            let ear = |p: V3| head([p[0], p[1] + flick * x.max(0.0), p[2]]);
-            part([x * (hw + 1.0) - 1.0, y1 - 3.0, long + 1.0], [x * (hw + 1.0) + 1.0, y1 - 1.0, long + 3.0], &ear, &|p| if p[2] > long + 2.0 { inner } else { hide });
-            if cow { part([x * (hw - 1.0) - 0.5, y1, long + 2.0], [x * (hw - 1.0) + 0.5, y1 + 3.0, long + 3.0], &head, &|p| if p[1] > y1 + 2.0 { hoof } else { spot }) }
+            // caixa espelhada: de x*a até x*b
+            let span = |a: f32, b: f32| (f32::min(x * a, x * b), f32::max(x * a, x * b));
+            let (e0, e1) = if cow { span(2.0, 4.0) } else { span(2.0, 3.0) };
+            let ey = if cow { y0 + 4.0 } else { y0 + 4.5 };
+            part([e0, ey, z1], [e1, ey + if cow { 2.0 } else { 1.5 }, z1 + 0.2], &head, &|p| if blink { shade(hide, 0.7) } else if cow && (p[0].abs() < 3.0) && p[1] > ey + 1.0 { 0xF4F4F4FF } else { 0x14100EFF });
+            let ear = |p: V3| head([p[0], p[1] + flick * x.max(0.0) * ((p[0].abs() - 3.0) / 3.0).clamp(0.0, 1.0), p[2]]);
+            if cow {
+                let (a, b) = span(4.0, 7.0);
+                part([a, y1 - 3.0, long], [b, y1 - 1.0, long + 1.5], &ear, &|p| if p[2] > long + 1.0 && p[0].abs() < 6.0 { inner } else { hide });
+                let (a, b) = span(2.5, 5.0); part([a, y1, long + 1.0], [b, y1 + 1.0, long + 2.0], &head, &|_| 0xD8CCB0FF);   // chifre: base
+                let (a, b) = span(4.0, 5.0); part([a, y1 + 1.0, long + 1.0], [b, y1 + 3.0, long + 2.0], &head, &|p| if p[1] > y1 + 2.0 { 0x6A5C48FF } else { 0xD8CCB0FF });
+            } else {
+                let (a, b) = span(1.5, 4.5);
+                part([a, y1, long], [b, y1 + 2.0, long + 1.5], &ear, &|_| hide);
+                let (a, b) = span(2.5, 4.5);
+                part([a, y1, long + 1.5], [b, y1 + 1.0, long + 3.5], &ear, &|_| inner);   // ponta caída
+            }
         }
         // rabo: balança; o do porco é curto e enrolado
         let swat = if (age as u32) % 170 < 24 { (age * 0.8).sin() * 0.7 } else { 0.0 };
@@ -105,13 +151,15 @@ impl Chicken {
             let upper = |p: V3| { let q = turn(p, leg, z, a); [q[0], (q[1] - leg + hy).max(0.0), q[2]] };
             let joint = turn([x, half, z], leg, z, a);
             let lower = |p: V3| { let q = turn(p, half, z, a + knee); [q[0], (q[1] - half + joint[1] - leg + hy).max(0.0), q[2] + joint[2] - z] };
-            part([x - 1.5, half - 0.5, z - 1.5], [x + 1.5, leg + 0.5, z + 1.5], &upper, &coat);
-            part([x - 1.5, 2.0, z - 1.5], [x + 1.5, half + 0.5, z + 1.5], &lower, &coat);
-            part([x - 1.5, 0.0, z - 1.5], [x + 1.5, 2.0, z + 1.5], &lower, &|_| hoof);
+            let (t, k) = if cow { (2.0, 1.5) } else { (1.5, 1.5) };
+            part([x - t, half - 0.5, z - t], [x + t, leg + 2.0, z + if z < 0.0 { t + 0.5 } else { t }], &upper, &coat);
+            let sock = |p: V3| if cow && p[1] < half - 1.0 { spot } else if cow { coat([p[0] + x, p[1], p[2]]) } else { hide };
+            part([x - k, 2.0, z - k], [x + k, half + 0.5, z + k], &lower, &sock);
+            part([x - 1.5, 0.0, z - 1.5], [x + 1.5, 2.0, z + 2.0], &lower, &|p| if p[2] > z + 1.0 && (p[0] - x).abs() < 0.5 { 0x100C0AFF } else { hoof });   // casco fendido
         }
     }
     /// Meia largura e alcance à frente (focinho), para não atravessar parede.
-    pub fn radius(&self) -> (f32, f32) { match self.kind { 3 => (0.36, 0.95), 4 => (0.32, 0.8), _ => (0.0, 0.25) } }
+    pub fn radius(&self) -> (f32, f32) { match self.kind { 3 => (0.36, 1.2), 4 => (0.32, 0.95), _ => (0.0, 0.25) } }
     /// Corpo deitado no chão. `state`: 1 fresco, 2 depenado, 3 podre.
     pub fn body(kind: u8, state: u8, pos: [f32; 3], yaw: f32) -> Self {
         let mut c = Self::new(pos, 1); (c.kind, c.corpse, c.dead, c.age) = (kind, state, 100, 100); (c.yaw, c.prev_yaw) = (yaw, yaw); c

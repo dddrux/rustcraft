@@ -1,3 +1,9 @@
+# Patch 109
+Mudou: modelos de boi e porco refeitos (tronco arredondado, cabeça destacada, pernas afinadas, casco fendido, chifres curvos, orelhas, manchas orgânicas, listra na testa, focinho de porco)
+Testado: compila; 8 testes de rc-game passam; prévia renderizada fora do jogo
+Conferir (VIS): boi e porco de perto, andando, pastando e deitados
+Obs: aplicar depois do 108
+
 # Patch 108
 Mudou: mugidos e grunhidos gravados (Freesound via ESC-50, CC0/CC-BY, ver assets/sounds/mobs/CREDITOS.txt) no lugar dos sintetizados
 Testado: compila; 8 testes de rc-game passam; áudio não ouvido aqui
