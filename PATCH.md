@@ -1,3 +1,9 @@
+# Patch 132
+Mudou: sombras do sol presas aos pixels 16x dos blocos (só OpenGL; ESC > Opções > Vídeo > Sombras 16x, desligado por padrão); removido scripts/mkepe.py
+Testado: testes passam (inclui rust_only); paridade GL x soft 0,21% com sombras desligadas; captura no llvmpipe
+Conferir (VIS): FPS com e sem sombras; manhã, meio-dia e fim de tarde
+Obs: aplicar com `rm -f scripts/mkepe.py && ./patch.sh patch-132.zip`; sombra cobre ~100 blocos; soft e Vulkan sem sombras
+
 # Patch 131
 Mudou: NPCs, animais, jogadores, drops e partículas escondidos pelo terreno não são desenhados; F3 mostra tempo médio de quadro e o pior dos últimos 5 s
 Testado: 69 testes passam, rust_only segue falhando

@@ -1,7 +1,7 @@
 //! Sombra do personagem: quanto de luz (céu ou tocha) chega até ele pelo ar.
 use rc_core::BlockPos;
 use rc_gfx::{Batch, Pipeline};
-use rc_world::{block::{is_torch, LEAVES}, Blocks, World};
+use rc_world::{block::{boxes, is_shaped, is_torch}, Blocks, World};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 /// Fator 0..1 para a cor do personagem. `day` (dia/noite) escurece só o céu, não a tocha:
@@ -16,6 +16,23 @@ pub fn factor(w: &World, bl: &Blocks, p: [f32; 3], day: f32) -> f32 {
 pub fn apply(m: &mut Batch, k: f32) {
     if m.pipeline == Pipeline::Opaque { m.pipeline = Pipeline::Entity }
     for v in &mut m.vertices { v.rgba = crate::mesh::shade(v.rgba, k) }
+}
+
+/// Mapa de alturas do chunk para a sombra do sol (formato de `Backend::shadow_heights`).
+pub fn heights(w: &World, bl: &Blocks, cp: rc_core::ChunkPos) -> [u8; 1024] {
+    let top = w.chunk_top(cp).min(255);
+    let mut out = [0u8; 1024];
+    for (i, px) in out.chunks_exact_mut(4).enumerate() {
+        let (x, z) = (cp.x * 16 + (i % 16) as i32, cp.z * 16 + (i / 16) as i32);
+        for y in (0..=top).rev() {
+            let id = w.get(BlockPos::new(x, y, z));
+            if id == 0 || !(bl.get(id).opaque || rc_world::block::is_leaves(id)) || is_torch(id) { continue }
+            let half = is_shaped(id) && boxes(id).0[0][4] == 0.5;   // laje/escada de baixo
+            px[0] = (y + !half as i32).min(255) as u8; px[1] = if half { 255 } else { 0 };
+            break;
+        }
+    }
+    out
 }
 
 fn levels(w: &World, bl: &Blocks, start: [i32; 3]) -> (i32, i32) {

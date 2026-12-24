@@ -51,7 +51,8 @@ pub struct Game { /// menu de emotes aberto: posição da seleção
     save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub table: u8, pub furnaces: std::collections::HashMap<(i32, i32, i32), furnace::Furnace>, furnace: Option<rc_core::BlockPos>, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, pub loading: bool, slash: u8, slash_side: f32, paint: Option<(bool, inv::Inventory, Vec<usize>)>, fs: bool,
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
     named: (usize, u16, u64),
-    drag: Option<usize>, gen: rc_world::Gen, mesher: mesher::Mesher, inflight: std::collections::HashSet<ChunkPos>, water: std::collections::HashMap<ChunkPos, Batch>, parts: Vec<particles::Particle>, redo: std::collections::HashSet<ChunkPos> }
+    drag: Option<usize>, gen: rc_world::Gen, mesher: mesher::Mesher, inflight: std::collections::HashSet<ChunkPos>, water: std::collections::HashMap<ChunkPos, Batch>, parts: Vec<particles::Particle>, redo: std::collections::HashSet<ChunkPos>, /// chunk já enviado a cada casa 16x16 do mapa de sombras (bool = estava carregado)
+    hsent: std::collections::HashMap<(i32, i32), (ChunkPos, bool)> }
 const SEED: u32 = 1337;
 const EMOTES: [&str; 5] = ["Sentar", "Rastejar", "Deitar", "Dormir", "Levantar"];
 fn hud_scale(h: u32) -> f32 { rc_core::settings::gui_scale(h) }
@@ -69,7 +70,7 @@ impl Game {
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
         Self { people: Vec::new(), table: 0, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, tab: 0, music: None, sounds: None, chat: Default::default(), title: false, os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, slash: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
-            save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), water: Default::default(), redo: Default::default(), parts: Vec::new() }
+            save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), water: Default::default(), redo: Default::default(), hsent: Default::default(), parts: Vec::new() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
     /// Save ilegível é renomeado para `.bak`, para nunca ser sobrescrito.
@@ -125,7 +126,7 @@ impl Game {
         self.gen = rc_world::Gen::new(seed, rc_world::gen::workers());
         self.mesher = mesher::Mesher::new(&self.blocks, rc_world::gen::workers());
         self.dead.extend(self.meshes.drain(..).map(|b| b.id)); self.dead.extend(self.water.drain().map(|w| w.1.id)); self.dead.extend(self.reg.drain().map(|r| r.1.id));
-        self.mk.clear(); self.lodp.clear(); self.regdirty.clear(); self.pending.clear(); self.inflight.clear(); self.redo.clear(); self.others.clear(); self.peers.clear(); self.drops.clear(); self.flying.clear(); self.player.dropped = None;
+        self.mk.clear(); self.lodp.clear(); self.regdirty.clear(); self.pending.clear(); self.inflight.clear(); self.redo.clear(); self.hsent.clear(); self.others.clear(); self.peers.clear(); self.drops.clear(); self.flying.clear(); self.player.dropped = None;
         self.loaded = false; self.save_path = None;
         let top = (0..256).rev().find(|&y| self.world.get(rc_core::BlockPos::new(0, y, 0)) != 0).unwrap_or(40);
         let (sens, fov) = (self.player.sens, self.player.fov_base);
@@ -620,7 +621,23 @@ impl Game {
         if let Some(old) = self.water.remove(&cp) { self.dead.push(old.id) }
         if let Some(mut b) = wa.filter(|b| !b.vertices.is_empty()) { b.id = Batch::fresh_id(); self.water.insert(cp, b); }
     }
+    /// Envia ao backend as alturas novas ou alteradas em volta da câmera (poucas por quadro).
+    fn send_heights(&mut self, gfx: &mut dyn rc_gfx::Backend, e: [f32; 3]) {
+        let (cx, cz) = ((e[0] / 16.0).floor() as i32, (e[2] / 16.0).floor() as i32);
+        let mut left = 16;
+        for dz in -7..=7 { for dx in -7..=7 {
+            let cp = ChunkPos { x: cx + dx, z: cz + dz };
+            let (slot, now) = ((cp.x.rem_euclid(16), cp.z.rem_euclid(16)), (cp, self.world.chunk(cp).is_some()));
+            if self.hsent.get(&slot) == Some(&now) { continue }
+            gfx.shadow_heights(cp.x, cp.z, &shadow::heights(&self.world, &self.blocks, cp));
+            self.hsent.insert(slot, now);
+            left -= 1;
+            if left == 0 { return }
+        } }
+    }
     fn put_mesh(&mut self, cp: ChunkPos, mut b: Batch, lod: u8) {
+        let slot = (cp.x.rem_euclid(16), cp.z.rem_euclid(16));
+        if self.hsent.get(&slot).map_or(false, |s| s.0 == cp) { self.hsent.remove(&slot); }
         self.occ_key = None;
         let rk = (cp.x.div_euclid(4), cp.z.div_euclid(4));   // região 4x4 chunks: as malhas LOD de uma região viram 1 desenho só
         let i = self.mk.iter().position(|&k| k == cp);
@@ -689,7 +706,7 @@ impl Game {
             let (done, total) = self.load_progress();
             if done < total {
                 let ui = loading::draw(self.size.0, self.size.1, done, total);
-                gfx.render(&DrawList { view_proj: Default::default(), hand_proj: Default::default(), batches: vec![ui], fog: [0.0; 2], fog_rgb: [0.0; 3], day: 1.0 });
+                gfx.render(&DrawList { view_proj: Default::default(), hand_proj: Default::default(), batches: vec![ui], fog: [0.0; 2], fog_rgb: [0.0; 3], day: 1.0, sun: [0.0; 3] });
                 if !self.dead.is_empty() { gfx.forget(&self.dead); self.dead.clear() }
                 return;
             }
@@ -854,7 +871,9 @@ impl Game {
         let fog = if under { [2.0, 32.0] } else if st.fog { [fend * 0.55, fend] } else { [0.0, 0.0] };
         let time = (self.world.time % 24000) as f32 + self.alpha;
         bs.insert(0, sky::mesh(e, time));   // o céu vem primeiro
-        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog, fog_rgb: if under { [0.05, 0.1, 0.3] } else { sky::fog_color(time, yaw) }, day: sky::light(time) };
+        let mut sun = [0.0; 3];
+        if st.shadows && !under && gfx.wants_heights() { sun = sky::sun(time); self.send_heights(gfx, e) } else { self.hsent.clear() }
+        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog, fog_rgb: if under { [0.05, 0.1, 0.3] } else { sky::fog_color(time, yaw) }, day: sky::light(time), sun };
         self.tris = gfx.render(&list);
         list.batches.remove(0);   // céu: refeito a cada quadro
         let mut rest = list.batches.split_off(nworld);   // [HUD, contagens, ...]: HUD volta pro cache, o resto morre

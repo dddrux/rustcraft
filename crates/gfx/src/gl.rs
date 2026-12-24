@@ -25,7 +25,7 @@ gl_fns! {
     uniform_m4 = "glUniformMatrix4fv"(i32, i32, u8, *const f32); uniform_2f = "glUniform2f"(i32, f32, f32); uniform_3f = "glUniform3f"(i32, f32, f32, f32); uniform_1f = "glUniform1f"(i32, f32); uniform_1i = "glUniform1i"(i32, i32);
     gen_buffers = "glGenBuffers"(i32, *mut u32); del_buffers = "glDeleteBuffers"(i32, *const u32); bind_buffer = "glBindBuffer"(u32, u32); buffer_data = "glBufferData"(u32, isize, *const c_void, u32);
     enable_attrib = "glEnableVertexAttribArray"(u32); attrib_ptr = "glVertexAttribPointer"(u32, i32, u32, u8, i32, *const c_void);
-    draw_elements = "glDrawElements"(u32, i32, u32, *const c_void); buffer_sub = "glBufferSubData"(u32, isize, isize, *const c_void); gen_textures = "glGenTextures"(i32, *mut u32); bind_texture = "glBindTexture"(u32, u32);
+    draw_elements = "glDrawElements"(u32, i32, u32, *const c_void); buffer_sub = "glBufferSubData"(u32, isize, isize, *const c_void); gen_textures = "glGenTextures"(i32, *mut u32); active_texture = "glActiveTexture"(u32); tex_sub = "glTexSubImage2D"(u32, i32, i32, i32, i32, i32, u32, u32, *const c_void); bind_texture = "glBindTexture"(u32, u32);
     tex_image = "glTexImage2D"(u32, i32, i32, i32, i32, i32, u32, u32, *const c_void); tex_param = "glTexParameteri"(u32, u32, i32);
     pixel_store = "glPixelStorei"(u32, i32); read_pixels = "glReadPixels"(i32, i32, i32, i32, u32, u32, *mut c_void);
 }
@@ -63,11 +63,43 @@ pub fn sources(es: bool, ui: bool, atlas: (usize, usize)) -> (String, String) {
     (v, f)
 }
 
+/// Variante com sombra do sol. O ponto é preso ao centro do pixel 1/16 do bloco e um raio anda coluna a coluna no mapa de
+/// alturas (o sol só anda em X e Y): borda serrilhada igual à textura, sem passada extra de geometria nem tremedeira.
+pub fn shadowed((v, f): (String, String)) -> (String, String) {
+    let v = v.replace("void main(){", "uniform vec3 sun; varying highp vec3 wp; varying float vk;\nvoid main(){ wp = p*ps+org;")
+        // vk = quanto sobra da cor na sombra: a tocha (G) não é sombreada; lugar já escuro (caverna) não escurece mais
+        .replace("vt = t; ", "vt = t; { float s = 1.0 - 0.45*sun.z; float k = s; if (t > 0.5 && abs(c.a - c.b) > 0.001) k = max(c.a*day*s, c.b) / max(max(c.a*day, c.b), 0.001); vk = mix(1.0, k, smoothstep(0.12, 0.4, c.a)); } ");
+    let code = "uniform sampler2D hm; uniform vec3 sun; uniform float maxh; varying highp vec3 wp; varying float vk;
+#if defined(GL_OES_standard_derivatives) || !defined(GL_ES)
+float shade(){
+  vec3 n = normalize(cross(dFdx(wp), dFdy(wp)));
+  vec3 q = (floor((wp + n*0.01)*16.0) + 0.5) / 16.0;
+  if (dot(n.xy, sun.xy) < -0.05) return 1.0;
+  float d = sun.x >= 0.0 ? 1.0 : -1.0; float k = sun.y / max(abs(sun.x), 0.001);
+  float cell = floor(q.x); float z = (floor(q.z) + 0.5) / 256.0; float t = 0.0;
+  for (int i = 0; i < 24; i++) {
+    float y = q.y + t*k; if (y >= maxh) break;
+    vec2 h = texture2D(hm, vec2((cell + 0.5) / 256.0, z)).rg;
+    if (floor(h.r*255.0 + 0.5) + step(0.25, h.g)*0.5 > y) return 1.0;
+    cell += d; t = d > 0.0 ? cell - q.x : q.x - cell - 1.0;
+  }
+  return 0.0;
+}
+#else
+float shade(){ return 0.0; }
+#endif
+void main(){";
+    let f = f.replacen("void main(){", code, 1).replace("  if (fog.y > 0.0)", "  if (sun.z > 0.0) { float a = 1.0 - smoothstep(80.0, 100.0, length(vv)); if (a > 0.0) o.rgb *= mix(1.0, vk, shade()*a); }\n  if (fog.y > 0.0)");
+    (v, f)
+}
+
 const DISCARD: &str = "if (cut > 0.5 && S(0.0, i).a < 0.5) discard;";
 
-struct Prog { id: u32, ps: i32, org: i32, m: i32, vp: i32, tx: i32, cut: i32, mip: i32, fog: i32, fogc: i32, day: i32 }
+#[derive(Default)]
+struct Prog { id: u32, ps: i32, org: i32, m: i32, vp: i32, tx: i32, cut: i32, mip: i32, fog: i32, fogc: i32, day: i32, sun: i32, maxh: i32 }
 
-pub struct Gl { f: F, w: u32, h: u32, world: Prog, cutout: Prog, ui: Prog, vbo: u32, ibo: u32, tex: u32, u32_idx: bool, idx: Vec<u16>, cache: std::collections::HashMap<u64, (u32, u32, u64, i32, bool)>, frame: u64, pub info: String,
+pub struct Gl { /// programas com sombra (opaco, recorte); vazio = GPU não suporta
+    shadow: Option<[Prog; 2]>, hm: u32, maxh: f32, f: F, w: u32, h: u32, world: Prog, cutout: Prog, ui: Prog, vbo: u32, ibo: u32, tex: u32, u32_idx: bool, idx: Vec<u16>, cache: std::collections::HashMap<u64, (u32, u32, u64, i32, bool)>, frame: u64, pub info: String,
     multi: Option<Multi>, pages: Vec<Option<Page>>, slots: std::collections::HashMap<u64, Slot>, /// false = caminho antigo (p/ comparar)
     pub arena: bool, /// chamadas de desenho do último quadro
     pub draws: usize }
@@ -82,7 +114,7 @@ impl Gl {
         let major: u32 = ver.trim_start_matches("OpenGL ES ").chars().next().and_then(|c| c.to_digit(10)).unwrap_or(0);
         if major < 2 { return Err(format!("OpenGL {ver}: precisa de 2.0+ / ES 2.0+")) }
         let (aw, ah, img) = crate::atlas::grid_mips();
-        let mut gl = Gl { w, h, world: Prog { id: 0, ps: -1, org: -1, m: -1, vp: -1, tx: -1, cut: -1, mip: -1, fog: -1, fogc: -1, day: -1 }, cutout: Prog { id: 0, ps: -1, org: -1, m: -1, vp: -1, tx: -1, cut: -1, mip: -1, fog: -1, fogc: -1, day: -1 }, ui: Prog { id: 0, ps: -1, org: -1, m: -1, vp: -1, tx: -1, cut: -1, mip: -1, fog: -1, fogc: -1, day: -1 },
+        let mut gl = Gl { w, h, world: Prog::default(), cutout: Prog::default(), ui: Prog::default(), shadow: None, hm: 0, maxh: 0.0,
             vbo: 0, ibo: 0, tex: 0, u32_idx: !es || ext.contains("GL_OES_element_index_uint"), idx: vec![], cache: Default::default(), frame: 0,
             multi: { let p = load("glMultiDrawElements"); (!p.is_null() && !es).then(|| unsafe { std::mem::transmute::<*const c_void, Multi>(p) }) },
             pages: vec![], slots: Default::default(), arena: true, draws: 0, info: format!("{} | {}", s(0x1F01), ver), f };
@@ -90,7 +122,21 @@ impl Gl {
             // `discard` no shader desliga o early-Z (caro em GCN antiga): só o programa de recorte o mantém
             let (v, fs) = sources(es, false, (aw, ah));
             gl.world = gl.program((v.clone(), fs.replace(DISCARD, "")))?; gl.cutout = gl.program((v, fs))?; gl.ui = gl.program(sources(es, true, (aw, ah)))?;
+            // falha ao compilar a variante = jogo segue sem sombras
+            if !es || ext.contains("GL_OES_standard_derivatives") {
+                let (v, fs) = shadowed(sources(es, false, (aw, ah)));
+                let fs = if es { format!("#extension GL_OES_standard_derivatives : enable\n{fs}") } else { fs };
+                match (gl.program((v.clone(), fs.replace(DISCARD, ""))), gl.program((v, fs))) {
+                    (Ok(a), Ok(b)) => gl.shadow = Some([a, b]),
+                    (Err(e), _) | (_, Err(e)) => eprintln!("sombras indisponíveis: {e}"),
+                }
+            }
             let g = &gl.f;
+            (g.gen_textures)(1, &mut gl.hm); (g.active_texture)(0x84C1); (g.bind_texture)(0x0DE1, gl.hm);
+            for (k, v) in [(0x2800, 0x2600), (0x2801, 0x2600), (0x2802, 0x2901), (0x2803, 0x2901)] { (g.tex_param)(0x0DE1, k, v) }   // NEAREST, REPEAT (mapa em toro)
+            (g.tex_image)(0x0DE1, 0, 0x1908, 256, 256, 0, 0x1908, 0x1401, vec![0u8; 256 * 256 * 4].as_ptr() as *const c_void);
+            for p in gl.shadow.iter().flatten() { (g.use_program)(p.id); let c = CString::new("hm").unwrap(); (g.uniform_1i)((g.uniform_loc)(p.id, c.as_ptr()), 1) }
+            (g.active_texture)(0x84C0);
             (g.enable)(0x809D);   // GL_MULTISAMPLE (vale só se o visual do GLX tem amostras)
             (g.gen_buffers)(1, &mut gl.vbo); (g.gen_buffers)(1, &mut gl.ibo); (g.gen_textures)(1, &mut gl.tex);
             (g.bind_texture)(0x0DE1, gl.tex); (g.pixel_store)(0x0CF5, 1);
@@ -118,19 +164,21 @@ impl Gl {
         let mut ok = 0; (g.get_programiv)(id, 0x8B82, &mut ok);
         if ok == 0 { let mut b = vec![0 as c_char; 1024]; (g.program_log)(id, 1024, std::ptr::null_mut(), b.as_mut_ptr()); return Err(format!("link: {}", std::ffi::CStr::from_ptr(b.as_ptr()).to_string_lossy())) }
         let u = |n: &str| { let c = CString::new(n).unwrap(); (g.uniform_loc)(id, c.as_ptr()) };
-        Ok(Prog { id, ps: u("ps"), org: u("org"), m: u("m"), vp: u("vp"), tx: u("tx"), cut: u("cut"), mip: u("mip"), fog: u("fog"), fogc: u("fogc"), day: u("day") })
+        Ok(Prog { id, ps: u("ps"), org: u("org"), m: u("m"), vp: u("vp"), tx: u("tx"), cut: u("cut"), mip: u("mip"), fog: u("fog"), fogc: u("fogc"), day: u("day"), sun: u("sun"), maxh: u("maxh") })
     }
 
     /// Programa, estados e uniforms de um pipeline (iguais ao soft): Opaque/Cutout/Hand = z-test+z-write+cull · Translucent = z-test, sem z-write, blend · Ui = só blend.
     unsafe fn state(&self, pipe: Pipeline, l: &DrawList, mipv: f32) -> &Prog {
         let g = &self.f;
         let ui = pipe == Pipeline::Ui;
-        let p = match pipe { Pipeline::Ui => &self.ui, Pipeline::Cutout => &self.cutout, _ => &self.world };
+        let shade = l.sun[2] > 0.0 && matches!(pipe, Pipeline::Opaque | Pipeline::Cutout);
+        let p = match (pipe, self.shadow.as_ref().filter(|_| shade)) { (Pipeline::Cutout, Some(s)) => &s[1], (_, Some(s)) => &s[0], (Pipeline::Ui, _) => &self.ui, (Pipeline::Cutout, _) => &self.cutout, _ => &self.world };
         (g.use_program)(p.id);
         let (blend, ztest) = (matches!(pipe, Pipeline::Ui | Pipeline::Translucent | Pipeline::Water), !ui);
         for (cap, on) in [(0x0BE2, blend), (0x0B71, ztest), (0x0B44, !blend)] { if on { (g.enable)(cap) } else { (g.disable)(cap) } }
         (g.depth_mask)((!blend) as u8);
         if ui { (g.uniform_2f)(p.vp, self.w as f32, self.h as f32); (g.uniform_1f)(p.tx, 0.0); (g.uniform_1f)(p.cut, 0.0); return p }
+        if shade { (g.uniform_3f)(p.sun, l.sun[0], l.sun[1], l.sun[2]); (g.uniform_1f)(p.maxh, self.maxh) }
         let m = colmajor(if pipe == Pipeline::Hand { &l.hand_proj } else { &l.view_proj });
         (g.uniform_m4)(p.m, 1, 0, m.as_ptr());
         (g.uniform_1f)(p.ps, 1.0); (g.uniform_3f)(p.org, 0.0, 0.0, 0.0);
@@ -217,6 +265,17 @@ impl Backend for Gl {
     fn name(&self) -> &'static str { "gl" }
     fn info(&self) -> String { self.info.clone() }
     fn native_present(&self) -> bool { true }
+    fn wants_heights(&self) -> bool { self.shadow.is_some() }
+    fn shadow_heights(&mut self, cx: i32, cz: i32, h: &[u8]) {
+        assert_eq!(h.len(), 1024);
+        for c in h.chunks_exact(4) { self.maxh = self.maxh.max(c[0] as f32 + 1.0) }
+        let g = &self.f;
+        unsafe {
+            (g.active_texture)(0x84C1);
+            (g.tex_sub)(0x0DE1, 0, cx.rem_euclid(16) * 16, cz.rem_euclid(16) * 16, 16, 16, 0x1908, 0x1401, h.as_ptr() as *const c_void);
+            (g.active_texture)(0x84C0);
+        }
+    }
     fn resident(&self, id: u64) -> bool { id != 0 && (self.cache.contains_key(&id) || self.slots.contains_key(&id)) }
     fn forget(&mut self, ids: &[u64]) { for id in ids {
         if let Some(s) = self.slots.remove(id) {

@@ -46,7 +46,9 @@ impl Batch {
 #[derive(Default)]
 /// `day` = brilho do céu (1 = meio-dia); escurece Opaque, Cutout e Hand (Vulkan ainda ignora: TODO(patch)).
 /// `fog` = [início, fim] da névoa de distância em blocos (fim <= 0 desliga); só o GL aplica.
-pub struct DrawList { pub view_proj: [[f32; 4]; 4], pub hand_proj: [[f32; 4]; 4], pub batches: Vec<Batch>, pub fog: [f32; 2], pub fog_rgb: [f32; 3], pub day: f32 }
+pub struct DrawList { pub view_proj: [[f32; 4]; 4], pub hand_proj: [[f32; 4]; 4], pub batches: Vec<Batch>, pub fog: [f32; 2], pub fog_rgb: [f32; 3], pub day: f32,
+    /// Sol para as sombras: [x, y] da direção (z = 0) e força 0..1 (0 = sem sombra).
+    pub sun: [f32; 3] }
 
 pub trait Backend {
     fn name(&self) -> &'static str;
@@ -62,6 +64,10 @@ pub trait Backend {
     fn resident(&self, _id: u64) -> bool { false }
     /// Malhas `id` descartadas pelo jogo: libere os buffers.
     fn forget(&mut self, _ids: &[u64]) {}
+    /// true = o backend desenha sombras e quer as alturas (`shadow_heights`).
+    fn wants_heights(&self) -> bool { false }
+    /// Alturas do chunk (cx, cz), 16x16 em RGBA (z*16+x): R = topo sólido, G >= 128 soma meio bloco.
+    fn shadow_heights(&mut self, _cx: i32, _cz: i32, _h: &[u8]) {}
     fn framebuffer(&self) -> Option<(u32, u32, &[u32])> { None }
 }
 

@@ -22,6 +22,9 @@ fn daylight(t: f32) -> f32 { (angle(t).cos() * 2.0 + 0.5).clamp(0.0, 1.0) }
 /// Brilho da luz do céu sobre o mundo (noite nunca fica preta).
 pub fn light(t: f32) -> f32 { 0.24 + 0.76 * daylight(t) }
 
+/// Direção do sol (x, y) e força da sombra: some à noite e com o sol rente ao horizonte.
+pub fn sun(t: f32) -> [f32; 3] { let (s, c) = angle(t).sin_cos(); [-s, c, daylight(t) * ((c - 0.08) * 5.0).clamp(0.0, 1.0)] }
+
 /// Cor do céu (0..255) na altura `k` (0 = horizonte) e azimute `az`.
 fn tone(t: f32, k: f32, az: f32) -> [f32; 3] {
     let (s, c) = angle(t).sin_cos();

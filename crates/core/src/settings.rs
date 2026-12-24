@@ -27,10 +27,11 @@ pub struct Settings {
     pub music: u8,       // volume da música em % (0 = desligada)
     pub bob: bool,       // balanço da câmera ao andar
     pub invert: bool,    // inverte o eixo Y do mouse
+    pub shadows: bool,   // sombras do sol presas aos pixels 16x dos blocos (GL), na hora
     pub aa: u8,          // * MSAA do GL: 0 (off), 2, 4 ou 8 amostras (cai para o maior suportado)
 }
 impl Default for Settings {
-    fn default() -> Self { Self { gfx: Gfx::Auto, vsync: false, scale: 1, threads: 0, fps: 0, view: 6, fov: 70, sens: 100, gui: 0, sfx: 100, music: 50, fullscreen: false, aa: 4, fog: true, lod: false, auto: false, mips: true, icons3d: true, bob: true, invert: false } }
+    fn default() -> Self { Self { gfx: Gfx::Auto, vsync: false, scale: 1, threads: 0, fps: 0, view: 6, fov: 70, sens: 100, gui: 0, sfx: 100, music: 50, fullscreen: false, aa: 4, fog: true, lod: false, auto: false, mips: true, icons3d: true, shadows: false, bob: true, invert: false } }
 }
 
 pub const FPS_STEPS: [u16; 6] = [0, 30, 60, 120, 144, 240];
@@ -53,6 +54,7 @@ impl Settings {
             "auto" => self.auto = v.trim() == "true" || v.trim() == "1",
             "mips" => self.mips = v.trim() == "true" || v.trim() == "1",
             "icons3d" => self.icons3d = v.trim() == "true" || v.trim() == "1",
+            "shadows" => self.shadows = v.trim() == "true" || v.trim() == "1",
             "bob" => self.bob = v.trim() == "true" || v.trim() == "1",
             "invert" => self.invert = v.trim() == "true" || v.trim() == "1",
             "aa" => if let Some(n) = n() { self.aa = [0, 2, 4, 8].into_iter().filter(|&a| a as i64 <= n.max(0)).max().unwrap_or(0) },
@@ -68,11 +70,11 @@ impl Settings {
     pub fn parse(text: &str) -> Self { let mut s = Self::default(); for l in text.lines() { if let Some((k, v)) = l.split_once(':') { s.set_kv(k, v) } } s }
     pub fn to_text(&self) -> String {
         let g = GFX.iter().find(|g| g.1 == self.gfx).unwrap().0;
-        format!("gfx:{g}\nvsync:{}\nscale:{}\nthreads:{}\nfps:{}\nview:{}\nfov:{}\nsens:{}\nfullscreen:{}\naa:{}\nmips:{}\nicons3d:{}\nauto:{}\nlod:{}\nfog:{}\nmusic:{}\nbob:{}\ninvert:{}\nsfx:{}\ngui:{}\n", self.vsync, self.scale, self.threads, self.fps, self.view, self.fov, self.sens, self.fullscreen, self.aa, self.mips, self.icons3d, self.auto, self.lod, self.fog, self.music, self.bob, self.invert, self.sfx, self.gui)
+        format!("gfx:{g}\nvsync:{}\nscale:{}\nthreads:{}\nfps:{}\nview:{}\nfov:{}\nsens:{}\nfullscreen:{}\naa:{}\nmips:{}\nicons3d:{}\nauto:{}\nlod:{}\nfog:{}\nmusic:{}\nbob:{}\ninvert:{}\nsfx:{}\ngui:{}\nshadows:{}\n", self.vsync, self.scale, self.threads, self.fps, self.view, self.fov, self.sens, self.fullscreen, self.aa, self.mips, self.icons3d, self.auto, self.lod, self.fog, self.music, self.bob, self.invert, self.sfx, self.gui, self.shadows)
     }
     /// Sobrescritas `RC_*` (só nesta sessão).
     fn env(&mut self) {
-        for (e, k) in [("RC_GFX", "gfx"), ("RC_VSYNC", "vsync"), ("RC_SCALE", "scale"), ("RC_THREADS", "threads"), ("RC_FPS", "fps"), ("RC_VIEW", "view"), ("RC_AA", "aa"), ("RC_MIPS", "mips"), ("RC_ICONS3D", "icons3d"), ("RC_AUTO", "auto"), ("RC_LOD", "lod"), ("RC_FOG", "fog")] {
+        for (e, k) in [("RC_GFX", "gfx"), ("RC_VSYNC", "vsync"), ("RC_SCALE", "scale"), ("RC_THREADS", "threads"), ("RC_FPS", "fps"), ("RC_VIEW", "view"), ("RC_AA", "aa"), ("RC_MIPS", "mips"), ("RC_ICONS3D", "icons3d"), ("RC_AUTO", "auto"), ("RC_LOD", "lod"), ("RC_FOG", "fog"), ("RC_SHADOWS", "shadows")] {
             if let Ok(v) = std::env::var(e) { self.set_kv(k, &v) }
         }
         if std::env::var_os("RC_FULLSCREEN").is_some() { self.fullscreen = true }
@@ -101,6 +103,7 @@ impl Settings {
             17 => self.invert = !self.invert,
             19 => self.gui = (self.gui as i32 + dir).rem_euclid(5) as u8,
             18 => self.sfx = (self.sfx as i32 + dir * 10).clamp(0, 100) as u8,
+            22 => self.shadows = !self.shadows,
             _ => {}
         }
     }

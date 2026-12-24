@@ -105,3 +105,4 @@
 | 113 | game | patch-100.zip: luz de lajes/escadas (face cheia bloqueia; borda usa luz do vizinho) | 72 passam; VIS |
 | 114 | game/gfx | patch-101.zip: desempenho: malha ~30% mais rápida, soft sem roundf (imagem idêntica) | 72 passam |
 | 115 | game | patch-102.zip: aba própria "Ovos de spawn" no criativo | 73 passam; VIS |
+| 116 | game/gfx | patch-132.zip: sombras 16x do sol (GL); rust_only corrigido | passam; VIS |
