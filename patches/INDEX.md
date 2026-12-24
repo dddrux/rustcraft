@@ -130,3 +130,5 @@
 | 138 | game/tests | patch-165.zip: rachadura nos texels, na forma do bloco | 114 passam; VIS |
 | 139 | game/tests | patch-166.zip: convidado vê as pessoas; tocha com graveto | 115 passam; VIS |
 | 140 | game | patch-167.zip: troca de item na mão sem atraso | VIS |
+| 141 | world/game/tests | patch-168.zip: receitas de tijolo e neve | 117 passam; VIS |
+| 142 | world/tests | patch-170.zip: ruínas de cidade com musgo | 118 passam; VIS |

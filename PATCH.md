@@ -1,3 +1,15 @@
+# Patch 170
+Mudou: ruínas modernas (quarteirões raros de prédios e casas destruídos; folhas como musgo)
+Testado: 118 passam
+Conferir (VIS): explorar chunks novos
+Obs: aplicar depois do 169
+
+# Patch 168
+Mudou: receitas de tijolo e bloco de neve (bola de neve, argila, tijolo)
+Testado: 117 passam
+Conferir (VIS): quebrar neve e terra junto da água, assar, fabricar
+Obs: aplicar depois do 167
+
 # Patch 167
 Mudou: item na mão troca na hora, sem esperar a mão descer
 Testado: 115 passam; rust_only falha por sobra de scripts/mkepe.py (apagar)

@@ -66,6 +66,8 @@ impl Player {
             // capim: só semente de trigo ou de beterraba, sorteada pela posição
             let seed = rc_world::block::SEEDS[[0, 3][(h.pos.x.wrapping_mul(73) ^ h.pos.z.wrapping_mul(31) ^ h.pos.y).rem_euclid(2) as usize]];
             self.dropped = crate::inv::drop_of(id).map(|d| (h.pos, if id == rc_world::block::TALL_GRASS { seed } else { d }));
+            let wet = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 0, -1)].iter().any(|&(x, y, z)| w.get(BlockPos { x: h.pos.x + x, y: h.pos.y + y, z: h.pos.z + z }) == rc_world::block::WATER);
+            if wet && matches!(id, rc_world::block::DIRT | rc_world::block::SAND) { self.dropped = Some((h.pos, rc_world::block::CLAY_BALL)) }
             self.felled.extend(crate::fell::fell(w, h.pos));
             w.set(h.pos, AIR); self.breaking = None;
             unsupported(w, h.pos);

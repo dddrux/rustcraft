@@ -194,7 +194,7 @@ impl Game {
     pub(crate) fn tick_drops(&mut self) {
         let points = self.player.hotbar.inv.xp_tenths / 10;
         if points > 0 { self.player.hotbar.inv.xp_tenths -= points * 10; if !self.player.creative { self.player.vit.xp += points } }
-        if let Some((b, item)) = self.player.dropped.take() { self.pop(item, b) }
+        if let Some((b, item)) = self.player.dropped.take() { for _ in 0..if item == rc_world::block::SNOWBALL { 4 } else { 1 } { self.pop(item, b) } }
         self.tick_felled();
         for f in &mut self.flying { f.t += 1 }
         self.flying.retain(|f| f.t < FLY);

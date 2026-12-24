@@ -148,10 +148,14 @@ pub const STICK: u16 = COOKED_CAVY + 1;
 /// Armaduras: id = ARMOR0 + material*4 + peça (material: ferro, ouro, diamante; peça: capacete, peitoral, calças, botas).
 pub const ARMOR0: u16 = STICK + 1;
 pub const ARMOR_END: u16 = ARMOR0 + 12;
+pub const SNOWBALL: u16 = ARMOR_END;
+pub const CLAY_BALL: u16 = SNOWBALL + 1;
+pub const BRICK_ITEM: u16 = CLAY_BALL + 1;
+pub const ITEM_END: u16 = BRICK_ITEM + 1;
 pub fn is_armor(id: u16) -> bool { (ARMOR0..ARMOR_END).contains(&id) }
 pub fn is_corpse(id: u16) -> bool { (DEAD_HEN..=ROTTEN).contains(&id) }
 pub fn is_sword(id: u16) -> bool { (ITEM0..CHICKEN_EGG).contains(&id) && (id - ITEM0) % 5 == 0 }
-pub fn is_item(id: u16) -> bool { (ITEM0..ARMOR_END).contains(&id) }
+pub fn is_item(id: u16) -> bool { (ITEM0..ITEM_END).contains(&id) }
 /// Multiplicador de quebra da ferramenta `held` no bloco `id` (1.0 = como a mão).
 pub fn mine_speed(held: u16, id: u16) -> f32 {
     if !is_item(held) || held >= CHICKEN_EGG { return 1.0 }

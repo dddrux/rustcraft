@@ -1417,3 +1417,27 @@ fn guest_sees_people_and_stick_torch() {
     inv.refresh();
     assert_eq!(inv.s[rc_game::inv::OUT].id, rc_world::block::TORCH);
 }
+
+#[test] fn neve_e_tijolo_tem_receita() {
+    use rc_game::inv::{drop_of, Inventory, Stack, CRAFT, OUT};
+    use rc_world::block::*;
+    assert_eq!(drop_of(SNOW), Some(SNOWBALL));
+    for (item, block) in [(SNOWBALL, SNOW), (BRICK_ITEM, BRICK)] {
+        let mut v = Inventory::default();
+        for k in 0..4 { v.s[CRAFT + k] = Stack { id: item, n: 1 } }
+        v.refresh();
+        assert_eq!(v.s[OUT].id, block);
+    }
+    for id in [SNOWBALL, CLAY_BALL, BRICK_ITEM] { assert!(!rc_game::hud::item_name(id).is_empty() && rc_game::hud::sprite(id).iter().any(|&c| c != 0)) }
+}
+
+#[test] fn ruinas_modernas_aparecem_no_mundo() {
+    use rc_world::{block::*, World};
+    use rc_core::{BlockPos, ChunkPos};
+    let found = (0..100).filter_map(|k| World::ruin_origin(7, k % 10, k / 10)).any(|(x, z)| {
+        let (x, z) = (x + 4, z + 4);
+        let c = World::gen_chunk(7, ChunkPos { x: x.div_euclid(16), z: z.div_euclid(16) });
+        (x.div_euclid(16) * 16..x.div_euclid(16) * 16 + 16).any(|a| (60..200).any(|y| c.get(BlockPos::new(a, y, z)) == STONE_BRICK))
+    });
+    assert!(found);
+}

@@ -228,6 +228,9 @@ pub fn item_name(id: u16) -> &'static str {
     use rc_world::block::*;
     if (LEAF0..LEAF_END).contains(&id) { return ["Folhas de Abeto", "Folhas de Bétula", "Folhas da Selva", "Folhas de Acácia", "Folhas de Carvalho Escuro"][(id - LEAF0) as usize] }
     if id == SNOW { return "Bloco de Neve" }
+    if id == SNOWBALL { return "Bola de Neve" }
+    if id == CLAY_BALL { return "Argila" }
+    if id == BRICK_ITEM { return "Tijolo" }
     if id == WATER { return "Água" }
     if id == rc_world::block::STONE_BRICK { return "Tijolos de Pedregulho" }
     if is_branch(id) { return "Galho" }
@@ -391,6 +394,15 @@ pub fn sprite(id: u16) -> [u32; 256] {
         };
         let on = |x: usize, y: usize| art[y / 2].as_bytes()[x / 2] == b'#';
         return std::array::from_fn(|k| { let (x, y) = (k % 16, k / 16); if !on(x, y) { 0 } else if x == 0 || x == 15 || y == 0 || y == 15 || !on(x - 1, y) || !on(x + 1, y) || !on(x, y - 1) || !on(x, y + 1) { dark } else { light } });
+    }
+    if (rc_world::block::SNOWBALL..rc_world::block::ITEM_END).contains(&id) {   // bolas e tijolo
+        let brick = id == rc_world::block::BRICK_ITEM;
+        let (light, dark) = [(0xF4F8FFFF, 0x9AAAC0FF), (0xA4AAB8FF, 0x5C6270FF), (0xB8583AFF, 0x6E2E1CFF)][(id - rc_world::block::SNOWBALL) as usize];
+        return std::array::from_fn(|k| {
+            let (x, y) = ((k % 16) as f32 - 7.5, (k / 16) as f32 - 7.5);
+            let d = if brick { (x.abs() / 7.0).max(y.abs() / 4.0) } else { (x * x + y * y).sqrt() / 5.5 };
+            if d > 1.0 { 0 } else if d > 0.75 { dark } else { light }
+        });
     }
     if id == rc_world::block::STICK {   // graveto na diagonal
         return std::array::from_fn(|k| { let (x, y) = ((k % 16) as i32, (k / 16) as i32); if (3..13).contains(&x) && (x + y - 15).abs() <= 1 { if x + y > 15 { 0x4A3418FF } else { 0x8B6A35FF } } else { 0 } });

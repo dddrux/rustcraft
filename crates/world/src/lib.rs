@@ -6,6 +6,7 @@ pub mod flate;
 pub mod nbt;
 pub mod save;
 pub mod world;
+mod ruins;
 pub use block::{Block, Blocks};
 pub use chunk::Chunk;
 pub use gen::Gen;

@@ -24,7 +24,6 @@
 - [ ] Sistema de plantação
 - [ ] Água com níveis de altura
 - [ ] Lava
-- [ ] Receitas para todos os itens (faltam tijolo e neve: dependem de argila e bola de neve, que não existem)
 - [ ] XP: minérios (dropam o bloco, daria para repetir) e orbes
 - [ ] Magia simples
 
@@ -42,6 +41,8 @@
 - [ ] Rede protocolo 340
 
 ## Conferir na tela (feito, falta validar)
+- [ ] Ruínas modernas (patch 170): achar uma cidade em chunks novos
+- [ ] Neve e tijolo (patch 168): neve solta 4 bolas; terra/areia junto da água solta argila; assar; 2x2 = bloco
 - [ ] Multiplayer (patch 166): convidado vê as pessoas andando; tocha com graveto
 - [ ] Rachadura na textura (patch 165): cubo, laje, escada, galho, folha, planta, tocha
 - [ ] NPCs (patch 164): virada suave, sem engasgo perto de vila, sem travar; anotar bug que sobrar
