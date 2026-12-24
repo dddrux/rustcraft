@@ -151,6 +151,7 @@ impl Game {
     pub fn handle(&mut self, e: Event) -> bool {
         if let Event::Key { code, down } = e { if code < 256 { self.keys[code as usize] = down } }
         if let Event::Focus(f) = e {   // sem foco: solta tudo (o "soltar" da tecla vai para outra janela)
+            rc_audio::set_paused(!f);
             self.unfocused = !f; if !f { self.keys = [false; 256]; self.attack = false }
             return false;
         }

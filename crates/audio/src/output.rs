@@ -1,9 +1,9 @@
 //! Saída de som: um thread mistura as vozes e manda PCM para o tocador do sistema (`aplay` ou `paplay`), sem libs.
 use crate::synth::{Noise, RATE};
-use std::io::Write;
-use std::process::{Command, Stdio};
+#[cfg(not(target_os = "android"))] use std::io::Write;
+#[cfg(not(target_os = "android"))] use std::process::{Command, Stdio};
 use std::sync::{mpsc, Arc};
-use std::time::{Duration, Instant};
+#[cfg(not(target_os = "android"))] use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy)]
 pub enum Material { Stone, Grass, Wood, Sand, Gravel }
@@ -55,7 +55,29 @@ pub fn material(m: Material, long: bool, seed: u32) -> Vec<i16> {
 pub struct Output(mpsc::Sender<(Arc<Vec<i16>>, [f32; 2])>);
 
 impl Output {
+    /// Android: mixa direto no AAudio.
+    #[cfg(target_os = "android")]
+    pub fn open() -> Option<Self> {
+        let mut out = crate::android::Stream::open(RATE as i32, 2, true)?;
+        let (tx, rx) = mpsc::channel::<(Arc<Vec<i16>>, [f32; 2])>();
+        std::thread::spawn(move || {
+            const N: usize = 220; // 10 ms
+            let mut voices: Vec<(Arc<Vec<i16>>, usize, [f32; 2])> = vec![];
+            'run: loop {
+                loop {
+                    match rx.try_recv() { Ok((s, v)) => if voices.len() < 16 { voices.push((s, 0, v)) }, Err(mpsc::TryRecvError::Empty) => break, Err(_) => break 'run }
+                }
+                if crate::android::paused() { voices.clear(); std::thread::sleep(std::time::Duration::from_millis(50)); continue }
+                let mut mix = [0.0f32; N * 2];
+                for (s, at, v) in &mut voices { for (m, x) in mix.chunks_exact_mut(2).zip(&s[*at..]) { m[0] += *x as f32 * v[0]; m[1] += *x as f32 * v[1] } *at = (*at + N).min(s.len()) }
+                voices.retain(|v| v.1 < v.0.len());
+                out.write(&mix.map(|x| x.clamp(-32768.0, 32767.0) as i16));
+            }
+        });
+        Some(Self(tx))
+    }
     /// `None` se não houver `aplay` nem `paplay`.
+    #[cfg(not(target_os = "android"))]
     pub fn open() -> Option<Self> {
         let rate = RATE.to_string();
         let start = |cmd: &str, args: &[&str]| Command::new(cmd).args(args).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok();

@@ -1,3 +1,9 @@
+# Patch 140
+Mudou: som no Android (efeitos por AAudio; músicas OGG pelo MediaCodec); silencia em segundo plano
+Testado: cargo check simulando Android no host (1.75, com ajustes temporários); nada rodado em aparelho
+Conferir (VIS): efeitos, música, fone, minimizar
+Obs: aplicar depois do 139; exige Android 8+ para ter som
+
 # Patch 139
 Mudou: Android com OpenGL ES 2 (padrão) e Vulkan; controles desenhados pelo backend; Vulkan lê transformação/alpha nos campos certos
 Testado: cargo check do rc-client com o módulo Android (compilador 1.75 do host, com ajustes temporários); nada rodado em aparelho

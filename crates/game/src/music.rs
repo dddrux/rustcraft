@@ -1,7 +1,8 @@
 //! Música ambiente no ritmo do MusicTicker do vanilla: faixas soltas com longos silêncios entre elas.
 //! Pastas `assets/music/{menu,game,cave}/*.ogg`; toca com `paplay` ou `pw-play` (sem libs; sem eles, fica mudo).
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+#[cfg(not(target_os = "android"))] use std::process::{Child, Command, Stdio};
+#[cfg(target_os = "android")] use rc_audio::Track as Child;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mood { Menu, Game, Cave }
@@ -38,9 +39,13 @@ impl Music {
         let mut i = self.rand(0, n as u32 - 1) as usize;
         if self.last.as_ref() == Some(&self.lists[mood as usize][i]) { i = (i + 1) % n }   // não repete a anterior
         let file = self.lists[mood as usize][i].clone();
+        #[cfg(target_os = "android")]
+        { self.child = Child::play(file.clone(), vol as f32 / 100.0).map(|c| (c, mood)); }
+        #[cfg(not(target_os = "android"))] {
         let run = |cmd: &str, arg: String| Command::new(cmd).arg(arg).arg(&file).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok();
         let v = vol as u32;
         self.child = run("paplay", format!("--volume={}", v * 65536 / 100)).or_else(|| run("pw-play", format!("--volume={:.2}", v as f32 / 100.0))).map(|c| (c, mood));
+        }
         self.last = Some(file);
     }
     /// Chamado a cada tick (20/s). `vol` 0..100; 0 para na hora (outros valores valem a partir da próxima faixa).
