@@ -1,6 +1,7 @@
 //! Loop principal: lógica a 20 TPS fixo (acumulador), render desbloqueado.
 pub mod anim;
 pub mod binds;
+pub mod fell;
 pub mod furnace;
 pub mod chicken;
 pub mod gov;
@@ -135,7 +136,7 @@ impl Game {
         self.gen = rc_world::Gen::new(seed, rc_world::gen::workers());
         self.mesher = mesher::Mesher::new(&self.blocks, rc_world::gen::workers());
         self.dead.extend(self.meshes.drain(..).map(|b| b.id)); self.dead.extend(self.water.drain().map(|w| w.1.id)); self.dead.extend(self.reg.drain().map(|r| r.1.id));
-        self.mk.clear(); self.lodp.clear(); self.regdirty.clear(); self.pending.clear(); self.inflight.clear(); self.redo.clear(); self.hsent.clear(); self.others.clear(); self.peers.clear(); self.drops.clear(); self.flying.clear(); self.player.dropped = None;
+        self.mk.clear(); self.lodp.clear(); self.regdirty.clear(); self.pending.clear(); self.inflight.clear(); self.redo.clear(); self.hsent.clear(); self.others.clear(); self.peers.clear(); self.drops.clear(); self.flying.clear(); self.player.dropped = None; self.player.felled.clear();
         self.loaded = false; self.save_path = None; self.guest_ready = false;
         let top = (0..256).rev().find(|&y| self.world.get(rc_core::BlockPos::new(0, y, 0)) != 0).unwrap_or(40);
         let (sens, fov) = (self.player.sens, self.player.fov_base);

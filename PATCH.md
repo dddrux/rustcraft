@@ -1,3 +1,9 @@
+# Patch 161
+Mudou: quebrar o pé de uma árvore (survival) quebra a árvore inteira e solta os troncos; folhas da copa somem; construções (tronco sem folhas ou junto de tábuas) e o modo criativo não mudam
+Testado: 106 passam; rust_only falha por sobra de scripts/mkepe.py (apagar)
+Conferir (VIS): derrubar carvalho, pinheiro e super árvore (2x2)
+Obs: aplicar com `rm -f scripts/mkepe.py && ./patch.sh patch-161.zip`
+
 # Patch 160
 Mudou: árvores com galhos em 2 grossuras, ponta do tronco afinada e super árvores com tronco 2x2; galho solta o tronco comum; salvo como cerca do 1.12.2
 Testado: 113 passam

@@ -2,7 +2,6 @@
 
 ## Árvores, vegetação e terreno (pedido 2026-12-24, fazer em 3 partes)
 Regras: árvore NÃO tomba/cai graficamente; o tronco coletado continua sendo o bloco de tronco comum.
-- [ ] Parte 2: quebrar embaixo quebra a árvore inteira, soltando os blocos (troncos = tronco comum)
 - [ ] Parte 3: vegetação melhor e mais realista + geração de terreno melhorada
 
 ## NPCs
@@ -49,6 +48,7 @@ Regras: árvore NÃO tomba/cai graficamente; o tronco coletado continua sendo o 
 - [ ] Rede protocolo 340
 
 ## Conferir na tela (feito, falta validar)
+- [ ] Derrubar árvore pelo pé (patch 161): troncos caem como item, folhas somem, vizinha e casas ficam
 - [ ] Patch 158: XP ao retirar da fornalha; "O que está fazendo?" → "O que você viu por aqui?"
 - [ ] XP (patch 157): matar animal enche a barra, nível aparece, salva ao sair
 - [ ] Bancada (patch 157): 3 em linha = 6 lajes; formato de escada = 4 escadas

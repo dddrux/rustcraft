@@ -1348,3 +1348,28 @@ fn ovelha_e_porquinho_tem_carne_que_assa() {
         assert!(boxes(id).0[0][(axis + 1) % 3] > 0.0);
     } } }
 }
+
+/// Quebrar o pé leva troncos, galhos e copa das árvores geradas; tronco sem folhas (construção) fica.
+#[test]
+fn fell_whole_tree() {
+    use rc_core::BlockPos;
+    use rc_world::{block::*, World};
+    let mut w = World::terrain(3, 1234);
+    let mut bases = Vec::new();
+    for x in -40..40 { for z in -40..40 { for y in 40..140 {
+        let p = BlockPos::new(x, y, z);
+        if is_log(w.get(p)) && matches!(w.get(BlockPos::new(x, y - 1, z)), GRASS | DIRT | SNOW) { bases.push(p) }
+    } } }
+    assert!(!bases.is_empty());
+    let p = bases[0];
+    let rest = rc_game::fell::fell(&mut w, p);
+    assert!(rest.len() >= 3);
+    for &(q, _) in &rest { w.set(q, AIR) }
+    w.set(p, AIR);
+    assert!((1..6).all(|h| !is_log(w.get(BlockPos::new(p.x, p.y + h, p.z)))));
+    // pilar sem folhas em cima da grama
+    let b = BlockPos::new(p.x, 200, p.z);
+    w.set(BlockPos::new(b.x, 199, b.z), GRASS);
+    for h in 0..3 { w.set(BlockPos::new(b.x, 200 + h, b.z), LOG) }
+    assert!(rc_game::fell::fell(&mut w, b).is_empty());
+}

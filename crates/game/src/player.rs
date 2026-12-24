@@ -23,7 +23,7 @@ const STEP: f32 = 0.6;   // altura de degrau automático
 
 /// Jogador: posição dos pés, olhar (radianos), hotbar e progresso de quebra.
 /// Movimento em TICKS de 50 ms como no vanilla 1.12.2: `vel` em blocos/tick; `prev`/`cam` servem à interpolação de câmera.
-pub struct Player { pub vit: crate::survival::Vitals, pub wet: bool, pub dropped: Option<(BlockPos, u16)>, pub creative: bool, dig_cd: u8, pub dip: f32, pub sens: f32, pub fov_base: f32, pub pos: [f32; 3], pub prev: [f32; 3], pub cam: [f32; 3], pub yaw: f32, pub pitch: f32, pub hotbar: Hotbar, breaking: Option<(BlockPos, u32)>, progress: f32,
+pub struct Player { pub vit: crate::survival::Vitals, pub wet: bool, pub dropped: Option<(BlockPos, u16)>, pub felled: Vec<(BlockPos, u16)>, pub creative: bool, dig_cd: u8, pub dip: f32, pub sens: f32, pub fov_base: f32, pub pos: [f32; 3], pub prev: [f32; 3], pub cam: [f32; 3], pub yaw: f32, pub pitch: f32, pub hotbar: Hotbar, breaking: Option<(BlockPos, u32)>, progress: f32,
     pub vel: [f32; 3], pub ground: bool, pub flying: bool, pub sprint: bool, pub sneak: bool, /// altura da caixa (1.8 em pé, 1.65 agachado)
     pub h: f32, /// emote: 0 nenhum, 1 sentado, 2 rastejando, 3 deitado, 4 dormindo
     pub pose: u8, jump_cd: u8, hcol: bool, fly_t: u8, spr_t: u8, jump_prev: bool, fwd_prev: bool, sneak_prev: bool, fovm: f32, fovm_prev: f32,
@@ -31,7 +31,7 @@ pub struct Player { pub vit: crate::survival::Vitals, pub wet: bool, pub dropped
     crouch: f32, crouch_prev: f32, alpha: f32,
     /// mouse ainda não aplicado (câmera suave) e o instante do último quadro; `dip_prev` = `dip` do tick anterior
     look_acc: [f32; 2], look_t: Option<std::time::Instant>, dip_prev: f32 }
-impl Default for Player { fn default() -> Self { Self { vit: Default::default(), wet: false, dropped: None, creative: false, dig_cd: 0, dip: 0.0, sens: 1.0, fov_base: 70.0, pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, progress: 0.0, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, pose: 0, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0, crouch: 0.0, crouch_prev: 0.0, alpha: 1.0, look_acc: [0.0; 2], look_t: None, dip_prev: 0.0 } } }
+impl Default for Player { fn default() -> Self { Self { vit: Default::default(), wet: false, dropped: None, felled: Vec::new(), creative: false, dig_cd: 0, dip: 0.0, sens: 1.0, fov_base: 70.0, pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, progress: 0.0, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, pose: 0, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0, crouch: 0.0, crouch_prev: 0.0, alpha: 1.0, look_acc: [0.0; 2], look_t: None, dip_prev: 0.0 } } }
 
 impl Player {
     pub fn look(&mut self, dx: f32, dy: f32) {
@@ -66,6 +66,10 @@ impl Player {
             // capim: só semente de trigo ou de beterraba, sorteada pela posição
             let seed = rc_world::block::SEEDS[[0, 3][(h.pos.x.wrapping_mul(73) ^ h.pos.z.wrapping_mul(31) ^ h.pos.y).rem_euclid(2) as usize]];
             self.dropped = crate::inv::drop_of(id).map(|d| (h.pos, if id == rc_world::block::TALL_GRASS { seed } else { d }));
+            for (q, log) in crate::fell::fell(w, h.pos) {
+                w.set(q, AIR); unsupported(w, q);
+                if let Some(item) = crate::inv::drop_of(log) { self.felled.push((q, item)) }
+            }
             w.set(h.pos, AIR); self.breaking = None;
             unsupported(w, h.pos);
             true }

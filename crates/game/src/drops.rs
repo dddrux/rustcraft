@@ -182,6 +182,7 @@ impl Game {
         let points = self.player.hotbar.inv.xp_tenths / 10;
         if points > 0 { self.player.hotbar.inv.xp_tenths -= points * 10; if !self.player.creative { self.player.vit.xp += points } }
         if let Some((b, item)) = self.player.dropped.take() { self.pop(item, b) }
+        for (b, item) in std::mem::take(&mut self.player.felled) { self.pop(item, b) }
         for f in &mut self.flying { f.t += 1 }
         self.flying.retain(|f| f.t < FLY);
         for d in &mut self.drops {
