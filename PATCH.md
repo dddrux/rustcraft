@@ -1,3 +1,39 @@
+# Patch 122
+Mudou: pessoas reagem a golpes (são empurradas e encaram você; no 3º seguido fogem); param para olhar em volta depois de cada árvore
+Testado: compila; 62 testes de integração passam (novo: empurrão e fuga), rust_only segue falhando
+Conferir (VIS): bater numa pessoa 1 e 3 vezes, também dormindo
+Obs: aplicar depois do 121 (ou do unificado 116-121)
+
+# Patch 121
+Mudou: à noite, com a casa pronta, a pessoa entra pela porta e dorme; levanta de manhã; em trajetos longos corre pulando
+Testado: compila; 61 testes de integração passam (novo: dormir em casa e acordar), rust_only segue falhando
+Conferir (VIS): /pessoa com casa pronta ao anoitecer e ao amanhecer
+Obs: aplicar depois do 120
+
+# Patch 120
+Mudou: andam em diagonal quando o caminho está livre; cortam o tronco com batidas olhando para ele; na obra olham cada bloco e colocam em ritmo irregular
+Testado: compila; 60 testes de integração passam, rust_only segue falhando
+Conferir (VIS): acompanhar uma pessoa cortando e construindo
+Obs: aplicar depois do 119
+
+# Patch 119
+Mudou: pessoas viram a cabeça e o corpo aos poucos; cumprimentam agachando quando você chega perto e olham nos seus olhos; paradas, olham em volta
+Testado: compila; 60 testes de integração passam (ampliado: giro suave e cumprimento), rust_only segue falhando
+Conferir (VIS): chegar perto de uma pessoa com a casa pronta; observar parada e andando
+Obs: aplicar depois do 118
+
+# Patch 118
+Mudou: pessoas não ficam mais presas em folhas (abrem caminho batendo, também para descer da copa); olham o bloco que quebram; correm quando o destino está longe
+Testado: compila; 60 testes de integração passam (novo: sair de dentro e de cima das folhas), rust_only segue falhando
+Conferir (VIS): /pessoa em floresta fechada; movimento da cabeça e do braço ao quebrar
+Obs: aplicar depois do 117
+
+# Patch 117
+Mudou: depois do último tronco a pessoa quebra as folhas da copa; folhas no terreno não impedem mais a casa e são limpas antes da obra
+Testado: compila; 59 testes de integração passam (novo: copa toda quebrada), rust_only segue falhando
+Conferir (VIS): /pessoa em floresta: copa sumindo depois do tronco e casa em terreno com folhas
+Obs: aplicar depois do 116
+
 # Patch 116
 Mudou: pessoas acham caminho (contornam paredes e buracos, sobem degrau, descem até 3, evitam água), nadam em vez de afundar e, no tempo livre, param e olham o jogador perto
 Testado: compila; 58 testes de integração passam (novo: contornar parede, cortar árvore atrás dela e olhar o jogador), rust_only segue falhando

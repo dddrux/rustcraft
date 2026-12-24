@@ -231,7 +231,7 @@ impl Game {
         match e {
             Event::Quit => return true,
             Event::Key { code: 69, down: true } => self.set_inv(true),   // E
-            Event::Button { btn: 0, down: true } if self.grab && (self.hit_chicken() || self.dress()) => { self.attack = false; self.anim.punch(); self.swing_fx() }
+            Event::Button { btn: 0, down: true } if self.grab && (self.hit_person() || self.hit_chicken() || self.dress()) => { self.attack = false; self.anim.punch(); self.swing_fx() }
             Event::Button { btn: 0, down } => { self.attack = down; if down && self.grab { self.anim.punch(); self.swing_fx() } }
             Event::Button { btn: 1, down: true } => {
                 let held = self.player.hotbar.held();
@@ -341,6 +341,18 @@ impl Game {
         self.player.creative = on;
         if !on { self.player.flying = false }
         self.world.unsaved = true;
+    }
+    fn hit_person(&mut self) -> bool {
+        let p = &self.player;
+        let (eye, dir, from) = ([p.pos[0], p.pos[1] + p.eye_h(), p.pos[2]], p.dir(), p.pos);
+        let wall = p.target(&self.world).and_then(|h| { let lo = [h.pos.x as f32, h.pos.y as f32, h.pos.z as f32]; chicken::ray_box(eye, dir, lo, lo.map(|v| v + 1.0)) }).unwrap_or(f32::MAX);
+        let near = self.people.iter_mut().filter_map(|h| {
+            let q = h.body.pos;
+            chicken::ray_box(eye, dir, [q[0] - 0.3, q[1], q[2] - 0.3], [q[0] + 0.3, q[1] + h.body.h, q[2] + 0.3]).filter(|&t| t < wall.min(3.5)).map(|t| (t, h))
+        }).min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, h)) = near else { return false };
+        h.hit(from);
+        true
     }
     /// Golpe na galinha que está na mira (antes de qualquer bloco). true = havia uma.
     fn hit_chicken(&mut self) -> bool {
@@ -730,7 +742,7 @@ impl Game {
             if !seen(p.pos, 2.0, -2.0, 3.0) { continue }
             // na mão: machado cortando, tábua construindo
             let item = if !h.working { 0 } else if h.wood >= (people::HOUSE - h.built) as u32 { rc_world::block::PLANKS } else { rc_world::block::ITEM0 + 12 };
-            let mut m = skin::with(h.skin, || model::player_with(&h.body, &h.anim.at(alpha), false, item, &self.blocks));
+            let mut m = skin::with(h.skin, || model::player_with(&h.body, &h.anim.at(alpha), h.body.sneak, item, &self.blocks));
             let dark = shadow::factor(&self.world, &self.blocks, h.body.eye(), sky::light((self.world.time % 24000) as f32));
             if dark < 1.0 { for v in &mut m.vertices { v.rgba = mesh::shade(v.rgba, dark) } }
             bs.push(m);

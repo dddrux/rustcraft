@@ -6,11 +6,30 @@ use std::{cmp::Reverse, collections::{BinaryHeap, HashMap}};
 pub type Cell = [i32; 3];
 const MAX_NODES: usize = 2000;
 
-fn solid(w: &World, bl: &Blocks, [x, y, z]: Cell) -> bool { let id = w.get(BlockPos::new(x, y, z)); is_shaped(id) || bl.get(id).opaque }
+fn solid(w: &World, bl: &Blocks, [x, y, z]: Cell) -> bool { let id = w.get(BlockPos::new(x, y, z)); (is_shaped(id) || bl.get(id).opaque) && !is_leaves(id) }
+
+/// Dá para ir em linha reta (mesmo nível, chão firme, nada no corpo)? Evita andar em "escadinha".
+pub fn straight(w: &World, bl: &Blocks, from: [f32; 3], to: Cell) -> bool {
+    let y = (from[1] + 0.1).floor() as i32;
+    if y != to[1] { return false }
+    let (dx, dz) = (to[0] as f32 + 0.5 - from[0], to[2] as f32 + 0.5 - from[2]);
+    let n = (dx.hypot(dz) / 0.2).ceil().max(1.0) as i32;
+    (1..=n).all(|i| {
+        let (x, z) = (from[0] + dx * i as f32 / n as f32, from[2] + dz * i as f32 / n as f32);
+        [(-0.35, -0.35), (0.35, -0.35), (-0.35, 0.35), (0.35, 0.35)].iter().all(|&(a, b)| {
+            let c = [(x + a).floor() as i32, y, (z + b).floor() as i32];
+            let at = |h: i32| w.get(BlockPos::new(c[0], h, c[2]));
+            let open = |h: i32| !solid(w, bl, [c[0], h, c[2]]) && !is_leaves(at(h)) && at(h) != WATER;
+            open(y) && open(y + 1) && solid(w, bl, [c[0], y - 1, c[2]])
+        })
+    })
+}
 
 /// Caminho (sem a origem) até ficar a `reach` de `goal` (x, z); se não der, até o ponto mais perto achado.
 pub fn find(w: &World, bl: &Blocks, start: Cell, goal: [f32; 2], reach: f32) -> Vec<Cell> {
     let h = |c: Cell| (c[0] as f32 + 0.5 - goal[0]).hypot(c[2] as f32 + 0.5 - goal[1]);
+    let leaf = |[x, y, z]: Cell| is_leaves(w.get(BlockPos::new(x, y, z)));
+    let hard = |c: Cell| solid(w, bl, c) || leaf(c);   // folha sustenta, mas dá para quebrar e passar
     let wet = |[x, y, z]: Cell| w.get(BlockPos::new(x, y, z)) == WATER;
     let free = |c: Cell| !solid(w, bl, c) && !solid(w, bl, [c[0], c[1] + 1, c[2]]);
     let mut open = BinaryHeap::from([Reverse(((h(start) * 10.0) as u32, 0u32, start))]);
@@ -22,16 +41,19 @@ pub fn find(w: &World, bl: &Blocks, start: Cell, goal: [f32; 2], reach: f32) -> 
         if d < best.0 { best = (d, c) }
         if d <= reach { best = (d, c); break }
         if seen.len() > MAX_NODES { break }
-        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+        // (0, 0) = cavar a folha sob os pés (preso em cima da copa)
+        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1), (0, 0)] {
             let (x, y, z) = (c[0] + dx, c[1], c[2] + dz);
-            let next = if free([x, y, z]) {
+            let next = if (dx, dz) == (0, 0) {
+                Some([x, y - 1, z]).filter(|&n| leaf(n) && hard([x, y - 2, z]))
+            } else if free([x, y, z]) {
                 // chão logo abaixo (ou queda de até 3); água sustenta
-                (0..=3).map(|down| [x, y - down, z]).take_while(|&n| !solid(w, bl, n)).find(|&n| wet(n) || solid(w, bl, [x, n[1] - 1, z]))
+                (0..=3).map(|down| [x, y - down, z]).take_while(|&n| !solid(w, bl, n)).find(|&n| wet(n) || hard([x, n[1] - 1, z]))
             } else {
-                Some([x, y + 1, z]).filter(|&n| solid(w, bl, [x, y, z]) && free(n) && !solid(w, bl, [c[0], c[1] + 2, c[2]]))
+                Some([x, y + 1, z]).filter(|&n| hard([x, y, z]) && free(n) && !solid(w, bl, [c[0], c[1] + 2, c[2]]))
             };
             let Some(n) = next else { continue };
-            let cost = g + if wet(n) { 50 } else { 10 };
+            let cost = g + if wet(n) { 50 } else { 10 } + 30 * (leaf(n) as u32 + leaf([n[0], n[1] + 1, n[2]]) as u32);
             if seen.get(&n).is_none_or(|s| cost < s.0) {
                 seen.insert(n, (cost, c));
                 open.push(Reverse((cost + (h(n) * 10.0) as u32, cost, n)));

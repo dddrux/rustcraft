@@ -903,6 +903,82 @@ fn pessoa_contorna_parede_e_olha_o_jogador() {
     assert!(p.wood > 0, "parou em {:?}", p.body.pos);
     p.built = HOUSE;
     let me = [p.body.pos[0] + 2.0, p.body.pos[1], p.body.pos[2]];
-    for _ in 0..5 { p.tick(&mut w, &bl, &[], me) }
+    let (mut crouched, mut last) = (false, p.body.yaw);
+    for _ in 0..30 {
+        p.tick(&mut w, &bl, &[], me);
+        crouched |= p.body.sneak;
+        assert!((p.body.yaw - last).abs() <= 0.51, "virou de estalo");
+        last = p.body.yaw;
+    }
+    assert!(crouched && !p.body.sneak, "cumprimento");
     assert!((p.body.yaw + std::f32::consts::FRAC_PI_2).abs() < 0.1, "yaw {}", p.body.yaw);
+}
+
+#[test]
+fn pessoa_quebra_as_folhas_da_arvore() {
+    use rc_core::BlockPos;
+    use rc_game::people::Person;
+    use rc_world::block::*;
+    let (mut w, bl) = (rc_world::World::flat(2), vanilla());
+    let leaves: Vec<_> = (-2..=2).flat_map(|x| (-2..=2).map(move |z| BlockPos::new(x, 8, 6 + z))).collect();
+    for &q in &leaves { w.set(q, LEAVES) }
+    for y in 4..8 { w.set(BlockPos::new(0, y, 6), LOG) }
+    let mut p = Person::new([0.5, 4.0, 0.5], false, 5);
+    for _ in 0..900 { p.tick(&mut w, &bl, &[], [30.0, 4.0, 30.0]) }
+    let left = leaves.iter().filter(|&&q| w.get(q) == LEAVES).count();
+    assert_eq!(left, 0, "sobraram {left} folhas");
+}
+
+#[test]
+fn pessoa_sai_das_folhas() {
+    use rc_core::BlockPos;
+    use rc_game::people::Person;
+    use rc_world::block::*;
+    let bl = vanilla();
+    // presa num bloco de folhas, e em cima de uma copa alta
+    for start in [4.0, 10.0] {
+        let mut w = rc_world::World::flat(2);
+        for x in -3..=3 { for z in -3..=3 { for y in 4..10 { if start == 4.0 || y > 7 { w.set(BlockPos::new(x, y, z), LEAVES) } } } }
+        if start == 4.0 { for y in 4..6 { w.set(BlockPos::new(0, y, 0), AIR) } }
+        for y in 4..8 { w.set(BlockPos::new(0, y, 9), LOG) }
+        w.set(BlockPos::new(0, 8, 9), LEAVES);
+        let mut p = Person::new([0.5, start, 0.5], true, 9);
+        for _ in 0..1500 { p.tick(&mut w, &bl, &[], [30.0, 4.0, 30.0]); if p.wood > 0 { break } }
+        assert!(p.wood > 0, "presa em {:?} (início {start})", p.body.pos);
+    }
+}
+
+#[test]
+fn pessoa_dorme_em_casa_a_noite() {
+    use rc_core::BlockPos;
+    use rc_game::people::{plan, Person, HOUSE};
+    use rc_world::block::*;
+    let (mut w, bl) = (rc_world::World::flat(2), vanilla());
+    let c = BlockPos::new(3, 4, 3);
+    for q in plan(c) { w.set(q, PLANKS) }
+    let mut p = Person::new([-6.5, 4.0, 12.5], true, 11);
+    (p.site, p.built, w.time) = (Some(c), HOUSE, 14000);
+    for _ in 0..900 { p.tick(&mut w, &bl, &[], [30.0, 4.0, 30.0]) }
+    assert_eq!(p.body.pose, 4, "não dormiu, está em {:?}", p.body.pos);
+    assert!((p.body.pos[0] - 5.5).abs() < 1.0 && (p.body.pos[2] - 5.5).abs() < 1.0, "fora de casa {:?}", p.body.pos);
+    w.time = 24000;
+    p.tick(&mut w, &bl, &[], [30.0, 4.0, 30.0]);
+    assert_eq!(p.body.pose, 0);
+}
+
+#[test]
+fn pessoa_reage_a_golpes() {
+    use rc_game::people::Person;
+    use rc_world::block::*;
+    let (mut w, bl) = (rc_world::World::flat(2), vanilla());
+    let mut p = Person::new([0.5, 4.0, 0.5], false, 13);
+    for _ in 0..5 { p.tick(&mut w, &bl, &[], [30.0, 4.0, 30.0]) }
+    let me = [p.body.pos[0], p.body.pos[1], p.body.pos[2] - 2.0];
+    let z = p.body.pos[2];
+    p.hit(me);
+    for _ in 0..15 { p.tick(&mut w, &bl, &[], me) }
+    assert!(p.body.pos[2] > z + 0.5, "sem empurrão");
+    p.hit(me); p.hit(me);
+    for _ in 0..80 { p.tick(&mut w, &bl, &[], me) }
+    assert!(p.body.pos[2] - me[2] > 8.0, "não fugiu: {:?}", p.body.pos);
 }
