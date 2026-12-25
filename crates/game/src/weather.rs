@@ -2,7 +2,7 @@
 use crate::nuke::{batch, cube};
 use crate::Game;
 use rc_core::BlockPos;
-use rc_gfx::{Batch, Pipeline, Vertex};
+use rc_gfx::{Batch, Pipeline};
 use rc_world::block::*;
 use rc_world::{Biome, World};
 /// Nível do mar (o mesmo do gerador).
@@ -21,7 +21,9 @@ pub struct State {
     events: Vec<String>, /// tranco de impacto/trovão; `hot` = clarão de fogo
     jolt: u8, hot: bool, /// tiros da bazuca: (posição, velocidade, idade)
     rockets: Vec<([f32; 3], [f32; 3], u32)>, /// faixas da onda barradas por terreno alto (bit = faixa)
-    blocked: u64, reload: u8, rng: u32, flash: u8, thunder: Option<(u32, f32)>, bolt: Option<([f32; 3], u8)>,
+    blocked: u64, /// ogiva nuclear em voo: (posição, velocidade, idade)
+    shell: Option<([f32; 3], [f32; 3], u32)>, /// cogumelo: (centro, idade)
+    mega: Option<([f32; 3], u32)>, recoil: u8, reload: u8, rng: u32, flash: u8, thunder: Option<(u32, f32)>, bolt: Option<([f32; 3], u8)>,
     /// (posição, velocidade, ticks restantes)
     tornado: Option<([f32; 3], [f32; 2], u32)>,
     quake: u32, crack: [f32; 4],
@@ -31,7 +33,7 @@ pub struct State {
 }
 impl Default for State {
     fn default() -> Self {
-        Self { sky: Sky::Clear, natural: true, left: 6000, wet: 0.0, frozen: vec![], debris: vec![], flood: vec![], events: vec![], jolt: 0, hot: false, rockets: vec![], blocked: 0, reload: 0, rng: 0x9E37_79B9, flash: 0, thunder: None, bolt: None, tornado: None, quake: 0, crack: [0.0; 4], wave: None, showers: 0, meteors: vec![] }
+        Self { sky: Sky::Clear, natural: true, left: 6000, wet: 0.0, frozen: vec![], debris: vec![], flood: vec![], events: vec![], jolt: 0, hot: false, rockets: vec![], blocked: 0, shell: None, mega: None, recoil: 0, reload: 0, rng: 0x9E37_79B9, flash: 0, thunder: None, bolt: None, tornado: None, quake: 0, crack: [0.0; 4], wave: None, showers: 0, meteors: vec![] }
     }
 }
 impl State {
@@ -40,7 +42,7 @@ impl State {
     pub fn dim(&self) -> f32 { 1.0 - self.wet * if self.sky == Sky::Storm { 0.75 } else { 0.3 } }
     /// Fração da distância de visão que sobra (a tempestade fecha o horizonte).
     pub(crate) fn sight(&self) -> f32 { if self.sky == Sky::Storm { 1.0 - 0.5 * self.wet } else { 1.0 } }
-    pub(crate) fn shake(&self) -> f32 { (if self.quake > 0 { (self.quake as f32 / 40.0).min(1.0) * 0.55 } else { 0.0 }) + self.jolt as f32 * 0.025 }
+    pub(crate) fn shake(&self) -> f32 { self.mega.map_or(0.0, |(_, a)| (1.0 - a as f32 / 160.0).max(0.0) * 0.9) + (if self.quake > 0 { (self.quake as f32 / 40.0).min(1.0) * 0.55 } else { 0.0 }) + self.jolt as f32 * 0.025 }
 }
 pub(crate) fn darken(c: u32, k: f32) -> u32 { [24, 16, 8].iter().fold(c & 255, |o, &s| o | (((c >> s & 255) as f32 * k) as u32) << s) }
 /// Frio o bastante para nevar no lugar de chover.
@@ -101,7 +103,7 @@ impl Game {
         // `d` é o sentido em que a onda anda: o mar fica em `-d`
         let sea = |d: [f32; 2]| (2..=12).filter(|&k| World::height(self.seed, (p[0] - d[0] * k as f32 * 8.0) as i32, (p[2] - d[1] * k as f32 * 8.0) as i32) < SEA).count();
         let d = (0..4).map(|i| dirs[(first + i) % 4]).rev().max_by_key(|&d| sea(d)).unwrap_or(dirs[first]);
-        self.weather.wave = Some(([p[0] - d[0] * 48.0, p[2] - d[1] * 48.0], d, -36.0, (p[1].floor() as i32 - 1).min(SEA + 12)));   // a água não sobe serra: nasce perto do nível do mar
+        self.weather.wave = Some(([p[0] - d[0] * 64.0, p[2] - d[1] * 64.0], d, -48.0, (p[1].floor() as i32 - 1).min(SEA + 12)));   // a água não sobe serra: nasce perto do nível do mar
         self.weather.blocked = 0;
         self.print(0xFFE040FF, "ALERTA DE TSUNAMI! Suba para um lugar alto!".into());
         if let Some(s) = &self.sounds { s.wind(1.0, 7) }
@@ -339,12 +341,12 @@ impl Game {
         }
     }
 
-    fn lane(front: [f32; 2], d: [f32; 2], s: i32) -> (i32, i32) { ((front[0] - d[1] * s as f32).floor() as i32, (front[1] + d[0] * s as f32).floor() as i32) }
+    fn lane(front: [f32; 2], d: [f32; 2], s: i32) -> (i32, i32) { ((front[0] - d[1] * (s * 2) as f32).floor() as i32, (front[1] + d[0] * (s * 2) as f32).floor() as i32) }
     /// Terreno alto segura a água: a faixa que bate nele morre ali.
     fn block_lanes(&mut self, front: [f32; 2], d: [f32; 2], base: i32) {
         for s in -LANES..=LANES {
             let (x, z) = Self::lane(front, d, s);
-            if self.surface(x, z, base + 24).is_some_and(|y| y >= base + 6 && !loose(self.world.get(BlockPos::new(x, y, z)))) { self.weather.blocked |= 1 << (s + LANES) }
+            if self.surface(x, z, base + 24).is_some_and(|y| y >= base + 12 && !loose(self.world.get(BlockPos::new(x, y, z)))) { self.weather.blocked |= 1 << (s + LANES) }
         }
     }
     fn open_lane(&self, s: i32) -> bool { s.abs() <= LANES && self.weather.blocked & 1 << (s + LANES) == 0 }
@@ -352,7 +354,7 @@ impl Game {
     fn push_wave(&mut self, front: [f32; 2], d: [f32; 2], base: i32) {
         let rel = [self.player.pos[0] - front[0], self.player.pos[2] - front[1]];
         let (ahead, side) = (rel[0] * d[0] + rel[1] * d[1], rel[1] * d[0] - rel[0] * d[1]);
-        if !self.open_lane(side.round() as i32) || self.player.pos[1] >= (base + 8) as f32 || self.player.flying { return }
+        if !self.open_lane((side / 2.0).round() as i32) || self.player.pos[1] >= (base + 16) as f32 || self.player.flying { return }
         if (-3.0..1.5).contains(&ahead) {
             self.player.vel[0] += d[0] * 0.3; self.player.vel[2] += d[1] * 0.3; self.player.vel[1] = 0.22;
             if self.ticks % 10 == 0 { self.player.damage(3) }
@@ -361,26 +363,29 @@ impl Game {
         }
     }
     fn tick_wave(&mut self) {
-        let Some((o, d, mut run, base)) = self.weather.wave else { return self.drain(80) };
+        let Some((o, d, mut run, base)) = self.weather.wave else { return self.drain(150) };
         run += 0.6;
-        self.weather.wave = (run < 112.0).then_some((o, d, run, base));
+        self.weather.wave = (run < 140.0).then_some((o, d, run, base));
         // aviso: o chão treme e o rugido cresce antes de a onda aparecer
         if run < 0.0 { if self.ticks % 6 == 0 { self.weather.jolt = self.weather.jolt.max(3) } return }
         let front = [o[0] + d[0] * run, o[1] + d[1] * run];
         for s in -LANES..=LANES {
             if !self.open_lane(s) { continue }
+            for w in 0..2 {
             let (x, z) = Self::lane(front, d, s);
-            for y in base..base + 12 { let q = BlockPos::new(x, y, z); if loose(self.world.get(q)) { self.world.set(q, AIR) } }
+            let (x, z) = (x - (d[1] as i32) * w, z + (d[0] as i32) * w);
+            for y in base..base + 18 { let q = BlockPos::new(x, y, z); if loose(self.world.get(q)) { self.world.set(q, AIR) } }
             // inunda do chão para cima, até 3 blocos acima da altura do jogador
-            for y in base - 3..=base + 3 {
+            for y in base - 3..=base + 5 {
                 let q = BlockPos::new(x, y, z);
-                if self.world.get(q) == AIR && self.world.get(BlockPos::new(x, y - 1, z)) != AIR { self.world.set(q, WATER); self.weather.flood.push(q) }
+                if self.world.get(q) == AIR && self.weather.flood.len() < 30_000 && self.world.get(BlockPos::new(x, y - 1, z)) != AIR { self.world.set(q, WATER); self.weather.flood.push(q) }
+            }
             }
         }
         self.block_lanes(front, d, base);
         self.push_wave(front, d, base);
         if self.ticks % 10 == 0 {
-            let near = |a: [f32; 3]| { let r = [a[0] - front[0], a[2] - front[1]]; (r[0] * d[0] + r[1] * d[1]).abs() < 3.0 && (r[1] * d[0] - r[0] * d[1]).abs() < LANES as f32 && a[1] < (base + 8) as f32 };
+            let near = |a: [f32; 3]| { let r = [a[0] - front[0], a[2] - front[1]]; (r[0] * d[0] + r[1] * d[1]).abs() < 3.0 && (r[1] * d[0] - r[0] * d[1]).abs() < (LANES * 2) as f32 && a[1] < (base + 16) as f32 };
             self.knock(near, [front[0] - d[0] * 4.0, base as f32, front[1] - d[1] * 4.0], 4);
         }
         // borrifos ao longo de toda a crista
@@ -388,55 +393,55 @@ impl Game {
             let k = self.weather.rand() * 2.0 - 1.0;
             let s = (k * LANES as f32) as i32;
             if !self.open_lane(s) { continue }
-            let p = [front[0] - d[1] * s as f32, base as f32 + 7.0 + self.weather.rand() * 2.0, front[1] + d[0] * s as f32];
+            let p = [front[0] - d[1] * (s * 2) as f32, base as f32 + 14.0 + self.weather.rand() * 2.0, front[1] + d[0] * s as f32];
             let up = 0.1 + self.weather.rand() * 0.3;
             self.particle(p, [d[0] * 0.7, up, d[1] * 0.7], 22, 0xE8F6FFFF, 0.3, 0.05);
         }
     }
 
-    /// Superfície contínua: face íngreme, lábio que quebra, crista com espuma e dorso longo.
-    fn wave_mesh(&self, e: [f32; 3], glass: &mut Batch, solid: &mut Batch) {
+    /// Muralha de voxels (cubos de 2 blocos): só a casca; cresce ao chegar perto.
+    fn wave_mesh(&self, solid: &mut Batch) {
         let Some((o, d, run, base)) = self.weather.wave else { return };
         let run = run + self.alpha * 0.6;
-        if run < -20.0 { return }
-        // (distância à frente, altura 0..1, cor) do perfil da onda
-        const P: [(f32, f32, u32); 9] = [(1.0, 0.0, 0xC8E4ECE0), (0.2, 0.35, 0x0A3448F0), (0.3, 0.7, 0x12586AE8), (1.8, 0.92, 0xF0FAFFF0), (0.2, 1.08, 0xD8F0F8F0),
-            (-2.5, 0.95, 0x2A8090E0), (-7.0, 0.7, 0x17586EDC), (-14.0, 0.52, 0x104660D8), (-24.0, 0.4, 0x0C3850C0)];
         let t = self.ticks as f32 + self.alpha;
-        let rise = ((run + 20.0) / 30.0).clamp(0.0, 1.0) * ((112.0 - run) / 20.0).clamp(0.0, 1.0);
+        let rise = (0.25 + (run + 48.0) / 64.0).clamp(0.0, 1.0) * ((140.0 - run) / 30.0).clamp(0.0, 1.0);
         let dim = self.weather.dim().max(0.45);
-        let vert = |s: i32, i: usize| -> Vertex {
-            let (u, h, color) = P[i];
+        // altura (em cubos) de cada fatia, da frente para o dorso
+        const BACK: [f32; 11] = [6.0, 8.0, 8.0, 7.0, 6.0, 5.0, 4.5, 4.0, 3.5, 3.0, 2.0];
+        for s in -LANES..=LANES {
+            if !self.open_lane(s) { continue }
             let k = s as f32;
-            let chop = (k * 0.31 + t * 0.21).sin() * 0.6 + (k * 0.87 - t * 0.33 + u).sin() * 0.3;
-            let (at, y) = (run + u + (k * 0.17 + t * 0.05).sin() * 1.6, base as f32 + (h * (8.0 + chop) + if i > 0 { chop * 0.4 } else { 0.0 }) * rise);
-            // manchas de espuma que correm pela água
-            let foam = i > 4 && (s * 7 + i as i32 * 13 + (t / 5.0) as i32).rem_euclid(11) == 0;
-            Vertex { pos: [o[0] + d[0] * at - d[1] * k, y, o[1] + d[1] * at + d[0] * k], uv: [0, 0], rgba: darken(if foam { 0xBCD8E0E0 } else { color }, dim), tile: 0 }
-        };
-        let mut quads: Vec<(f32, [Vertex; 4])> = vec![];
-        for s in (-LANES..LANES).step_by(2) {
-            let next = (s + 2).min(LANES);
-            if !self.open_lane(s) || !self.open_lane(next) { continue }
-            for i in 0..P.len() - 1 {
-                let q = [vert(s, i), vert(next, i), vert(next, i + 1), vert(s, i + 1)];
-                let far = (q[0].pos[0] - e[0]).powi(2) + (q[0].pos[2] - e[2]).powi(2);
-                quads.push((far, q));
+            let swell = (k * 0.19 + t * 0.09).sin() + (k * 0.53 - t * 0.17).sin() * 0.5;
+            let lag = ((k * 0.11 + t * 0.03).sin() * 1.5).round() * 2.0;
+            let mut put = |at: f32, level: i32, color: u32| {
+                let at = run + at + lag;
+                let p = [o[0] + d[0] * at - d[1] * k * 2.0, base as f32 + level as f32 * 2.0 + 1.0, o[1] + d[1] * at + d[0] * k * 2.0];
+                cube(solid, p, [1.0; 3], darken(color, dim));
+            };
+            let top = |i: usize| (((BACK[i] + swell) * rise).round() as i32).max(1);
+            for i in 0..BACK.len() {
+                let h = top(i);
+                // a face da frente é uma coluna; atrás bastam o topo e os degraus
+                let from = if i == 0 { 0 } else { (if i + 1 < BACK.len() { top(i + 1) } else { 0 }).min(top(i - 1)).min(h - 1) };
+                for y in from..h {
+                    let foam = (s * 7 + y * 5 + i as i32 * 3 + (t / 4.0) as i32).rem_euclid(9);
+                    let color = if y == h - 1 && (i < 4 || foam == 0) { if foam % 2 == 0 { 0xF4FCFFFF } else { 0xBEE2ECFF } }
+                        else if y * 4 > h * 3 { 0x2C8C9CFF } else if foam < 3 { 0x14607CFF } else if y * 2 > h { 0x105070FF } else { 0x0A3452FF };
+                    put(-(i as f32) * 2.0, y, color);
+                }
             }
+            // lábio quebrando e espuma revolta no pé
+            let h = top(1);
+            if rise > 0.6 { put(2.0, h - 1, 0xF4FCFFFF); if (s + (t / 3.0) as i32).rem_euclid(3) == 0 { put(4.0, h - 2, 0xD8F0F8FF) } }
+            put(2.0, 0, if (s + (t / 2.0) as i32) % 2 == 0 { 0xE8F6FAFF } else { 0x9CCCD8FF });
         }
-        quads.sort_by(|a, b| b.0.total_cmp(&a.0));   // de trás para frente
-        for (_, q) in quads {
-            let n = glass.vertices.len() as u32;
-            glass.vertices.extend(q);
-            glass.indices.extend([n, n + 1, n + 2, n, n + 2, n + 3]);
-        }
-        // troncos e tábuas levados pela frente
-        for i in 0..14 {
+        // troncos levados pela frente
+        for i in 0..18 {
             let s = (i * 37 % (2 * LANES)) - LANES;
             if !self.open_lane(s) { continue }
-            let at = run + 0.5 - (i * 11 % 9) as f32;
-            let y = base as f32 + (3.0 + (i % 4) as f32 + (t * 0.2 + i as f32).sin()) * rise;
-            cube(solid, [o[0] + d[0] * at - d[1] * s as f32, y, o[1] + d[1] * at + d[0] * s as f32], if i % 2 == 0 { [0.9, 0.25, 0.25] } else { [0.25, 0.25, 0.9] }, 0x6A4A28FF);
+            let at = run + 3.0 - (i * 11 % 7) as f32;
+            let y = base as f32 + (4.0 + (i % 6) as f32 * 1.5 + (t * 0.2 + i as f32).sin()) * rise;
+            cube(solid, [o[0] + d[0] * at - d[1] * (s * 2) as f32, y, o[1] + d[1] * at + d[0] * (s * 2) as f32], if i % 2 == 0 { [1.4, 0.4, 0.4] } else { [0.4, 0.4, 1.4] }, 0x6A4A28FF);
         }
     }
 
@@ -485,7 +490,7 @@ impl Game {
         if let Some(s) = &self.sounds { s.boom((1.4 - d / 90.0).clamp(0.4, 1.0)) }
     }
 
-    fn holding_bazooka(&self) -> bool { self.player.hotbar.held() == BAZOOKA }
+    fn holding_bazooka(&self) -> bool { matches!(self.player.hotbar.held(), BAZOOKA | MEGA_BAZOOKA) }
     /// Agachar com a bazuca na mão aproxima a mira.
     pub(crate) fn zoom(&self) -> f32 { if self.holding_bazooka() && self.sneaking() { 0.4 } else { 1.0 } }
     /// Dispara um mini meteoro na direção da mira.
@@ -530,6 +535,122 @@ impl Game {
             self.particle(o, [a.cos() * v, up, a.sin() * v], 30, [0xFFD040FF, 0xFF5008FF, 0x302828FF][i % 3], 0.35, 0.04);
         }
         if let Some(s) = &self.sounds { s.boom((1.0 - d / 80.0).clamp(0.2, 0.8)) }
+    }
+    /// Dispara a ogiva nuclear (só sem convidados: milhões de blocos não passam pela rede).
+    pub fn fire_mega(&mut self) {
+        if self.guest() || self.weather.shell.is_some() || self.weather.mega.is_some() { return }
+        if self.net.as_ref().is_some_and(|n| !n.peers.is_empty()) { self.print(0xFFE040FF, "Bazuca Nuclear desativada no multijogador".into()); return }
+        let (e, d) = (self.player.eye(), self.player.dir());
+        self.weather.shell = Some((e, d.map(|v| v * 2.0), 0));
+        (self.weather.recoil, self.weather.jolt) = (20, 20);
+        self.anim.punch();
+        for i in 0..3 { self.player.vel[i] -= d[i] * 0.25 }
+        // sopro de fumaça para trás e fogo na boca
+        for i in 0..70 {
+            let back = if i < 45 { -1.0 } else { 0.6 };
+            let v: [f32; 3] = std::array::from_fn(|k| d[k] * back * (0.2 + self.weather.rand() * 0.5) + (self.weather.rand() - 0.5) * 0.2);
+            let at = std::array::from_fn(|k| e[k] + d[k] * back);
+            self.particle(at, v, 30, if i < 45 { 0xA8A8A8FF } else { 0xFFB020FF }, 0.25, -0.002);
+        }
+        if let Some(s) = &self.sounds { s.boom(1.0); s.wind(1.0, 3) }
+    }
+    pub fn mega_active(&self) -> bool { self.weather.shell.is_some() || self.weather.mega.is_some() }
+    pub(crate) fn tick_mega(&mut self) {
+        self.weather.recoil = self.weather.recoil.saturating_sub(1);
+        if let Some((mut p, v, age)) = self.weather.shell {
+            let mut hit = age > 100;
+            for _ in 0..4 {
+                if hit { break }
+                for i in 0..3 { p[i] += v[i] / 4.0 }
+                let id = self.world.get(BlockPos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32));
+                hit = id != AIR && !is_plant(id);
+            }
+            self.particle(p, [0.0, 0.03, 0.0], 30, 0xD0D0D0FF, 0.4, 0.0);
+            self.weather.shell = (!hit).then_some((p, v, age + 1));
+            if hit { self.mega_hit(p) }
+        }
+        let Some((o, age)) = self.weather.mega else { return };
+        let c = BlockPos::new(o[0].floor() as i32, o[1].floor() as i32, o[2].floor() as i32);
+        // a cratera abre em cascas, uma a cada 3 ticks
+        if age % 3 == 0 && age < 27 {
+            let i = (age / 3) as f32;
+            self.world.blast(c, i * 5.0, (i + 1.0) * 5.0, |p, id, d| breakable(id).then_some(if d > 42.0 && (p.x * 7 + p.z * 3) % 5 == 0 { MAGMA } else { AIR }));
+        }
+        // onda de choque além da cratera
+        if age == 30 { self.world.blast(c, 45.0, 70.0, |_, id, _| if loose(id) { Some(AIR) } else if id == GRASS { Some(DIRT) } else { None }); }
+        if age % 30 == 0 && age < 100 { if let Some(s) = &self.sounds { s.boom(1.0); s.wind(1.0, age) } }
+        self.weather.mega = (age < 260).then_some((o, age + 1));
+    }
+    fn mega_hit(&mut self, o: [f32; 3]) {
+        self.weather.mega = Some((o, 0));
+        (self.weather.flash, self.weather.hot, self.weather.jolt) = (12, false, 40);
+        let dist = |a: [f32; 3]| (0..3).map(|i| (a[i] - o[i]).powi(2)).sum::<f32>().sqrt();
+        let d = dist(self.player.pos);
+        let k = (1.0 - d / 90.0).max(0.0);
+        if k > 0.0 {
+            self.player.damage((k * 60.0) as i32);
+            for i in [0, 2] { self.player.vel[i] += (self.player.pos[i] - o[i]) / d.max(1.0) * k * 2.5 }
+            self.player.vel[1] += k;
+        }
+        for a in &mut self.chickens { if dist(a.pos) < 70.0 { a.hit([a.pos[0] - o[0], a.pos[2] - o[2]], 1000); } }
+        self.knock(|a| dist(a) < 70.0, o, 1000);
+        self.people.retain(|h| dist(h.body.pos) > 45.0);
+        for i in 0..200 {
+            let (a, v, up) = (i as f32 * 2.4, 0.5 + self.weather.rand() * 1.6, self.weather.rand() * 2.0);
+            self.particle(o, [a.cos() * v, up, a.sin() * v], 90, [0xFFE060FF, 0xFF6010FF, 0x302828FF, 0x6A5A48FF][i % 4], 1.2, 0.04);
+        }
+    }
+    /// Lança-mísseis na mão (1ª pessoa), com recuo, ogiva e bola de fogo/cogumelo em voxels.
+    fn mega_batches(&self, solid: &mut Batch, glow: &mut Batch) {
+        let t = self.ticks as f32 + self.alpha;
+        if self.holding_bazooka() && self.view == 0 {
+            let big = self.player.hotbar.held() == MEGA_BAZOOKA;
+            let (e, f) = (self.player.eye(), self.player.dir());
+            let n = f[0].hypot(f[2]).max(0.001);
+            let r = [-f[2] / n, 0.0, f[0] / n];
+            let u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+            let kick = self.weather.recoil.max(self.weather.reload) as f32 / 20.0 * 0.25;
+            // (lado, cima, frente) -> mundo; aproximada da mira ao dar zoom
+            let side = if self.zoom() < 1.0 { 0.12 } else { 0.28 };
+            let at = |x: f32, y: f32, z: f32| -> [f32; 3] { std::array::from_fn(|i| e[i] + r[i] * (side + x) + u[i] * (y - 0.22 + kick * 0.3) + f[i] * (z - kick)) };
+            let w = if big { 0.05 } else { 0.035 };
+            for k in 0..14 {
+                let color = if k > 11 { if big { 0xFFD820FF } else { 0xFF7010FF } } else if k % 4 == 0 { 0x202428FF } else if big { 0x606870FF } else { 0x56703CFF };
+                cube(solid, at(0.0, 0.0, 0.3 + k as f32 * w * 1.2), [w * if k > 11 { 1.4 } else { 1.0 }; 3], color);
+            }
+            cube(solid, at(0.0, w + 0.04, 0.6), [0.02, 0.035, 0.02], 0x202020FF);   // luneta
+            cube(solid, at(0.0, -w - 0.05, 0.45), [0.02, 0.06, 0.02], 0x2A2A30FF);   // cabo
+            if self.weather.recoil > 15 { cube(glow, at(0.0, 0.0, 1.35), [0.14; 3], 0xFFC040FF) }
+        }
+        if let Some((p, v, _)) = self.weather.shell {
+            for k in 0..5 { let k = k as f32; cube(if k > 3.0 { &mut *glow } else { &mut *solid }, std::array::from_fn(|i| p[i] + v[i] * (self.alpha - k * 0.18)), [0.35 - k * 0.03; 3], if k == 0.0 { 0xFFD820FF } else if k > 3.0 { 0xFF8020FF } else { 0x505860FF }) }
+        }
+        let Some((o, age)) = self.weather.mega else { return };
+        let a = age as f32 + self.alpha;
+        // bola de fogo que vira o chapéu do cogumelo e sobe
+        let grow = (a / 40.0).min(1.0);
+        let (radius, height) = (6.0 + 18.0 * grow, ((a - 20.0).max(0.0) * 0.28).min(48.0));
+        let size = radius / 7.0;
+        for x in -7i32..=7 { for y in -5i32..=5 { for z in -7i32..=7 {
+            let q = (x * x + z * z) as f32 / 49.0 + (y * y) as f32 / (25.0 + 24.0 * (1.0 - grow));
+            if !(0.7..=1.0).contains(&q) { continue }
+            let n = (x * 7 + y * 13 + z * 29 + (a / 4.0) as i32).rem_euclid(9);
+            let hot = a < 70.0 || n < 3 && a < 200.0;
+            let color = if hot { [0xFFFFE0FF, 0xFFD030FF, 0xFF7008FF, 0xD02808FF][n as usize % 4] } else if n % 2 == 0 { 0x4A3A34FF } else { 0x6A5850FF };
+            cube(if hot { &mut *glow } else { &mut *solid }, [o[0] + x as f32 * size, o[1] + height + y as f32 * size, o[2] + z as f32 * size], [size * 0.55; 3], color);
+        } } }
+        // haste
+        for i in 0..(height / 2.5) as i32 {
+            for k in 0..10 {
+                let ang = k as f32 * 0.628 + i as f32 * 0.4 + t * 0.05;
+                let rr = 4.0 + (i as f32 * 0.7).sin();
+                cube(if (i + k) % 6 == 0 && a < 160.0 { &mut *glow } else { &mut *solid }, [o[0] + ang.cos() * rr, o[1] + i as f32 * 2.5, o[2] + ang.sin() * rr], [1.6; 3], if (i + k) % 6 == 0 && a < 160.0 { 0xFF7010FF } else { 0x5A4A40FF });
+            }
+        }
+        // anel da onda de choque
+        if a < 60.0 {
+            for k in 0..96 { let ang = k as f32 * std::f32::consts::TAU / 96.0; cube(glow, [o[0] + ang.cos() * a * 1.5, o[1] + 1.5, o[2] + ang.sin() * a * 1.5], [1.4, 0.8 + (k % 3) as f32 * 0.5, 1.4], 0xF8F0E0FF) }
+        }
     }
     /// Mira da bazuca: anel com marcas; fica cinza enquanto recarrega.
     pub(crate) fn reticle(&self) -> Option<Batch> {
@@ -586,7 +707,7 @@ impl Game {
                 cube(&mut glass, [p[0] + a.cos() * r, p[1] + h, p[2] + a.sin() * r], [0.45 + h * 0.035, 0.45, 0.45 + h * 0.035], if i % 3 == 0 { 0x1E1C20E0 } else { 0x3A3438C8 });
             }
         }
-        self.wave_mesh(e, &mut glass, &mut solid);
+        self.wave_mesh(&mut solid);
         for &(p, v) in &w.meteors {
             let c: [f32; 3] = std::array::from_fn(|i| p[i] + v[i] * self.alpha);
             for x in -4i32..=4 { for y in -4i32..=4 { for z in -4i32..=4 {
@@ -605,6 +726,7 @@ impl Game {
                 cube(b, [c[0] + x as f32 * 0.14, c[1] + y as f32 * 0.14, c[2] + z as f32 * 0.14], [0.07; 3], color);
             } } }
         }
+        self.mega_batches(&mut solid, &mut glass);
         for b in [solid, glass] { if !b.vertices.is_empty() { out.push(b) } }
         if w.flash > 0 {
             let mut f = batch(Pipeline::Ui);

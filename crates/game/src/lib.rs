@@ -292,6 +292,7 @@ impl Game {
                 else if self.sneaking() && held == rc_world::block::WHEAT && !self.guest() && self.player.harvest_spell(&mut self.world) { self.anim.punch() }
                 else if held == rc_world::block::FLINT_STEEL { self.ignite() }
                 else if held == rc_world::block::BAZOOKA { self.fire_bazooka() }
+                else if held == rc_world::block::MEGA_BAZOOKA { self.fire_mega() }
                 else if self.feed_animal() || self.use_corpse() || self.eat() { self.anim.punch() }
                 else if [rc_world::block::CHICKEN_EGG, rc_world::block::COW_EGG, rc_world::block::PIG_EGG, rc_world::block::SHEEP_EGG, rc_world::block::CAVY_EGG].contains(&held) { self.use_egg() }
                 else if self.player.place(&mut self.world) { self.placing = Some(4); self.anim.punch(); let from = self.heard(); if let Some(s) = &self.sounds { s.block(held, sound::Kind::Place, from) } }
@@ -796,6 +797,7 @@ impl Game {
         self.tick_nukes();
         self.tick_weather();
         self.tick_rockets();
+        self.tick_mega();
         self.tick_particles();
         self.slash = self.slash.saturating_sub(1);
         let p = &self.player;

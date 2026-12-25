@@ -1815,6 +1815,18 @@ fn orbe_de_xp_voa_ate_o_jogador() {
     assert!(g.world.log.is_empty() || g.world.log.iter().all(|&(_, v)| v != rc_world::block::BEDROCK));
 }
 
+#[test] fn bazuca_nuclear_abre_cratera() {
+    let mut g = rc_game::Game::new(&[]);
+    g.frame(rc_gfx::create(16, 16, None).as_mut());
+    g.weather.natural = false;
+    g.player.pitch = -1.5;
+    if g.player.dir()[1] > 0.0 { g.player.pitch = 1.5 }
+    g.world.log.clear();
+    g.fire_mega();
+    for i in 0..400 { g.tick(); if i == 40 { g.frame(rc_gfx::create(16, 16, None).as_mut()) } }
+    assert!(!g.mega_active() && g.world.log.len() > 1000);
+}
+
 #[test] fn clima_e_desastres() {
     let mut g = rc_game::Game::new(&[]);
     let mut gfx = rc_gfx::create(64, 48, None);

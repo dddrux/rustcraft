@@ -245,6 +245,7 @@ pub fn item_name(id: u16) -> &'static str {
     if id == FLINT { return "Pederneira" }
     if id == FLINT_STEEL { return "Isqueiro" }
     if id == rc_world::block::BAZOOKA { return "Bazuca" }
+    if id == rc_world::block::MEGA_BAZOOKA { return "Bazuca Nuclear" }
     if id == NUKE { return "Bomba Nuclear" }
     if id == COAL { return "Carvão" }
     if id == DIAMOND { return "Diamante" }
@@ -406,6 +407,11 @@ pub fn sprite(id: u16) -> [u32; 256] {
         let (x, y) = ((k % 16) as i32 - 8, (k / 16) as i32 - 8);
         let d = x.abs() * 3 + y.abs() * 2 + (x * y).signum();
         if d > 15 { 0 } else if x + y < -3 { 0x8A8A94FF } else if x > y { 0x4A4A52FF } else { 0x2A2A30FF } }) }
+    if id == rc_world::block::MEGA_BAZOOKA { return std::array::from_fn(|k| {   // tubo grosso com ogiva amarela
+        let (x, y) = ((k % 16) as i32, (k / 16) as i32);
+        let (across, along) = ((x + y - 15).abs(), x - y);
+        if across <= 3 && (-11..=13).contains(&along) { if along > 7 { if (x + y) % 2 == 0 { 0xFFD820FF } else { 0x202020FF } } else if across == 3 { 0x202428FF } else { 0x606870FF } }
+        else if (8..=10).contains(&x) && (10..=14).contains(&y) { 0x2A2A30FF } else { 0 } }) }
     if id == rc_world::block::BAZOOKA { return std::array::from_fn(|k| {   // tubo na diagonal, boca laranja e cabo
         let (x, y) = ((k % 16) as i32, (k / 16) as i32);
         let (across, along) = ((x + y - 15).abs(), x - y);

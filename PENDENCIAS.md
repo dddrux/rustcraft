@@ -22,10 +22,11 @@
 - [ ] Multijogador: testar em 2 PCs; convidado não vê os destroços do tornado; `/weather` e `/desastre` só no anfitrião (VIS)
 - [ ] Som de meteoro caindo; chuva/vento com áudio em loop de verdade (hoje são rajadas sintetizadas) (VIS)
 - [ ] Poças; neve acumulada em camadas (hoje a grama vira bloco de neve); neve coberta derrete só na mesma sessão; neve/chuva seguem o bioma do jogador, não de cada coluna (VIS)
-- [ ] Tsunami: o mar recuar antes da onda; a água seguir o relevo morro acima e abaixo (hoje vai em faixas retas); se o jogo fechar à força no meio, um autosave pode guardar a água (VIS)
+- [ ] Tsunami: o mar recuar antes da onda; a água seguir o relevo (hoje faixas retas); autosave pode guardar a água se fechar à força; medir FPS (VIS)
 - [ ] Raio e meteoro causarem fogo (não há fogo no jogo)
 
 ## Bazuca
+- [ ] Bazuca Nuclear: desativada no multijogador; só destrói chunks carregados; medir travada na explosão (VIS)
 - [ ] Só o anfitrião atira; convidado não vê o projétil em voo; sem munição (tiros infinitos); ícone e modelo simples (VIS)
 
 ## Interface
