@@ -229,7 +229,7 @@ impl Vk {
     /// Atlas (textura + sampler nearest), descriptor, shaders SPIR-V (gerados em Rust) e os 3 pipelines: 0 = sólido (z-test+z-write+cull), 1 = translúcido, 2 = UI.
     unsafe fn make_gpu(&mut self) -> Result<(), String> {
         let (d, dev, n0) = (&*(&self.d as *const D), self.dev, std::ptr::null::<c_void>());
-        let (aw, ah, img) = crate::atlas::grid();
+        let (aw, ah, img) = crate::atlas::grid_mips();
         // textura: staging -> imagem RGBA8 (UNDEFINED -> TRANSFER_DST -> SHADER_READ_ONLY)
         let (sb, sm, sp) = self.mkbuf(img.len() as u64, 0x1, 2 | 4)?; std::ptr::copy_nonoverlapping(img.as_ptr(), sp, img.len());
         let ii = ImgInfo { st: 14, next: n0, flags: 0, ty: 1, fmt: 37, ext: [aw as u32, ah as u32, 1], mips: 1, layers: 1, samples: 1, tiling: 0, usage: 0x2 | 0x4, share: 0, nqf: 0, qf: std::ptr::null(), layout: 0 };
@@ -248,7 +248,7 @@ impl Vk {
         (d.destroy_buffer)(dev, sb, n0); (d.free_mem)(dev, sm, n0);
         let sci = SamplerInfo { st: 31, next: n0, flags: 0, mag: 0, min: 0, mip: 0, u: 2, v: 2, w: 2, bias: 0.0, an: 0, amax: 1.0, cmp: 0, cop: 0, lo: 0.0, hi: 0.0, border: 0, unnorm: 0 };
         chk((d.create_sampler)(dev, &sci, n0, &mut self.sampler), "sampler")?;
-        // descriptor + layout (push constants 84 B nos 2 estágios)
+        // descriptor + layout (push constants 112 B nos 2 estágios)
         let bind = DslBind { binding: 0, ty: 1, count: 1, stage: 0x10, imm: std::ptr::null() };
         chk((d.create_dsl)(dev, &DslInfo { st: 32, next: n0, flags: 0, n: 1, b: &bind }, n0, &mut self.dsl), "descriptor layout")?;
         let ps = PoolSize { ty: 1, count: 1 };
@@ -256,7 +256,7 @@ impl Vk {
         chk((d.alloc_sets)(dev, &DsAlloc { st: 34, next: n0, pool: self.dpool, n: 1, layouts: &self.dsl }, &mut self.set), "descriptor set")?;
         let desc = ImgDesc { sampler: self.sampler, view: self.tex[2], layout: 5 };
         (d.update_sets)(dev, 1, &WriteDs { st: 35, next: n0, set: self.set, binding: 0, arr: 0, count: 1, ty: 1, img: &desc, buf: n0, tb: n0 }, 0, n0);
-        let pcr = PcRange { stage: 0x11, off: 0, size: 84 };
+        let pcr = PcRange { stage: 0x11, off: 0, size: 112 };
         chk((d.create_layout)(dev, &PlInfo { st: 30, next: n0, flags: 0, nl: 1, layouts: &self.dsl, npc: 1, pc: &pcr }, n0, &mut self.lay), "pipeline layout")?;
         // shaders + pipelines
         let (vs, fs) = (crate::spirv::vertex(), crate::spirv::fragment((aw as u32, ah as u32)));
@@ -358,6 +358,7 @@ impl Vk {
 
 impl Backend for Vk {
     fn name(&self) -> &'static str { "vulkan" }
+    fn info(&self) -> String { self.info.clone() }
     fn native_present(&self) -> bool { true }
     fn resident(&self, id: u64) -> bool { id != 0 && self.meshes.contains_key(&id) }
     fn forget(&mut self, ids: &[u64]) { for id in ids { if let Some(m) = self.meshes.remove(id) { self.dead.push((self.frame, m)) } } }   // só libera quando nenhum quadro em voo pode usar
@@ -399,6 +400,7 @@ impl Backend for Vk {
         let clear = [SKY, [1.0, 0.0, 0.0, 0.0]];   // cor; profundidade 1.0 / stencil 0
         (d.cmd_begin_rp)(f.cmd, &RpBegin { st: 43, next: std::ptr::null(), rp: self.rp, fb: self.fbs[idx as usize], area: [0, 0, self.ext.0, self.ext.1], nc: 2, clear: clear.as_ptr() }, 0);
         let mut tris = 0;
+        let mip = (rc_core::settings::get().mips && rc_core::settings::perf() < 3) as u8 as f32;
         let (w, h) = (self.ext.0, self.ext.1);
         (d.cmd_viewport)(f.cmd, 0, 1, &[0.0, 0.0, w as f32, h as f32, 0.0, 1.0]); (d.cmd_scissor)(f.cmd, 0, 1, &[0, 0, w, h]);
         (d.cmd_bind_ds)(f.cmd, 0, self.lay, 0, 1, &self.set, 0, std::ptr::null());
@@ -413,12 +415,16 @@ impl Backend for Vk {
                 let (vb, vlen) = (off, b.vertices.len() * 24); let ib = vb + vlen;   // 24·n é múltiplo de 4: índices u32 alinhados
                 std::ptr::copy_nonoverlapping(b.vertices.as_ptr() as *const u8, ar.ptr.add(vb), vlen);
                 std::ptr::copy_nonoverlapping(b.indices.as_ptr() as *const u8, ar.ptr.add(ib), n * 4); off = ib + n * 4; (ar.buf, vb, ib) };
-            // push constants: m (y invertido: NDC do Vulkan é y p/ baixo) · vp · ui · tx (textura; translúcido/UI não usam) · cut (recorte alfa)
-            let mut pc = [0f32; 21];
+            // push constants: m (y invertido: NDC do Vulkan é y p/ baixo) · vp · ui · tx (textura; translúcido/UI não usam) · cut (recorte alfa) · dia · névoa · cor · mip
+            let mut pc = [0f32; 28];
             if k == 2 { pc[..16].copy_from_slice(&ident) } else {
                 let mut m = *(if b.pipeline == Pipeline::Hand { &l.hand_proj } else { &l.view_proj }); m[1] = m[1].map(|v| -v); pc[..16].copy_from_slice(&colmajor(&m)) }
             pc[16] = w as f32; pc[17] = h as f32; pc[18] = (k == 2) as u8 as f32; pc[19] = (k == 0 || b.pipeline == Pipeline::Water) as u8 as f32; pc[20] = (b.pipeline == Pipeline::Cutout) as u8 as f32;
-            (d.cmd_push)(f.cmd, self.lay, 0x11, 0, 84, pc.as_ptr() as *const c_void);
+            // mesmas regras do `Gl::state`
+            pc[21] = if matches!(b.pipeline, Pipeline::Ui | Pipeline::Translucent | Pipeline::Entity | Pipeline::Hand) { 1.0 } else { l.day };
+            let fog = match b.pipeline { Pipeline::Ui | Pipeline::Hand => [0.0; 2], Pipeline::Translucent if l.fog[1] > 0.0 => [180.0, 300.0], _ => l.fog };
+            pc[22..24].copy_from_slice(&fog); pc[24..27].copy_from_slice(&l.fog_rgb); pc[27] = mip;
+            (d.cmd_push)(f.cmd, self.lay, 0x11, 0, 112, pc.as_ptr() as *const c_void);
             (d.cmd_bind_vb)(f.cmd, 0, 1, &buf, &(vb as u64)); (d.cmd_bind_ib)(f.cmd, buf, ib as u64, 1);
             for (s, e) in b.ranges(n) { (d.cmd_draw)(f.cmd, (e - s) as u32, 1, s as u32, 0, 0); tris += (e - s) / 3; }
         }

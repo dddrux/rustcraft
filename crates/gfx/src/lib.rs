@@ -44,8 +44,8 @@ impl Batch {
  pub fn fresh_id() -> u64 { static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1); N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) } }
 
 #[derive(Default)]
-/// `day` = brilho do céu (1 = meio-dia); escurece Opaque, Cutout e Hand (Vulkan ainda ignora: TODO(patch)).
-/// `fog` = [início, fim] da névoa de distância em blocos (fim <= 0 desliga); só o GL aplica.
+/// `day` = brilho do céu (1 = meio-dia); escurece Opaque, Cutout e Hand (GL e Vulkan).
+/// `fog` = [início, fim] da névoa de distância em blocos (fim <= 0 desliga); só GL e Vulkan aplicam.
 pub struct DrawList { pub view_proj: [[f32; 4]; 4], pub hand_proj: [[f32; 4]; 4], pub batches: Vec<Batch>, pub fog: [f32; 2], pub fog_rgb: [f32; 3], pub day: f32,
     /// Sol para as sombras: [x, y] da direção (z = 0) e força 0..1 (0 = sem sombra).
     pub sun: [f32; 3] }

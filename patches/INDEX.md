@@ -160,3 +160,4 @@
 | 168 | game/world/gfx/tests | patch-204.zip: enxada ara a terra; magia de colheita (agachar + botão direito com trigo, 5 de mana); banco nas casas | 153 passam; VIS |
 | 169 | game/world/gfx/tests | patch-205.zip: baú dos mineradores (guarda, retirada com botão direito, salva) e plantação de beterraba | 156 passam; VIS |
 | 170 | game/world/gfx/tests | patch-206.zip: cenoura e batata (plantar, colher, salvar); magias de luz (agachar + carvão, 3 mana) e fôlego (agachar + argila, 4 mana) | 158 passam; VIS |
+| 171 | gfx/game | patch-207.zip: Vulkan igual ao GL (dia/noite, névoa e corte por névoa, mipmap, nome da GPU no F3); faltam sombras e MSAA | testes passam; GL×VK 0,00% em llvmpipe; VIS |
