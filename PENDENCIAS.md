@@ -26,6 +26,12 @@
 - [ ] Soft: paridade com o GL (`./glcheck.sh`)
 - [ ] Mais otimizações inspiradas em mods (há corte de entidades distantes)
 
+## Itens 3D (lotes)
+- [ ] Lote 2: minérios e materiais (lingotes, carvão, diamante, bola de neve, argila, tijolo, osso, pena)
+- [ ] Lote 3: comida e plantio (trigo, pão, sementes, beterraba, cenoura, batata, carnes)
+- [ ] Lote 4: armaduras, ovos, corpos de galinha, tocha e plantas
+- [ ] Ícones do inventário a partir dos modelos 3D
+
 ## Longo prazo
 - [ ] Mods WASM
 - [ ] Rede protocolo 340 (há status/ping; login só recusa com aviso; falta entrar e jogar)

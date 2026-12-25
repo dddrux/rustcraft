@@ -85,6 +85,7 @@ pub fn is_flat(id: u16) -> bool { rc_world::block::is_item(id) || rc_world::bloc
 
 /// Bloco 1×1×1 do modelo vanilla (grama = topo/lado/terra). `lvl_of(face, normal)` escolhe o nível de brilho do atlas.
 pub fn block_item(b: &mut Batch, tf: &dyn Fn(V3) -> V3, item: u16, bl: &Blocks, lvl_of: &dyn Fn(usize, V3) -> usize) {
+    if crate::items3d::draw(b, tf, item, lvl_of) { return }
     if is_flat(item) {
         let px: [u32; 256] = if rc_world::block::is_plant(item) {
             let tile = atlas::tile(bl.get(item).tex, 0) as usize;

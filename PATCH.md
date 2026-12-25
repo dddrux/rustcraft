@@ -1,3 +1,9 @@
+# Patch 206
+Mudou: ferramentas (25) e graveto em 3D de verdade na mão, na 3ª pessoa e no chão (crates/game/src/items3d.rs)
+Testado: compila e testes passam (sem rc-client); formatos conferidos em render à parte
+Conferir (VIS): pegada na mão em 1ª e 3ª pessoa, item no chão
+Obs: aplicar depois do 205; o ícone do inventário segue 2D
+
 # Patch 205
 Mudou: mineradores guardam pedregulho, terra, areia e cascalho num baú ao lado da escada (botão direito retira; quebrar derruba o conteúdo); beterraba: planta, cresce, colhe, come, lavrador replanta
 Testado: 156 passam (sem o doctest, que não rodou aqui)

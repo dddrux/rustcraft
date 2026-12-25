@@ -362,6 +362,10 @@ impl Game {
             // no ar estica na vertical, conforme a velocidade
             let tall = 1.0 + d.vy.abs().min(0.4) * 0.6;
             let up = 0.1 + 0.1 * (time / 10.0 + d.id as f32).sin() * (age / 20.0).min(1.0);
+            // item com modelo 3D: mesmo tamanho e giro do sprite
+            let k = 0.4 * size;
+            let spin = |v: [f32; 3]| { let (x, z) = ((v[0] - 0.5) * k, (v[2] - 0.5) * k); [pos[0] + x * c - z * s, pos[1] + up + v[1] * k * tall, pos[2] + x * s + z * c] };
+            if crate::items3d::draw(&mut b, &spin, d.item, &|i, _| match i { 3 => 0, 2 => 3, 0 | 1 => 1, _ => 2 }) { continue }
             if block::is_item(d.item) || block::is_torch(d.item) || block::is_plant(d.item) {   // item plano (2 lados)
                 let px: [u32; 256] = if block::is_plant(d.item) {
                     let t = atlas::tile(self.blocks.get(d.item).tex, 0) as usize;

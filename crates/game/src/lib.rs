@@ -9,6 +9,7 @@ pub mod gov;
 pub mod lod;
 pub mod occlusion;
 pub mod hand;
+mod items3d;
 pub mod hud;
 mod loading;
 mod slash;
