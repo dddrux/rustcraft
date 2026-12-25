@@ -28,7 +28,7 @@ fn shaped(c: &[u16], w: usize) -> Stack {
     let is = |rows: [&str; 3], m: u16| (0..3).all(|y| rows[y].bytes().enumerate().all(|(x, p)| match p {
         b'm' => if is_planks(m) { is_planks(g[y][x]) } else { g[y][x] == m }, b's' => g[y][x] == STICK, _ => g[y][x] == 0 }));
     if is(["m  ", "m  ", "   "], m) && is_planks(m) { return Stack { id: STICK, n: 4 } }
-    let mat = if is_planks(m) { 0 } else { match m { COBBLE => 1, IRON_INGOT => 2, GOLD_INGOT => 3, DIAMOND_ORE => 4, _ => return Stack::default() } };
+    let mat = if is_planks(m) { 0 } else { match m { COBBLE => 1, IRON_INGOT => 2, GOLD_INGOT => 3, DIAMOND_ORE | rc_world::block::DIAMOND => 4, _ => return Stack::default() } };
     // ordem de `TOOLS`: espada, picareta, machado, pá, enxada (machado e enxada também espelhados)
     let shapes: [&[[&str; 3]]; 5] = [&[["m  ", "m  ", "s  "]], &[["mmm", " s ", " s "]], &[["mm ", "ms ", " s "], ["mm ", "sm ", "s  "]],
         &[["m  ", "s  ", "s  "]], &[["mm ", " s ", " s "], ["mm ", "s  ", "s  "]]];
@@ -49,7 +49,7 @@ fn recipe(g: &[u16]) -> Stack {
     }
     if g.len() == 4 && g.iter().all(|&i| is_planks(i)) { return Stack { id: CRAFT_TABLE, n: 1 } }
     if let [a] = *g { if is_log(a) { return Stack { id: if log_base(a) == LOG { PLANKS } else { log_base(a) + 3 }, n: 4 } } }
-    let fuel = |i| i == COAL_ORE || i == CHARCOAL;
+    let fuel = |i| i == COAL_ORE || i == CHARCOAL || i == rc_world::block::COAL;
     let base = |i| is_planks(i) || i == STICK;   // graveto como no vanilla; tábua continua valendo
     if let [a, b] = *g { if fuel(a) && base(b) || fuel(b) && base(a) { return Stack { id: TORCH, n: 4 } } }
     if g.len() >= 2 && g.iter().all(|&i| i == g[0]) {
@@ -64,7 +64,7 @@ fn smelt_xp(id: u16) -> u32 {
     match id { GOLD_INGOT => 10, IRON_INGOT => 7, STONE => 1, CHARCOAL => 2, i if crate::survival::food_value(i).is_some() => 3, _ => 0 }
 }
 /// O que quebrar um bloco entrega (None = nada).
-pub fn drop_of(id: u16) -> Option<u16> { match id { AIR | BEDROCK => None, i if rc_world::block::is_leaves(i) => None, STONE => Some(COBBLE), rc_world::block::SNOW => Some(rc_world::block::SNOWBALL), GRASS => Some(DIRT), i if is_log(i) => Some(log_base(i)), i if is_slab(i) => Some(i - (i - SLAB0) % 2), i if is_stair(i) => Some(i - (i - STAIR0) % 8 + 2), i if is_torch(i) => Some(TORCH), FURNACE_LIT => Some(FURNACE), i => Some(i) } }
+pub fn drop_of(id: u16) -> Option<u16> { match id { AIR | BEDROCK | rc_world::block::CHEST => None, i if rc_world::block::is_leaves(i) => None, STONE => Some(COBBLE), rc_world::block::COAL_ORE => Some(rc_world::block::COAL), rc_world::block::DIAMOND_ORE => Some(rc_world::block::DIAMOND), rc_world::block::SNOW => Some(rc_world::block::SNOWBALL), GRASS => Some(DIRT), rc_world::block::FARMLAND => Some(DIRT), i if is_log(i) => Some(log_base(i)), i if is_slab(i) => Some(i - (i - SLAB0) % 2), i if is_stair(i) => Some(i - (i - STAIR0) % 8 + 2), i if is_torch(i) => Some(TORCH), FURNACE_LIT => Some(FURNACE), i => Some(i) } }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Inventory { pub s: [Stack; N], pub cursor: Stack, pub furnace: bool, pub wide: bool, /// XP da fornalha ainda não entregue, em décimos de ponto
@@ -310,7 +310,7 @@ const TABS: [(&str, u16, &[u16]); 7] = [
     ("Blocos", BRICK, &[STONE, GRASS, DIRT, COBBLE, PLANKS, BEDROCK, SAND, GRAVEL, LOG, BRICK, rc_world::block::STONE_BRICK, rc_world::block::SNOW, rc_world::block::WATER, rc_world::block::CRAFT_TABLE, rc_world::block::FURNACE]),
     ("Ferramentas", ITEM0 + 21, &TOOL_IDS),
     ("Enfeites", POPPY, &[TORCH, LEAVES, rc_world::block::LEAF0, rc_world::block::LEAF0 + 1, rc_world::block::LEAF0 + 2, rc_world::block::LEAF0 + 3, rc_world::block::LEAF0 + 4, TALL_GRASS, DANDELION, POPPY]),
-    ("Materiais", DIAMOND_ORE, &[COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, rc_world::block::STICK, rc_world::block::WHEAT, rc_world::block::BREAD, ITEM0 + 26, ITEM0 + 27, ITEM0 + 28, ITEM0 + 29, ITEM0 + 30, ITEM0 + 31, ITEM0 + 32, ITEM0 + 33, ITEM0 + 34, ITEM0 + 35, ITEM0 + 36, ITEM0 + 37, ITEM0 + 38, ITEM0 + 39, ITEM0 + 40, ITEM0 + 41, ITEM0 + 42, ITEM0 + 43, ITEM0 + 44, ITEM0 + 45, ITEM0 + 46, ITEM0 + 47, ITEM0 + 48, ITEM0 + 49, ITEM0 + 50, ITEM0 + 51, ITEM0 + 52, ITEM0 + 53, ITEM0 + 54, rc_world::block::MUTTON, rc_world::block::COOKED_MUTTON, rc_world::block::CAVY_MEAT, rc_world::block::COOKED_CAVY, rc_world::block::SNOWBALL, rc_world::block::CLAY_BALL, rc_world::block::BRICK_ITEM]),
+    ("Materiais", DIAMOND_ORE, &[COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, rc_world::block::STICK, rc_world::block::WHEAT, rc_world::block::BEETROOT, rc_world::block::CARROT, rc_world::block::POTATO, rc_world::block::BREAD, ITEM0 + 26, ITEM0 + 27, ITEM0 + 28, ITEM0 + 29, ITEM0 + 30, ITEM0 + 31, ITEM0 + 32, ITEM0 + 33, ITEM0 + 34, ITEM0 + 35, ITEM0 + 36, ITEM0 + 37, ITEM0 + 38, ITEM0 + 39, ITEM0 + 40, ITEM0 + 41, ITEM0 + 42, ITEM0 + 43, ITEM0 + 44, ITEM0 + 45, ITEM0 + 46, ITEM0 + 47, ITEM0 + 48, ITEM0 + 49, ITEM0 + 50, ITEM0 + 51, ITEM0 + 52, ITEM0 + 53, ITEM0 + 54, rc_world::block::MUTTON, rc_world::block::COOKED_MUTTON, rc_world::block::CAVY_MEAT, rc_world::block::COOKED_CAVY, rc_world::block::SNOWBALL, rc_world::block::CLAY_BALL, rc_world::block::BRICK_ITEM, rc_world::block::COAL, rc_world::block::DIAMOND]),
     ("Mochila", PLANKS, &[]),
     ("Madeiras e escadas", STAIR0 + 2, &WOOD_IDS),
     ("Ovos de spawn", rc_world::block::COW_EGG, &[rc_world::block::CHICKEN_EGG, rc_world::block::COW_EGG, rc_world::block::PIG_EGG, rc_world::block::SHEEP_EGG, rc_world::block::CAVY_EGG]),

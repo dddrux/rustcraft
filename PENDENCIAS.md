@@ -1,14 +1,10 @@
 # PENDÊNCIAS (só o que falta; atualizar a cada patch; histórico em patches/INDEX.md)
 
 ## NPCs
-- [ ] Minerar em áreas próprias e guardar no baú
-- [ ] Plantar e cuidar de plantações
-- [ ] Profissões com comportamento próprio (guardas já golpeiam zumbis; falta patrulha)
-- [ ] Diálogo: mais missões (há pedidos de itens)
 
 ## Construções
 - [ ] Mais variações de casas e estruturas (há torre de pedra)
-- [ ] Decorações e móveis (há cadeira e mesa)
+- [ ] Decorações e móveis (há cadeira, mesa e banco)
 
 ## Mundo e lore
 - [ ] Porquinho-da-índia e ovelha com modelos melhores
@@ -19,11 +15,8 @@
 - [ ] Vaca e porco mais quadrados e realistas, bocas melhores
 
 ## Mecânicas
-- [ ] Sistema de plantação (há trigo e irrigação; falta arado e outras culturas)
 - [ ] Água com níveis de altura
 - [ ] Lava líquida (há só o bloco de magma, fundo das cavernas)
-- [ ] XP: minérios (dropam o bloco, daria para repetir) e orbes
-- [ ] Mais magias (há cura, impulso e investida)
 
 ## Interface
 

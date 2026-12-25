@@ -13,6 +13,8 @@ pub fn food_value(id: u16) -> Option<i32> {
     use rc_world::block::{COOKED_CHICKEN, CUTS_N, MEAT0, RAW_CHICKEN};
     match id {
         rc_world::block::BREAD => Some(5),
+        rc_world::block::BEETROOT | rc_world::block::POTATO => Some(1),
+        rc_world::block::CARROT => Some(3),
         RAW_CHICKEN => Some(2),
         COOKED_CHICKEN => Some(6),
         i if (MEAT0..MEAT0 + CUTS_N).contains(&i) => Some(3),
@@ -50,6 +52,40 @@ impl Player {
         self.vit.mana -= 5;
         self.vel = [-self.yaw.sin() * 1.1, 0.25, self.yaw.cos() * 1.1];
         self.ground = false;
+        true
+    }
+    /// Magia de colheita: 5 de mana fazem a plantação 3x3 mirada avançar um estágio.
+    pub fn harvest_spell(&mut self, w: &mut rc_world::World) -> bool {
+        use rc_world::block::{is_crop, is_ripe};
+        if self.creative || self.vit.mana < 5 { return false }
+        let Some(h) = self.target(w) else { return false };
+        // mirando no chão, vale a camada de cima
+        let y = if is_crop(w.get(h.pos)) { h.pos.y } else { h.pos.y + 1 };
+        let mut any = false;
+        for x in -1..=1 { for z in -1..=1 {
+            let p = rc_core::BlockPos::new(h.pos.x + x, y, h.pos.z + z);
+            let id = w.get(p);
+            if is_crop(id) && !is_ripe(id) { w.set(p, id + 1); any = true }
+        } }
+        if any { self.vit.mana -= 5 }
+        any
+    }
+    /// Magia de luz: 3 de mana acendem uma tocha na face mirada.
+    pub fn light_spell(&mut self, w: &mut rc_world::World) -> bool {
+        use rc_world::block::{AIR, TORCH};
+        if self.creative || self.vit.mana < 3 { return false }
+        let Some(h) = self.target(w) else { return false };
+        let under = w.get(rc_core::BlockPos { y: h.prev.y - 1, ..h.prev });
+        if w.get(h.prev) != AIR || !rc_world::block::vanilla().get(under).opaque { return false }
+        w.set(h.prev, TORCH);
+        self.vit.mana -= 3;
+        true
+    }
+    /// Magia de fôlego: 4 de mana devolvem todo o ar debaixo d'água.
+    pub fn breath_spell(&mut self) -> bool {
+        if self.creative || self.vit.mana < 4 || self.vit.air >= MAX_AIR { return false }
+        self.vit.mana -= 4;
+        self.vit.air = MAX_AIR;
         true
     }
     pub fn damage(&mut self, n: i32) { if !self.creative && n > 0 { self.vit.health = (self.vit.health - n).max(0); self.vit.hurt = 10 } }

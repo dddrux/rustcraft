@@ -171,10 +171,10 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                 for y in j..j + h_ { for x in i..i + w_ { mask[y * nu + x] = (0, [0; 4]) } }
                 // textura do atlas (grama: topo / lateral / terra embaixo); sem textura no atlas -> cor lisa
                 let name = bl.get(id).tex;
-                let name = match name { "grass_top" => match (a, s) { (1, 1) => "grass_top", (1, _) => "dirt", _ => "grass_side" }, n => n };
+                let name = match name { "grass_top" => match (a, s) { (1, 1) => "grass_top", (1, _) => "dirt", _ => "grass_side" }, "farmland" if (a, s) != (1, 1) => "dirt", n => n };
                 // tronco deitado: topo nas pontas do eixo, casca acompanhando o eixo
                 let axis = if is_log(id) { log_axis(id) } else { 1 };
-                let name = if (is_log(id) && a == axis) || ((rc_world::block::CRAFT_TABLE..=rc_world::block::FURNACE_LIT).contains(&id) && a == 1) { atlas::top_of(name) } else { name };
+                let name = if (is_log(id) && a == axis) || (((rc_world::block::CRAFT_TABLE..=rc_world::block::FURNACE_LIT).contains(&id) || id == rc_world::block::CHEST) && a == 1) { atlas::top_of(name) } else { name };
                 let turn = (axis == 0 && a != 0) || (axis == 2 && a == 0);
                 let tile = atlas::tile(atlas::tinted(name, t), lvl);
                 let c = if tile == 0 { shade(PAL.get(rc_world::block::like(id) as usize).copied().unwrap_or(0xFF00FFFF), k) } else { 0xFFFF_FFFF };

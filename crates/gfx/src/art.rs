@@ -265,3 +265,27 @@ fn wheat(top: usize, stem: u32, head: u32) -> Tex {
 pub fn wheat_0() -> Tex { wheat(11, 0x3E7A22, 0x5FA030) }
 pub fn wheat_1() -> Tex { wheat(7, 0x4C8A26, 0x78B438) }
 pub fn wheat_2() -> Tex { wheat(2, 0x9A8A30, 0xE0C050) }
+
+/// Beterraba: folhas que crescem; madura mostra a raiz roxa rente ao chão.
+fn beet(top: usize, leaf: u32, ripe: bool) -> Tex { root_crop(top, leaf, ripe, 0xFF8A2040) }
+fn root_crop(top: usize, leaf: u32, ripe: bool, root: u32) -> Tex {
+    let mut t: Tex = [0x0026_4A1B; 256];
+    for (i, x) in [2usize, 7, 12].into_iter().enumerate() {
+        let h = top + i % 2;
+        for y in h..16 { t[y * 16 + x] = root; if y < h + 4 { for dx in [x - 1, x, x + 1] { t[y * 16 + dx] = 0xFF00_0000 | leaf } } }
+        if ripe { for y in 13..16 { for dx in [x - 1, x, x + 1] { t[y * 16 + dx] = root } } }
+    }
+    t
+}
+pub fn carrot_0() -> Tex { root_crop(11, 0x5AA838, false, 0xFFE07818) }
+pub fn carrot_1() -> Tex { root_crop(8, 0x4E9A30, false, 0xFFE07818) }
+pub fn carrot_2() -> Tex { root_crop(5, 0x459028, true, 0xFFE07818) }
+pub fn potato_0() -> Tex { root_crop(11, 0x6A9040, false, 0xFFC89C50) }
+pub fn potato_1() -> Tex { root_crop(8, 0x5C8038, false, 0xFFC89C50) }
+pub fn potato_2() -> Tex { root_crop(5, 0x507030, true, 0xFFC89C50) }
+pub fn beet_0() -> Tex { beet(11, 0x4F9030, false) }
+pub fn beet_1() -> Tex { beet(8, 0x468A2C, false) }
+pub fn beet_2() -> Tex { beet(5, 0x3C7A28, true) }
+fn chest_wood(x: usize, y: usize) -> u32 { if x == 0 || x == 15 || y == 0 || y == 15 { 0xFF4A3010 } else if y % 5 == 0 { 0xFF7A5220 } else { 0xFFA8762E } }
+pub fn chest() -> Tex { std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); if (7..=8).contains(&x) && (5..=8).contains(&y) { 0xFFC8C8C8 } else if y == 5 { 0xFF4A3010 } else { chest_wood(x, y) } }) }
+pub fn chest_top() -> Tex { std::array::from_fn(|i| chest_wood(i % 16, i / 16)) }

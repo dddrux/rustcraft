@@ -3,6 +3,7 @@ pub mod anim;
 pub mod binds;
 pub mod fell;
 pub mod furnace;
+mod chest;
 pub mod chicken;
 pub mod gov;
 pub mod lod;
@@ -53,7 +54,7 @@ pub const UNFOCUSED_FPS: u32 = 10;
 pub struct Game { /// roda de emotes aberta: cursor virtual em relação ao centro
     pub zombies: Vec<zombie::Zombie>, pub people: Vec<people::Person>, pub dialog: Option<dialog::Dialog>, emote: Option<[f32; 2]>, emote_cam: bool, /// gesto em andamento: (índice do emote, ticks restantes)
     gesture: (usize, u32), tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, guest_ready: bool, binds: Option<binds::Binds>, overlay: Vec<([f32; 4], u32)>, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16)>, sent_at: u64, pub drops: Vec<drops::Item>, pub chickens: Vec<chicken::Chicken>, next_drop: u32, peers: std::collections::HashMap<u32, (Player, Anim)>, flying: Vec<drops::Fly>, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>, occ: Option<std::collections::HashMap<ChunkPos, u16>>, occ_key: Option<([i32; 3], i32)>, pub occlusion: bool, frames: gov::Frames,
-    save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub table: u8, pub furnaces: std::collections::HashMap<(i32, i32, i32), furnace::Furnace>, furnace: Option<rc_core::BlockPos>, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, pub loading: bool, slash: u8, slash_side: f32, paint: Option<(bool, inv::Inventory, Vec<usize>)>, fs: bool,
+    save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub table: u8, pub chests: std::collections::HashMap<(i32, i32, i32), Vec<(u16, u32)>>, pub furnaces: std::collections::HashMap<(i32, i32, i32), furnace::Furnace>, furnace: Option<rc_core::BlockPos>, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, pub loading: bool, slash: u8, slash_side: f32, paint: Option<(bool, inv::Inventory, Vec<usize>)>, fs: bool,
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
     named: (usize, u16, u64),
     drag: Option<usize>, gen: rc_world::Gen, mesher: mesher::Mesher, inflight: std::collections::HashSet<ChunkPos>, water: std::collections::HashMap<ChunkPos, Batch>, parts: Vec<particles::Particle>, redo: std::collections::HashSet<ChunkPos>, /// chunk já enviado a cada casa 16x16 do mapa de sombras (bool = estava carregado)
@@ -80,7 +81,7 @@ impl Game {
         player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
-        Self { zombies: Vec::new(), dialog: None, people: Vec::new(), table: 0, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, gesture: (0, 0), tab: 0, music: None, sounds: None, chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, slash: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
+        Self { zombies: Vec::new(), dialog: None, people: Vec::new(), table: 0, chests: Default::default(), furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, gesture: (0, 0), tab: 0, music: None, sounds: None, chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, slash: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
             save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), water: Default::default(), redo: Default::default(), hsent: Default::default(), parts: Vec::new() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
@@ -270,10 +271,14 @@ impl Game {
                 let held = self.player.hotbar.held();
                 let aim = self.player.target(&self.world).map(|h| (h.pos, self.world.get(h.pos))).filter(|_| !self.sneaking());
                 if let Some((p, rc_world::block::FURNACE | rc_world::block::FURNACE_LIT)) = aim { self.open_furnace(p) }
+                else if let Some((p, rc_world::block::CHEST)) = aim { if self.take_chest(p) { self.anim.punch() } }
                 else if !self.sneaking() && self.player.target(&self.world).is_some_and(|h| self.world.get(h.pos) == rc_world::block::CRAFT_TABLE) { self.set_inv(true); self.player.hotbar.inv.wide = true; self.table = 1 }
                 else if self.sneaking() && held == rc_world::block::STICK && self.player.heal_spell() { self.anim.punch() }
                 else if self.sneaking() && held == rc_world::block::FEATHER && self.player.leap_spell() { self.anim.punch() }
                 else if self.sneaking() && held == rc_world::block::BONE && self.player.dash_spell() { self.anim.punch() }
+                else if self.sneaking() && held == rc_world::block::COAL && !self.guest() && self.player.light_spell(&mut self.world) { self.anim.punch() }
+                else if self.sneaking() && held == rc_world::block::CLAY_BALL && self.player.breath_spell() { self.anim.punch() }
+                else if self.sneaking() && held == rc_world::block::WHEAT && !self.guest() && self.player.harvest_spell(&mut self.world) { self.anim.punch() }
                 else if self.feed_animal() || self.use_corpse() || self.eat() { self.anim.punch() }
                 else if [rc_world::block::CHICKEN_EGG, rc_world::block::COW_EGG, rc_world::block::PIG_EGG, rc_world::block::SHEEP_EGG, rc_world::block::CAVY_EGG].contains(&held) { self.use_egg() }
                 else if self.player.place(&mut self.world) { self.anim.punch(); let from = self.heard(); if let Some(s) = &self.sounds { s.block(held, sound::Kind::Place, from) } }
@@ -492,12 +497,17 @@ impl Game {
             self.player.vit.xp += 5;
             talk.say("Um tronco! Era disso que eu precisava. Obrigado.");
         }
-        let (item, xp, _, thanks) = dialog::wish(talk.seed());
-        if !self.guest() && !self.player.creative && self.player.hotbar.held() == item {
-            self.people[i].gain(item, 1);
-            self.player.hotbar.inv.take_one(self.player.hotbar.sel); self.player.hotbar.sync();
+        // missão: segurar a pilha com a quantidade pedida
+        let n = self.people[i].quests;
+        let (item, qty, xp, _, thanks) = dialog::wish(talk.seed().wrapping_add(n));
+        let sel = self.player.hotbar.sel;
+        if !self.guest() && !self.player.creative && self.player.hotbar.held() == item && self.player.hotbar.counts()[sel] >= qty {
+            self.people[i].gain(item, qty);
+            for _ in 0..qty { self.player.hotbar.inv.take_one(sel); }
+            self.player.hotbar.sync();
             self.player.vit.xp += xp;
-            talk.say(thanks);
+            self.people[i].quests = n.wrapping_add(1);
+            talk.say(&format!("{thanks} Próximo pedido: {}", dialog::wish(talk.seed().wrapping_add(n + 1)).3));
         }
         self.dialog = Some(talk);
         self.world.unsaved = true;
@@ -713,6 +723,7 @@ impl Game {
         let broke = self.player.tick_break(&mut self.world, &self.blocks, self.attack);
         self.tick_drops();
         self.tick_furnaces();
+        self.tick_chests();
         if self.ticks % 200 == 0 { self.spawn_animals((self.ticks as u32 ^ self.seed).wrapping_mul(2654435761)) }
         if self.ticks % 1200 == 600 { self.spawn_people((self.ticks as u32 ^ self.seed).wrapping_mul(2246822519)) }
         self.tick_chickens();
@@ -1277,7 +1288,7 @@ pub fn irrigated(w: &World, p: rc_core::BlockPos) -> bool {
     (-4..=4).any(|x| (-4..=4).any(|z| (-1..=0).any(|y| w.get(rc_core::BlockPos::new(p.x + x, p.y + y, p.z + z)) == rc_world::block::WATER)))
 }
 pub fn grow_crops(w: &mut World, at: [f32; 3], tick: u64) {
-    use rc_world::block::{is_crop, CROP_RIPE};
+    use rc_world::block::{is_crop, is_ripe};
     let (cx, cz) = ((at[0] as i32) >> 4, (at[2] as i32) >> 4);
     let mut r = tick.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
     for x in cx - 4..=cx + 4 { for z in cz - 4..=cz + 4 { for s in 3..8 { for _ in 0..3 {
@@ -1285,6 +1296,6 @@ pub fn grow_crops(w: &mut World, at: [f32; 3], tick: u64) {
         let p = rc_core::BlockPos::new(x * 16 + (r & 15) as i32, s * 16 + (r >> 4 & 15) as i32, z * 16 + (r >> 8 & 15) as i32);
         let id = w.get(p);
         // irrigada cresce sempre que sorteada; seca, só metade das vezes
-        if is_crop(id) && id < CROP_RIPE && (r >> 40 & 1 == 0 || irrigated(w, p)) { w.set(p, id + 1) }
+        if is_crop(id) && !is_ripe(id) && (r >> 40 & 1 == 0 || irrigated(w, p) || w.get(rc_core::BlockPos::new(p.x, p.y - 1, p.z)) == rc_world::block::FARMLAND) { w.set(p, id + 1) }
     } } } }
 }

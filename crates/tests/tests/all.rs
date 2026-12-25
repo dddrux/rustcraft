@@ -62,7 +62,7 @@ use std::path::Path;
 /// mods + game: mod registra bloco; loop headless termina e roda ticks.
 #[test] fn game_and_mods() {
     let mut g = rc_game::Game::new(&[Box::new(rc_modapi::Example)]);
-    assert_eq!(g.block_count(), rc_world::block::BLOCKS_END as usize + 52);
+    assert_eq!(g.block_count(), rc_world::block::BLOCKS_END as usize + 63);
     let mut gfx = rc_gfx::create(16, 16, None);
     g.run(&mut rc_platform::headless::Headless::new(5), gfx.as_mut());
 }
@@ -530,7 +530,7 @@ fn folhas_transparentes() {
     use rc_gfx::atlas::{pixels, NAMES, STRIDE};
     for (i, p) in pixels().chunks(STRIDE).enumerate() {
         let n = NAMES[i / 4];
-        assert_eq!(p[..256].iter().any(|&c| c >> 24 == 0), n.starts_with("leaves_") || n.starts_with("tallgrass") || n.starts_with("wheat_") || (17..21).contains(&(i / 4)), "alfa em {n}");
+        assert_eq!(p[..256].iter().any(|&c| c >> 24 == 0), n.starts_with("leaves_") || n.starts_with("tallgrass") || n.starts_with("wheat_") || n.starts_with("beet_") || n.starts_with("carrot_") || n.starts_with("potato_") || (17..21).contains(&(i / 4)), "alfa em {n}");
     }
 }
 
@@ -610,7 +610,7 @@ fn folhas_transparentes() {
 #[test] fn madeiras_lajes_escadas() {
     use rc_world::block::*;
     let bl = vanilla();
-    assert_eq!(bl.len() as u16, BLOCKS_END + 51);
+    assert_eq!(bl.len() as u16, BLOCKS_END + 62);
     assert_eq!(bl.id("spruce_log"), Some(WOOD0));
     assert_eq!(bl.id("oak_slab"), Some(SLAB0));
     assert_eq!(bl.id("oak_stairs_0"), Some(STAIR0));
@@ -1510,7 +1510,7 @@ fn magma_registrado() {
 
 #[test] fn pedidos_variados() {
     use rc_game::dialog::wish;
-    assert!(wish(0).0 != wish(1).0 && wish(1).0 != wish(2).0 && wish(0).0 == wish(6).0 && wish(3).0 != wish(0).0);
+    assert!(wish(0).0 != wish(1).0 && wish(1).0 != wish(2).0 && wish(0).0 == wish(12).0 && wish(3).0 != wish(0).0);
 }
 
 #[test] fn monumento_no_fim_do_caminho() {
@@ -1724,4 +1724,42 @@ fn zumbi_e_pessoa_sobem_degrau_e_nao_pulam_em_parede() {
         }
         assert_eq!(path::hop(&w, &bl, [0.5, 4.0, 3.6], 0.0), height == 1);
     }
+}
+
+#[test]
+fn xp_de_minerios_e_missoes() {
+    use rc_game::inv::drop_of;
+    use rc_world::block::*;
+    // minério solta o item, não o bloco: não dá para recolocar e repetir o XP
+    assert_eq!((drop_of(COAL_ORE), drop_of(DIAMOND_ORE), drop_of(IRON_ORE)), (Some(COAL), Some(DIAMOND), Some(IRON_ORE)));
+    for id in [COAL, DIAMOND, XP_ORB] { assert!(rc_game::hud::sprite(id).iter().any(|&c| c != 0)); }
+    let mut p = rc_game::people::Person::new([0.0; 3], false, 3);
+    p.quests = 7;
+    assert_eq!(rc_game::people::Person::from_line(&p.to_line(), |_| true).unwrap().quests, 7);
+}
+
+#[test]
+fn orbe_de_xp_voa_ate_o_jogador() {
+    let mut g = rc_game::Game::new(&[]);
+    g.world = rc_world::World::flat(1);
+    g.player.pos = [0.5, 4.0, 0.5];
+    g.player.prev = g.player.pos;
+    g.spawn_drop(rc_world::block::XP_ORB, [5.5, 4.5, 0.5]);
+    for _ in 0..80 { g.tick() }
+    assert!(g.drops.is_empty() && g.player.vit.xp == 1, "{:?}", g.drops);
+    assert!(g.player.hotbar.held() == rc_world::block::AIR);
+}
+
+#[test] fn enxada_ara_e_magia_amadurece() {
+    use rc_world::{block::*, World};
+    let mut w = World::flat(4);
+    let mut p = rc_game::player::Player::default();
+    (p.pos, p.creative, p.pitch) = ([0.5, 4.0, 0.5], false, 1.2);
+    let h = p.target(&w).or_else(|| { p.pitch = -1.2; p.target(&w) }).expect("mira no chão");
+    p.hotbar.inv.s[p.hotbar.sel] = rc_game::inv::Stack { id: ITEM0 + 4, n: 1 };
+    p.hotbar.sync();
+    assert!(p.place(&mut w) && w.get(h.pos) == FARMLAND);
+    let up = rc_core::BlockPos::new(h.pos.x, h.pos.y + 1, h.pos.z);
+    w.set(up, CROP0);
+    assert!(p.harvest_spell(&mut w) && w.get(up) == CROP0 + 1 && p.vit.mana == 15);
 }

@@ -56,7 +56,30 @@ pub const MAGMA: u16 = BRANCH_END;
 /// Trigo plantado: 3 estágios (broto, verde, maduro).
 pub const CROP0: u16 = MAGMA + 1;
 pub const CROP_RIPE: u16 = CROP0 + 2;
-pub fn is_crop(id: u16) -> bool { (CROP0..=CROP_RIPE).contains(&id) }
+/// Terra arada pela enxada: a plantação cresce sempre que sorteada.
+pub const FARMLAND: u16 = CROP_RIPE + 1;
+/// Beterraba plantada (3 estágios) e o baú dos mineradores (no fim p/ não mudar ids salvos).
+pub const BEET0: u16 = FARMLAND + 1;
+pub const BEET_RIPE: u16 = BEET0 + 2;
+pub const CHEST: u16 = BEET_RIPE + 1;
+/// Cenoura e batata (3 estágios cada).
+pub const CARROT0: u16 = CHEST + 1;
+pub const CARROT_RIPE: u16 = CARROT0 + 2;
+pub const POTATO0: u16 = CARROT_RIPE + 1;
+pub const POTATO_RIPE: u16 = POTATO0 + 2;
+pub fn is_ripe(id: u16) -> bool { matches!(id, CROP_RIPE | BEET_RIPE | CARROT_RIPE | POTATO_RIPE) }
+/// Primeiro estágio da plantação que o item planta.
+pub fn crop_of(item: u16) -> Option<u16> {
+    if item == SEEDS[0] { Some(CROP0) } else if item == SEEDS[3] { Some(BEET0) } else if item == CARROT { Some(CARROT0) } else if item == POTATO { Some(POTATO0) } else { None }
+}
+/// Item que a plantação solta ao ser quebrada.
+pub fn crop_drop(id: u16) -> u16 {
+    match id { CROP_RIPE => WHEAT, BEET_RIPE => BEETROOT, i if (CARROT0..=CARROT_RIPE).contains(&i) => CARROT, i if (POTATO0..=POTATO_RIPE).contains(&i) => POTATO, i if (BEET0..BEET_RIPE).contains(&i) => SEEDS[3], _ => SEEDS[0] }
+}
+/// Chão onde planta assenta.
+pub fn is_soil(id: u16) -> bool { id == 2 || id == 3 || id == FARMLAND }
+pub fn is_hoe(id: u16) -> bool { (ITEM0..CHICKEN_EGG).contains(&id) && (id - ITEM0) % 5 == 4 }
+pub fn is_crop(id: u16) -> bool { (CROP0..=CROP_RIPE).contains(&id) || (BEET0..=BEET_RIPE).contains(&id) || (CARROT0..=POTATO_RIPE).contains(&id) }
 pub fn is_branch(id: u16) -> bool { (BRANCH0..BRANCH_END).contains(&id) }
 pub fn branch_of(log: u16, axis: usize, thick: bool) -> u16 {
     let base = log_base(log);
@@ -159,7 +182,14 @@ pub const CLAY_BALL: u16 = SNOWBALL + 1;
 pub const BRICK_ITEM: u16 = CLAY_BALL + 1;
 pub const WHEAT: u16 = BRICK_ITEM + 1;
 pub const BREAD: u16 = WHEAT + 1;
-pub const ITEM_END: u16 = BREAD + 1;
+/// Carvão e diamante que os minérios soltam, e o orbe de XP (só existe no chão).
+pub const COAL: u16 = BREAD + 1;
+pub const DIAMOND: u16 = COAL + 1;
+pub const XP_ORB: u16 = DIAMOND + 1;
+pub const BEETROOT: u16 = XP_ORB + 1;
+pub const CARROT: u16 = BEETROOT + 1;
+pub const POTATO: u16 = CARROT + 1;
+pub const ITEM_END: u16 = POTATO + 1;
 pub fn is_armor(id: u16) -> bool { (ARMOR0..ARMOR_END).contains(&id) }
 pub fn is_corpse(id: u16) -> bool { (DEAD_HEN..=ROTTEN).contains(&id) }
 pub fn is_sword(id: u16) -> bool { (ITEM0..CHICKEN_EGG).contains(&id) && (id - ITEM0) % 5 == 0 }
@@ -217,5 +247,9 @@ pub fn vanilla() -> Blocks {
     }
     r.register("magma", Block { opaque: true, light: 10, hardness: 0.5, tex: "magma" });
     for t in ["wheat_0", "wheat_1", "wheat_2"] { r.register(t, Block { opaque: false, light: 0, hardness: 0.0, tex: t }); }
+    r.register("farmland", Block { opaque: true, light: 0, hardness: 0.6, tex: "farmland" });
+    for t in ["beet_0", "beet_1", "beet_2"] { r.register(t, Block { opaque: false, light: 0, hardness: 0.0, tex: t }); }
+    r.register("chest", Block { opaque: true, light: 0, hardness: 2.5, tex: "chest" });
+    for t in ["carrot_0", "carrot_1", "carrot_2", "potato_0", "potato_1", "potato_2"] { r.register(t, Block { opaque: false, light: 0, hardness: 0.0, tex: t }); }
     r
 }

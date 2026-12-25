@@ -91,6 +91,7 @@ impl Game {
         let Some(dir) = &self.save_path else { return };
         if let Err(e) = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(dir.join("inv.txt"), self.inventory_text())) { eprintln!("falha ao salvar o inventário: {e}") }
         if let Err(e) = std::fs::write(dir.join("furnaces.txt"), self.furnaces_text()) { eprintln!("falha ao salvar as fornalhas: {e}") }
+        if let Err(e) = std::fs::write(dir.join("chests.txt"), self.chests_text()) { eprintln!("falha ao salvar os baús: {e}") }
         // animais vivos: "tipo x y z"
         let animals: String = self.chickens.iter().filter(|c| c.dead == 0).map(|c| format!("{} {} {} {} {}\n", c.kind, c.pos[0], c.pos[1], c.pos[2], c.coat)).collect();
         if let Err(e) = std::fs::write(dir.join("animals.txt"), animals) { eprintln!("falha ao salvar os animais: {e}") }
@@ -116,6 +117,7 @@ impl Game {
         let people = std::fs::read_to_string(dir.join("pessoas.txt")).unwrap_or_default();
         self.people = people.lines().take(8).filter_map(|l| crate::people::Person::from_line(l, |id| self.valid(id, [0.0; 3]))).collect();
         self.load_furnaces(&std::fs::read_to_string(dir.join("furnaces.txt")).unwrap_or_default());
+        self.load_chests(&std::fs::read_to_string(dir.join("chests.txt")).unwrap_or_default());
         self.apply_inventory(&std::fs::read_to_string(dir.join("inv.txt")).unwrap_or_default());
         for l in std::fs::read_to_string(dir.join("drops.txt")).unwrap_or_default().lines().take(MAX) {
             let w: Vec<&str> = l.split(' ').collect();
@@ -190,21 +192,37 @@ impl Game {
             if let Some(item) = crate::inv::drop_of(id) { self.pop(item, p) }
         }
     }
+    /// Carvão rende 0–2 de XP e diamante 3–7, em orbes (como no 1.12.2).
+    fn ore_xp(&mut self, item: u16, b: BlockPos) {
+        let roll = (self.ticks as u32).wrapping_add((b.x.wrapping_mul(31) ^ b.z.wrapping_mul(17)) as u32).wrapping_mul(2_654_435_761) >> 16;
+        let xp = match item { block::COAL => roll % 3, block::DIAMOND => 3 + roll % 5, _ => 0 };
+        if xp > 0 && !self.player.creative { self.spawn(block::XP_ORB, [b.x as f32 + 0.5, b.y as f32 + 0.4, b.z as f32 + 0.5], [0.0; 2], DELAY, xp as u8) }
+    }
     /// 1 tick: queda, coleta (só a autoridade) e expiração.
     pub(crate) fn tick_drops(&mut self) {
         let points = self.player.hotbar.inv.xp_tenths / 10;
         if points > 0 { self.player.hotbar.inv.xp_tenths -= points * 10; if !self.player.creative { self.player.vit.xp += points } }
         if let Some((b, item)) = self.player.dropped.take() { for _ in 0..if item == rc_world::block::SNOWBALL { 4 } else { 1 } { self.pop(item, b) }
-            if item == rc_world::block::WHEAT { self.pop(rc_world::block::SEEDS[0], b) } }
+            if item == rc_world::block::WHEAT { self.pop(rc_world::block::SEEDS[0], b) }
+            if item == rc_world::block::BEETROOT { self.pop(rc_world::block::SEEDS[3], b) }
+            if let Some(x) = self.player.bonus.take() { self.pop(x, b) }
+            self.ore_xp(item, b) }
         self.tick_felled();
         for f in &mut self.flying { f.t += 1 }
         self.flying.retain(|f| f.t < FLY);
+        let pull = (!self.guest() && self.player.vit.health > 0).then_some(self.player.pos);
         for d in &mut self.drops {
             d.age += 1;
             d.prev = d.pos;
             let cell = |p: [f32; 3]| BlockPos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32);
             if !self.world.has(cell(d.pos).chunk()) { continue }   // chunk descarregado: espera
             d.vy -= 0.04;
+            // orbe de XP: voa até o jogador que chegar a 7 blocos
+            if let (block::XP_ORB, Some(p)) = (d.item, pull) {
+                let to = [p[0] - d.pos[0], p[1] + 0.8 - d.pos[1], p[2] - d.pos[2]];
+                let len = to.iter().map(|v| v * v).sum::<f32>().sqrt();
+                if d.age >= d.delay && (0.1..7.0).contains(&len) { d.vel = [to[0] / len * 0.25, to[2] / len * 0.25]; d.vy = to[1] / len * 0.25 }
+            }
             let next = [d.pos[0] + d.vel[0], d.pos[1], d.pos[2] + d.vel[1]];
             if self.blocks.get(self.world.get(cell(next))).opaque { d.vel = [0.0; 2] } else { d.pos = next }
             let y = d.pos[1] + d.vy;
@@ -297,6 +315,7 @@ impl Game {
     }
     /// Põe `n` itens no inventário; devolve o que não coube.
     fn take(&mut self, item: u16, mut n: u8) -> u8 {
+        if item == block::XP_ORB { if !self.player.creative { self.player.vit.xp += n as u32 } return 0 }
         while n > 0 && self.player.hotbar.inv.give(item) { n -= 1 }
         self.player.hotbar.sync();
         n

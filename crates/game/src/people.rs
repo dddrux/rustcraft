@@ -5,7 +5,10 @@ use rc_core::BlockPos;
 use rc_world::{block::*, world::Hit, Blocks, World};
 
 /// Maior número de blocos de uma casa (duas águas com varanda).
-pub const HOUSE: usize = 123;
+pub const HOUSE: usize = 124;
+#[path = "jobs.rs"]
+mod jobs;
+use jobs::LOGS;
 /// Tábua de destaque na planta: vira a madeira do telhado.
 const ACCENT: u16 = WOOD0 + 3;
 
@@ -65,6 +68,7 @@ pub fn plan(c: BlockPos) -> Vec<(BlockPos, u16)> {
         if y == 1 { v.push((at(1, 0, 1), TORCH)) }
         if y == 1 { v.push((at(3, 0, 3), STAIR0 + 1)) }   // cadeira no canto
         if y == 1 { v.push((at(2, 0, 3), rc_world::block::CRAFT_TABLE)) }   // mesa ao lado
+        if y == 1 { v.push((at(1, 0, 3), SLAB0)) }   // banco no outro canto
         for &(x, z) in &ring {
             let door = x == 2 && z == 0 && y < 2;
             let side = |a: i32| a == 2 || wide && (a == 1 || a == 3);
@@ -142,9 +146,12 @@ fn crown(w: &World, t: BlockPos) -> Vec<BlockPos> {
 }
 
 pub struct Person {
+    /// Missões cumpridas pelo jogador para esta pessoa.
+    pub quests: u32,
     pub body: Player, pub anim: Anim, pub skin: &'static Skin,
     pub inv: Inventory, pub hand: u16, pub tower: Vec<BlockPos>, pub village: Option<BlockPos>, pub work: Option<BlockPos>, rank: usize, wall: usize, roof: usize, base: i32, crouch: bool, pub site: Option<BlockPos>, pub built: usize,
-    tree: Option<BlockPos>, skip: Vec<(i32, i32)>, timer: u32, stuck: u32, best: f32, rng: u32, goal: [f32; 2], pub working: bool,
+    tree: Option<BlockPos>, skip: Vec<(i32, i32)>, timer: u32, stuck: u32, best: f32, rng: u32, goal: [f32; 2], pub working: bool, /// material entregue ao baú, à espera do jogo
+    pub deposit: Vec<(u16, u32)>,
     path: Vec<[i32; 3]>, path_goal: [f32; 2], path_age: u32,
     crown: Vec<BlockPos>,
     digging: u32, since: u32,
@@ -166,6 +173,8 @@ pub struct Person {
     female: bool, seed: u32,
     /// Ticks de vida; criança enquanto menor que `ADULT`.
     pub age: u32,
+    /// Trecho atual da ronda do guarda.
+    leg: usize,
 }
 pub const ADULT: u32 = 72000;
 
@@ -177,7 +186,7 @@ impl Person {
         let anim = Anim::new(&body);
         let mut inv = Inventory::default();
         for id in [AXE, TORCH] { inv.give(id); }
-        Self { age: if seed % 4 == 0 { 0 } else { ADULT }, female, seed, body, anim, skin, inv, hand: 0, tower: vec![], village: None, work: None, rank: 0, wall: 0, roof: 0, base: 0, crouch: false, site: None, built: 0, tree: None, skip: vec![], timer: 0, stuck: 0, best: f32::MAX, rng: seed | 1, goal: [pos[0], pos[2]], working: false, path: vec![], path_goal: [f32::MAX; 2], path_age: 0, crown: vec![], digging: 0, since: 0, wait: 0, stare: 0, flee: 0, hits: 0, calm: 0, rest: 0, broke: vec![], items: vec![], chase: 0, reaching: 0, ignored: vec![], face: [0.0; 2], glance: [0.0; 2], greet: 0, near: false, anchor: pos, jam: 0, escape: 0, still: 0, miss: 0, aim: None, bad: vec![], stall: 0, talks: 0, remote: None, greet_wait: 0, temper: seed.wrapping_mul(0x9E37_79B9).rotate_left(13) ^ 0x5bd1_e995 }
+        Self { leg: 0, age: if seed % 4 == 0 { 0 } else { ADULT }, female, seed, body, anim, skin, inv, hand: 0, tower: vec![], village: None, work: None, rank: 0, wall: 0, roof: 0, base: 0, crouch: false, site: None, built: 0, tree: None, skip: vec![], timer: 0, stuck: 0, best: f32::MAX, rng: seed | 1, goal: [pos[0], pos[2]], working: false, path: vec![], path_goal: [f32::MAX; 2], path_age: 0, crown: vec![], digging: 0, deposit: vec![], since: 0, wait: 0, stare: 0, flee: 0, hits: 0, calm: 0, rest: 0, broke: vec![], items: vec![], chase: 0, reaching: 0, ignored: vec![], face: [0.0; 2], glance: [0.0; 2], greet: 0, near: false, anchor: pos, jam: 0, escape: 0, still: 0, miss: 0, aim: None, bad: vec![], stall: 0, talks: 0, quests: 0, remote: None, greet_wait: 0, temper: seed.wrapping_mul(0x9E37_79B9).rotate_left(13) ^ 0x5bd1_e995 }
     }
 
     /// Tamanho do desenho: criança começa em 60% e cresce em 3 dias de jogo.
@@ -190,7 +199,7 @@ impl Person {
     pub fn to_line(&self) -> String {
         let at = |b: Option<BlockPos>| b.map_or("-".to_string(), |b| format!("{},{},{}", b.x, b.y, b.z));
         let p = self.body.pos;
-        format!("{} {} {} {} {} {} {} {} {} {}|{}", self.female as u8, self.seed, p[0], p[1], p[2], self.talks, self.built, at(self.site), at(self.village), self.age, self.inv.to_text().trim_end().replace('\n', ";"))
+        format!("{} {} {} {} {} {} {} {} {} {} {}|{}", self.female as u8, self.seed, p[0], p[1], p[2], self.talks, self.built, at(self.site), at(self.village), self.age, self.quests, self.inv.to_text().trim_end().replace('\n', ";"))
     }
     pub fn from_line(line: &str, valid: impl Fn(u16) -> bool) -> Option<Self> {
         let (head, inv) = line.split_once('|')?;
@@ -203,6 +212,7 @@ impl Person {
         let mut p = Self::new(pos, female == "1", seed.parse().ok()?);
         (p.talks, p.built, p.site, p.village) = (talks.parse().ok()?, built.parse().ok()?, at(site), at(village));
         p.age = w.get(9).and_then(|a| a.parse().ok()).unwrap_or(ADULT);   // saves antigos: adulto
+        p.quests = w.get(10).and_then(|a| a.parse().ok()).unwrap_or(0);
         p.inv = Inventory::from_text(&inv.replace(';', "\n"), valid);
         Some(p)
     }
@@ -226,10 +236,10 @@ impl Person {
         let talks = self.talks;
         self.talks = talks.saturating_add(1);
         self.attend();
-        crate::dialog::Who { seed: self.seed, female: self.female, talks, building: self.site.is_some() && !self.done(), village: self.village.is_some(), night: false, animals: [0; 3] }
+        crate::dialog::Who { seed: self.seed, female: self.female, talks, quests: self.quests, building: self.site.is_some() && !self.done(), village: self.village.is_some(), night: false, animals: [0; 3] }
     }
     /// Profissão de guarda (a mesma que aparece na fala) e já adulta.
-    pub fn guard(&self) -> bool { self.seed / 7 % 5 == 2 && self.age >= ADULT }
+    pub fn guard(&self) -> bool { self.trade() == 2 && self.age >= ADULT }
     /// Fica parada olhando quem conversa com ela.
     pub fn attend(&mut self) { self.stare = 60 }
 
@@ -812,7 +822,7 @@ impl Person {
             }
         }
         // noite com casa pronta: entra pela porta e dorme; de manhã levanta
-        if let Some(c) = self.site.filter(|_| night && self.work.is_none() && self.done()) {
+        if let Some(c) = self.site.filter(|_| night && !self.guard() && self.work.is_none() && self.done()) {
             self.goal = [c.x as f32 + 2.5, c.z as f32 + 2.5];
             if self.body.pose == 0 {
                 let inside = dist(self.goal) < 0.7;
@@ -847,7 +857,7 @@ impl Person {
         // fôlego entre uma árvore e outra: para e olha em volta
         if self.rest > 0 {
             self.rest -= 1;
-            if self.rest % 20 == 10 {
+            if self.rest % 20 == 10 && !self.near {
                 self.rng ^= self.rng << 13; self.rng ^= self.rng >> 17; self.rng ^= self.rng << 5;
                 self.glance = [self.face[0] + (self.rng % 25) as f32 * 0.1 - 1.2, 0.0];
                 (self.body.yaw, self.body.pitch) = (self.glance[0], self.glance[1]);
@@ -863,13 +873,16 @@ impl Person {
             self.anim.tick(&self.body, self.working);
             return;
         }
-        let loot = self.loot().filter(|_| !self.done() && !enough && self.tree.is_none());
+        // lenhador com a casa pronta continua cortando para estocar
+        let lumber = self.trade() == 0 && self.age >= ADULT && self.done() && self.work.is_none() && !night && !busy && !self.near && self.count(is_log) < LOGS;
+        let chop = lumber || !self.done() && !enough;
+        let loot = self.loot().filter(|_| chop && self.tree.is_none());
         if let Some(i) = loot {
             self.goal = [i[0], i[2]];
             go = true;
             self.chase += 1;
             if self.chase > 200 { self.ignored.push((i[0].floor() as i32, i[2].floor() as i32)); self.chase = 0 }
-        } else if !self.done() && !enough {
+        } else if chop {
             if self.tree.is_none() && self.timer % 20 == 2 { self.tree = self.find_tree(w, 20).or_else(|| if self.timer % 200 == 2 { self.find_tree(w, 40) } else { None });   /* busca larga (cara) só a cada 10 s */ (self.stuck, self.best, self.since) = (0, f32::MAX, self.timer) }
             if let Some(t) = self.tree {
                 self.goal = [t.x as f32 + 0.5, t.z as f32 + 0.5];
@@ -949,7 +962,10 @@ impl Person {
             self.anim.tick(&self.body, self.working);
             return;
         }
-        if self.done() || self.site.is_none() && enough {
+        if self.done() && self.work.is_none() && !busy && !self.near {
+            if self.patrol(w, bl) || !night && self.trade_task(w, bl) { return }
+        }
+        if self.done() && !(lumber && (self.tree.is_some() || loot.is_some())) || self.site.is_none() && enough {
             // tempo livre: passeia perto de casa
             if self.timer % (70 + self.trait_(6, 90)) == 0 {
                 self.rng ^= self.rng << 13; self.rng ^= self.rng >> 17; self.rng ^= self.rng << 5;
@@ -972,7 +988,7 @@ impl Person {
                 if self.timer > 45 { (self.body.yaw, self.body.pitch) = (self.glance[0], self.glance[1]) }
             }
         }
-        let reach = if loot.is_some() { 0.3 } else if !self.done() && !enough { 1.9 } else { 0.8 };
+        let reach = if loot.is_some() { 0.3 } else if chop { 1.9 } else { 0.8 };
         self.walk(w, bl, go, reach);
         self.anim.tick(&self.body, self.working);
     }

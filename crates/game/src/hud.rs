@@ -57,7 +57,7 @@ pub fn icon(b: &mut Batch, x: f32, y: f32, s: f32, id: u16, bl: &Blocks) {
     }
     if !rc_core::settings::get().icons3d { quad(b, x + s, y + s, x + 15.0 * s, y + 15.0 * s, PAL[(rc_world::block::like(id) as usize).min(PAL.len() - 1)]); return }   // modo plano
     let name = bl.get(id).tex;
-    let (top, side) = match name { "grass_top" => ("grass_top", "grass_side"), n if n.starts_with("log_") || n.starts_with("crafting") || n.starts_with("furnace") => (atlas::top_of(n), n), n => (n, n) };
+    let (top, side) = match name { "grass_top" => ("grass_top", "grass_side"), n if n.starts_with("log_") || n.starts_with("crafting") || n.starts_with("furnace") || n == "chest" => (atlas::top_of(n), n), n => (n, n) };
     if rc_world::block::is_shaped(id) { return shaped_icon(b, x, y, s, id, name) }
     let fb = PAL[(rc_world::block::like(id) as usize).min(PAL.len() - 1)];
     let (l, m) = ((1.0, 4.0), (8.0, 8.0));
@@ -234,6 +234,17 @@ pub fn item_name(id: u16) -> &'static str {
     if id == BRICK_ITEM { return "Tijolo" }
     if id == WHEAT { return "Trigo" }
     if id == BREAD { return "Pão" }
+    if id == COAL { return "Carvão" }
+    if id == DIAMOND { return "Diamante" }
+    if id == XP_ORB { return "Orbe de XP" }
+    if id == FARMLAND { return "Terra Arada" }
+    if id == BEETROOT { return "Beterraba" }
+    if id == CARROT { return "Cenoura" }
+    if id == POTATO { return "Batata" }
+    if (CARROT0..=CARROT_RIPE).contains(&id) { return "Plantação de Cenoura" }
+    if (POTATO0..=POTATO_RIPE).contains(&id) { return "Plantação de Batata" }
+    if id == CHEST { return "Baú" }
+    if (BEET0..=BEET_RIPE).contains(&id) { return "Plantação de Beterraba" }
     if is_crop(id) { return "Plantação de Trigo" }
     if id == WATER { return "Água" }
     if id == rc_world::block::STONE_BRICK { return "Tijolos de Pedregulho" }
@@ -379,6 +390,16 @@ fn meat(id: u16) -> [u32; 256] {
 }
 pub fn sprite(id: u16) -> [u32; 256] {
     use rc_world::block::*;
+    if id == BEETROOT { return std::array::from_fn(|k| {   // raiz roxa com talo
+        let (x, y) = ((k % 16) as i32, (k / 16) as i32);
+        if (x - 8).pow(2) + (y - 10).pow(2) <= 18 { 0x8A2040FF } else if (2..6).contains(&y) && (x - 8).abs() <= 5 - y / 2 { 0x3C7A28FF } else { 0 } }) }
+    if id == CARROT { return std::array::from_fn(|k| {   // raiz laranja afunilada
+        let (x, y) = ((k % 16) as i32, (k / 16) as i32);
+        if (6..15).contains(&y) && (x - 8).abs() <= (15 - y) / 3 { 0xE07818FF } else if (2..6).contains(&y) && (x - 8).abs() <= 5 - y / 2 { 0x3C7A28FF } else { 0 } }) }
+    if id == POTATO { return std::array::from_fn(|k| {   // tubérculo oval
+        let (x, y) = ((k % 16) as i32 - 8, (k / 16) as i32 - 9);
+        let d = x * x * 2 + y * y * 4;
+        if d > 72 { 0 } else if d > 48 { 0x8A6428FF } else { 0xC89C50FF } }) }
     if id == WHEAT { return std::array::from_fn(|k| {   // feixe de espigas
         let (x, y) = ((k % 16) as i32, (k / 16) as i32);
         if (x + y - 15).abs() <= 2 && (2..14).contains(&x) { if x > 7 { if (x + y) % 2 == 0 { 0xE8C850FF } else { 0xC8A030FF } } else { 0x9A8A30FF } } else { 0 }
@@ -408,7 +429,17 @@ pub fn sprite(id: u16) -> [u32; 256] {
         let on = |x: usize, y: usize| art[y / 2].as_bytes()[x / 2] == b'#';
         return std::array::from_fn(|k| { let (x, y) = (k % 16, k / 16); if !on(x, y) { 0 } else if x == 0 || x == 15 || y == 0 || y == 15 || !on(x - 1, y) || !on(x + 1, y) || !on(x, y - 1) || !on(x, y + 1) { dark } else { light } });
     }
-    if (rc_world::block::SNOWBALL..rc_world::block::ITEM_END).contains(&id) {   // bolas e tijolo
+    if (rc_world::block::COAL..=rc_world::block::XP_ORB).contains(&id) {   // carvão, diamante e orbe
+        return std::array::from_fn(|k| {
+            let (x, y) = ((k % 16) as f32 - 7.5, (k / 16) as f32 - 7.5);
+            match id {
+                rc_world::block::COAL => { let d = x.abs() * 0.8 + y.abs() + (x - y).abs() * 0.2; if d > 7.0 { 0 } else if x + y < -3.0 { 0x55555CFF } else { 0x1C1C20FF } }
+                rc_world::block::DIAMOND => { let w = if y < -2.0 { 4.0 - (y + 2.0) * -0.8 + 1.5 } else { 7.0 - (y + 2.0) * 0.95 }; if !(-5.0..=5.5).contains(&y) || x.abs() > w { 0 } else if x.abs() > w - 1.0 || y < -4.0 || y > 4.5 { 0x1B7F8CFF } else if x < 0.0 && y < 0.0 { 0xD8FFFBFF } else { 0x4FE3D6FF } }
+                _ => { let d = x * x + y * y; if d > 20.0 { 0 } else if d > 11.0 { 0x4E9A1EFF } else if d > 3.0 { 0x9BE82AFF } else { 0xF2FF9AFF } }
+            }
+        });
+    }
+    if (rc_world::block::SNOWBALL..rc_world::block::COAL).contains(&id) {   // bolas e tijolo
         let brick = id == rc_world::block::BRICK_ITEM;
         let (light, dark) = [(0xF4F8FFFF, 0x9AAAC0FF), (0xA4AAB8FF, 0x5C6270FF), (0xB8583AFF, 0x6E2E1CFF)][(id - rc_world::block::SNOWBALL) as usize];
         return std::array::from_fn(|k| {

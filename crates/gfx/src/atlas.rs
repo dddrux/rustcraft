@@ -3,14 +3,14 @@
 use std::sync::OnceLock;
 
 /// Nomes = `Block::tex` (textures/blocks/<nome>.png). `grass_side` é escolhido pelo mesher nas laterais da grama.
-pub const NAMES: [&str; 276] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
+pub const NAMES: [&str; 288] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
     "sand", "gravel", "log_oak", "log_oak_top", "leaves_oak", "brick", "coal_ore", "iron_ore", "gold_ore", "diamond_ore", "tallgrass", "flower_dandelion", "flower_rose", "torch",
     "planks_spruce", "planks_birch", "planks_jungle", "planks_acacia", "planks_big_oak",
     "log_spruce", "log_birch", "log_jungle", "log_acacia", "log_big_oak",
     "log_spruce_top", "log_birch_top", "log_jungle_top", "log_acacia_top", "log_big_oak_top",
     "grass_top@0", "grass_side@0", "leaves_oak@0", "tallgrass@0", "grass_top@1", "grass_side@1", "leaves_oak@1", "tallgrass@1", "grass_top@2", "grass_side@2", "leaves_oak@2", "tallgrass@2", "grass_top@3", "grass_side@3", "leaves_oak@3", "tallgrass@3", "grass_top@4", "grass_side@4", "leaves_oak@4", "tallgrass@4", "grass_top@5", "grass_side@5", "leaves_oak@5", "tallgrass@5", "grass_top@6", "grass_side@6", "leaves_oak@6", "tallgrass@6", "grass_top@7", "grass_side@7", "leaves_oak@7", "tallgrass@7", "grass_top@8", "grass_side@8", "leaves_oak@8", "tallgrass@8", "grass_top@9", "grass_side@9", "leaves_oak@9", "tallgrass@9", "grass_top@10", "grass_side@10", "leaves_oak@10", "tallgrass@10", "grass_top@11", "grass_side@11", "leaves_oak@11", "tallgrass@11", "grass_top@12", "grass_side@12", "leaves_oak@12", "tallgrass@12", "grass_top@13", "grass_side@13", "leaves_oak@13", "tallgrass@13", "grass_top@14", "grass_side@14", "leaves_oak@14", "tallgrass@14", "grass_top@15", "grass_side@15", "leaves_oak@15", "tallgrass@15", "grass_top@16", "grass_side@16", "leaves_oak@16", "tallgrass@16", "grass_top@17", "grass_side@17", "leaves_oak@17", "tallgrass@17", "grass_top@18", "grass_side@18", "leaves_oak@18", "tallgrass@18", "grass_top@19", "grass_side@19", "leaves_oak@19", "tallgrass@19", "grass_top@20", "grass_side@20", "leaves_oak@20", "tallgrass@20", "grass_top@21", "grass_side@21", "leaves_oak@21", "tallgrass@21", "grass_top@22", "grass_side@22", "leaves_oak@22", "tallgrass@22", "grass_top@23", "grass_side@23", "leaves_oak@23", "tallgrass@23", "grass_top@24", "grass_side@24", "leaves_oak@24", "tallgrass@24", "grass_top@25", "grass_side@25", "leaves_oak@25", "tallgrass@25", "grass_top@26", "grass_side@26", "leaves_oak@26", "tallgrass@26", "grass_top@27", "grass_side@27", "leaves_oak@27", "tallgrass@27", "grass_top@28", "grass_side@28", "leaves_oak@28", "tallgrass@28", "grass_top@29", "grass_side@29", "leaves_oak@29", "tallgrass@29", "grass_top@30", "grass_side@30", "leaves_oak@30", "tallgrass@30", "grass_top@31", "grass_side@31", "leaves_oak@31", "tallgrass@31", "grass_top@32", "grass_side@32", "leaves_oak@32", "tallgrass@32", "grass_top@33", "grass_side@33", "leaves_oak@33", "tallgrass@33", "grass_top@34", "grass_side@34", "leaves_oak@34", "tallgrass@34", "grass_top@35", "grass_side@35", "leaves_oak@35", "tallgrass@35", "grass_top@36", "grass_side@36", "leaves_oak@36", "tallgrass@36", "grass_top@37", "grass_side@37", "leaves_oak@37", "tallgrass@37", "grass_top@38", "grass_side@38", "leaves_oak@38", "tallgrass@38", "grass_top@39", "grass_side@39", "leaves_oak@39", "tallgrass@39", "grass_top@40", "grass_side@40", "leaves_oak@40", "tallgrass@40", "grass_top@41", "grass_side@41", "leaves_oak@41", "tallgrass@41", "grass_top@42", "grass_side@42", "leaves_oak@42", "tallgrass@42", "grass_top@43", "grass_side@43", "leaves_oak@43", "tallgrass@43", "grass_top@44", "grass_side@44", "leaves_oak@44", "tallgrass@44", "grass_top@45", "grass_side@45", "leaves_oak@45", "tallgrass@45", "grass_top@46", "grass_side@46", "leaves_oak@46", "tallgrass@46", "grass_top@47", "grass_side@47", "leaves_oak@47", "tallgrass@47", "grass_top@48", "grass_side@48", "leaves_oak@48", "tallgrass@48", "grass_top@49", "grass_side@49", "leaves_oak@49", "tallgrass@49", "grass_top@50", "grass_side@50", "leaves_oak@50", "tallgrass@50", "grass_top@51", "grass_side@51", "leaves_oak@51", "tallgrass@51", "grass_top@52", "grass_side@52", "leaves_oak@52", "tallgrass@52", "grass_top@53", "grass_side@53", "leaves_oak@53", "tallgrass@53", "water", "snow", "crafting_table_top", "crafting_table_side", "furnace_top", "furnace_front", "furnace_front_lit",
-    "leaves_spruce", "leaves_birch", "leaves_jungle", "leaves_acacia", "leaves_big_oak", "stonebrick", "magma", "wheat_0", "wheat_1", "wheat_2",
-    "pena_branca", "pena_cinza", "pena_amarela", "pena_marrom", "pena_escura", "pena_laranja", "pena_verde"];
+    "leaves_spruce", "leaves_birch", "leaves_jungle", "leaves_acacia", "leaves_big_oak", "stonebrick", "magma", "wheat_0", "wheat_1", "wheat_2", "farmland", "beet_0", "beet_1", "beet_2", "chest", "chest_top",
+    "pena_branca", "pena_cinza", "pena_amarela", "pena_marrom", "pena_escura", "pena_laranja", "pena_verde", "carrot_0", "carrot_1", "carrot_2", "potato_0", "potato_1", "potato_2"];
 /// Textura do topo de um tronco.
 pub fn top_of(log: &str) -> &'static str { if log == "crafting_table_side" { return "crafting_table_top" } if log.starts_with("furnace_front") { return "furnace_top" } NAMES.iter().position(|&n| n.strip_suffix("_top") == Some(log)).map_or("log_oak_top", |i| NAMES[i]) }
 
@@ -115,6 +115,7 @@ pub fn base(name: &str) -> Option<[u32; 256]> {
     }
     if name == "water" { return Some(std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); if (x + 3 * (y / 4)) % 9 < 3 && y % 4 == 1 { 0xFF5A93E6 } else if (x * 7 + y * 13) % 11 == 0 { 0xFF2F63BE } else { 0xFF3A72CF } })) }
     if name == "magma" { return Some(std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); if (x * 3 + y * 5) % 11 < 2 || (x + y * 7) % 13 == 0 { 0xFFFF8A1E } else if (x * 7 + y) % 5 == 0 { 0xFF6A2410 } else { 0xFF3A160C } })) }
+    if name == "farmland" { return Some(std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); if x % 4 == 3 { 0xFF3B2616 } else if (x * 5 + y * 7) % 11 == 0 { 0xFF7A5436 } else { 0xFF5C3D26 } })) }
     if name == "snow" { return Some(std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); if (x * 5 + y * 11) % 13 == 0 { 0xFFDCE8F4 } else if (x * 3 + y * 7) % 5 == 0 { 0xFFF2F7FC } else { 0xFFFAFCFF } })) }
     if let Some((n, i)) = name.split_once('@') { let mut c = color(i.parse::<usize>().ok()? + 1);
         if n == "leaves_oak" { c = (c >> 1 & 0x7F7F7F) + (c >> 3 & 0x1F1F1F) + (c >> 4 & 0x0F0F0F) }   // ~69%
@@ -146,6 +147,17 @@ pub fn base(name: &str) -> Option<[u32; 256]> {
         "wheat_0" => art::wheat_0,
         "wheat_1" => art::wheat_1,
         "wheat_2" => art::wheat_2,
+        "carrot_0" => art::carrot_0,
+        "carrot_1" => art::carrot_1,
+        "carrot_2" => art::carrot_2,
+        "potato_0" => art::potato_0,
+        "potato_1" => art::potato_1,
+        "potato_2" => art::potato_2,
+        "beet_0" => art::beet_0,
+        "beet_1" => art::beet_1,
+        "beet_2" => art::beet_2,
+        "chest" => art::chest,
+        "chest_top" => art::chest_top,
         "flower_dandelion" => art::dandelion,
         "flower_rose" => art::poppy,
         "torch" => art::torch,

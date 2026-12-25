@@ -1,3 +1,27 @@
+# Patch 205
+Mudou: mineradores guardam pedregulho, terra, areia e cascalho num baú ao lado da escada (botão direito retira; quebrar derruba o conteúdo); beterraba: planta, cresce, colhe, come, lavrador replanta
+Testado: 156 passam (sem o doctest, que não rodou aqui)
+Conferir (VIS): texturas do baú e da beterraba, ícone, minerador indo até o baú
+Obs: aplicar depois do 204; o baú não vai pela rede (como a fornalha) e não vira item
+
+# Patch 203
+Mudou: carvão e diamante soltam o item (não o bloco) e orbes de XP (0–2 e 3–7) que voam até o jogador; 12 missões em sequência por morador, com quantidade
+Testado: 152 passam
+Conferir (VIS): ícones de carvão, diamante e orbe; orbe voando; falas das missões
+Obs: aplicar depois do 202
+
+# Patch 202
+Mudou: lenhador com a casa pronta estoca até 32 troncos; construtor abre estrada de cascalho da casa ao poço; morador não vira o rosto para outro lado com o jogador perto
+Testado: 150 passam (sem scripts/mkepe.py)
+Conferir (VIS): estrada, lenhador cortando, cumprimento
+Obs: aplicar depois do 201; antes, rm scripts/mkepe.py
+
+# Patch 201
+Mudou: guardas fazem ronda na vila (também à noite); lavradores mantêm um canteiro 3x3 e colhem; mineradores cavam uma escada ao sul da casa
+Testado: compila; 3 testes headless novos passam; pessoa_contorna_parede_e_olha_o_jogador já falhava antes deste patch
+Conferir (VIS): ronda, canteiro, escada
+Obs: aplicar depois do 200; apagar scripts/mkepe.py antes
+
 # Patch 200
 Mudou: mão em 1ª pessoa reage a degraus e a giros; itens soltos saltam, rodopiam, esticam no ar e voam em arco até quem pega; corrigido NPC tombando ao passar por 180°
 Testado: 143 passam (com scripts/mkepe.py apagado)

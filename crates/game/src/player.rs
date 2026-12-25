@@ -35,7 +35,7 @@ const HANG: f32 = 1.9;
 /// Movimento em TICKS de 50 ms como no vanilla 1.12.2: `vel` em blocos/tick; `prev`/`cam` servem à interpolação de câmera.
 pub struct Player { /// altura de onde saiu o último pulo (None: não pode agarrar)
     jump_y: Option<f32>, /// só o jogador de verdade agarra bordas (NPCs usam a mesma física)
-    pub grabs: bool, pub climb: Option<Climb>, pub vit: crate::survival::Vitals, pub wet: bool, pub dropped: Option<(BlockPos, u16)>, pub felled: Vec<(u32, BlockPos, u16)>, pub creative: bool, dig_cd: u8, pub dip: f32, pub sens: f32, pub fov_base: f32, pub pos: [f32; 3], pub prev: [f32; 3], pub cam: [f32; 3], pub yaw: f32, pub pitch: f32, pub hotbar: Hotbar, breaking: Option<(BlockPos, u32)>, progress: f32,
+    pub grabs: bool, pub climb: Option<Climb>, pub vit: crate::survival::Vitals, pub wet: bool, pub dropped: Option<(BlockPos, u16)>, pub bonus: Option<u16>, pub felled: Vec<(u32, BlockPos, u16)>, pub creative: bool, dig_cd: u8, pub dip: f32, pub sens: f32, pub fov_base: f32, pub pos: [f32; 3], pub prev: [f32; 3], pub cam: [f32; 3], pub yaw: f32, pub pitch: f32, pub hotbar: Hotbar, breaking: Option<(BlockPos, u32)>, progress: f32,
     pub vel: [f32; 3], pub ground: bool, pub flying: bool, pub sprint: bool, pub sneak: bool, /// altura da caixa (1.8 em pé, 1.65 agachado)
     pub h: f32, /// emote: 0 nenhum, 1 sentado, 2 rastejando, 3 deitado, 4 dormindo
     pub pose: u8, jump_cd: u8, hcol: bool, fly_t: u8, spr_t: u8, jump_prev: bool, fwd_prev: bool, sneak_prev: bool, fovm: f32, fovm_prev: f32,
@@ -43,7 +43,7 @@ pub struct Player { /// altura de onde saiu o último pulo (None: não pode agar
     crouch: f32, crouch_prev: f32, alpha: f32,
     /// mouse ainda não aplicado (câmera suave) e o instante do último quadro; `dip_prev` = `dip` do tick anterior
     look_acc: [f32; 2], look_t: Option<std::time::Instant>, dip_prev: f32 }
-impl Default for Player { fn default() -> Self { Self { grabs: false, jump_y: None, climb: None, vit: Default::default(), wet: false, dropped: None, felled: Vec::new(), creative: false, dig_cd: 0, dip: 0.0, sens: 1.0, fov_base: 70.0, pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, progress: 0.0, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, pose: 0, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0, crouch: 0.0, crouch_prev: 0.0, alpha: 1.0, look_acc: [0.0; 2], look_t: None, dip_prev: 0.0 } } }
+impl Default for Player { fn default() -> Self { Self { grabs: false, jump_y: None, climb: None, vit: Default::default(), wet: false, dropped: None, bonus: None, felled: Vec::new(), creative: false, dig_cd: 0, dip: 0.0, sens: 1.0, fov_base: 70.0, pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, progress: 0.0, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, pose: 0, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0, crouch: 0.0, crouch_prev: 0.0, alpha: 1.0, look_acc: [0.0; 2], look_t: None, dip_prev: 0.0 } } }
 
 impl Player {
     pub fn look(&mut self, dx: f32, dy: f32) {
@@ -76,8 +76,11 @@ impl Player {
         if n >= ((hard * 30.0 * slow / mine_speed(self.hotbar.held(), w.get(h.pos))).round() as u32).max(1) {
             let id = w.get(h.pos);
             // capim: só semente de trigo ou de beterraba, sorteada pela posição
-            let seed = rc_world::block::SEEDS[[0, 3][(h.pos.x.wrapping_mul(73) ^ h.pos.z.wrapping_mul(31) ^ h.pos.y).rem_euclid(2) as usize]];
-            self.dropped = crate::inv::drop_of(id).map(|d| (h.pos, if id == rc_world::block::TALL_GRASS { seed } else if id == rc_world::block::CROP_RIPE { rc_world::block::WHEAT } else if rc_world::block::is_crop(id) { rc_world::block::SEEDS[0] } else { d }));
+            use rc_world::block::{crop_drop, is_crop, is_ripe, CARROT, POTATO, SEEDS};
+            let seed = [SEEDS[0], SEEDS[3], CARROT, POTATO][(h.pos.x.wrapping_mul(73) ^ h.pos.z.wrapping_mul(31) ^ h.pos.y).rem_euclid(4) as usize];
+            self.dropped = crate::inv::drop_of(id).map(|d| (h.pos, if id == rc_world::block::TALL_GRASS { seed } else if is_crop(id) { crop_drop(id) } else { d }));
+            // cenoura e batata maduras rendem uma extra
+            self.bonus = self.dropped.map(|d| d.1).filter(|&i| is_ripe(id) && (i == CARROT || i == POTATO));
             let wet = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 0, -1)].iter().any(|&(x, y, z)| w.get(BlockPos { x: h.pos.x + x, y: h.pos.y + y, z: h.pos.z + z }) == rc_world::block::WATER);
             if wet && matches!(id, rc_world::block::DIRT | rc_world::block::SAND) { self.dropped = Some((h.pos, rc_world::block::CLAY_BALL)) }
             self.felled.extend(crate::fell::fell(w, h.pos));
@@ -95,10 +98,17 @@ impl Player {
         let (Some(h), id) = (self.target(w), self.hotbar.held()) else { return false };
         // mirando na grama alta, o bloco entra no lugar dela; planta só assenta em grama ou terra
         let c = if w.get(h.pos) == TALL_GRASS { h.pos } else { h.prev };
-        if is_plant(id) && !matches!(w.get(BlockPos { y: c.y - 1, ..c }), GRASS | DIRT) { return false }
-        if id == rc_world::block::SEEDS[0] {   // planta trigo em grama ou terra
-            if w.get(c) != AIR || !matches!(w.get(BlockPos { y: c.y - 1, ..c }), GRASS | DIRT) { return false }
-            w.set(c, rc_world::block::CROP0);
+        if is_plant(id) && !rc_world::block::is_soil(w.get(BlockPos { y: c.y - 1, ..c })) { return false }
+        if rc_world::block::is_hoe(id) {   // ara grama ou terra com o espaço de cima livre
+            let up = BlockPos { y: h.pos.y + 1, ..h.pos };
+            if !matches!(w.get(h.pos), GRASS | DIRT) || !(w.get(up) == AIR || w.get(up) == TALL_GRASS) { return false }
+            w.set(up, AIR);
+            w.set(h.pos, rc_world::block::FARMLAND);
+            return true;
+        }
+        if let Some(crop) = rc_world::block::crop_of(id) {
+            if w.get(c) != AIR || !rc_world::block::is_soil(w.get(BlockPos { y: c.y - 1, ..c })) { return false }
+            w.set(c, crop);
             if !self.creative { self.hotbar.inv.take_one(self.hotbar.sel); self.hotbar.sync(); }
             return true;
         }

@@ -5,7 +5,8 @@ use rc_gfx::{Batch, Pipeline};
 
 /// O que a conversa precisa saber sobre a pessoa.
 #[derive(Clone, Copy)]
-pub struct Who { pub seed: u32, pub female: bool, pub talks: u32, pub building: bool, pub village: bool, /// é noite; bichos vivos por perto: galinhas, bois e porcos, ovelhas e porquinhos
+pub struct Who { pub seed: u32, pub female: bool, pub talks: u32, /// missões já cumpridas
+    pub quests: u32, pub building: bool, pub village: bool, /// é noite; bichos vivos por perto: galinhas, bois e porcos, ovelhas e porquinhos
     pub night: bool, pub animals: [u8; 3] }
 
 struct Node { ask: &'static str, pages: &'static [&'static str], next: &'static [usize] }
@@ -107,16 +108,22 @@ fn pages(i: usize, w: Who) -> Vec<String> {
     }
 }
 
-/// O que cada pessoa pede além de tronco: item, XP, pedido e agradecimento.
-pub fn wish(seed: u32) -> (u16, u32, &'static str, &'static str) {
-    use rc_world::block::{BONE, BREAD, COBBLE, COOKED_CHICKEN, FEATHER, TORCH};
-    match seed % 6 {
-        0 => (COBBLE, 3, "Pedregulho também serve.", "Pedregulho! Vai firmar o meu chão."),
-        1 => (COOKED_CHICKEN, 10, "Ando sonhando com frango assado.", "Frango quente! Há quanto tempo."),
-        2 => (BREAD, 8, "Faz tempo que não como pão de verdade.", "Pão fresco! Você plantou o trigo?"),
-        3 => (BONE, 5, "Preciso de um osso para fazer agulhas.", "Bom osso. Vai render várias agulhas."),
-        4 => (TORCH, 4, "A noite anda escura. Uma tocha ajudaria.", "Luz! Hoje durmo mais tranquilo."),
-        _ => (FEATHER, 6, "Se achar uma pena, guardo para você.", "Uma pena inteira. Obrigado."),
+/// Missões além do tronco: item, quantidade, XP, pedido e agradecimento. Cada uma cumprida passa para a seguinte.
+pub fn wish(n: u32) -> (u16, u8, u32, &'static str, &'static str) {
+    use rc_world::block::*;
+    match n % 12 {
+        0 => (COBBLE, 1, 3, "Pedregulho também serve.", "Pedregulho! Vai firmar o meu chão."),
+        1 => (COOKED_CHICKEN, 1, 10, "Ando sonhando com frango assado.", "Frango quente! Há quanto tempo."),
+        2 => (BREAD, 1, 8, "Faz tempo que não como pão de verdade.", "Pão fresco! Você plantou o trigo?"),
+        3 => (BONE, 1, 5, "Preciso de um osso para fazer agulhas.", "Bom osso. Vai render várias agulhas."),
+        4 => (TORCH, 1, 4, "A noite anda escura. Uma tocha ajudaria.", "Luz! Hoje durmo mais tranquilo."),
+        5 => (FEATHER, 1, 6, "Se achar uma pena, guardo para você.", "Uma pena inteira. Obrigado."),
+        6 => (COAL, 5, 12, "Me arranja 5 carvões? O fogo está morrendo.", "Carvão! A lareira agradece."),
+        7 => (IRON_INGOT, 3, 20, "Com 3 lingotes de ferro eu conserto as ferramentas.", "Ferro bom. Agora vai dar trabalho direito."),
+        8 => (WHEAT, 6, 10, "Preciso de 6 trigos para replantar o canteiro.", "Que trigo bonito. Vai dar colheita."),
+        9 => (STICK, 8, 5, "8 gravetos, para os cabos.", "Cabos novos para todo mundo."),
+        10 => (PLANKS, 16, 8, "16 tábuas de carvalho fechariam meu telhado.", "Telhado fechado, enfim."),
+        _ => (DIAMOND, 1, 40, "Dizem que os Lanterneiros usavam diamante. Você traria um?", "...É igual ao que meu avô descrevia."),
     }
 }
 
@@ -127,7 +134,7 @@ impl Dialog {
         let hello = if who.talks == 0 { ["Ah! Um rosto novo. Faz tempo que não vejo um.", "Calma, não se assuste. Você também é dos que sobraram?"][who.seed as usize % 2] }
             else { ["Você voltou. Isso é raro hoje em dia.", "Bom te ver inteiro. O que quer saber?", "Opa! Sente-se, a noite é longa."][who.talks as usize % 3] };
         let job = ["lenhador", "construtor", "guarda", "lavrador", "minerador"][who.seed as usize / 7 % 5];
-        Self { person, who, pages: vec![format!("{hello} Eu trabalho como {job}. Se me trouxer um tronco, agradeço. {}", wish(who.seed).2)], page: 0, next: &[], node: usize::MAX, sel: 0, start: now, full: false, asked: 0 }
+        Self { person, who, pages: vec![format!("{hello} Eu trabalho como {job}. Se me trouxer um tronco, agradeço. {}", wish(who.seed.wrapping_add(who.quests)).3)], page: 0, next: &[], node: usize::MAX, sel: 0, start: now, full: false, asked: 0 }
     }
     pub fn seed(&self) -> u32 { self.who.seed }
     /// Troca a fala de abertura.
@@ -223,7 +230,7 @@ fn wrap(t: &str, max: f32) -> Vec<String> {
 #[cfg(test)]
 mod seen_tests {
     #[test] fn counts_animals() {
-        let w = super::Who { seed: 1, female: true, talks: 0, building: false, village: false, night: true, animals: [1, 2, 0] };
+        let w = super::Who { seed: 1, female: true, talks: 0, quests: 0, building: false, village: false, night: true, animals: [1, 2, 0] };
         assert_eq!(super::pages(super::SEEN, w)[0], "Contei aqui perto: 1 galinha, 2 bois e porcos.");
     }
 }

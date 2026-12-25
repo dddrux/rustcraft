@@ -156,3 +156,7 @@
 | 164 | game/tests | patch-192.zip: zumbis atacam pessoas; guardas revidam | 139 passam; VIS |
 | 165 | game/tests | patch-193.zip: zumbis na rede | 140 passam; VIS |
 | 166 | game | patch-194.zip: zumbis mordem convidado; skins próprias | 140 passam; VIS |
+| 167 | game/tests | patch-202.zip: lenhador estoca troncos, construtor calça estrada, cumprimento sem desviar o olhar | 150 passam; VIS |
+| 168 | game/world/gfx/tests | patch-204.zip: enxada ara a terra; magia de colheita (agachar + botão direito com trigo, 5 de mana); banco nas casas | 153 passam; VIS |
+| 169 | game/world/gfx/tests | patch-205.zip: baú dos mineradores (guarda, retirada com botão direito, salva) e plantação de beterraba | 156 passam; VIS |
+| 170 | game/world/gfx/tests | patch-206.zip: cenoura e batata (plantar, colher, salvar); magias de luz (agachar + carvão, 3 mana) e fôlego (agachar + argila, 4 mana) | 158 passam; VIS |
