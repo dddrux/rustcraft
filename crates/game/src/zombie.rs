@@ -21,6 +21,9 @@ impl Zombie {
     pub fn follow(&mut self) {
         self.body.prev = self.body.pos;
         if let Some(t) = self.remote { for a in 0..3 { self.body.pos[a] += (t[a] - self.body.pos[a]) * 0.5 } }
+        // sem física no convidado: sem isto o corpo ficava para sempre na pose de queda
+        let dy = self.body.pos[1] - self.body.prev[1];
+        (self.body.vel[1], self.body.ground) = (dy, dy.abs() < 0.2);
         self.anim.tick(&self.body, false);
     }
     /// 1 tick: anda até `at` (pulando degraus). true = mordeu.
@@ -57,7 +60,7 @@ pub fn net_lines(list: &[Zombie]) -> Vec<String> {
     list.iter().enumerate().map(|(i, z)| { let p = z.body.pos; format!("Z {} {i} {} {} {} {}", list.len(), p[0], p[1], p[2], z.body.yaw) }).collect()
 }
 pub fn apply_net(list: &mut Vec<Zombie>, w: &[&str]) {
-    let Some(n) = w.get(1).and_then(|v| v.parse::<usize>().ok()).filter(|&n| n <= 8) else { return };
+    let Some(n) = w.get(1).and_then(|v| v.parse::<usize>().ok()) else { return };
     list.truncate(n);
     let [_, _, i, x, y, z, yaw] = w else { return };
     let f: Vec<f32> = [x, y, z, yaw].iter().filter_map(|v| v.parse().ok()).filter(|v: &f32| v.is_finite()).collect();

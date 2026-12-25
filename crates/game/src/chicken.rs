@@ -15,6 +15,8 @@ macro_rules! round {
 pub struct Chicken { pub kind: u8, pub corpse: u8, pub pos: [f32; 3], prev: [f32; 3], vy: f32, yaw: f32, prev_yaw: f32, turn: f32, ground: bool, moving: bool, timer: u32, rng: u32, step: f32, prev_step: f32, age: u32,
     speed: f32, peck: u32, look: f32, head_yaw: f32, prev_head: f32, hp: i32, hurt: u32, panic: u32, pub dead: u32, push: [f32; 2], pub voice: Option<bool>,
     fly: u32, sit: u32, land: u32, air: f32, prev_air: f32, sat: f32, prev_sat: f32, gait: f32, prev_gait: f32,
+    /// Inclinação ao subir (+, focinho para cima) e descer (-) de blocos.
+    tilt: f32, prev_tilt: f32,
     /// Sorteio fixo do animal (pelagem e compasso); vai para o save.
     pub coat: u32,
     /// Noite: deita e dorme (o jogo atualiza antes do `tick`).
@@ -54,7 +56,7 @@ pub fn breed(list: &mut Vec<Chicken>, seed: u32) {
 impl Chicken {
     pub fn new(pos: [f32; 3], seed: u32) -> Self {
         let yaw = (seed % 628) as f32 / 100.0;
-        Self { coat: seed % 10000, gait: 0.0, prev_gait: 0.0, baby: 0, love: 0, rest: 0, kind: 0, corpse: 0, pos, prev: pos, vy: 0.0, yaw, prev_yaw: yaw, turn: yaw, ground: false, moving: false, timer: 20, rng: seed | 1, step: 0.0, prev_step: 0.0, age: 0, speed: 0.0, peck: 0, look: 0.0, head_yaw: 0.0, prev_head: 0.0, hp: 4, hurt: 0, panic: 0, dead: 0, push: [0.0; 2], voice: None, fly: 0, sit: 0, land: 0, air: 0.0, prev_air: 0.0, sat: 0.0, prev_sat: 0.0, night: false }
+        Self { tilt: 0.0, prev_tilt: 0.0, coat: seed % 10000, gait: 0.0, prev_gait: 0.0, baby: 0, love: 0, rest: 0, kind: 0, corpse: 0, pos, prev: pos, vy: 0.0, yaw, prev_yaw: yaw, turn: yaw, ground: false, moving: false, timer: 20, rng: seed | 1, step: 0.0, prev_step: 0.0, age: 0, speed: 0.0, peck: 0, look: 0.0, head_yaw: 0.0, prev_head: 0.0, hp: 4, hurt: 0, panic: 0, dead: 0, push: [0.0; 2], voice: None, fly: 0, sit: 0, land: 0, air: 0.0, prev_air: 0.0, sat: 0.0, prev_sat: 0.0, night: false }
     }
     /// 0 galinha, 1 galo, 2 pintinho.
     pub fn of(kind: u8, pos: [f32; 3], seed: u32) -> Self { let mut c = Self::new(pos, seed); c.kind = kind; c.hp = [4, 6, 2, 10, 8, 8, 3][kind as usize % 7]; c }
@@ -84,10 +86,15 @@ impl Chicken {
         let rest = ease(l(self.prev_sat, self.sat).clamp(0.0, 1.0));   // deitado
         let fall = ((self.dead as f32 + t - 1.0) / 9.0).clamp(0.0, 1.0) * (self.dead > 0) as u8 as f32;
         let (rs, rc) = (fall * fall * 1.5708).sin_cos();
-        let bob = (phase * 2.0).cos() * (0.25 + 0.45 * run) * go - (leg - 2.0) * rest;
+        // subir (u) e descer (d) de blocos; `sq` = pernas amortecendo a chegada
+        let tilt = l(self.prev_tilt, self.tilt);
+        let (u_, d_) = ((tilt / 0.4).clamp(0.0, 1.0), (-tilt / 0.4).clamp(0.0, 1.0));
+        let (ps_, pc_) = tilt.sin_cos();
+        let sq = (self.land as f32 - t).max(0.0) / 5.0 * if self.dead > 0 { 0.0 } else { if cow { 1.6 } else { 1.1 } };
+        let bob = (phase * 2.0).cos() * (0.25 + 0.45 * run) * go - (leg - 2.0) * rest - sq;
         let flinch = if self.hurt > 0 { (self.hurt as f32 - t).max(0.0) / 10.0 } else { 0.0 };
         // frente = +z, igual ao andar: (-sen, cos)
-        let tf = |p: V3| { let (x, y) = (p[0] * rc - p[1] * rs, p[0] * rs + p[1] * rc + wide * fall); [feet[0] + (x * c - p[2] * s) / 16.0, feet[1] + y / 16.0, feet[2] + (x * s + p[2] * c) / 16.0] };
+        let tf = |p: V3| { let (py, pz) = (p[1] - leg, p[2]); let p = [p[0], leg + py * pc_ + pz * ps_, pz * pc_ - py * ps_]; let (x, y) = (p[0] * rc - p[1] * rs, p[0] * rs + p[1] * rc + wide * fall); [feet[0] + (x * c - p[2] * s) / 16.0, feet[1] + y / 16.0, feet[2] + (x * s + p[2] * c) / 16.0] };
         let lit = |n: V3| { let y = n[1] / n[0].hypot(n[1]).hypot(n[2]).max(1e-6); light * if y > 0.5 { 1.0 } else if y < -0.5 { 0.6 } else { 0.82 } };
         let (red, state) = (self.corpse == 0 && (self.hurt > 0 || self.dead > 0), self.corpse);
         let tone = |col: u32| {
@@ -209,12 +216,13 @@ impl Chicken {
             let (reach, lift) = if u < duty { (1.0 - 2.0 * u / duty, 0.0) } else { let v = (u - duty) / (1.0 - duty); (2.0 * ease(v) - 1.0, (v * std::f32::consts::PI).sin()) };
             let (x, z) = (x * (wide - 2.0), z * (long - 2.0));
             let dig = if x > 0.0 && z > 0.0 { paw } else { 0.0 };   // raspa o chão com a pata da frente
-            let a = -reach * amp * go * (1.0 - rest) - 1.45 * rest - 0.3 * fall * z.signum() - dig * (0.35 + 0.3 * (age * 0.45).sin());
-            let knee = lift * go * if z > 0.0 { 1.3 } else { 0.8 } * (1.0 - rest) + 2.9 * rest + dig * (0.7 + 0.6 * (age * 0.45).cos());
+            let front = z > 0.0;   // da frente: recolhem ao subir e esticam ao descer; de trás: empurram e dobram
+            let a = -reach * amp * go * (1.0 - rest) * (1.0 - u_.max(d_)) + if front { -0.8 * u_ - 0.5 * d_ } else { 0.55 * u_ + 0.3 * d_ } - 1.45 * rest - 0.3 * fall * z.signum() - dig * (0.35 + 0.3 * (age * 0.45).sin());
+            let knee = lift * go * if z > 0.0 { 1.3 } else { 0.8 } * (1.0 - rest) + 2.9 * rest + sq * 0.2 + if front { 1.3 * u_ + 0.1 * d_ } else { 0.2 * u_ + 0.8 * d_ } + dig * (0.7 + 0.6 * (age * 0.45).cos());
             let half = leg * 0.5;
-            let sink = leg * (1.0 - a.cos()) * (1.0 - rest) * (1.0 - knee.min(1.0));
+            let sink = leg * (1.0 - a.cos()) * (1.0 - rest) * (1.0 - knee.min(1.0)) * (1.0 - u_ - d_).max(0.0);
             let turn = |p: V3, y0: f32, z0: f32, a: f32| { let (s, c) = a.sin_cos(); let (y, w) = (p[1] - y0, p[2] - z0); [p[0], y0 + y * c - w * s, z0 + y * s + w * c] };
-            let hy = leg - sink - (leg - 2.0) * rest;
+            let hy = leg - sink - (leg - 2.0) * rest - sq;
             let upper = |p: V3| { let q = turn(p, leg, z, a); [q[0], (q[1] - leg + hy).max(0.0), q[2]] };
             let joint = turn([x, half, z], leg, z, a);
             let lower = |p: V3| { let q = turn(p, half, z, a + knee); [q[0], (q[1] - half + joint[1] - leg + hy).max(0.0), q[2] + joint[2] - z] };
@@ -242,7 +250,12 @@ impl Chicken {
         let age = self.age as f32 + t + (self.coat % 97) as f32;
         let fall = ((self.dead as f32 + t - 1.0) / 9.0).clamp(0.0, 1.0) * (self.dead > 0) as u8 as f32;
         let (rs, rc) = (fall * fall * 1.5708).sin_cos();
-        let tf = |p: V3| { let (x, y) = (p[0] * rc - p[1] * rs, p[0] * rs + p[1] * rc + 4.0 * fall); [feet[0] + (x * c - p[2] * s) / 16.0, feet[1] + y / 16.0, feet[2] + (x * s + p[2] * c) / 16.0] };
+        // subir (u) e descer (d) de blocos; `sq` = pernas amortecendo a chegada
+        let tilt = l(self.prev_tilt, self.tilt);
+        let (u_, d_) = ((tilt / 0.4).clamp(0.0, 1.0), (-tilt / 0.4).clamp(0.0, 1.0));
+        let (ps_, pc_) = tilt.sin_cos();
+        let sq = (self.land as f32 - t).max(0.0) / 5.0 * if self.dead > 0 { 0.0 } else { if sheep { 1.2 } else { 0.5 } };
+        let tf = |p: V3| { let (py, pz) = (p[1] - leg, p[2]); let p = [p[0], leg + py * pc_ + pz * ps_, pz * pc_ - py * ps_]; let (x, y) = (p[0] * rc - p[1] * rs, p[0] * rs + p[1] * rc + 4.0 * fall); [feet[0] + (x * c - p[2] * s) / 16.0, feet[1] + y / 16.0, feet[2] + (x * s + p[2] * c) / 16.0] };
         let lit = |n: V3| { let y = n[1] / n[0].hypot(n[1]).hypot(n[2]).max(1e-6); light * if y > 0.5 { 1.0 } else if y < -0.5 { 0.6 } else { 0.82 } };
         let red = self.hurt > 0 || self.dead > 0;
         // grão da lã / do pelo, fixo no corpo
@@ -267,7 +280,7 @@ impl Chicken {
         // o porquinho fica em pé nas patas de trás para espiar
         let peek = if sheep { 0.0 } else { window(240.0, 60.0).min(0.6) / 0.6 };
         // a ovelha balança; o porquinho saltita (estica e encolhe)
-        let bob = if sheep { (phase * 2.0).cos() * (0.25 + 0.4 * run) * go } else { (phase * 2.0).sin().abs() * 0.7 * go };
+        let bob = if sheep { (phase * 2.0).cos() * (0.25 + 0.4 * run) * go } else { (phase * 2.0).sin().abs() * 0.7 * go } - sq;
         let hop = if sheep { 0.0 } else { (phase * 2.0).sin() * 0.09 * go };
         let rear = |p: V3| turn(p, leg + 1.0, -3.5, -peek * 0.7);
         let body = |p: V3| rear([
@@ -343,10 +356,10 @@ impl Chicken {
             let (reach, lift) = if u < duty { (1.0 - 2.0 * u / duty, 0.0) } else { let v = (u - duty) / (1.0 - duty); (2.0 * ease(v) - 1.0, (v * std::f32::consts::PI).sin()) };
             let (x, z) = (sx * lx, sz * lz - 0.5);
             let up = if sz > 0.0 { peek } else { 0.0 };   // patas da frente saem do chão
-            let a = -reach * amp * go * (1.0 - rest) - 1.45 * rest - 0.3 * fall * sz;
-            let knee = lift * go * if sz > 0.0 { 1.3 } else { 0.9 } * (1.0 - rest) + 2.9 * rest;
-            let sink = leg * (1.0 - a.cos()) * (1.0 - rest) * (1.0 - knee.min(1.0));
-            let hy = leg - sink - down;
+            let a = -reach * amp * go * (1.0 - rest) * (1.0 - u_.max(d_)) + if sz > 0.0 { -0.8 * u_ - 0.5 * d_ } else { 0.55 * u_ + 0.3 * d_ } - 1.45 * rest - 0.3 * fall * sz;
+            let knee = lift * go * if sz > 0.0 { 1.3 } else { 0.9 } * (1.0 - rest) + 2.9 * rest + sq * 0.2 + if sz > 0.0 { 1.3 * u_ + 0.1 * d_ } else { 0.2 * u_ + 0.8 * d_ };
+            let sink = leg * (1.0 - a.cos()) * (1.0 - rest) * (1.0 - knee.min(1.0)) * (1.0 - u_ - d_).max(0.0);
+            let hy = leg - sink - down - sq;
             let upper = |p: V3| { let q = turn(p, leg, z, a); [q[0], (q[1] - leg + hy).max(0.0), q[2]] };
             let joint = turn([x, half, z], leg, z, a);
             let lower = |p: V3| { let q = turn(p, half, z, a + knee); [q[0], (q[1] - half + joint[1] - leg + hy).max(0.0), q[2] + joint[2] - z] };
@@ -484,6 +497,10 @@ impl Chicken {
         self.gait += ((walked / 0.04).min(1.0) - self.gait) * 0.3;   // começa e para de andar sem tranco
         let air = if self.ground || water || self.dead > 0 { 0.0 } else { 1.0 };
         self.air += (air - self.air) * 0.4;
+        self.prev_tilt = self.tilt;
+        let climbing = water && self.pos[1] - self.prev[1] > 0.1;   // saindo da água pelo barranco
+        let tilt = if self.dead > 0 { 0.0 } else if climbing { 0.35 } else if air > 0.0 { (self.vy * 1.1).clamp(-0.4, 0.4) } else { 0.0 };
+        self.tilt += (tilt - self.tilt) * 0.45;
         self.sat += (if self.sit > 0 { 1.0 } else { 0.0 } - self.sat) * 0.2;
     }
     /// Malha interpolada (px do modelo: x lado, y cima, z frente).
@@ -532,8 +549,13 @@ impl Chicken {
         let breath = (age * 0.2).sin() * 0.12;
         let up = step.sin().abs() * 0.5 * go - sat * 4.5 - squash;
         let wag = (age * 0.45).sin() * 0.09 + step.sin() * 0.2 * go;
+        let tilt = l(self.prev_tilt, self.tilt);
+        let (u_, d_) = ((tilt / 0.4).clamp(0.0, 1.0), (-tilt / 0.4).clamp(0.0, 1.0));
+        let (ps_, pc_) = tilt.sin_cos();
         let size = self.size();
         let world = |p: V3| -> V3 {
+            let (py, pz) = (p[1] - 6.0, p[2]);
+            let p = [p[0], 6.0 + py * pc_ + pz * ps_, pz * pc_ - py * ps_];
             let (x, y) = (p[0] * rc - p[1] * rs, p[0] * rs + p[1] * rc + 3.0 * fall);
             let p = [(x + 8.0 * (self.corpse > 0) as u8 as f32) * size / 16.0, y * size / 16.0, p[2] * size / 16.0];
             [feet[0] + p[0] * c - p[2] * s, feet[1] + p[1], feet[2] + p[0] * s + p[2] * c]
@@ -641,7 +663,7 @@ impl Chicken {
             if sat > 0.5 { continue }   // sentada: pernas recolhidas
             // perna em 2 partes: a coxa balança e, no ar, a canela dobra para trás e o pé sai do chão
             let ph = step + if side > 0.0 { std::f32::consts::PI } else { 0.0 };
-            let (a, lift) = (ph.sin() * 0.45 * go * (1.0 - air) - 0.8 * air, ph.cos().max(0.0) * go * (1.0 - air) + 0.8 * air);
+            let (a, lift) = (ph.sin() * 0.45 * go * (1.0 - air) - 0.8 * air - 0.2 * u_ + 1.3 * d_, ph.cos().max(0.0) * go * (1.0 - air) + 0.8 * air + 0.2 * u_ - 0.6 * d_);
             let turn = |p: V3, y0: f32, a: f32| { let (s, c) = a.sin_cos(); let (y, z) = (p[1] - y0, p[2]); [p[0], y0 + y * c + z * s, z * c - y * s] };
             let drop = 5.5 * (1.0 - a.cos());   // o pé de apoio não sai do chão
             let thigh = |p: V3| { let q = turn(p, 5.5, a); [q[0], q[1] - drop, q[2]] };

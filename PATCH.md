@@ -1,3 +1,27 @@
+# Patch 200
+Mudou: mão em 1ª pessoa reage a degraus e a giros; itens soltos saltam, rodopiam, esticam no ar e voam em arco até quem pega; corrigido NPC tombando ao passar por 180°
+Testado: 143 passam (com scripts/mkepe.py apagado)
+Conferir (VIS): mão ao subir/descer e girar; itens ao quebrar blocos
+Obs: aplicar depois do 199
+
+# Patch 199
+Mudou: sem limite de animais e zumbis (moradores continuam com teto: sem ele a vila não se forma)
+Testado: 142 passam (com scripts/mkepe.py apagado)
+Conferir (VIS): FPS depois de muito tempo de jogo
+Obs: aplicar depois do 198
+
+# Patch 198
+Mudou: boi, porco, ovelha, porquinho, galinha, galo e pintinho inclinam o corpo e dobram as pernas ao subir e descer blocos; amortecem a chegada
+Testado: 142 passam (com scripts/mkepe.py apagado)
+Conferir (VIS): bichos subindo e descendo blocos
+Obs: aplicar depois do 197
+
+# Patch 197
+Mudou: player, zumbis e moradores: ao girar parado os pés ficam plantados e reposicionam um por vez, tronco com peso; animação de subir e descer degrau/bloco; corrigido corpo em pose de queda no convidado
+Testado: 142 passam (com scripts/mkepe.py apagado)
+Conferir (VIS): player em 3ª pessoa: girar devagar e rápido, subir e descer
+Obs: aplicar depois do 196
+
 # Patch 196
 Mudou: parado, o corpo do jogador se vira dando passos (joelhos, pés e braços) quando a cabeça passa de 35°
 Testado: 140 passam (com scripts/mkepe.py apagado)

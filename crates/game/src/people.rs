@@ -217,6 +217,9 @@ impl Person {
     pub fn follow(&mut self) {
         self.body.prev = self.body.pos;
         if let Some(t) = self.remote { for a in 0..3 { self.body.pos[a] += (t[a] - self.body.pos[a]) * 0.5 } }
+        // sem física no convidado: sem isto o corpo ficava para sempre na pose de queda
+        let dy = self.body.pos[1] - self.body.prev[1];
+        (self.body.vel[1], self.body.ground) = (dy, dy.abs() < 0.2);
         self.anim.tick(&self.body, self.working);
     }
     pub fn meet(&mut self) -> crate::dialog::Who {

@@ -328,13 +328,21 @@ impl Game {
         let flying = self.flying.iter().filter_map(|f| {
             let p = match f.to { None => self.player.cam, Some(id) => self.others.get(&id)?.0 };
             let k = ((f.t as f32 + a) / FLY as f32).min(1.0);
-            Some((f.d, mix(f.d.pos, [p[0], p[1] + 0.8, p[2]], k * k * (3.0 - 2.0 * k)), 1.0 - 0.5 * k))
+            let mut at = mix(f.d.pos, [p[0], p[1] + 0.8, p[2]], k * k * (3.0 - 2.0 * k));
+            at[1] += (k * std::f32::consts::PI).sin() * 0.35;
+            Some((f.d, at, 1.0 - 0.5 * k))
         });
         for (d, pos, size) in ground.filter(|g| !block::is_corpse(g.0.item)).chain(flying) {
             if (pos[0] - self.player.pos[0]).hypot(pos[2] - self.player.pos[2]) > 48.0 || !seen(pos, 0.7, -0.2, 1.2) { continue }
             // vanilla: gira 1 rad a cada 20 ticks e sobe/desce 0.1 com período de ~63 ticks
-            let (s, c) = (time / 20.0 + d.id as f32).sin_cos();
-            let up = 0.1 + 0.1 * (time / 10.0 + d.id as f32).sin();
+            // recém-solto: rodopia, cresce com um leve excesso e só depois começa a flutuar
+            let age = d.age as f32 + a;
+            let (s, c) = (time / 20.0 + d.id as f32 + 5.0 * (-age / 8.0).exp()).sin_cos();
+            let grow = (age / 5.0).min(1.0) - 1.0;
+            let size = size * (0.4 + 0.6 * (1.0 + 2.7 * grow.powi(3) + 1.7 * grow * grow));   // ease-out-back
+            // no ar estica na vertical, conforme a velocidade
+            let tall = 1.0 + d.vy.abs().min(0.4) * 0.6;
+            let up = 0.1 + 0.1 * (time / 10.0 + d.id as f32).sin() * (age / 20.0).min(1.0);
             if block::is_item(d.item) || block::is_torch(d.item) || block::is_plant(d.item) {   // item plano (2 lados)
                 let px: [u32; 256] = if block::is_plant(d.item) {
                     let t = atlas::tile(self.blocks.get(d.item).tex, 0) as usize;
@@ -342,14 +350,14 @@ impl Game {
                 } else { crate::hud::sprite(d.item) };
                 let k = 0.4 * size / 16.0;
                 for (i, &col) in px.iter().enumerate().filter(|p| *p.1 != 0) {
-                    let (x, y) = ((i % 16) as f32 * k - 8.0 * k, (15 - i / 16) as f32 * k);
+                    let (x, y) = ((i % 16) as f32 * k - 8.0 * k, (15 - i / 16) as f32 * k * tall);
                     let q = b.vertices.len() as u32;
-                    for (dx, dy) in [(0.0, 0.0), (k, 0.0), (k, k), (0.0, k)] { b.vertices.push(Vertex { pos: [pos[0] + (x + dx) * c, pos[1] + up + y + dy, pos[2] + (x + dx) * s], uv: [0, 0], rgba: col, tile: 0 }) }
+                    for (dx, dy) in [(0.0, 0.0), (k, 0.0), (k, k * tall), (0.0, k * tall)] { b.vertices.push(Vertex { pos: [pos[0] + (x + dx) * c, pos[1] + up + y + dy, pos[2] + (x + dx) * s], uv: [0, 0], rgba: col, tile: 0 }) }
                     b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2]);
                 }
                 continue
             }
-            let tf = |v: [f32; 3]| { let (x, z) = ((v[0] - 0.5) * 0.25 * size, (v[2] - 0.5) * 0.25 * size); [pos[0] + x * c - z * s, pos[1] + up + v[1] * 0.25 * size, pos[2] + x * s + z * c] };
+            let tf = |v: [f32; 3]| { let (x, z) = ((v[0] - 0.5) * 0.25 * size, (v[2] - 0.5) * 0.25 * size); [pos[0] + x * c - z * s, pos[1] + up + v[1] * 0.25 * size * tall, pos[2] + x * s + z * c] };
             let name = self.blocks.get(d.item).tex;
             let (bx, n) = block::boxes(d.item);
             for k in &bx[..n] {

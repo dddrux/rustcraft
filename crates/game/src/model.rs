@@ -148,7 +148,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     // `ck` 0..1: transição suave entre em pé e agachado
     let ck = if sneak != p.sneak { sneak as i32 as f32 } else { p.crouch_k() };
     let mix_c = |a: f32, b: f32| a + (b - a) * ck;
-    let c = Ctx { feet: p.cam, sy: s.body.sin(), cy: s.body.cos(), drop: 0.125 * ck };
+    let c = Ctx { feet: [p.cam[0], p.cam[1] + s.oy, p.cam[2]], sy: s.body.sin(), cy: s.body.cos(), drop: 0.125 * ck };
     // voando não há passada: `amt` é só de andar e `go` é a velocidade de cruzeiro
     let fly = s.fly;
     let (ph, amt, sp) = (s.limb * 0.6662, s.amt * (1.0 - fly), s.swing);
@@ -165,7 +165,10 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     let (cw, ct_) = (s.climb, s.ck);
     let pull = (((ct_ - 0.15) / 0.55).clamp(0.0, 1.0) * PI).sin();
     let top = ((ct_ - 0.55) / 0.45).clamp(0.0, 1.0);
-    let lean = lean + cw * (top * PI).sin() * 0.6;
+    // subir/descer degrau ou bloco: peso da pose (sobe e volta)
+    let free = (1.0 - w_e) * (1.0 - swim) * (1.0 - fly) * (1.0 - cw);
+    let (wu, wd) = ((s.up.clamp(0.0, 1.0) * PI).sin() * free, (s.down.clamp(0.0, 1.0) * PI).sin() * free);
+    let lean = lean + cw * (top * PI).sin() * 0.6 + wu * 0.22 + wd * 0.08;
     let run = s.run;
     let head_rx = p.pitch - lean * 0.85;
     // parado: respiração (~4 s por ciclo, inspira mais rápido do que solta) e peso trocando de um lado para o outro
@@ -233,8 +236,12 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     let (iz, ix) = ((s.age * 0.09).cos() * 0.05 + 0.05, (s.age * 0.067).sin() * 0.05);
     ra[2] += iz; ra[0] += ix; la[2] -= iz; la[0] -= ix;
     // giro parado: braços balançam ao contrário das pernas
-    let sway = s.tp.sin() * 0.22 * s.turn.abs() * if sp > 0.0 { 0.0 } else { 1.0 };
+    let sway = (s.fl[1] - s.fl[0]) * 0.16 * if sp > 0.0 { 0.0 } else { 1.0 };
     ra[0] += sway; la[0] -= sway;
+    // subindo/descendo: braço contrário à perna da frente vai à frente, e abrem para equilibrar
+    let arms = if sp > 0.0 { 0.0 } else { 1.0 };
+    ra[0] += s.lead * (wu * 0.55 + wd * 0.2) * arms; la[0] -= s.lead * (wu * 0.55 + wd * 0.2) * arms;
+    ra[2] += wd * 0.35 + wu * 0.08; la[2] -= wd * 0.35 + wu * 0.08;
     // aceno: braço para o alto balançando de um lado para o outro
     let jig = 0.25 * (s.age * 1.1).sin();
     ra[0] += (-2.9 + jig - ra[0]) * s.cheer;
@@ -294,7 +301,12 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         // de lado: a perna do lado do movimento abre o passo e a outra empurra
         let lead = if side * s.bank < 0.0 { 1.0 } else { 0.35 };
         let spread = s.bank * ph.sin().max(0.0) * 0.38 * lead * gait - side * s.bank.abs() * 0.05;
-        let (piv, rot) = ([x * ct, ly, lz + x * st], [walk_l(ph.cos(), side) * (1.0 - 0.35 * s.bank.abs()) - 0.12 * run * amt, -twist * 0.7, spread]);
+        // pé plantado: a perna inteira fica no yaw do pé enquanto o quadril gira por cima
+        let i = (side > 0.0) as usize;
+        let k_t = (1.0 - w_e) * (1.0 - swim) * (1.0 - cw) * (1.0 - fly);
+        let foot = wrap(s.fy[i] - s.body).clamp(-1.25, 1.25) * k_t;
+        let (fs, fc) = (foot - twist).sin_cos();
+        let (piv, rot) = ([x * fc, ly, lz - x * fs], [walk_l(ph.cos(), side) * (1.0 - 0.35 * s.bank.abs()) - 0.12 * run * amt, -twist * 0.7, spread]);
         // joelho: flexão grande no balanço (pé no ar) e pequena ao receber o peso (calcanhar no chão)
         let swing_k = (ph + 0.4 * dir * ph.sin()).sin().max(0.0).powf(1.3) * (1.15 + 0.85 * run);
         let load_k = (-ph.sin()).max(0.0) * (-ph.cos()).max(0.0) * (0.55 + 0.3 * run);
@@ -332,13 +344,16 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         let high = (top * PI).sin() * if side < 0.0 { 1.0 } else { 0.25 };
         for (i, t) in [-0.35 - 0.6 * step.max(0.0) - 1.4 * high, 0.0, -side * 0.05].into_iter().enumerate() { rot[i] += (t - rot[i]) * cw }
         let knee = knee + (0.3 + 1.1 * step.max(0.0) + 1.6 * high - knee) * cw;
-        // giro parado: um pé de cada vez sai do chão e aponta para o novo lado; o de apoio fica para trás, torcido
-        let t_amt = s.turn.abs() * (1.0 - w_e) * (1.0 - swim);
-        let lift = (s.tp + if side < 0.0 { 0.0 } else { PI }).sin().max(0.0);
-        rot[0] -= 0.55 * lift * t_amt;
-        rot[1] += s.turn * (0.55 * lift - 0.3 * (1.0 - lift)) * (1.0 - w_e);
-        rot[2] -= side * 0.1 * lift * t_amt;
-        let knee = knee + 1.1 * lift * t_amt;
+        // giro parado: o pé que dá o passo levanta e aponta para o novo lado
+        let lift = s.fl[i] * k_t;
+        rot[0] -= 0.4 * lift;
+        rot[1] += foot;
+        rot[2] -= side * 0.1 * lift;
+        let knee = knee + 0.85 * lift;
+        // subir: a perna da frente levanta o joelho até a borda e a outra empurra; descer: estica à frente e a de trás dobra
+        let front = side * s.lead > 0.0;
+        rot[0] += if front { -1.15 * wu - 0.55 * wd } else { 0.28 * wu + 0.1 * wd };
+        let knee = knee + if front { 1.5 * wu + 0.15 * wd } else { 0.25 * wu + 1.0 * wd };
         reach = reach.max(6.0 * rot[0].cos() + 6.0 * (rot[0] + knee).cos());
         let (base, over, wide) = (skin_px(part, false, 0.0, 0.0), skin_px(part, true, 0.0, 0.0), |q| grow(q, [0.0, 6.0, 0.0], [1.1, 1.008, 1.1]));
         for (y0, y1, a) in [(0.0, 6.0, 0.0), (6.0, 12.0, knee)] {

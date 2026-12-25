@@ -30,12 +30,16 @@ pub fn hand(p: &Player, eye: V3, s: &Snap, item: u16, bl: &Blocks) -> Batch {
     let [r, u, f] = Player::basis(p.yaw, p.pitch);
     let to_world = |v: V3| -> V3 { std::array::from_fn(|i| eye[i] + v[0] * r[i] + v[1] * u[i] - v[2] * f[i]) };
     // balanço ao andar + atraso do braço em relação à câmera
+    let lag_yaw = crate::anim::wrap(p.yaw - s.arm_yaw.to_radians()).to_degrees().clamp(-60.0, 60.0);
+    // subir/descer degrau ou bloco: a mão afunda e volta junto com a passada
+    let (wu, wd) = ((s.up.clamp(0.0, 1.0) * PI).sin(), (s.down.clamp(0.0, 1.0) * PI).sin());
     let (sw, cw) = ((-s.walk * PI).sin(), (-s.walk * PI).cos());
     let st = s.age * 0.32;   // braçada em 1ª pessoa
-    let mut m = tr(sw * s.bob * 0.5 + st.cos() * 0.09 * s.swim, -(cw * s.bob).abs() + st.sin() * 0.11 * s.swim - s.land * 0.16 + (s.age * 0.13).sin() * 0.018 * s.fly + s.air * 0.04 + (s.age * 0.078 + 0.35 * (s.age * 0.078).sin()).sin() * 0.008 * (1.0 - s.amt * 4.0).max(0.0), -st.sin().max(0.0) * 0.12 * s.swim);
+    let mut m = tr(sw * s.bob * 0.5 + st.cos() * 0.09 * s.swim, -(cw * s.bob).abs() + st.sin() * 0.11 * s.swim - s.land * 0.16 - wu * 0.09 - wd * 0.13 + (s.age * 0.13).sin() * 0.018 * s.fly + s.air * 0.04 + (s.age * 0.078 + 0.35 * (s.age * 0.078).sin()).sin() * 0.008 * (1.0 - s.amt * 4.0).max(0.0), -st.sin().max(0.0) * 0.12 * s.swim);
     for t in [rot(sw * s.bob * 3.0, 2), rot((((-s.walk * PI - 0.2).cos()) * s.bob).abs() * 5.0, 0),
               rot(s.tilt, 0), rot(-s.bank * 2.5, 2), rot((s.age * 0.75).sin() * 6.0 * ((-s.vy - 0.3) * 1.8).clamp(0.0, 1.0) * s.air, 2),
-              rot((p.pitch.to_degrees() - s.arm_pitch) * 0.1, 0), rot((p.yaw.to_degrees() - s.arm_yaw) * 0.1, 1)] { m = mul(&m, &t) }
+              rot((p.pitch.to_degrees() - s.arm_pitch) * 0.1, 0), rot(lag_yaw * 0.13, 1),
+              rot(lag_yaw * 0.05, 2), rot(s.lead * (wu + wd) * 2.5, 2)] { m = mul(&m, &t) }
     let (sp, eq) = (s.swing, 1.0 - s.equip);
     let f1 = sp.sqrt();
     // braços vazios: o direito (se não houver item) e o esquerdo sempre (espelho do direito, sem golpe nem troca)

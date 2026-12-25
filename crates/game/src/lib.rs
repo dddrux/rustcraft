@@ -411,7 +411,7 @@ impl Game {
         // sumir na morte evita ser mordido de novo ao renascer
         if !zombie::night(self.world.time) || self.player.vit.health <= 0 { self.zombies.clear(); return }
         let me = self.player.pos;
-        if self.ticks % 100 == 0 && self.zombies.len() < 4 && !self.player.creative {
+        if self.ticks % 100 == 0 && !self.player.creative {
             let seed = (self.ticks as u32 ^ self.seed).wrapping_mul(2654435761);
             let (sin, cos) = ((seed % 628) as f32 / 100.0).sin_cos();
             let d = 16.0 + ((seed >> 10) % 17) as f32;
@@ -572,7 +572,6 @@ impl Game {
     }
     fn use_egg(&mut self) {
         let Some(h) = self.player.target(&self.world) else { return };
-        if self.chickens.len() >= 64 { return }
         let p = [h.prev.x as f32 + 0.5, h.prev.y as f32, h.prev.z as f32 + 0.5];
         let seed = (self.ticks as u32).wrapping_mul(2654435761);
         let kind = match self.player.hotbar.held() { rc_world::block::COW_EGG => 3, rc_world::block::PIG_EGG => 4, rc_world::block::SHEEP_EGG => 5, rc_world::block::CAVY_EGG => 6, _ => [0, 0, 1, 2][(seed >> 29) as usize % 4] };
@@ -580,11 +579,10 @@ impl Game {
         self.anim.punch();
         if !self.player.creative { self.player.hotbar.inv.take_one(self.player.hotbar.sel); self.player.hotbar.sync() }
     }
-    /// Nascimento natural: um grupo de 2 ou 3 na grama, a 16–40 blocos, se houver poucos bichos por perto.
+    /// Nascimento natural: um grupo de 2 ou 3 na grama, a 16–40 blocos, sem limite de população.
     pub fn spawn_animals(&mut self, seed: u32) {
         let me = self.player.pos;
-        let near = self.chickens.iter().filter(|c| (c.pos[0] - me[0]).hypot(c.pos[2] - me[2]) < 64.0).count();
-        if self.guest() || near >= 8 || self.chickens.len() >= 48 { return }
+        if self.guest() { return }
         let (sin, cos) = ((seed % 628) as f32 / 100.0).sin_cos();
         let d = 16.0 + ((seed >> 10) % 25) as f32;
         let (x, z) = ((me[0] + cos * d).floor() as i32, (me[2] + sin * d).floor() as i32);
@@ -654,7 +652,7 @@ impl Game {
             if c.dead >= 24 { puffs.push((c.pos, c.kind, c.baby > 0)) }
         }
         self.chickens.retain(|c| c.dead < 24);
-        if !self.guest() && self.chickens.len() < 64 { chicken::breed(&mut self.chickens, self.ticks as u32) }
+        if !self.guest() { chicken::breed(&mut self.chickens, self.ticks as u32) }
         for (p, kind, young) in puffs {   // galinha vira corpo, soltando penas; boi e porco soltam os cortes de carne
             if young { continue }   // filhote não solta nada
             if !self.player.creative { self.player.vit.xp += 1 + (self.ticks % 3) as u32 }   // 1 a 3 de XP por animal

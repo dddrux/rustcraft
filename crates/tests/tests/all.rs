@@ -826,7 +826,7 @@ fn boi_e_porco_tem_cortes_que_assam() {
     g.world = rc_world::World::flat(4);
     g.player.pos = [0.5, 80.0, 0.5];
     for s in 0..400u32 { g.spawn_animals(s.wrapping_mul(2654435761)) }
-    assert!(!g.chickens.is_empty() && g.chickens.len() <= 10);
+    assert!(g.chickens.len() > 64, "população sem limite: {}", g.chickens.len());
     assert!(g.chickens.iter().all(|c| c.pos[0].hypot(c.pos[2]) >= 14.0));
     for s in 0..400u32 { g.spawn_people(s.wrapping_mul(2246822519)) }
     assert!(!g.people.is_empty() && g.people.len() <= 3);
@@ -1644,4 +1644,48 @@ fn magma_registrado() {
     assert!(guest.len() == 2 && guest[1].remote == Some([3.0, 4.0, 5.0]));
     send(&mut guest, net_lines(&[]));
     assert!(guest.is_empty());
+}
+
+#[test]
+fn giro_parado_planta_os_pes_e_da_um_passo_por_vez() {
+    let mut p = rc_game::player::Player::default();
+    p.ground = true;
+    let mut a = rc_game::anim::Anim::new(&p);
+    p.yaw = 2.0;
+    let mut steps = 0;
+    for _ in 0..60 {
+        a.tick(&p, false);
+        let c = a.cur;
+        assert!(c.fl[0] == 0.0 || c.fl[1] == 0.0, "os dois pés no ar");
+        for i in 0..2 { if c.fl[i] == 0.0 && a.prev.fl[i] == 0.0 && (c.fy[i] - a.prev.fy[i]).abs() > 0.001 { assert!((c.body - c.fy[i]).abs() > 1.2, "pé apoiado deslizou") } }
+        steps += (c.fl[0] > 0.0 || c.fl[1] > 0.0) as u32;
+    }
+    assert!(steps > 4);
+    assert!((a.cur.fy[0] - 2.0).abs() < 0.2 && (a.cur.fy[1] - 2.0).abs() < 0.2, "{:?}", a.cur.fy);
+}
+
+#[test]
+fn degrau_anima_e_o_corpo_nao_teleporta() {
+    let mut p = rc_game::player::Player::default();
+    p.ground = true;
+    let mut a = rc_game::anim::Anim::new(&p);
+    a.tick(&p, false);
+    p.pos[1] += 0.5;
+    a.tick(&p, false);
+    assert_eq!(a.cur.up, 0.0);
+    assert!((a.cur.oy + 0.5).abs() < 0.001);
+    p.prev = p.pos; p.pos[1] -= 0.5;
+    a.tick(&p, false);
+    assert_eq!(a.cur.down, 0.0);
+}
+
+#[test]
+fn npc_virando_no_limite_de_180_graus_nao_tomba() {
+    let mut p = rc_game::player::Player::default();
+    p.ground = true;
+    p.yaw = 3.1;
+    let mut a = rc_game::anim::Anim::new(&p);
+    p.yaw = -3.1;
+    p.pos[2] -= 0.2;
+    for _ in 0..10 { a.tick(&p, false); p.prev = p.pos; p.pos[2] -= 0.2; assert!(a.cur.bank.abs() < 0.15, "bank {}", a.cur.bank) }
 }
