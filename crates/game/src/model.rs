@@ -249,9 +249,12 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     // mãos sobem até a borda, puxam alternadas e terminam empurrando para baixo
     for (arm, side) in [(&mut ra, 1.0f32), (&mut la, -1.0)] {
         let hand = side * (ct_ * PI * 6.0).sin() * 0.3 * pull;
+        // andando pendurado: uma mão de cada vez
+        let hand = hand + (s.limb * 1.5 + if side < 0.0 { PI } else { 0.0 }).sin().max(0.0) * s.amt * (1.0 - top);
         let t = [-2.9 + 2.5 * top + hand, 0.0, side * (0.08 + 0.3 * (top * PI).sin())];
         for i in 0..3 { arm[i] += (t[i] - arm[i]) * cw }
     }
+    if s.zed { for (arm, side) in [(&mut ra, 1.0f32), (&mut la, -1.0)] { *arm = [-1.5 + (s.age * 0.12 + side).sin() * 0.08, 0.0, side * 0.05] } }
     let elbow_e = match k_e { 1 => -0.15, 2 => -0.5, 4 => -1.5, _ => -0.05 };
     // cotovelos: dobram mais quando o braço vai à frente; ~80° correndo
     let elbow = |a: f32| -(0.5 * rise + 0.35 * fall + 0.14 * calm + 0.05 * breath + 0.12 * amt + 1.2 * run + (-a).clamp(0.0, 1.2) * 0.45 * gait);
@@ -319,7 +322,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         }
     }
     // cabeça: segue yaw/pitch do olhar (relativo ao corpo)
-    let (piv, rot) = ([0.0, ck - 0.3 * breath, 0.0], [head_rx - 0.025 * breath + 0.3 * fall + 0.15 * s.land, wrap(p.yaw - s.body), shift * 0.02 + roll * 0.7]);
+    let (piv, rot) = ([0.0, ck - 0.3 * breath, 0.0], [head_rx - 0.025 * breath + 0.3 * fall + 0.15 * s.land, { let y = wrap(p.yaw - s.body); y + (y.clamp(-1.3, 1.3) - y) * cw }, shift * 0.02 + roll * 0.7]);
     let head_e = match k_e { 1 => [p.pitch, wrap(p.yaw - s.body).clamp(-1.3, 1.3), 0.0], 2 => [-1.25, 0.0, 0.0], 4 => [0.12, 0.45, 0.18], _ => [0.0; 3] };
     let rot: V3 = std::array::from_fn(|i| rot[i] + (head_e[i] - rot[i]) * w_e);
     let tf = |q: V3| world(&c, piv, rot, grow(q, [0.0; 3], [1.0 + s.baby; 3]));

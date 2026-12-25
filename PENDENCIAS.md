@@ -3,27 +3,27 @@
 ## NPCs
 - [ ] Minerar em áreas próprias e guardar no baú
 - [ ] Plantar e cuidar de plantações
-- [ ] Profissões com comportamento próprio e guardas (hoje só o nome na fala)
+- [ ] Profissões com comportamento próprio (guardas já golpeiam zumbis; falta patrulha)
 - [ ] Diálogo: mais missões (há pedidos de itens)
 
 ## Construções
 - [ ] Mais variações de casas e estruturas (há torre de pedra)
-- [ ] Decorações e móveis (há cadeira; falta mesa)
+- [ ] Decorações e móveis (há cadeira e mesa)
 
 ## Mundo e lore
 - [ ] Porquinho-da-índia e ovelha com modelos melhores
 - [ ] Animais com mais dobras no corpo e animações mais realistas
 - [ ] Lore: ampliar (mais ruínas, cacos no mundo; há um marco no fim do caminho do leste)
-- [ ] Zumbis (pessoas transformadas), à noite
+- [ ] Zumbis: modelo próprio (já usam roupas de gente) (já aparecem à noite, perseguem e mordem)
 - [ ] Mais mobs
 - [ ] Vaca e porco mais quadrados e realistas, bocas melhores
 
 ## Mecânicas
-- [ ] Sistema de plantação (há trigo; falta arado, água e outras culturas)
+- [ ] Sistema de plantação (há trigo e irrigação; falta arado e outras culturas)
 - [ ] Água com níveis de altura
 - [ ] Lava líquida (há só o bloco de magma, fundo das cavernas)
 - [ ] XP: minérios (dropam o bloco, daria para repetir) e orbes
-- [ ] Mais magias (há cura e impulso)
+- [ ] Mais magias (há cura, impulso e investida)
 
 ## Interface
 

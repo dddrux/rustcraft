@@ -1509,7 +1509,7 @@ fn magma_registrado() {
 
 #[test] fn pedidos_variados() {
     use rc_game::dialog::wish;
-    assert!(wish(0).0 != wish(1).0 && wish(1).0 != wish(2).0 && wish(0).0 == wish(3).0);
+    assert!(wish(0).0 != wish(1).0 && wish(1).0 != wish(2).0 && wish(0).0 == wish(6).0 && wish(3).0 != wish(0).0);
 }
 
 #[test] fn monumento_no_fim_do_caminho() {
@@ -1523,6 +1523,7 @@ fn magma_registrado() {
     use rc_game::people::plan;
     let c = BlockPos::new(3, 4, 3);
     assert!(plan(c).iter().any(|b| b.0 == BlockPos::new(6, 4, 6) && rc_world::block::is_shaped(b.1)));
+    assert!(plan(c).iter().any(|b| b.0 == BlockPos::new(5, 4, 6) && b.1 == rc_world::block::CRAFT_TABLE));
 }
 
 #[test] fn plantacao_de_trigo() {
@@ -1536,18 +1537,111 @@ fn magma_registrado() {
     assert!(w.get(p) == CROP_RIPE && is_plant(CROP0) && vanilla().id("wheat_2") == Some(CROP_RIPE));
 }
 
-#[test] fn escala_ate_tres_blocos() {
+#[test] fn pendura_e_sobe() {
     use rc_world::{World, block::{AIR, STONE}};
     let mut w = World::default();
     w.stream(1, rc_core::ChunkPos { x: 0, z: 0 }, 1, 16);
     let bl = rc_world::block::vanilla();
-    let k = [false; 256];
-    for h in [1, 3, 4] {
+    let (none, mut jump) = ([false; 256], [false; 256]);
+    jump[32] = true;
+    for h in [2, 3, 4] {
         for x in 1..8 { for y in 100..110 { for z in 1..8 { w.set(BlockPos::new(x, y, z), if y == 100 || z >= 5 && y <= 100 + h { STONE } else { AIR }) } } }
         let mut p = rc_game::player::Player::default();
-        p.pos = [3.5, 101.0, 4.6]; p.yaw = 0.0;
-        assert_eq!(p.try_climb(&w, &bl), h <= 3, "altura {h}");
-        for _ in 0..40 { p.tick_move(&w, &bl, &k) }
-        if h <= 3 { assert!((p.pos[1] - (101 + h) as f32).abs() < 0.1 && p.pos[2] > 5.0 && p.ground, "{:?}", p.pos) }
+        p.pos = [3.5, 101.0, 4.6]; p.yaw = 0.0; p.grabs = true;
+        p.tick_move(&w, &bl, &none);
+        p.tick_move(&w, &bl, &none);
+        p.tick_move(&w, &bl, &jump);
+        for _ in 0..30 { p.tick_move(&w, &bl, &none) }
+        assert_eq!(p.climb.is_some_and(|c| c.hang), h <= 3, "altura {h}");
+        if h > 3 { continue }
+        let mut d = [false; 256];
+        d[68] = true;
+        let x = p.pos[0];
+        for _ in 0..8 { p.tick_move(&w, &bl, &d) }
+        assert!((p.pos[0] - x).abs() > 0.4 && p.climb.is_some_and(|c| c.hang), "de lado {:?}", p.pos);
+        for _ in 0..200 { p.tick_move(&w, &bl, &d) }
+        assert!(p.climb.is_some_and(|c| c.hang) && p.pos[0] > 0.6 && p.pos[0] < 8.4, "fim da borda {:?}", p.pos);
+        p.tick_move(&w, &bl, &jump);
+        for _ in 0..30 { p.tick_move(&w, &bl, &none) }
+        assert!((p.pos[1] - (101 + h) as f32).abs() < 0.1 && p.ground && p.climb.is_none(), "{:?}", p.pos);
     }
+}
+
+#[test] fn passa_por_cima_de_muro_fino() {
+    use rc_world::{World, block::{AIR, STONE}};
+    let mut w = World::default();
+    w.stream(1, rc_core::ChunkPos { x: 0, z: 0 }, 1, 16);
+    let bl = rc_world::block::vanilla();
+    for x in 1..8 { for y in 100..110 { for z in 1..12 { w.set(BlockPos::new(x, y, z), if y == 100 || z == 5 && y <= 102 { STONE } else { AIR }) } } }
+    let (none, mut jump, mut fw) = ([false; 256], [false; 256], [false; 256]);
+    (jump[32], fw[87]) = (true, true);
+    let mut p = rc_game::player::Player::default();
+    (p.pos, p.grabs) = ([3.5, 101.0, 4.6], true);
+    for k in [&none, &none, &jump] { p.tick_move(&w, &bl, k) }
+    for _ in 0..30 { p.tick_move(&w, &bl, &none) }
+    assert!(p.climb.is_some_and(|c| c.hang));
+    jump[87] = true;
+    p.tick_move(&w, &bl, &jump);
+    for _ in 0..50 { p.tick_move(&w, &bl, &fw); if p.pos[2] > 7.0 { break } }
+    for _ in 0..30 { p.tick_move(&w, &bl, &none) }
+    assert!(p.pos[2] > 6.0 && p.pos[1] < 101.2, "{:?}", p.pos);
+}
+
+#[test] fn irrigacao() {
+    use rc_world::{World, block::WATER};
+    let mut w = World::flat(2);
+    let p = BlockPos::new(3, 4, 3);
+    assert!(!rc_game::irrigated(&w, p));
+    w.set(BlockPos::new(7, 3, 3), WATER);
+    assert!(rc_game::irrigated(&w, p));
+}
+
+#[test] fn zumbi_persegue_e_morde() {
+    use rc_game::zombie::{night, Zombie};
+    let (w, bl) = (rc_world::World::flat(2), rc_world::block::vanilla());
+    assert!(night(14000) && !night(1000));
+    let mut z = Zombie::new([1.5, 4.0, 8.5]);
+    let at = [1.5, 4.0, 1.5];
+    assert!((0..300).any(|_| z.tick(&w, &bl, at)), "não chegou: {:?}", z.body.pos);
+    assert!((0..5).map(|_| z.hit(at)).last() == Some(true));
+}
+
+#[test] fn zumbis_nascem_a_noite_e_somem() {
+    let mut g = rc_game::Game::new(&[]);
+    g.world = rc_world::World::flat(4);
+    (g.player.pos, g.player.creative, g.world.time, g.ticks) = ([0.5, 4.0, 0.5], false, 14000, 100);
+    g.tick_zombies();
+    assert_eq!(g.zombies.len(), 1);
+    g.world.time = 1000;
+    g.tick_zombies();
+    assert!(g.zombies.is_empty());
+}
+#[test] fn investida_gasta_mana() {
+    let mut p = rc_game::player::Player::default();
+    p.creative = false;
+    assert!(p.dash_spell() && p.vit.mana == 15 && p.vel[2] > 1.0);
+}
+
+#[test] fn guarda_enfrenta_zumbi() {
+    let mut g = rc_game::Game::new(&[]);
+    g.world = rc_world::World::flat(4);
+    (g.player.pos, g.player.creative, g.world.time) = ([40.5, 4.0, 0.5], true, 14000);
+    let mut h = rc_game::people::Person::new([0.5, 4.0, 0.5], false, 15);
+    h.age = rc_game::people::ADULT;
+    assert!(h.guard());
+    g.people.push(h);
+    g.zombies.push(rc_game::zombie::Zombie::new([0.5, 4.0, 2.0]));
+    for t in 1..400 { g.ticks = t * 20 + 1; g.ticks -= 1; g.tick_zombies(); if g.zombies.is_empty() { return } }
+    panic!("zumbi sobreviveu");
+}
+
+#[test] fn zumbis_na_rede() {
+    use rc_game::zombie::{apply_net, net_lines, Zombie};
+    let host = vec![Zombie::new([1.0, 4.0, 2.0]), Zombie::new([3.0, 4.0, 5.0])];
+    let mut guest = Vec::new();
+    let send = |g: &mut Vec<Zombie>, l: Vec<String>| for s in l { apply_net(g, &s.split_whitespace().collect::<Vec<_>>()) };
+    send(&mut guest, net_lines(&host));
+    assert!(guest.len() == 2 && guest[1].remote == Some([3.0, 4.0, 5.0]));
+    send(&mut guest, net_lines(&[]));
+    assert!(guest.is_empty());
 }

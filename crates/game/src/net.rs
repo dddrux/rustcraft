@@ -92,6 +92,7 @@ impl Net {
         new
     }
     pub fn send(&mut self, line: &str, except: Option<u32>) { for p in &mut self.peers { if Some(p.id) != except { p.send(line) } } }
+    pub fn send_to(&mut self, id: u32, line: &str) { for p in &mut self.peers { if p.id == id { p.send(line) } } }
     /// Envia/recebe; devolve (linhas, ids que caíram).
     pub fn pump(&mut self) -> (Vec<(u32, String)>, Vec<u32>) {
         let mut out = vec![];

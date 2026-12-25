@@ -19,6 +19,7 @@ impl Game {
             let p = &self.player;
             n.send(&format!("P 0 {} {} {} {} {}", p.pos[0], p.pos[1], p.pos[2], p.yaw, p.hotbar.held()), None);
             if n.is_host() && self.ticks % 2 == 0 { for (i, h) in self.people.iter().enumerate() { n.send(&h.net_line(i), None) } }
+            if n.is_host() && self.ticks % 2 == 0 { for line in crate::zombie::net_lines(&self.zombies) { n.send(&line, None) } }
         }
         let (lines, gone) = n.pump();
         for (from, l) in lines {
@@ -37,6 +38,11 @@ impl Game {
                 },
                 ["S", seed] => if let (false, Ok(seed)) = (n.is_host(), seed.parse::<u32>()) { if seed != self.seed { self.reset_world(seed) } self.people.clear(); self.load_guest() },   // as pessoas vêm do anfitrião
                 ["V", ..] => if !n.is_host() { crate::people::apply_net(&mut self.people, &w) },
+                ["Z", ..] => if !n.is_host() { crate::zombie::apply_net(&mut self.zombies, &w) },
+                ["H", i, x, y, z] => if let (true, Ok(i), Ok(x), Ok(y), Ok(z)) = (n.is_host(), i.parse::<usize>(), x.parse::<f32>(), y.parse::<f32>(), z.parse::<f32>()) {
+                    if self.zombies.get_mut(i).is_some_and(|d| d.hit([x, y, z])) { self.zombies.remove(i); }
+                },
+                ["M", d] => if let (false, Ok(d)) = (n.is_host(), d.parse::<i32>()) { self.player.damage(d.clamp(0, 6)) },
                 ["C", ..] => { self.chat_remote(&l[2..]); if n.is_host() { n.send(&l, Some(from)) } }
                 ["X", id] => if let Ok(id) = id.parse::<u32>() { self.others.remove(&id); },
                 ["d" | "D" | "R" | "A", ..] => { let host = n.is_host(); self.net = Some(n); self.drop_msg(&w, host); n = self.net.take().unwrap() }

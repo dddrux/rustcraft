@@ -107,6 +107,10 @@ impl Sounds {
     pub fn cattle(&self, cow: bool, hurt: bool, dist: f32) {
         self.voice(&self.herd[!cow as usize][hurt as usize], dist, 20.0, if hurt { 0.7 } else { 0.45 })
     }
+    /// Gemido de zumbi: grave e arrastado; some até 20 blocos.
+    pub fn groan(&self, dist: f32) {
+        if dist < 20.0 { self.play(&Arc::new(synth::hit(68.0, 0.3, 0.3, 13)), (1.0 - dist / 20.0) * 0.7) }
+    }
     /// Braçada: chapinhar baixo enquanto nada.
     pub fn swim(&self) { self.play(&Arc::new(synth::hit(380.0, 0.9, 0.09, 11)), 0.22) }
     fn vol() -> f32 { rc_core::settings::get().sfx as f32 / 100.0 }

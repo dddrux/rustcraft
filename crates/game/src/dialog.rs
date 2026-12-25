@@ -109,10 +109,13 @@ fn pages(i: usize, w: Who) -> Vec<String> {
 
 /// O que cada pessoa pede além de tronco: item, XP, pedido e agradecimento.
 pub fn wish(seed: u32) -> (u16, u32, &'static str, &'static str) {
-    use rc_world::block::{COBBLE, COOKED_CHICKEN, FEATHER};
-    match seed % 3 {
+    use rc_world::block::{BONE, BREAD, COBBLE, COOKED_CHICKEN, FEATHER, TORCH};
+    match seed % 6 {
         0 => (COBBLE, 3, "Pedregulho também serve.", "Pedregulho! Vai firmar o meu chão."),
         1 => (COOKED_CHICKEN, 10, "Ando sonhando com frango assado.", "Frango quente! Há quanto tempo."),
+        2 => (BREAD, 8, "Faz tempo que não como pão de verdade.", "Pão fresco! Você plantou o trigo?"),
+        3 => (BONE, 5, "Preciso de um osso para fazer agulhas.", "Bom osso. Vai render várias agulhas."),
+        4 => (TORCH, 4, "A noite anda escura. Uma tocha ajudaria.", "Luz! Hoje durmo mais tranquilo."),
         _ => (FEATHER, 6, "Se achar uma pena, guardo para você.", "Uma pena inteira. Obrigado."),
     }
 }

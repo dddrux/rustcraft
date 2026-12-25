@@ -1,3 +1,57 @@
+# Patch 194
+Mudou: zumbis mordem o convidado; cada um usa roupas de gente (não a sua skin)
+Testado: 140 passam (com scripts/mkepe.py apagado)
+Conferir (VIS): aparência; mordida numa partida com 2 jogadores
+Obs: completo (reúne 187–194); aplicar depois do 186. Os zips 187–193 saíram sem o código: não usar
+
+# Patch 193
+Mudou: convidado vê os zumbis e consegue golpeá-los
+Testado: 140 passam (com scripts/mkepe.py apagado)
+Conferir (VIS): partida com 2 jogadores à noite
+Obs: aplicar depois do 192
+
+# Patch 192
+Mudou: zumbis também atacam pessoas; guardas golpeiam zumbis próximos
+Testado: 139 passam (com scripts/mkepe.py apagado)
+Conferir (VIS): briga entre guarda e zumbi
+Obs: aplicar depois do 191
+
+# Patch 191
+Mudou: zumbis gemem (também ao apanhar) e somem quando o jogador morre
+Testado: 138 passam (com scripts/mkepe.py apagado)
+Conferir (VIS): som e volume do gemido
+Obs: aplicar depois do 190
+
+# Patch 190
+Mudou: zumbis à noite (até 4) perseguem e mordem (1,5 coração); 5 golpes matam e dão 5 XP; somem de dia
+Testado: 136 passam (com scripts/mkepe.py apagado)
+Conferir (VIS): cor, braços esticados, dificuldade
+Obs: aplicar depois do 189
+
+# Patch 189
+Mudou: plantação seca cresce na metade do ritmo (água a até 4 blocos irriga); pessoas pedem também pão, osso e tocha
+Testado: 135 passam (com scripts/mkepe.py apagado)
+Conferir (VIS): ritmo das plantas e falas novas
+Obs: aplicar depois do 188
+
+# Patch 188
+Mudou: subir com W segurado passa por cima de muro fino; magia de investida (Shift + botão direito com osso, 5 de mana)
+Testado: 134 passam (com scripts/mkepe.py apagado)
+Conferir (VIS): salto sobre o muro e investida
+Obs: aplicar depois do 187
+
+# Patch 187
+Mudou: A/D anda pendurado pela borda; casas das pessoas ganham mesa ao lado da cadeira
+Testado: 133 passam (com scripts/mkepe.py apagado)
+Conferir (VIS): mãos andando pendurado; mesa nas casas novas
+Obs: aplicar depois do 186; antes, rm scripts/mkepe.py
+
+# Patch 186
+Mudou: pular perto de parede de 2 ou 3 blocos agarra a borda; novo pulo sobe; Shift/S solta. Sai o botão direito
+Testado: 132 passam; rust_only falha por scripts/mkepe.py (já estava)
+Conferir (VIS): pose pendurado e subida
+Obs: aplicar depois do 185
+
 # Patch 185
 Mudou: escalada de 1 a 3 blocos com o botão direito (mão vazia ou item), animada
 Testado: 133 passam; rust_only falha por scripts/mkepe.py (já estava)

@@ -147,3 +147,12 @@
 | 155 | game/world/tests | patch-183.zip: login do protocolo 340 responde com aviso em vez de cair | 131 passam; VIS |
 | 156 | game/world/tests | patch-184.zip: plantação de trigo: plantar sementes em grama/terra, cresce em 3 estágios, colher (trigo + semente), pão com 3 trigos | 132 passam; VIS |
 | 157 | game/tests | patch-185.zip: escalada de até 3 blocos com botão direito, animada | 133 passam; VIS |
+| 158 | game/tests | patch-186.zip: agarrar na borda ao pular e subir com novo pulo | 132 passam; VIS |
+| 159 | game/tests | patch-187.zip: andar pendurado com A/D; mesa nas casas | 133 passam; VIS |
+| 160 | game/tests | patch-188.zip: passar por cima de muro fino; magia de investida | 134 passam; VIS |
+| 161 | game/tests | patch-189.zip: irrigação e três pedidos novos | 135 passam; VIS |
+| 162 | game/tests | patch-190.zip: zumbis à noite | 136 passam; VIS |
+| 163 | game/tests | patch-191.zip: gemido dos zumbis; somem na morte; testes de surgimento e investida | 138 passam; VIS |
+| 164 | game/tests | patch-192.zip: zumbis atacam pessoas; guardas revidam | 139 passam; VIS |
+| 165 | game/tests | patch-193.zip: zumbis na rede | 140 passam; VIS |
+| 166 | game | patch-194.zip: zumbis mordem convidado; skins próprias | 140 passam; VIS |

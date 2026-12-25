@@ -44,6 +44,14 @@ impl Player {
         self.ground = false;
         true
     }
+    /// Magia de investida: 5 de mana lançam o jogador para a frente.
+    pub fn dash_spell(&mut self) -> bool {
+        if self.creative || self.vit.mana < 5 || self.climb.is_some() { return false }
+        self.vit.mana -= 5;
+        self.vel = [-self.yaw.sin() * 1.1, 0.25, self.yaw.cos() * 1.1];
+        self.ground = false;
+        true
+    }
     pub fn damage(&mut self, n: i32) { if !self.creative && n > 0 { self.vit.health = (self.vit.health - n).max(0); self.vit.hurt = 10 } }
     /// 1 tick, depois do movimento.
     pub fn tick_vitals(&mut self, w: &World) {

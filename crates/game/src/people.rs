@@ -5,7 +5,7 @@ use rc_core::BlockPos;
 use rc_world::{block::*, world::Hit, Blocks, World};
 
 /// Maior número de blocos de uma casa (duas águas com varanda).
-pub const HOUSE: usize = 122;
+pub const HOUSE: usize = 123;
 /// Tábua de destaque na planta: vira a madeira do telhado.
 const ACCENT: u16 = WOOD0 + 3;
 
@@ -64,6 +64,7 @@ pub fn plan(c: BlockPos) -> Vec<(BlockPos, u16)> {
         // tocha por dentro enquanto a parede ainda é baixa e dá para alcançar
         if y == 1 { v.push((at(1, 0, 1), TORCH)) }
         if y == 1 { v.push((at(3, 0, 3), STAIR0 + 1)) }   // cadeira no canto
+        if y == 1 { v.push((at(2, 0, 3), rc_world::block::CRAFT_TABLE)) }   // mesa ao lado
         for &(x, z) in &ring {
             let door = x == 2 && z == 0 && y < 2;
             let side = |a: i32| a == 2 || wide && (a == 1 || a == 3);
@@ -224,6 +225,8 @@ impl Person {
         self.attend();
         crate::dialog::Who { seed: self.seed, female: self.female, talks, building: self.site.is_some() && !self.done(), village: self.village.is_some(), night: false, animals: [0; 3] }
     }
+    /// Profissão de guarda (a mesma que aparece na fala) e já adulta.
+    pub fn guard(&self) -> bool { self.seed / 7 % 5 == 2 && self.age >= ADULT }
     /// Fica parada olhando quem conversa com ela.
     pub fn attend(&mut self) { self.stare = 60 }
 
