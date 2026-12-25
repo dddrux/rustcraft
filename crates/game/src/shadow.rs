@@ -7,10 +7,11 @@ use std::collections::{HashMap, HashSet, VecDeque};
 /// Fator 0..1 para a cor do personagem. `day` (dia/noite) escurece só o céu, não a tocha:
 /// o modelo vai no pipeline `Entity`, em que o desenho não aplica o dia de novo.
 pub fn factor(w: &World, bl: &Blocks, p: [f32; 3], day: f32) -> f32 {
-    let (sky, torch) = levels(w, bl, p.map(|v| v.floor() as i32));
-    let bright = |l: i32| { let f = l as f32 / 15.0; 0.12 + 0.88 * f / (4.0 - 3.0 * f) };
+    let (sky, torch) = cached(w, bl, p.map(|v| v.floor() as i32), day);
     (bright(sky) * day).max(bright(torch)).min(1.0)
 }
+
+fn bright(l: i32) -> f32 { let f = l as f32 / 15.0; 0.12 + 0.88 * f / (4.0 - 3.0 * f) }
 
 /// Pinta o modelo com a luz `k`.
 pub fn apply(m: &mut Batch, k: f32) {
@@ -35,7 +36,9 @@ pub fn heights(w: &World, bl: &Blocks, cp: rc_core::ChunkPos) -> [u8; 1024] {
     out
 }
 
-fn levels(w: &World, bl: &Blocks, start: [i32; 3]) -> (i32, i32) {
+fn levels(w: &World, bl: &Blocks, start: [i32; 3], day: f32) -> (i32, i32) {
+    let cp = rc_core::ChunkPos { x: start[0] >> 4, z: start[2] >> 4 };
+    let near = (-1..=1).any(|dx| (-1..=1).any(|dz| w.has_torch(rc_core::ChunkPos { x: cp.x + dx, z: cp.z + dz })));   // há tocha por perto?
     let solid = |id: u16| id != 0 && !rc_world::block::is_leaves(id) && bl.get(id).opaque;
     let mut tops: HashMap<(i32, i32), i32> = HashMap::new();   // bloco opaco mais alto de cada coluna
     let (mut seen, mut q) = (HashSet::from([start]), VecDeque::from([(start, 0)]));
@@ -46,10 +49,26 @@ fn levels(w: &World, bl: &Blocks, start: [i32; 3]) -> (i32, i32) {
             let top = *tops.entry((x, z)).or_insert_with(|| (0..256).rev().find(|&h| solid(w.get(BlockPos::new(x, h, z)))).unwrap_or(-1));
             if y > top { sky = 15 - d }
         }
-        if d >= 13 || (sky > 0 && (torch > 0 || sky >= 14 - d)) { break }
+        if d >= 13 || (sky > 0 && (torch > 0 || !near || bright(14 - d) <= bright(sky) * day)) { break }   // com o céu escuro, continua procurando a tocha
         for n in [[x + 1, y, z], [x - 1, y, z], [x, y + 1, z], [x, y - 1, z], [x, y, z + 1], [x, y, z - 1]] {
             if (0..256).contains(&n[1]) && !seen.contains(&n) && !solid(w.get(BlockPos::new(n[0], n[1], n[2]))) { seen.insert(n); q.push_back((n, d + 1)) }
         }
     }
     (sky, torch)
+}
+
+/// (mundo, bloco, dia) -> (céu, tocha); vale por 5 ticks, para mobs juntos não repetirem a busca a cada quadro.
+type Cache = HashMap<(usize, [i32; 3], u32), (i32, i32, u64)>;   // último: tick em que vence
+fn cached(w: &World, bl: &Blocks, p: [i32; 3], day: f32) -> (i32, i32) {
+    thread_local!(static C: std::cell::RefCell<Cache> = Default::default());
+    let (now, key) = (w.time as u64, (w as *const World as usize, p, (day * 20.0) as u32));
+    let life = 10 + (p[0] * 7 + p[1] * 3 + p[2] * 13).rem_euclid(11) as u64;   // vencem em ticks diferentes: sem pico
+    C.with(|c| {
+        let mut c = c.borrow_mut();
+        if let Some(&(s, t, end)) = c.get(&key) { if now < end && end <= now + 20 { return (s, t) } }
+        if c.len() > 4096 { c.clear() }
+        let (s, t) = levels(w, bl, p, day);
+        c.insert(key, (s, t, now + life));
+        (s, t)
+    })
 }

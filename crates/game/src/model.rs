@@ -52,11 +52,18 @@ pub(crate) fn skin_px(part: &'static Part, over: bool, cx: f32, top: f32) -> imp
 fn grow(q: V3, c: V3, k: V3) -> V3 { std::array::from_fn(|i| c[i] + (q[i] - c[i]) * k[i]) }
 
 /// Caixa pintada pixel a pixel (1 px do modelo), fundindo vizinhos da mesma cor. `col(face, centro)`.
+thread_local!(static LOD: std::cell::Cell<([f32; 3], f32)> = const { std::cell::Cell::new(([0.0; 3], f32::MAX)) });
+/// Detalhe dos mobs: além de `near` blocos de `cam` cada quad junta 2x2 pixels; além do dobro, 4x4. `f32::MAX` desliga.
+pub(crate) fn set_lod(cam: [f32; 3], near: f32) { LOD.with(|l| l.set((cam, near))) }
 pub(crate) fn paint(b: &mut Batch, min: V3, max: V3, tf: &dyn Fn(V3) -> V3, lit: &dyn Fn(V3) -> f32, col: &dyn Fn(usize, V3) -> u32) {
     let c = tf([0, 1, 2].map(|i| (min[i] + max[i]) * 0.5));
+    let (cam, near) = LOD.with(|l| l.get());
+    let far = (0..3).map(|i| (c[i] - cam[i]).powi(2)).sum::<f32>().sqrt();
+    let step = if far > near * 2.0 { 4 } else if far > near { 2 } else { 1 };
     for a in 0..3usize { for s in 0..2usize {
         let (u, v, i) = ((a + 1) % 3, (a + 2) % 3, a * 2 + s);
         let (nu, nv) = ((max[u] - min[u]).round() as usize, (max[v] - min[v]).round() as usize);
+        let (nu, nv) = ((nu + step - 1) / step, (nv + step - 1) / step);
         let pt = |x: f32, y: f32| { let mut p = [0.0; 3]; p[a] = if s == 1 { max[a] } else { min[a] }; p[u] = min[u] + x; p[v] = min[v] + y; p };
         // texel esticado p/ fechar a face exatamente: tamanho quebrado não sobra nem deixa fresta
         let (du, dv) = ((max[u] - min[u]) / nu.max(1) as f32, (max[v] - min[v]) / nv.max(1) as f32);

@@ -1024,6 +1024,10 @@ impl Game {
             shadow::apply(&mut m, shadow::factor(&self.world, &self.blocks, p.eye(), sky::light((self.world.time % 24000) as f32)));
             bs.push(m);
         }
+        // muitos mobs = simplifica mais perto
+        let crowd = self.zombies.len() + self.people.len() + self.chickens.len();
+        let near = if crowd > 60 { 6.0 } else if crowd > 20 { 10.0 } else { 20.0 };
+        model::set_lod(e, near);
         for z in &mut self.zombies {
             z.body.set_cam(alpha);
             if too_far(z.body.pos, self.player.pos) || !seen(z.body.pos, 2.0, -2.0, 3.0) { continue }
@@ -1057,6 +1061,7 @@ impl Game {
             }
             bs.push(m);
         }
+        model::set_lod(e, f32::MAX);   // jogador e mão sempre em detalhe total
         if !self.drops.is_empty() || !self.flying.is_empty() { bs.push(self.drop_batch(&seen)) }
         if !self.parts.is_empty() { bs.push(self.particle_batch(&seen)) }
         let mut cl = clouds::mesh(e, self.ticks as f32 + self.alpha);
@@ -1084,8 +1089,10 @@ impl Game {
             let on = |c: &&chicken::Chicken| !too_far(c.pos, self.player.pos) && seen(c.pos, 1.5, -0.3, 2.2);
             let cache = std::cell::RefCell::new(std::collections::HashMap::new());
             let light = |p: [f32; 3]| *cache.borrow_mut().entry(p.map(|v| v.floor() as i32)).or_insert_with(|| shadow::factor(&self.world, &self.blocks, [p[0], p[1] + 0.6, p[2]], sun));
+            model::set_lod(e, near);
             bs.push(chicken::batch(self.chickens.iter().filter(on), self.alpha, &light, e));
             bs.push(chicken::batch(corpses.iter().filter(on), self.alpha, &light, e));
+            model::set_lod(e, f32::MAX);
         }
         // água: depois do mundo opaco, de trás para frente
         let mut wk: Vec<ChunkPos> = vis.iter().map(|&i| self.mk[i]).filter(|c| self.water.contains_key(c)).collect();
