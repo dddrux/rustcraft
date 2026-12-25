@@ -1,3 +1,9 @@
+# Patch 196
+Mudou: parado, o corpo do jogador se vira dando passos (joelhos, pés e braços) quando a cabeça passa de 35°
+Testado: 140 passam (com scripts/mkepe.py apagado)
+Conferir (VIS): olhar para os lados em 3ª pessoa
+Obs: completo (inclui o 195); aplicar depois do 194
+
 # Patch 195
 Mudou: galinhas com penas em textura e mais leves; boi, porco, ovelha e porquinho-da-índia com modelos, juntas e gestos novos
 Testado: 140 passam (com scripts/mkepe.py apagado)

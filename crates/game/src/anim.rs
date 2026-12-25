@@ -37,17 +37,19 @@ pub struct Snap {
     pub back: f32,    // 0..1: andando de costas
     pub climb: f32,   // 0..1: peso da pose de escalada
     pub ck: f32,      // 0..1: progresso da escalada
+    pub turn: f32,    // -1..1: virando parado, dando passos (+ = para a direita)
+    pub tp: f32,      // fase dos passos do giro
     pub spd: f32,     // velocidade horizontal do tick (blocos)
     pub acc: f32,     // -1..1: arrancando (+) ou freando (-)
 }
 
-pub struct Anim { pub prev: Snap, pub cur: Snap, swing_t: i32, swinging: bool, /// Id do item que a mão está mostrando (troca na hora).
+pub struct Anim { pub prev: Snap, pub cur: Snap, swing_t: i32, swinging: bool, turning: bool, /// Id do item que a mão está mostrando (troca na hora).
     pub shown: u16 }
 
 impl Anim {
     pub fn new(p: &Player) -> Self {
         let s = Snap { body: p.yaw, equip: 1.0, arm_pitch: p.pitch.to_degrees(), arm_yaw: p.yaw.to_degrees(), ..Default::default() };
-        Self { prev: s, cur: s, swing_t: 0, swinging: false, shown: p.hotbar.held() }
+        Self { prev: s, cur: s, swing_t: 0, swinging: false, turning: false, shown: p.hotbar.held() }
     }
     /// Começa um golpe (clique esquerdo, quebrar ou colocar bloco); ignorado se o golpe atual ainda está na 1ª metade.
     pub fn punch(&mut self) { if !self.swinging || self.swing_t >= 3 || self.swing_t < 0 { self.swing_t = -1; self.swinging = true } }
@@ -91,6 +93,16 @@ impl Anim {
         let mut f = c.body;
         if d2 > 0.0025 { let m = (-dx).atan2(dz); f = if wrap(p.yaw - m).abs() > 95f32.to_radians() { m - PI } else { m } }
         if self.swinging { f = p.yaw }
+        // parado: o corpo espera a cabeça passar de 35° e então se vira dando passos
+        let still = d2 <= 0.0025 && !self.swinging && p.ground && !p.wet && !p.flying && p.climb.is_none() && p.pose == 0;
+        let off = wrap(p.yaw - c.body);
+        if !still { self.turning = false } else if off.abs() > 35f32.to_radians() {
+            if !self.turning && c.turn.abs() < 0.1 { c.tp = if off > 0.0 { 0.0 } else { PI } }   // o pé do lado do giro sai primeiro
+            self.turning = true
+        } else if off.abs() < 4f32.to_radians() { self.turning = false }
+        if self.turning { c.body += (off * 0.3).clamp(-0.22, 0.22) }
+        c.turn += ((if self.turning { off.signum() } else { 0.0 }) - c.turn) * if self.turning { 0.45 } else { 0.25 };
+        if c.turn.abs() > 0.02 { c.tp += 0.55 } else { c.turn = 0.0 }
         c.body += wrap(f - c.body) * 0.3;
         let lim = 75f32.to_radians();
         let f2 = wrap(p.yaw - c.body).clamp(-lim, lim);
@@ -107,7 +119,7 @@ impl Anim {
     pub fn at(&self, t: f32) -> Snap {
         let (a, b) = (&self.prev, &self.cur);
         let mut sw = b.swing - a.swing; if sw < 0.0 { sw += 1.0 }
-        Snap { zed: false, baby: 0.0, limb: lerp(a.limb, b.limb, t), amt: lerp(a.amt, b.amt, t), body: a.body + wrap(b.body - a.body) * t, swing: (a.swing + sw * t).min(1.0),
+        Snap { zed: false, baby: 0.0, turn: lerp(a.turn, b.turn, t), tp: lerp(a.tp, b.tp, t), limb: lerp(a.limb, b.limb, t), amt: lerp(a.amt, b.amt, t), body: a.body + wrap(b.body - a.body) * t, swing: (a.swing + sw * t).min(1.0),
             equip: lerp(a.equip, b.equip, t), arm_pitch: lerp(a.arm_pitch, b.arm_pitch, t), arm_yaw: lerp(a.arm_yaw, b.arm_yaw, t),
             walk: lerp(a.walk, b.walk, t), bob: lerp(a.bob, b.bob, t), tilt: lerp(a.tilt, b.tilt, t), age: lerp(a.age, b.age, t), wave: lerp(a.wave, b.wave, t), cheer: lerp(a.cheer, b.cheer, t),
             swim: lerp(a.swim, b.swim, t), air: lerp(a.air, b.air, t), land: lerp(a.land, b.land, t), hit: b.hit, pose: b.pose, pw: lerp(a.pw, b.pw, t), run: lerp(a.run, b.run, t), water: lerp(a.water, b.water, t), bank: lerp(a.bank, b.bank, t), vy: lerp(a.vy, b.vy, t), fly: lerp(a.fly, b.fly, t), back: lerp(a.back, b.back, t), climb: lerp(a.climb, b.climb, t), ck: lerp(a.ck, b.ck, t), spd: b.spd, acc: lerp(a.acc, b.acc, t) }

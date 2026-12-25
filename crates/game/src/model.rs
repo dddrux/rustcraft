@@ -232,6 +232,9 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     }
     let (iz, ix) = ((s.age * 0.09).cos() * 0.05 + 0.05, (s.age * 0.067).sin() * 0.05);
     ra[2] += iz; ra[0] += ix; la[2] -= iz; la[0] -= ix;
+    // giro parado: braços balançam ao contrário das pernas
+    let sway = s.tp.sin() * 0.22 * s.turn.abs() * if sp > 0.0 { 0.0 } else { 1.0 };
+    ra[0] += sway; la[0] -= sway;
     // aceno: braço para o alto balançando de um lado para o outro
     let jig = 0.25 * (s.age * 1.1).sin();
     ra[0] += (-2.9 + jig - ra[0]) * s.cheer;
@@ -329,6 +332,13 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         let high = (top * PI).sin() * if side < 0.0 { 1.0 } else { 0.25 };
         for (i, t) in [-0.35 - 0.6 * step.max(0.0) - 1.4 * high, 0.0, -side * 0.05].into_iter().enumerate() { rot[i] += (t - rot[i]) * cw }
         let knee = knee + (0.3 + 1.1 * step.max(0.0) + 1.6 * high - knee) * cw;
+        // giro parado: um pé de cada vez sai do chão e aponta para o novo lado; o de apoio fica para trás, torcido
+        let t_amt = s.turn.abs() * (1.0 - w_e) * (1.0 - swim);
+        let lift = (s.tp + if side < 0.0 { 0.0 } else { PI }).sin().max(0.0);
+        rot[0] -= 0.55 * lift * t_amt;
+        rot[1] += s.turn * (0.55 * lift - 0.3 * (1.0 - lift)) * (1.0 - w_e);
+        rot[2] -= side * 0.1 * lift * t_amt;
+        let knee = knee + 1.1 * lift * t_amt;
         reach = reach.max(6.0 * rot[0].cos() + 6.0 * (rot[0] + knee).cos());
         let (base, over, wide) = (skin_px(part, false, 0.0, 0.0), skin_px(part, true, 0.0, 0.0), |q| grow(q, [0.0, 6.0, 0.0], [1.1, 1.008, 1.1]));
         for (y0, y1, a) in [(0.0, 6.0, 0.0), (6.0, 12.0, knee)] {
