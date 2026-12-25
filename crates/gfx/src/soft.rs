@@ -202,7 +202,7 @@ fn tri(color: &mut [u32], depth: &mut [i32], w: i32, ylo: i32, yhi: i32, t: &T, 
             let (w0, w1) = (f0 + k0 * fx, f1 + k1 * fx);
             let mut v = [0, 1, 2].map(|j| ((c.3[j] + w0 * (a.3[j] - c.3[j]) + w1 * (b.3[j] - c.3[j])) * 65536.0) as i32);
             let d = [0, 1, 2].map(|j| ((k0 * (a.3[j] - c.3[j]) + k1 * (b.3[j] - c.3[j])) * 65536.0) as i32);
-            for px in span { let q = |x: i32| (x >> 16).clamp(0, 255) as u32; *px = 0xFF00_0000 | q(v[0]) << 16 | q(v[1]) << 8 | q(v[2]); for j in 0..3 { v[j] += d[j] } }
+            for px in span { let q = |x: i32| (x >> 16).clamp(0, 255) as u32; *px = 0xFF00_0000 | q(v[0]) << 16 | q(v[1]) << 8 | q(v[2]); for j in 0..3 { v[j] = v[j].wrapping_add(d[j]) } }
             continue;
         }
         for i in lo..=hi {

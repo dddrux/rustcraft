@@ -1225,7 +1225,7 @@ impl Game {
         } else if st.show_fps && !self.title {
             bs.push(hud::debug(self.size.1, &[format!("FPS: {:.0}", self.fps)]));
         }
-        let fog = if under { [2.0, 32.0] } else if st.fog { [fend * 0.55, fend] } else { [0.0, 0.0] };
+        let fog = if under { [2.0, 32.0] } else if st.fog { [fend * 0.55 * self.weather.sight(), fend * self.weather.sight()] } else { [0.0, 0.0] };
         let time = (self.world.time % 24000) as f32 + self.alpha;
         let (dim, mut dome) = (self.weather.dim(), sky::mesh(e, time));
         for v in &mut dome.vertices { v.rgba = weather::darken(v.rgba, dim) }

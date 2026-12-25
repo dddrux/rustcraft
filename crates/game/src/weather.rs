@@ -16,7 +16,8 @@ pub struct State {
     frozen: Vec<BlockPos>, /// blocos girando no tornado: (cor, altura, ângulo)
     debris: Vec<(u32, f32, f32, u16)>, /// água posta pelo tsunami, a escoar depois
     flood: Vec<BlockPos>, /// raios e impactos a avisar aos convidados
-    events: Vec<String>, rng: u32, flash: u8, thunder: Option<(u32, f32)>, bolt: Option<([f32; 3], u8)>,
+    events: Vec<String>, /// tranco de impacto/trovão; `hot` = clarão de fogo
+    jolt: u8, hot: bool, rng: u32, flash: u8, thunder: Option<(u32, f32)>, bolt: Option<([f32; 3], u8)>,
     /// (posição, velocidade, ticks restantes)
     tornado: Option<([f32; 3], [f32; 2], u32)>,
     quake: u32, crack: [f32; 4],
@@ -26,14 +27,16 @@ pub struct State {
 }
 impl Default for State {
     fn default() -> Self {
-        Self { sky: Sky::Clear, natural: true, left: 6000, wet: 0.0, frozen: vec![], debris: vec![], flood: vec![], events: vec![], rng: 0x9E37_79B9, flash: 0, thunder: None, bolt: None, tornado: None, quake: 0, crack: [0.0; 4], wave: None, showers: 0, meteors: vec![] }
+        Self { sky: Sky::Clear, natural: true, left: 6000, wet: 0.0, frozen: vec![], debris: vec![], flood: vec![], events: vec![], jolt: 0, hot: false, rng: 0x9E37_79B9, flash: 0, thunder: None, bolt: None, tornado: None, quake: 0, crack: [0.0; 4], wave: None, showers: 0, meteors: vec![] }
     }
 }
 impl State {
     fn rand(&mut self) -> f32 { self.rng ^= self.rng << 13; self.rng ^= self.rng >> 17; self.rng ^= self.rng << 5; (self.rng & 0xFFFF) as f32 / 65536.0 }
     /// Multiplicador de luz do céu (1 = limpo).
-    pub fn dim(&self) -> f32 { 1.0 - self.wet * if self.sky == Sky::Storm { 0.55 } else { 0.3 } }
-    pub(crate) fn shake(&self) -> f32 { if self.quake > 0 { (self.quake as f32 / 40.0).min(1.0) * 0.3 } else { 0.0 } }
+    pub fn dim(&self) -> f32 { 1.0 - self.wet * if self.sky == Sky::Storm { 0.75 } else { 0.3 } }
+    /// Fração da distância de visão que sobra (a tempestade fecha o horizonte).
+    pub(crate) fn sight(&self) -> f32 { if self.sky == Sky::Storm { 1.0 - 0.5 * self.wet } else { 1.0 } }
+    pub(crate) fn shake(&self) -> f32 { (if self.quake > 0 { (self.quake as f32 / 40.0).min(1.0) * 0.55 } else { 0.0 }) + self.jolt as f32 * 0.025 }
 }
 pub(crate) fn darken(c: u32, k: f32) -> u32 { [24, 16, 8].iter().fold(c & 255, |o, &s| o | (((c >> s & 255) as f32 * k) as u32) << s) }
 /// Frio o bastante para nevar no lugar de chover.
@@ -103,7 +106,8 @@ impl Game {
     fn bolt_fx(&mut self, at: [f32; 3]) {
         let d = (at[0] - self.player.pos[0]).hypot(at[2] - self.player.pos[2]);
         if d < 3.0 && (at[1] - self.player.pos[1]).abs() < 4.0 { self.player.damage(5) }
-        (self.weather.bolt, self.weather.flash, self.weather.thunder) = (Some((at, 6)), 5, Some(((d / 4.0) as u32 + 2, d)));
+        (self.weather.bolt, self.weather.flash, self.weather.thunder) = (Some((at, 9)), 9, Some(((d / 6.0) as u32 + 2, d)));
+        (self.weather.hot, self.weather.jolt) = (false, self.weather.jolt.max(if d < 24.0 { 8 } else { 0 }));
         self.sparks(at, true);
     }
 
@@ -112,9 +116,10 @@ impl Game {
         let goal = if w.sky == Sky::Clear { 0.0 } else { 1.0 };
         w.wet += (goal - w.wet).clamp(-0.01, 0.01);
         w.flash = w.flash.saturating_sub(1);
+        w.jolt = w.jolt.saturating_sub(1);
         w.bolt = w.bolt.and_then(|(p, t)| (t > 1).then(|| (p, t - 1)));
         if let Some((t, d)) = w.thunder.take() {
-            if t > 1 { w.thunder = Some((t - 1, d)) } else if let Some(s) = &self.sounds { s.boom((1.0 - d / 80.0).clamp(0.15, 0.7)) }
+            if t > 1 { w.thunder = Some((t - 1, d)) } else if let Some(s) = &self.sounds { s.boom((1.3 - d / 60.0).clamp(0.35, 1.0)) }
         }
     }
     /// Convidado: só anima o que o anfitrião mandou e sente os efeitos em si.
@@ -176,7 +181,7 @@ impl Game {
             };
         }
         self.fade();
-        if self.weather.sky == Sky::Storm && self.weather.rand() < 0.008 { self.strike() }
+        if self.weather.sky == Sky::Storm && self.weather.rand() < if self.weather.tornado.is_some() { 0.06 } else { 0.022 } { self.strike() }
         // desastres espontâneos: a cada minuto, chance pequena (em média 1 a cada ~20 min)
         if self.weather.natural && self.ticks % 1200 == 0 && self.weather.rand() < 0.05 {
             match (self.weather.rand() * 4.0) as u32 {
@@ -220,6 +225,7 @@ impl Game {
             s.rain(w.wet * if w.sky == Sky::Storm { 0.14 } else { 0.08 } * if roof { 0.35 } else { 1.0 }, t);
         }
         if t % 8 != 0 { return }
+        if w.sky == Sky::Storm { s.wind(0.35 * w.wet, t) }
         if let Some((q, ..)) = w.tornado { s.wind((1.0 - (q[0] - p[0]).hypot(q[2] - p[2]) / 60.0).max(0.0) * 0.8, t) }
         if let Some((o, d, run, _)) = w.wave {
             let ahead = (p[0] - o[0]) * d[0] + (p[2] - o[1]) * d[1] - run;
@@ -267,8 +273,8 @@ impl Game {
     fn pull(&mut self, p: [f32; 3]) {
         let (dx, dz) = (p[0] - self.player.pos[0], p[2] - self.player.pos[2]);
         let d = dx.hypot(dz).max(0.5);
-        if d < 9.0 && !self.player.flying {
-            let k = (1.0 - d / 9.0) * 0.25;
+        if d < 16.0 && !self.player.flying {
+            let k = (1.0 - d / 16.0) * 0.3;
             self.player.vel[0] += (dx - dz) / d * k; self.player.vel[2] += (dz + dx) / d * k; self.player.vel[1] += k * 0.6;
             if d < 2.5 && self.ticks % 20 == 0 { self.player.damage(2) }
         }
@@ -302,23 +308,26 @@ impl Game {
         let t = 200 - self.weather.quake;
         self.weather.quake -= 1;
         if t % 30 == 0 { if let Some(s) = &self.sounds { s.boom(0.5) } }
-        if t % 4 != 0 { return }
+        if t % 3 != 0 { return }
         // a fenda avança em ziguezague
         let [x0, z0, dx, dz] = self.weather.crack;
         let (k, j) = (t as f32 / 6.0, self.weather.rand() * 2.0 - 1.0);
         let (x, z) = ((x0 + dx * k - dz * j).floor() as i32, (z0 + dz * k + dx * j).floor() as i32);
         let Some(y) = self.surface(x, z, self.player.pos[1] as i32 + 12) else { return };
-        for h in 0..3 + (self.weather.rand() * 4.0) as i32 {
-            let q = BlockPos::new(x, y - h, z);
-            let id = self.world.get(q);
-            if y - h > 1 && breakable(id) { self.world.set(q, AIR); if h == 0 { self.burst(id, q) } }
+        let deep = 7 + (self.weather.rand() * 8.0) as i32;
+        for (ox, oz) in [(0, 0), (1, 0), (0, 1)] {
+            for h in 0..deep {
+                let q = BlockPos::new(x + ox, y - h, z + oz);
+                let id = self.world.get(q);
+                if y - h > 1 && breakable(id) { self.world.set(q, if h == deep - 1 { MAGMA } else { AIR }); if h == 0 { self.burst(id, q) } }
+            }
         }
     }
 
     fn push_wave(&mut self, front: [f32; 2], d: [f32; 2], base: i32) {
         let rel = [self.player.pos[0] - front[0], self.player.pos[2] - front[1]];
         let (ahead, side) = (rel[0] * d[0] + rel[1] * d[1], rel[1] * d[0] - rel[0] * d[1]);
-        if ahead.abs() < 1.5 && side.abs() < 20.0 && self.player.pos[1] < (base + 7) as f32 && !self.player.flying {
+        if ahead.abs() < 1.5 && side.abs() < 20.0 && self.player.pos[1] < (base + 13) as f32 && !self.player.flying {
             self.player.vel[0] += d[0] * 0.35; self.player.vel[2] += d[1] * 0.35; self.player.vel[1] = 0.25;
             if self.ticks % 10 == 0 { self.player.damage(2) }
         }
@@ -329,7 +338,7 @@ impl Game {
         let front = [o[0] + d[0] * run, o[1] + d[1] * run];
         for s in -20..=20 {
             let (x, z) = ((front[0] - d[1] * s as f32).floor() as i32, (front[1] + d[0] * s as f32).floor() as i32);
-            for y in base..base + 6 { let q = BlockPos::new(x, y, z); if loose(self.world.get(q)) { self.world.set(q, AIR) } }
+            for y in base..base + 12 { let q = BlockPos::new(x, y, z); if loose(self.world.get(q)) { self.world.set(q, AIR) } }
             // alaga atrás da crista: 2 blocos de água, só apoiados em algo
             for y in base + 1..=base + 2 {
                 let q = BlockPos::new(x, y, z);
@@ -338,7 +347,7 @@ impl Game {
         }
         self.push_wave(front, d, base);
         if self.ticks % 10 == 0 {
-            let near = |a: [f32; 3]| { let r = [a[0] - front[0], a[2] - front[1]]; (r[0] * d[0] + r[1] * d[1]).abs() < 3.0 && (r[1] * d[0] - r[0] * d[1]).abs() < 20.0 && a[1] < (base + 7) as f32 };
+            let near = |a: [f32; 3]| { let r = [a[0] - front[0], a[2] - front[1]]; (r[0] * d[0] + r[1] * d[1]).abs() < 3.0 && (r[1] * d[0] - r[0] * d[1]).abs() < 20.0 && a[1] < (base + 13) as f32 };
             self.knock(near, [front[0] - d[0] * 4.0, base as f32, front[1] - d[1] * 4.0], 2);
         }
         if self.ticks % 4 == 0 { self.splash([front[0], base as f32 + 2.0, front[1]]) }
@@ -348,16 +357,21 @@ impl Game {
     fn tick_meteors(&mut self) {
         if self.weather.showers > 0 {
             self.weather.showers -= 1;
-            if self.weather.showers % 12 == 0 {
-                let [x, z] = self.around(6.0, 36.0);
-                self.weather.meteors.push(([x - 24.0, self.player.pos[1] + 48.0, z], [0.6, -1.2, 0.0]));
+            if self.weather.showers % 32 == 0 {
+                let [x, z] = self.around(14.0, 46.0);
+                self.weather.meteors.push(([x - 35.0, self.player.pos[1] + 72.0, z], [0.45, -0.9, 0.0]));
             }
         }
         let mut list = std::mem::take(&mut self.weather.meteors);
         list.retain_mut(|(p, v)| {
             for i in 0..3 { p[i] += v[i] }
-            self.particle(*p, [0.0, 0.05, 0.0], 14, 0xFF8020FF, 0.3, 0.0);
-            let c = BlockPos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32);
+            for k in 0..4 {
+                let (a, b) = (self.weather.rand() * 6.0 - 3.0, self.weather.rand() * 6.0 - 3.0);
+                let color = [0xFFD040FF, 0xFF6010FF, 0xC02008FF, 0x282020FF][k];
+                self.particle([p[0] + a - 2.0, p[1] + 4.0 + k as f32, p[2] + b], [-0.05, 0.12, 0.0], 26, color, 0.9, 0.0);
+            }
+            // bate quando a base da bola toca em algo
+            let c = BlockPos::new(p[0].floor() as i32, (p[1] - 4.0).floor() as i32, p[2].floor() as i32);
             if self.world.get(c) == AIR { return p[1] > 0.0 }
             self.impact(c);
             false
@@ -365,18 +379,24 @@ impl Game {
         self.weather.meteors = list;
     }
     fn impact(&mut self, c: BlockPos) {
-        self.world.blast(c, 0.0, 3.5, |p, id, d| breakable(id).then_some(if d > 2.5 && (p.x + p.z) & 1 == 0 { MAGMA } else { AIR }));
+        self.world.blast(c, 0.0, 9.0, |p, id, d| breakable(id).then_some(if d > 7.5 && (p.x + p.z) & 1 == 0 { MAGMA } else { AIR }));
         let o = [c.x as f32 + 0.5, c.y as f32 + 1.0, c.z as f32 + 0.5];
         self.event('i', o);
         self.impact_fx(o);
-        for a in &mut self.chickens { let r = [a.pos[0] - o[0], a.pos[2] - o[2]]; if r[0].hypot(r[1]) < 5.0 { a.hit(r, 20); } }
-        self.knock(|a| (0..3).map(|i| (a[i] - o[i]).powi(2)).sum::<f32>() < 25.0, o, 20);
+        for a in &mut self.chickens { let r = [a.pos[0] - o[0], a.pos[2] - o[2]]; if r[0].hypot(r[1]) < 13.0 { a.hit(r, 20); } }
+        self.knock(|a| (0..3).map(|i| (a[i] - o[i]).powi(2)).sum::<f32>() < 196.0, o, 20);
     }
     fn impact_fx(&mut self, o: [f32; 3]) {
         let d = (0..3).map(|i| (o[i] - self.player.pos[i]).powi(2)).sum::<f32>().sqrt();
-        if d < 6.0 { self.player.damage(((6.0 - d) * 2.0) as i32) }
+        if d < 14.0 { self.player.damage((14.0 - d) as i32) }
+        if d < 90.0 { (self.weather.flash, self.weather.hot, self.weather.jolt) = (9, true, 24) }
+        for i in 0..90 {
+            let (a, v) = (i as f32 * 2.4, 0.3 + self.weather.rand() * 0.9);
+            let up = 0.3 + self.weather.rand() * 1.1;
+            self.particle(o, [a.cos() * v, up, a.sin() * v], 50, [0xFFB020FF, 0xE03808FF, 0x302828FF][i % 3], 0.6, 0.05);
+        }
         self.sparks(o, true);
-        if let Some(s) = &self.sounds { s.boom((1.0 - d / 80.0).clamp(0.2, 0.9)) }
+        if let Some(s) = &self.sounds { s.boom((1.4 - d / 90.0).clamp(0.4, 1.0)) }
     }
 
     pub(crate) fn weather_batches(&self, e: [f32; 3], out: &mut Vec<Batch>) {
@@ -385,23 +405,29 @@ impl Game {
         let (mut glass, mut solid) = (batch(Pipeline::Translucent), batch(Pipeline::Cutout));
         if w.wet > 0.05 {
             let (cx, cz) = (e[0].floor() as i32, e[2].floor() as i32);
-            let n = if w.sky == Sky::Storm { 9 } else { 7 };
+            let storm = w.sky == Sky::Storm;
+            let n = if storm { 12 } else { 7 };
             let snow = self.snowing();
-            let (speed, size, rgb) = if snow { (0.12, [0.045; 3], 0xF4F8FF00) } else { (0.9, [0.012, 0.35, 0.012], 0x9AB8E800) };
+            let (speed, size, rgb) = if snow { (0.12, [0.045; 3], 0xF4F8FF00) } else { (if w.sky == Sky::Storm { 1.4 } else { 0.9 }, [0.014, if w.sky == Sky::Storm { 0.65 } else { 0.35 }, 0.014], 0x9AB8E800) };
             for x in cx - n..=cx + n { for z in cz - n..=cz + n {
                 let h = (x.wrapping_mul(73_856_093) ^ z.wrapping_mul(19_349_663)) as u32;
                 let y = e[1] + 12.0 - (t * speed + (h % 240) as f32 * 0.1) % 20.0;
                 // debaixo de teto não chove
                 if self.surface(x, z, e[1] as i32 + 16).is_some_and(|top| y < top as f32 + 1.4) { continue }
                 let sway = if snow { (t * 0.08 + (h % 63) as f32 * 0.1).sin() * 0.3 } else { 0.0 };
-                let p = [x as f32 + (h >> 8 & 15) as f32 / 16.0 + sway, y, z as f32 + (h >> 12 & 15) as f32 / 16.0];
+                let slant = if storm { (y - e[1]) * -0.35 } else { 0.0 };
+                let p = [x as f32 + (h >> 8 & 15) as f32 / 16.0 + sway + slant, y, z as f32 + (h >> 12 & 15) as f32 / 16.0];
                 cube(&mut glass, p, size, rgb | (w.wet * if snow { 230.0 } else { 150.0 }) as u32);
             } }
         }
         if let Some((p, _)) = w.bolt {
             let mut off = [0.0f32; 2];
-            for i in 0..16 {
-                cube(&mut solid, [p[0] + off[0], p[1] + i as f32 * 3.0 + 1.5, p[2] + off[1]], [0.15, 1.6, 0.15], 0xF0F4FFFF);
+            for i in 0..24 {
+                let q = [p[0] + off[0], p[1] + i as f32 * 3.0 + 1.5, p[2] + off[1]];
+                cube(&mut glass, q, [0.35, 1.6, 0.35], 0xF4F8FFFF);
+                cube(&mut glass, q, [0.9, 1.6, 0.9], 0x8090FF50);
+                // galhos
+                if i % 5 == 2 { for k in 1..6 { let k = k as f32; cube(&mut glass, [q[0] + k * if i % 2 == 0 { 1.1 } else { -1.1 }, q[1] - k * 1.2, q[2] + k * 0.5], [0.18, 0.7, 0.18], 0xD8E0FFE0) } }
                 off[0] += ((i * 7 % 5) as f32 - 2.0) * 0.35; off[1] += ((i * 11 % 5) as f32 - 2.0) * 0.35;
             }
         }
@@ -410,29 +436,36 @@ impl Game {
                 let (r, a) = (1.2 + h * 0.25, a + t * 0.3);
                 cube(&mut solid, [p[0] + a.cos() * r, p[1] + h, p[2] + a.sin() * r], [0.4; 3], color);
             }
-            for i in 0..140 {
-                let h = (i % 35) as f32 * 0.7;
-                let (r, a) = (0.6 + h * 0.2, t * 0.5 + i as f32 * 2.4);
-                cube(&mut glass, [p[0] + a.cos() * r, p[1] + h, p[2] + a.sin() * r], [0.25 + h * 0.025, 0.3, 0.25 + h * 0.025], 0x8A8078B0);
+            for i in 0..360 {
+                let h = (i % 60) as f32 * 0.8;
+                let (r, a) = (1.0 + h * h * 0.006 + h * 0.12, t * 0.75 + i as f32 * 2.4);
+                cube(&mut glass, [p[0] + a.cos() * r, p[1] + h, p[2] + a.sin() * r], [0.45 + h * 0.035, 0.45, 0.45 + h * 0.035], if i % 3 == 0 { 0x1E1C20E0 } else { 0x3A3438C8 });
             }
         }
         if let Some((o, d, run, base)) = w.wave {
             let run = run + self.alpha * 0.6;
             for s in -20..=20 {
                 let k = s as f32;
-                let h = 2.5 + (k * 0.7 + t * 0.3).sin() * 0.5;
+                let h = 5.5 + (k * 0.7 + t * 0.3).sin() * 1.2;
                 let c = [o[0] + d[0] * run - d[1] * k, base as f32 + h, o[1] + d[1] * run + d[0] * k];
-                cube(&mut glass, c, [0.5, h, 0.5], 0x2A6AC0A0);
-                cube(&mut glass, [c[0], base as f32 + h * 2.0, c[2]], [0.55, 0.25, 0.55], 0xE8F4FFC0);
+                cube(&mut glass, c, [0.5, h, 0.5], 0x0E2E58E0);
+                cube(&mut glass, [c[0], base as f32 + h * 2.0, c[2]], [0.65, 0.6, 0.65], 0xE8F4FFC0);
             }
         }
         for &(p, v) in &w.meteors {
-            cube(&mut solid, std::array::from_fn(|i| p[i] + v[i] * self.alpha), [0.6; 3], 0x5A2A18FF);
+            let c: [f32; 3] = std::array::from_fn(|i| p[i] + v[i] * self.alpha);
+            for x in -4i32..=4 { for y in -4i32..=4 { for z in -4i32..=4 {
+                let r = x * x + y * y + z * z;
+                if !(10..=20).contains(&r) { continue }
+                let n = (x * 7 + y * 13 + z * 29).rem_euclid(11);
+                let (b, color) = match n { 0 | 1 => (&mut glass, 0xFF7010FF), 2 => (&mut glass, 0xFFC830FF), 3..=6 => (&mut solid, 0x3A241CFF), _ => (&mut solid, 0x241818FF) };
+                cube(b, [c[0] + x as f32, c[1] + y as f32, c[2] + z as f32], [0.5; 3], color);
+            } } }
         }
         for b in [solid, glass] { if !b.vertices.is_empty() { out.push(b) } }
         if w.flash > 0 {
             let mut f = batch(Pipeline::Ui);
-            crate::hud::quad(&mut f, 0.0, 0.0, self.size.0 as f32, self.size.1 as f32, 0xF0F4FF00 | w.flash as u32 * 22);
+            crate::hud::quad(&mut f, 0.0, 0.0, self.size.0 as f32, self.size.1 as f32, if w.hot { 0xFF801000 } else { 0xF0F4FF00 } | w.flash as u32 * 20);
             out.push(f);
         }
     }
