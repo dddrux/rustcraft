@@ -21,6 +21,9 @@
 ## Interface
 
 ## Gráficos, plataforma e desempenho
+- [ ] iOS: rodar o workflow `ios` e testar o .ipa em aparelho
+- [ ] iOS: OpenGL ES (hoje desenha por software)
+- [ ] iOS: música (o sistema não decodifica OGG)
 - [ ] Vulkan: vértice compacto, multidraw e MSAA (sombras no item abaixo)
 - [ ] Sombras: suaves e no Vulkan/soft; entidades projetar e receber; vãos sob pontes
 - [ ] Soft: paridade com o GL (`./glcheck.sh`)

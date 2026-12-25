@@ -1,3 +1,15 @@
+# Patch 209
+Mudou: backend iOS (crates/platform/src/ios.rs, ios/Info.plist); controles de toque em touch.rs, usados por Android e iOS
+Testado: 159 passam; cargo check para aarch64-apple-ios e aarch64-linux-android; sem link, sem aparelho
+Conferir (VIS): toque no Android continua igual; iOS só depois do 210
+Obs: aplicar depois do 208
+
+# Patch 208
+Mudou: ESC/MENU → Opções → Mostrar FPS (contador no canto superior esquerdo, sem F3)
+Testado: compila e testes passam
+Conferir (VIS): botão e contador no Android
+Obs: aplicar depois do 207
+
 # Patch 206
 Mudou: ferramentas (25) e graveto em 3D de verdade na mão, na 3ª pessoa e no chão (crates/game/src/items3d.rs)
 Testado: compila e testes passam (sem rc-client); formatos conferidos em render à parte

@@ -10,6 +10,8 @@ pub mod headless;
 pub mod keys;
 #[cfg(windows)] pub mod win32;
 #[cfg(target_os = "android")] pub mod android;
+#[cfg(target_os = "ios")] pub mod ios;
+pub mod touch;
 #[cfg(all(unix, not(any(target_os = "android", target_os = "macos", target_os = "ios"))))] pub mod x11;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,7 +53,7 @@ pub trait Platform {
 }
 
 /// Cria a janela nativa do SO atual (Linux/BSD: X11 · Windows: Win32).
-/// Android não passa por aqui: o SO chama `ANativeActivity_onCreate` (ver `android_entry!`).
+/// Android não passa por aqui: o SO chama `ANativeActivity_onCreate` (ver `android_entry!`); iOS entra por `ios::run`.
 #[cfg(all(unix, not(any(target_os = "android", target_os = "macos", target_os = "ios"))))]
 pub fn native(title: &str, w: u32, h: u32) -> std::io::Result<Box<dyn Platform>> { match x11::X11::open(title, w, h) {
     Ok(x) => Ok(Box::new(x)),

@@ -1155,6 +1155,8 @@ impl Game {
                 format!("TRIS: {} CHUNKS: {}/{}", self.tris, vis.len(), self.mk.len()), format!("GROUND: {} FLY: {}", self.player.ground as u8, self.player.flying as u8), format!("TICKS: {} PERF: {}", self.ticks, lvl), format!("ATK: {} GRAB: {} DIG: {}", self.attack as u8, self.grab as u8, self.player.dig().map_or("-".to_string(), |n| n.to_string()))];
             let mut l = l.to_vec(); l.push(format!("GPU: {}", rc_gfx::short(&gfx.info(), 46)));
             bs.push(hud::debug(self.size.1, &l));
+        } else if st.show_fps && !self.title {
+            bs.push(hud::debug(self.size.1, &[format!("FPS: {:.0}", self.fps)]));
         }
         let fog = if under { [2.0, 32.0] } else if st.fog { [fend * 0.55, fend] } else { [0.0, 0.0] };
         let time = (self.world.time % 24000) as f32 + self.alpha;

@@ -422,7 +422,8 @@ use std::path::Path;
     let st = Settings::default();
     for m in [PAUSE, OPTIONS, GRAPHICS, CONTROLS] { for b in buttons(m, &st, 854, 480) { assert_eq!(hit(m, &st, 854, 480, b.x + b.w / 2.0, b.y + b.h / 2.0), Some(b.id), "{m} {}", b.label); } }
     assert!(buttons(PAUSE, &st, 854, 480).iter().all(|b| b.frac.is_none()));
-    assert_eq!((buttons(PAUSE, &st, 854, 480).len(), buttons(OPTIONS, &st, 854, 480).len(), buttons(GRAPHICS, &st, 854, 480).len()), (4, 9, 15));
+    assert_eq!((buttons(PAUSE, &st, 854, 480).len(), buttons(OPTIONS, &st, 854, 480).len(), buttons(GRAPHICS, &st, 854, 480).len()), (4, 10, 15));
+    let mut f = Settings::default(); f.step(23, 1); assert_eq!(label(23, &f), "Mostrar FPS: Sim"); assert!(Settings::parse(&f.to_text()).show_fps);
     let mut t = Settings::default(); slide(1, &mut t, 1.0); slide(0, &mut t, 0.0); slide(2, &mut t, 0.5); assert_eq!((t.fov, t.view, t.sens), (110, 2, 125));
     let d = draw(OPTIONS, false, &st, 854, 480, (10.0, 10.0));
     assert!(d.indices.len() > 500 && d.indices.iter().all(|&i| (i as usize) < d.vertices.len()));
@@ -1762,4 +1763,17 @@ fn orbe_de_xp_voa_ate_o_jogador() {
     let up = rc_core::BlockPos::new(h.pos.x, h.pos.y + 1, h.pos.z);
     w.set(up, CROP0);
     assert!(p.harvest_spell(&mut w) && w.get(up) == CROP0 + 1 && p.vit.mana == 15);
+}
+
+/// platform/touch (Android e iOS): joystick anda, soltar para, toque curto na câmera coloca bloco.
+#[test] fn controles_de_toque() {
+    use rc_platform::{touch::Touches, Event};
+    let (mut t, fb) = (Touches::default(), (1040, 480));
+    t.grab(true);
+    t.down(1, 100.0, 362.0, fb, 0.0); t.moved(1, 100.0, 300.0, fb);
+    assert!(t.out.contains(&Event::Key { code: 87, down: true }));
+    t.up(1, false, 0.1); assert_eq!(t.out.last(), Some(&Event::Key { code: 87, down: false }));
+    t.out.clear(); t.down(2, 700.0, 250.0, fb, 1.0); t.up(2, false, 1.1);
+    assert_eq!(t.out, [Event::Button { btn: 1, down: true }, Event::Button { btn: 1, down: false }]);
+    assert!(!t.overlay(fb).is_empty());
 }

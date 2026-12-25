@@ -161,3 +161,7 @@
 | 169 | game/world/gfx/tests | patch-205.zip: baú dos mineradores (guarda, retirada com botão direito, salva) e plantação de beterraba | 156 passam; VIS |
 | 170 | game/world/gfx/tests | patch-206.zip: cenoura e batata (plantar, colher, salvar); magias de luz (agachar + carvão, 3 mana) e fôlego (agachar + argila, 4 mana) | 158 passam; VIS |
 | 171 | gfx/game | patch-207.zip: Vulkan igual ao GL (dia/noite, névoa e corte por névoa, mipmap, nome da GPU no F3); faltam sombras e MSAA | testes passam; GL×VK 0,00% em llvmpipe; VIS |
+| 172 | core/game/tests | patch-208.zip: Opções → Mostrar FPS (contador no canto, funciona sem F3, ex.: Android) | testes passam; VIS |
+| 173 | platform/client/tests/ios | patch-209.zip: backend iOS (UIKit/UIScene, render por software, toque compartilhado com Android em touch.rs) | 159 passam; check iOS e Android; sem link nem aparelho |
+| 174 | ios/ci | patch-210.zip: workflow do GitHub Actions que gera o rustcraft.ipa | YAML válido; não executado |
+| 175 | audio/ios | patch-211.zip: efeitos sonoros no iOS (AudioQueue) | checagem de tipos isolada; sem link nem aparelho |
