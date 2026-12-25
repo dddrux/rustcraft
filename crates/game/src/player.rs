@@ -235,6 +235,7 @@ impl Player {
         self.jump_prev = k[32];
         (self.prev, self.vel, self.ground, self.wet, self.vit.fall) = (self.pos, [0.0; 3], false, false, 0.0);
         (self.crouch_prev, self.crouch, self.dip_prev, self.dip) = (0.0, 0.0, 0.0, 0.0);
+        (self.fovm_prev, self.fovm) = (self.fovm, self.fovm + (1.0 - self.fovm) * 0.5);   // sem isto o FOV da corrida oscila a cada quadro
         // apoio quebrado ou tampado no meio do caminho: solta e cai
         if Self::solid(w, bl, c.to, 1.8) || !Self::solid(w, bl, [c.to[0], c.to[1] - 0.05, c.to[2]], 0.04) { self.climb = None; return }
         if c.hang {   // Shift ou S solta; um novo toque no pulo sobe
