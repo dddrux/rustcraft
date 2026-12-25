@@ -54,7 +54,7 @@ type HudKey = (u32, u32, usize, [u16; 9], [u8; 9], bool, bool);
 pub const UNFOCUSED_FPS: u32 = 10;
 pub struct Game { /// roda de emotes aberta: cursor virtual em relação ao centro
     pub zombies: Vec<zombie::Zombie>, pub people: Vec<people::Person>, pub dialog: Option<dialog::Dialog>, emote: Option<[f32; 2]>, emote_cam: bool, /// gesto em andamento: (índice do emote, ticks restantes)
-    gesture: (usize, u32), tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, guest_ready: bool, binds: Option<binds::Binds>, overlay: Vec<([f32; 4], u32)>, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16)>, sent_at: u64, pub drops: Vec<drops::Item>, pub chickens: Vec<chicken::Chicken>, next_drop: u32, peers: std::collections::HashMap<u32, (Player, Anim)>, flying: Vec<drops::Fly>, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>, occ: Option<std::collections::HashMap<ChunkPos, u16>>, occ_key: Option<([i32; 3], i32)>, pub occlusion: bool, frames: gov::Frames,
+    gesture: (usize, u32), tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, guest_ready: bool, binds: Option<binds::Binds>, overlay: Vec<([f32; 4], u32)>, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16, f32, bool)>, sent_at: u64, pub drops: Vec<drops::Item>, pub chickens: Vec<chicken::Chicken>, next_drop: u32, peers: std::collections::HashMap<u32, (Player, Anim)>, flying: Vec<drops::Fly>, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>, occ: Option<std::collections::HashMap<ChunkPos, u16>>, occ_key: Option<([i32; 3], i32)>, pub occlusion: bool, frames: gov::Frames,
     save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub table: u8, pub chests: std::collections::HashMap<(i32, i32, i32), Vec<(u16, u32)>>, pub furnaces: std::collections::HashMap<(i32, i32, i32), furnace::Furnace>, furnace: Option<rc_core::BlockPos>, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, pub loading: bool, slash: u8, slash_side: f32, paint: Option<(bool, inv::Inventory, Vec<usize>)>, fs: bool,
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
     named: (usize, u16, u64),
@@ -558,7 +558,12 @@ impl Game {
         let (pos, kind) = (c.pos, c.kind);
         // crítico: acertar caindo dá 50% a mais (como no vanilla)
         let crit = !p.ground && !p.wet && !p.flying && p.vel[1] < -0.1;
-        if c.hit([dir[0], dir[2]], if crit { damage + damage / 2 } else { damage }) {
+        let damage = if crit { damage + damage / 2 } else { damage };
+        let hit = c.hit([dir[0], dir[2]], damage);
+        if self.guest() {   // quem decide é o anfitrião
+            if let Some(i) = self.chickens.iter().position(|c| c.pos == pos) { if let Some(n) = &mut self.net { n.send(&format!("HK {i} {} {} {damage}", dir[0], dir[2]), None) } }
+        }
+        if hit {
             if kind < 3 { self.feathers(pos, kind, 8) }
             if sword || crit { self.sparks([pos[0], pos[1] + 0.5, pos[2]], crit) }
         }
@@ -639,6 +644,13 @@ impl Game {
         }
     }
     fn tick_chickens(&mut self) {
+        if self.guest() {
+            for c in &mut self.chickens {
+                c.follow();
+                if let (Some(hurt), Some(s)) = (c.voice.take(), &self.sounds) { let d = (c.pos[0] - self.player.pos[0]).hypot(c.pos[2] - self.player.pos[2]); if c.kind < 3 { s.cluck(hurt, d) } else if c.kind < 5 { s.cattle(c.kind == 3, hurt, d) } }
+            }
+            return
+        }
         let (w, bl, me) = (&self.world, &self.blocks, self.player.pos);
         let at = |p: [f32; 3]| {
             let id = w.get(rc_core::BlockPos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32));
@@ -646,7 +658,8 @@ impl Game {
         };
         let night = (13000..23000).contains(&(self.world.time % 24000));
         for c in &mut self.chickens { c.night = night }
-        for c in self.chickens.iter_mut().filter(|c| (c.pos[0] - me[0]).hypot(c.pos[2] - me[2]) < 48.0) { c.tick(&at) }
+        let players: Vec<[f32; 3]> = std::iter::once(me).chain(self.others.values().map(|o| o.0)).collect();
+        for c in self.chickens.iter_mut().filter(|c| players.iter().any(|p| (c.pos[0] - p[0]).hypot(c.pos[2] - p[2]) < 48.0)) { c.tick(&at) }
         // bichos não ficam um dentro do outro: empurrão leve entre quem se sobrepõe
         let body: Vec<([f32; 3], f32)> = self.chickens.iter().map(|c| (c.pos, if c.dead > 0 { 0.0 } else { 0.28 * c.size() })).collect();
         for (i, c) in self.chickens.iter_mut().enumerate() {
@@ -664,7 +677,7 @@ impl Game {
             if c.dead >= 24 { puffs.push((c.pos, c.kind, c.baby > 0)) }
         }
         self.chickens.retain(|c| c.dead < 24);
-        if !self.guest() { chicken::breed(&mut self.chickens, self.ticks as u32) }
+        chicken::breed(&mut self.chickens, self.ticks as u32);
         for (p, kind, young) in puffs {   // galinha vira corpo, soltando penas; boi e porco soltam os cortes de carne
             if young { continue }   // filhote não solta nada
             if !self.player.creative { self.player.vit.xp += 1 + (self.ticks % 3) as u32 }   // 1 a 3 de XP por animal
@@ -688,12 +701,14 @@ impl Game {
     /// Outros jogadores: posição suavizada e animação própria (andar, pular, nadar).
     fn tick_peers(&mut self) {
         self.peers.retain(|id, _| self.others.contains_key(id));
-        for (&id, &(pos, yaw, _)) in &self.others {
+        for (&id, &(pos, yaw, _, pitch, sneak)) in &self.others {
             let (p, a) = self.peers.entry(id).or_insert_with(|| { let mut p = Player::default(); p.pos = pos; p.prev = pos; p.yaw = yaw; let a = Anim::new(&p); (p, a) });
             p.prev = p.pos;
             let far = (0..3).any(|i| (pos[i] - p.pos[i]).abs() > 8.0);   // teleporte
             p.pos = std::array::from_fn(|i| if far { pos[i] } else { p.pos[i] + (pos[i] - p.pos[i]) * 0.6 });
             p.yaw = yaw;
+            p.pitch = pitch;
+            p.set_sneak(sneak);
             let at = |dy: f32| rc_core::BlockPos::new(p.pos[0].floor() as i32, (p.pos[1] + dy).floor() as i32, p.pos[2].floor() as i32);
             p.wet = p.in_water(&self.world);
             let under = self.world.get(at(-0.1));
@@ -1028,10 +1043,10 @@ impl Game {
         for k in &rkeys { bs.push(self.reg.remove(k).unwrap()) }
         let alpha = self.alpha;
         for (id, (p, an)) in &mut self.peers {
-            let Some(&(_, _, item)) = self.others.get(id) else { continue };
+            let Some(&(_, _, item, ..)) = self.others.get(id) else { continue };
             p.set_cam(alpha);
             if !seen(p.pos, 2.0, -2.0, 3.0) { continue }   // jogador fora da tela: nem monta o modelo
-            let mut m = model::player_with(p, &an.at(alpha), false, item, &self.blocks);
+            let mut m = model::player_with(p, &an.at(alpha), p.sneak, item, &self.blocks);
             shadow::apply(&mut m, shadow::factor(&self.world, &self.blocks, p.eye(), sky::light((self.world.time % 24000) as f32)));
             bs.push(m);
         }

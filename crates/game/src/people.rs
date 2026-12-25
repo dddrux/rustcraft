@@ -230,6 +230,7 @@ impl Person {
         // sem física no convidado: sem isto o corpo ficava para sempre na pose de queda
         let dy = self.body.pos[1] - self.body.prev[1];
         (self.body.vel[1], self.body.ground) = (dy, dy.abs() < 0.2);
+        self.body.set_sneak(self.body.sneak);
         self.anim.tick(&self.body, self.working);
     }
     pub fn meet(&mut self) -> crate::dialog::Who {

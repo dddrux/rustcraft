@@ -43,6 +43,13 @@ pub fn icon(b: &mut Batch, x: f32, y: f32, s: f32, id: u16, bl: &Blocks) {
         crate::model::project(&m, b, 0.95, [x, y, 16.0 * s, 16.0 * s]);
         return;
     }
+    if rc_core::settings::get().icons3d {   // ferramentas e graveto: o mesmo modelo 3D da mão
+        let mut m = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: rc_gfx::Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
+        if crate::items3d::draw(&mut m, &|v| v, id, &|i, _| match i { 3 => 0, 2 => 3, 0 | 1 => 1, _ => 2 }) {
+            crate::model::project(&m, b, 0.6, [x, y, 16.0 * s, 16.0 * s]);
+            return;
+        }
+    }
     if rc_world::block::is_item(id) || rc_world::block::is_torch(id) {
         for (k, c) in sprite(id).into_iter().enumerate() { if c != 0 { let (qx, qy) = (x + (k % 16) as f32 * s, y + (k / 16) as f32 * s); quad(b, qx, qy, qx + s, qy + s, c) } }
         return;

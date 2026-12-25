@@ -22,7 +22,8 @@ pub struct Chicken { pub kind: u8, pub corpse: u8, pub pos: [f32; 3], prev: [f32
     /// Noite: deita e dorme (o jogo atualiza antes do `tick`).
     pub night: bool,
     /// Reprodução (não vai para o save): ticks até crescer, apaixonado e descanso.
-    pub baby: u32, pub love: u32, pub rest: u32 }
+    pub baby: u32, pub love: u32, pub rest: u32, /// convidado: posição, yaw e cabeça vindos do anfitrião
+    remote: Option<([f32; 3], f32, f32)> }
 
 pub const GROW: u32 = 24000;
 const LOVE: u32 = 600;
@@ -56,7 +57,7 @@ pub fn breed(list: &mut Vec<Chicken>, seed: u32) {
 impl Chicken {
     pub fn new(pos: [f32; 3], seed: u32) -> Self {
         let yaw = (seed % 628) as f32 / 100.0;
-        Self { tilt: 0.0, prev_tilt: 0.0, coat: seed % 10000, gait: 0.0, prev_gait: 0.0, baby: 0, love: 0, rest: 0, kind: 0, corpse: 0, pos, prev: pos, vy: 0.0, yaw, prev_yaw: yaw, turn: yaw, ground: false, moving: false, timer: 20, rng: seed | 1, step: 0.0, prev_step: 0.0, age: 0, speed: 0.0, peck: 0, look: 0.0, head_yaw: 0.0, prev_head: 0.0, hp: 4, hurt: 0, panic: 0, dead: 0, push: [0.0; 2], voice: None, fly: 0, sit: 0, land: 0, air: 0.0, prev_air: 0.0, sat: 0.0, prev_sat: 0.0, night: false }
+        Self { tilt: 0.0, prev_tilt: 0.0, coat: seed % 10000, gait: 0.0, prev_gait: 0.0, baby: 0, love: 0, rest: 0, kind: 0, corpse: 0, pos, prev: pos, vy: 0.0, yaw, prev_yaw: yaw, turn: yaw, ground: false, moving: false, timer: 20, rng: seed | 1, step: 0.0, prev_step: 0.0, age: 0, speed: 0.0, peck: 0, look: 0.0, head_yaw: 0.0, prev_head: 0.0, hp: 4, hurt: 0, panic: 0, dead: 0, push: [0.0; 2], voice: None, fly: 0, sit: 0, land: 0, air: 0.0, prev_air: 0.0, sat: 0.0, prev_sat: 0.0, night: false, remote: None }
     }
     /// 0 galinha, 1 galo, 2 pintinho.
     pub fn of(kind: u8, pos: [f32; 3], seed: u32) -> Self { let mut c = Self::new(pos, seed); c.kind = kind; c.hp = [4, 6, 2, 10, 8, 8, 3][kind as usize % 7]; c }
@@ -508,6 +509,24 @@ impl Chicken {
         self.tilt += (tilt - self.tilt) * 0.45;
         self.sat += (if self.sit > 0 { 1.0 } else { 0.0 } - self.sat) * 0.2;
     }
+    /// Convidado: vai suavemente até onde o anfitrião disse e anima (sem IA nem física).
+    pub fn follow(&mut self) {
+        (self.prev, self.prev_yaw, self.prev_step, self.prev_head) = (self.pos, self.yaw, self.step, self.head_yaw);
+        (self.prev_air, self.prev_sat, self.prev_gait, self.prev_tilt) = (self.air, self.sat, self.gait, self.tilt);
+        self.age += 1;
+        if let Some((at, yaw, head)) = self.remote {
+            let far = (0..3).any(|a| (at[a] - self.pos[a]).abs() > 8.0);
+            self.pos = std::array::from_fn(|a| if far { at[a] } else { self.pos[a] + (at[a] - self.pos[a]) * 0.5 });
+            self.yaw += ((yaw - self.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI) * 0.5;
+            self.head_yaw += (head - self.head_yaw) * 0.5;
+        }
+        let walked = if self.dead > 0 { 0.0 } else { (self.pos[0] - self.prev[0]).hypot(self.pos[2] - self.prev[2]) };
+        self.moving = walked > 0.005;
+        self.step += walked * 12.0;
+        self.gait += ((walked / 0.04).min(1.0) - self.gait) * 0.3;
+        self.air += (if (self.pos[1] - self.prev[1]).abs() > 0.05 { 1.0 } else { 0.0 } - self.air) * 0.4;
+        self.sat += (if self.sit > 0 { 1.0 } else { 0.0 } - self.sat) * 0.2;
+    }
     /// Malha interpolada (px do modelo: x lado, y cima, z frente).
     pub fn mesh(&self, b: &mut Batch, t: f32, light: f32, near: bool) {
         self.mesh_from(b, t, light, near, None)
@@ -703,6 +722,32 @@ fn feather_tex(col: u32) -> Option<&'static str> {
 enum Skin { Feather, Skin, Flat }
 
 /// Entrada do raio na caixa (método das fatias).
+/// Linhas do anfitrião: `KN total` e uma `K` por bicho (o índice é o mesmo nos dois lados).
+pub fn net_lines(list: &[Chicken]) -> Vec<String> {
+    let mut v = vec![format!("KN {}", list.len().min(NET_MAX))];
+    v.extend(list.iter().take(NET_MAX).enumerate().map(|(i, c)| format!("K {i} {} {} {:.2} {:.2} {:.2} {:.2} {:.2} {} {} {} {} {} {} {} {:.2}",
+        c.kind, c.coat, c.pos[0], c.pos[1], c.pos[2], c.yaw, c.head_yaw, c.peck, c.sit, c.fly, c.hurt, c.dead, c.baby, c.night as u8, c.tilt)));
+    v
+}
+const NET_MAX: usize = 256;
+
+/// Aplica `KN`/`K` no convidado: cria, troca ou descarta os bichos.
+pub fn apply_net(list: &mut Vec<Chicken>, w: &[&str]) {
+    if let ["KN", n] = w { if let Ok(n) = n.parse() { list.truncate(n) } return }
+    let ["K", i, kind, coat, x, y, z, yaw, head, peck, sit, fly, hurt, dead, baby, night, tilt] = w else { return };
+    let (Ok(i), Ok(kind), Ok(coat)) = (i.parse::<usize>(), kind.parse::<u8>(), coat.parse::<u32>()) else { return };
+    let f: Vec<f32> = [x, y, z, yaw, head, tilt].iter().filter_map(|v| v.parse().ok()).filter(|v: &f32| v.is_finite()).collect();
+    let u: Vec<u32> = [peck, sit, fly, hurt, dead, baby].iter().filter_map(|v| v.parse().ok()).collect();
+    if f.len() != 6 || u.len() != 6 || kind > 6 || i >= NET_MAX || i > list.len() { return }
+    let at = [f[0], f[1], f[2]];
+    let new = || { let mut c = Chicken::of(kind, at, coat); c.coat = coat; (c.yaw, c.prev_yaw) = (f[3], f[3]); c };
+    if i == list.len() { list.push(new()) } else if list[i].coat != coat { list[i] = new() }
+    let c = &mut list[i];
+    if u[3] > c.hurt { c.voice = Some(true) }
+    (c.kind, c.remote, c.tilt, c.night) = (kind, Some((at, f[3], f[4])), f[5], *night == "1");
+    (c.peck, c.sit, c.fly, c.hurt, c.dead, c.baby) = (u[0], u[1], u[2], u[3], u[4], u[5]);
+}
+
 pub fn ray_box(o: [f32; 3], d: [f32; 3], lo: [f32; 3], hi: [f32; 3]) -> Option<f32> {
     let (mut a, mut b) = (0f32, f32::MAX);
     for i in 0..3 {
@@ -837,5 +882,19 @@ mod swim_tests {
         assert!(c.pos[1] > 3.5 && c.pos[1] < 4.0, "nao boiou: {}", c.pos[1]);
         let out = (0..2000).any(|_| { c.tick(&at); c.pos[1] >= 4.0 && c.pos[0].abs().max(c.pos[2].abs()) > 2.0 });
         assert!(out, "nao saiu: {:?}", c.pos);
+    }
+}
+
+#[cfg(test)]
+mod net_test {
+    use super::*;
+    #[test] fn bichos_chegam_ao_convidado() {
+        let host = vec![Chicken::of(0, [1.0, 5.0, 2.0], 7), Chicken::of(3, [4.0, 5.0, 6.0], 8)];
+        let mut guest = vec![];
+        for l in net_lines(&host) { assert!(l.len() < 256); apply_net(&mut guest, &l.split(' ').collect::<Vec<_>>()) }
+        assert_eq!(guest.len(), 2);
+        assert_eq!((guest[1].kind, guest[1].coat, guest[1].pos), (3, host[1].coat, host[1].pos));
+        apply_net(&mut guest, &["KN", "1"]);
+        assert_eq!(guest.len(), 1);
     }
 }

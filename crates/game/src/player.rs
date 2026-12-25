@@ -164,6 +164,14 @@ impl Player {
     fn base_eye(&self) -> f32 { match self.pose { 1 => 1.0, 2 => 0.45, 3 | 4 => 0.35, _ => EYE - 0.08 * self.crouch_k() } }
     /// Quanto está agachado (0 em pé, 1 agachado), interpolado entre ticks.
     pub fn crouch_k(&self) -> f32 { self.crouch_prev + (self.crouch - self.crouch_prev) * self.alpha }
+    /// Corpo sem física (jogador remoto, convidado): agacha com a mesma transição do local. 1 vez por tick.
+    pub fn set_sneak(&mut self, sneak: bool) {
+        (self.sneak, self.h) = (sneak, if sneak { 1.65 } else { 1.8 });
+        let t = sneak as i32 as f32;
+        self.crouch_prev = self.crouch;
+        self.crouch += (t - self.crouch) * 0.45;
+        if (t - self.crouch).abs() < 0.02 { self.crouch = t }
+    }
     /// Muda o emote; a diferença de altura do olho vira `dip`, que some aos poucos (câmera desliza).
     pub fn set_pose(&mut self, pose: u8) {
         let old = self.eye_h();
