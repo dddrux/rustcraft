@@ -2,8 +2,6 @@
 //! Desenhado antes de tudo, sem z-write e a menos de 180 blocos (não pega névoa). 0 = nascer do sol, 6000 = meio-dia, 18000 = meia-noite.
 use rc_gfx::{Batch, Pipeline, Vertex};
 
-const HORIZON: [f32; 3] = [192.0, 216.0, 255.0];
-const ZENITH: [f32; 3] = [120.0, 167.0, 255.0];
 
 fn quad(b: &mut Batch, e: [f32; 3], p: [([f32; 3], u32); 4]) {
     let q = b.vertices.len() as u32;
@@ -20,22 +18,41 @@ fn angle(t: f32) -> f32 {
 /// 0 = noite, 1 = dia.
 fn daylight(t: f32) -> f32 { (angle(t).cos() * 2.0 + 0.5).clamp(0.0, 1.0) }
 /// Brilho da luz do céu sobre o mundo (noite nunca fica preta).
-pub fn light(t: f32) -> f32 { 0.24 + 0.76 * daylight(t) }
+pub fn light(t: f32) -> f32 { 0.10 + 0.90 * daylight(t) }
 
 /// Direção do sol (x, y) e força da sombra: some à noite e com o sol rente ao horizonte.
 pub fn sun(t: f32) -> [f32; 3] { let (s, c) = angle(t).sin_cos(); [-s, c, daylight(t) * ((c - 0.08) * 5.0).clamp(0.0, 1.0)] }
 
+/// Cores por horário: (tick, zênite, horizonte).
+const KEYS: [(f32, [f32; 3], [f32; 3]); 11] = [
+    (0.0, [86.0, 120.0, 200.0], [255.0, 166.0, 120.0]),     // nascer
+    (1500.0, [78.0, 146.0, 240.0], [196.0, 224.0, 255.0]),  // manhã
+    (6000.0, [40.0, 106.0, 224.0], [164.0, 208.0, 255.0]),  // meio-dia
+    (10000.0, [66.0, 124.0, 218.0], [216.0, 218.0, 232.0]), // tarde
+    (11500.0, [84.0, 108.0, 186.0], [255.0, 184.0, 96.0]),  // hora dourada
+    (12500.0, [64.0, 56.0, 128.0], [248.0, 102.0, 60.0]),   // pôr do sol
+    (13500.0, [16.0, 18.0, 52.0], [90.0, 44.0, 84.0]),      // crepúsculo
+    (15000.0, [1.0, 1.0, 5.0], [4.0, 6.0, 15.0]),           // noite
+    (21500.0, [1.0, 1.0, 5.0], [4.0, 6.0, 15.0]),
+    (22800.0, [18.0, 24.0, 66.0], [104.0, 64.0, 108.0]),    // alvorada
+    (24000.0, [86.0, 120.0, 200.0], [255.0, 166.0, 120.0]),
+];
+
 /// Cor do céu (0..255) na altura `k` (0 = horizonte) e azimute `az`.
 fn tone(t: f32, k: f32, az: f32) -> [f32; 3] {
+    let t = t.rem_euclid(24000.0);
+    let i = KEYS.iter().rposition(|x| x.0 <= t).unwrap_or(0).min(KEYS.len() - 2);
+    let (a, b) = (KEYS[i], KEYS[i + 1]);
+    let f = (t - a.0) / (b.0 - a.0);
     let (s, c) = angle(t).sin_cos();
-    let day = daylight(t);
-    // laranja no horizonte, mais forte do lado do sol
-    let side = az.cos() * -s.signum();
-    let warm = (1.0 - c.abs() / 0.4).max(0.0) * (1.0 - k) * (0.55 + 0.45 * side);
+    // no nascer/pôr, o lado oposto ao sol fica mais frio
+    let away = (1.0 - az.cos() * -s.signum()) * 0.5;
+    let cool = (1.0 - c.abs() / 0.4).max(0.0) * away * 0.6;
     std::array::from_fn(|n| {
-        let base = HORIZON[n] + (ZENITH[n] - HORIZON[n]) * k;
-        let x = [2.0, 3.0, 9.0][n] + (base - [2.0, 3.0, 9.0][n]) * day + [5.0, 8.0, 16.0][n] * (1.0 - k) * (1.0 - k) * (1.0 - day);
-        x + ([240.0, 116.0, 50.0][n] - x) * warm
+        let z = a.1[n] + (b.1[n] - a.1[n]) * f;
+        let h = a.2[n] + (b.2[n] - a.2[n]) * f;
+        let h = h + (z - h) * cool;
+        h + (z - h) * k
     })
 }
 /// Cor da névoa: o horizonte na direção do olhar (0..1).
@@ -57,6 +74,13 @@ pub fn mesh(e: [f32; 3], ticks: f32) -> Batch {
         quad(&mut b, e, [(at(a, i), color(ka, i)), (at(a, i + 1), color(ka, i + 1)), (at(d, i + 1), color(kd, i + 1)), (at(d, i), color(kd, i))]);
     } }
     night(&mut b, e, ticks, (s, c), (1.0 - day * 1.5).max(0.0));
+    // brilho suave em volta do sol
+    let halo = |a: f32, r: f32| { let (u, z) = (a.cos() * r, a.sin() * r); [-92.0 * s - c * u, 92.0 * c - s * u, z] };
+    let glow = 0xFFF0_C000 | (day * 90.0) as u32;
+    for i in 0..16 {
+        let (a, d) = (i as f32 / 16.0 * std::f32::consts::TAU, (i + 1) as f32 / 16.0 * std::f32::consts::TAU);
+        quad(&mut b, e, [(halo(0.0, 0.0), glow), (halo(a, 30.0), 0xFFF0_C000), (halo(d, 30.0), 0xFFF0_C000), (halo(d, 30.0), 0xFFF0_C000)]);
+    }
     // corpo celeste na direção (-s, c): distância `r`, meio-lado `h`, deslocado (u, z)
     let mut square = |dir: f32, r: f32, u: f32, z: f32, h: f32, rgba: u32| {
         let (dx, dy) = (-s * dir, c * dir);

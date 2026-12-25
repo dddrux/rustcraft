@@ -1061,7 +1061,7 @@ impl Game {
         if !self.parts.is_empty() { bs.push(self.particle_batch(&seen)) }
         let mut cl = clouds::mesh(e, self.ticks as f32 + self.alpha);
         // à noite as nuvens ficam bem escuras, azuladas e um pouco mais transparentes
-        let day = ((sky::light((self.world.time % 24000) as f32) - 0.24) / 0.76).clamp(0.0, 1.0);
+        let day = ((sky::light((self.world.time % 24000) as f32) - 0.10) / 0.90).clamp(0.0, 1.0);
         for v in &mut cl.vertices {
             let a = ((v.rgba & 255) as f32 * (0.65 + 0.35 * day)) as u32;
             v.rgba = (((v.rgba >> 24) as f32 * (0.11 + 0.89 * day)) as u32) << 24
