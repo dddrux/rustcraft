@@ -116,5 +116,7 @@ impl Sounds {
     fn vol() -> f32 { rc_core::settings::get().sfx as f32 / 100.0 }
     fn play(&self, s: &Arc<Vec<i16>>, gain: f32) { self.out.play(s, gain * Self::vol()) }
     pub fn splash(&self) { self.play(&Arc::new(synth::hit(500.0, 0.95, 0.12, 9)), 0.6) }
+    /// Explosão nuclear: estrondo grave longo + estalo.
+    pub fn boom(&self, gain: f32) { self.play(&Arc::new(synth::hit(34.0, 0.6, 0.9, 11)), gain); self.play(&Arc::new(synth::hit(110.0, 0.95, 0.3, 23)), gain) }
     pub fn click(&self) { self.play(&self.click, 0.5) }
 }

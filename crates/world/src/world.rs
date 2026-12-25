@@ -57,6 +57,40 @@ impl World {
         }
         out
     }
+    /// Edição em massa (explosões) na casca `r0..r1` ao redor de `c`; abaixo do centro a distância é
+    /// esticada (cratera rasa). Cada chunk é copiado e marcado uma vez só.
+    pub fn blast(&mut self, c: BlockPos, r0: f32, r1: f32, map: impl Fn(BlockPos, u16, f32) -> Option<u16>) -> usize {
+        let (r, mut total) = (r1.ceil() as i32, 0);
+        for cx in (c.x - r) >> 4..=(c.x + r) >> 4 { for cz in (c.z - r) >> 4..=(c.z + r) >> 4 {
+            let cp = ChunkPos { x: cx, z: cz };
+            let Some(arc) = self.chunks.get_mut(&cp) else { continue };
+            let mut edits = vec![];
+            for x in (cx * 16).max(c.x - r)..=(cx * 16 + 15).min(c.x + r) { for z in (cz * 16).max(c.z - r)..=(cz * 16 + 15).min(c.z + r) {
+                let flat = ((x - c.x).pow(2) + (z - c.z).pow(2)) as f32;
+                if flat >= r1 * r1 { continue }
+                for y in (c.y - r).max(1)..=(c.y + r).min(255) {
+                    let dy = (y - c.y) as f32 * if y < c.y { 1.6 } else { 1.0 };
+                    let d = (flat + dy * dy).sqrt();
+                    if d < r0 || d >= r1 { continue }
+                    let p = BlockPos::new(x, y, z);
+                    let id = arc.get(p);
+                    if id == 0 { continue }
+                    if let Some(n) = map(p, id, d) { if n != id { edits.push((p, n, d > r1 - 2.0)) } }
+                }
+            } }
+            if edits.is_empty() { continue }
+            let ch = Arc::make_mut(arc);
+            for &(p, n, rim) in &edits {
+                ch.set(p, n); self.wet.remove(&p); self.log.push((p, n));
+                if rim { self.loose.extend([p, BlockPos::new(p.x, p.y + 1, p.z)]) }
+            }
+            total += edits.len();
+            for (dx, dz) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] { self.dirty.insert(ChunkPos { x: cx + dx, z: cz + dz }); }
+            self.edited.insert(cp); self.saveq.insert(cp); self.unsaved = true;
+        } }
+        if self.log.len() > 40_000 { let over = self.log.len() - 40_000; self.log.drain(..over); }
+        total
+    }
     fn put(&mut self, p: BlockPos, id: u16) {
         let c = p.chunk();
         let old = self.get(p);

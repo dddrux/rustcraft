@@ -289,3 +289,19 @@ pub fn beet_2() -> Tex { beet(5, 0x3C7A28, true) }
 fn chest_wood(x: usize, y: usize) -> u32 { if x == 0 || x == 15 || y == 0 || y == 15 { 0xFF4A3010 } else if y % 5 == 0 { 0xFF7A5220 } else { 0xFFA8762E } }
 pub fn chest() -> Tex { std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); if (7..=8).contains(&x) && (5..=8).contains(&y) { 0xFFC8C8C8 } else if y == 5 { 0xFF4A3010 } else { chest_wood(x, y) } }) }
 pub fn chest_top() -> Tex { std::array::from_fn(|i| chest_wood(i % 16, i / 16)) }
+
+/// Bomba nuclear: aço verde-oliva, faixas de perigo e trevo radioativo.
+pub fn nuke_side() -> Tex { each(|x, y| {
+    if y < 3 || y > 12 { return op(if (x + y) / 3 % 2 == 0 { 0xF2C21C } else { 0x1C1C1C }) }
+    let (dx, dy) = (x as f32 - 7.5, y as f32 - 7.5);
+    let r = dx.hypot(dy);
+    if r < 1.2 { return op(0x151515) }
+    if r < 4.6 { let blade = (dy.atan2(dx).to_degrees() + 150.0).rem_euclid(120.0) < 60.0; return op(if blade && r > 2.0 { 0x151515 } else { 0xFFD628 }) }
+    op(if x == 0 { 0x76845A } else if x == 15 { 0x333B24 } else if rnd(x, y, 91) > 0.8 { 0x4A5533 } else { 0x56633C })
+}) }
+pub fn nuke_top() -> Tex { each(|x, y| {
+    let r = (x as f32 - 7.5).hypot(y as f32 - 7.5);
+    op(if r < 2.0 { if x + y < 15 { 0xFF6A50 } else { 0xD02818 } } else if r < 3.2 { 0x20241A }
+       else if (x == 2 || x == 13) && (y == 2 || y == 13) { 0xC8CCC0 }
+       else if x == 0 || y == 0 { 0x8A9470 } else if x == 15 || y == 15 { 0x2C331F } else { 0x56633C })
+}) }

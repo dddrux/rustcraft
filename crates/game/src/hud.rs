@@ -242,6 +242,9 @@ pub fn item_name(id: u16) -> &'static str {
     if id == BRICK_ITEM { return "Tijolo" }
     if id == WHEAT { return "Trigo" }
     if id == BREAD { return "Pão" }
+    if id == FLINT { return "Pederneira" }
+    if id == FLINT_STEEL { return "Isqueiro" }
+    if id == NUKE { return "Bomba Nuclear" }
     if id == COAL { return "Carvão" }
     if id == DIAMOND { return "Diamante" }
     if id == XP_ORB { return "Orbe de XP" }
@@ -398,6 +401,15 @@ fn meat(id: u16) -> [u32; 256] {
 }
 pub fn sprite(id: u16) -> [u32; 256] {
     use rc_world::block::*;
+    if id == FLINT { return std::array::from_fn(|k| {
+        let (x, y) = ((k % 16) as i32 - 8, (k / 16) as i32 - 8);
+        let d = x.abs() * 3 + y.abs() * 2 + (x * y).signum();
+        if d > 15 { 0 } else if x + y < -3 { 0x8A8A94FF } else if x > y { 0x4A4A52FF } else { 0x2A2A30FF } }) }
+    if id == FLINT_STEEL { return std::array::from_fn(|k| {
+        let (x, y) = ((k % 16) as i32, (k / 16) as i32);
+        let r = (x - 6).pow(2) + (y - 6).pow(2);
+        if (9..=22).contains(&r) && !(x > 7 && y > 7) { if x + y < 11 { 0xF0F0F4FF } else { 0x9A9AA4FF } }
+        else if x >= 8 && y >= 8 && (x - y).abs() <= 2 && x + y < 27 { if x > y { 0x55555EFF } else { 0x2A2A30FF } } else { 0 } }) }
     if id == BEETROOT { return std::array::from_fn(|k| {   // raiz roxa com talo
         let (x, y) = ((k % 16) as i32, (k / 16) as i32);
         if (x - 8).pow(2) + (y - 10).pow(2) <= 18 { 0x8A2040FF } else if (2..6).contains(&y) && (x - 8).abs() <= 5 - y / 2 { 0x3C7A28FF } else { 0 } }) }

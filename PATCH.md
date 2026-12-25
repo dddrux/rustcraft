@@ -1,3 +1,8 @@
+# Patch 215
+Mudou: pederneira (3 cascalhos), isqueiro (pederneira + ferro) e bomba nuclear (8 ferros + 1 diamante; /give ou criativo); pavio de 4 s, cratera em ondas, cogumelo 3D, clarão e tremor
+Testado: compila
+Conferir (VIS): explosão, FPS no gfx=soft, ícones 3D
+
 # Patch 214
 Mudou: segurar o botão direito continua colocando blocos; botão do meio pega o bloco mirado; cada animal aceita e segue a sua comida (trigo: boi e ovelha; cenoura, batata, beterraba: porco; cenoura: porquinho; sementes: todos)
 Testado: 166 passam

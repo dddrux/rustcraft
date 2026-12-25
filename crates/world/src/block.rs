@@ -67,6 +67,8 @@ pub const CARROT0: u16 = CHEST + 1;
 pub const CARROT_RIPE: u16 = CARROT0 + 2;
 pub const POTATO0: u16 = CARROT_RIPE + 1;
 pub const POTATO_RIPE: u16 = POTATO0 + 2;
+/// Bomba nuclear (acesa com o isqueiro).
+pub const NUKE: u16 = POTATO_RIPE + 1;
 pub fn is_ripe(id: u16) -> bool { matches!(id, CROP_RIPE | BEET_RIPE | CARROT_RIPE | POTATO_RIPE) }
 /// Primeiro estágio da plantação que o item planta.
 pub fn crop_of(item: u16) -> Option<u16> {
@@ -189,7 +191,10 @@ pub const XP_ORB: u16 = DIAMOND + 1;
 pub const BEETROOT: u16 = XP_ORB + 1;
 pub const CARROT: u16 = BEETROOT + 1;
 pub const POTATO: u16 = CARROT + 1;
-pub const ITEM_END: u16 = POTATO + 1;
+/// Pederneira e isqueiro.
+pub const FLINT: u16 = POTATO + 1;
+pub const FLINT_STEEL: u16 = FLINT + 1;
+pub const ITEM_END: u16 = FLINT_STEEL + 1;
 pub fn is_armor(id: u16) -> bool { (ARMOR0..ARMOR_END).contains(&id) }
 pub fn is_corpse(id: u16) -> bool { (DEAD_HEN..=ROTTEN).contains(&id) }
 pub fn is_sword(id: u16) -> bool { (ITEM0..CHICKEN_EGG).contains(&id) && (id - ITEM0) % 5 == 0 }
@@ -251,5 +256,6 @@ pub fn vanilla() -> Blocks {
     for t in ["beet_0", "beet_1", "beet_2"] { r.register(t, Block { opaque: false, light: 0, hardness: 0.0, tex: t }); }
     r.register("chest", Block { opaque: true, light: 0, hardness: 2.5, tex: "chest" });
     for t in ["carrot_0", "carrot_1", "carrot_2", "potato_0", "potato_1", "potato_2"] { r.register(t, Block { opaque: false, light: 0, hardness: 0.0, tex: t }); }
+    r.register("nuke", Block { opaque: true, light: 0, hardness: 0.5, tex: "nuke_side" });
     r
 }
