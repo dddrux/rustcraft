@@ -165,3 +165,5 @@
 | 173 | platform/client/tests/ios | patch-209.zip: backend iOS (UIKit/UIScene, render por software, toque compartilhado com Android em touch.rs) | 159 passam; check iOS e Android; sem link nem aparelho |
 | 174 | ios/ci | patch-210.zip: workflow do GitHub Actions que gera o rustcraft.ipa | YAML válido; não executado |
 | 175 | game | patch-212.zip: auditoria dos modelos 3D (rabo do boi, espada, pá, trigo, pena) | 161 passam; VIS |
+| 176 | game | patch-213.zip: IA dos animais (fuga em bando, comida, rebanho, filhotes, barranco/água) | 165 passam; VIS |
+| 177 | game | patch-214.zip: colocar segurando, pegar bloco no botão do meio, comida por espécie | 166 passam; VIS |

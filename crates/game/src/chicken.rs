@@ -23,9 +23,58 @@ pub struct Chicken { pub kind: u8, pub corpse: u8, pub pos: [f32; 3], prev: [f32
     pub night: bool,
     /// Reprodução (não vai para o save): ticks até crescer, apaixonado e descanso.
     pub baby: u32, pub love: u32, pub rest: u32, /// convidado: posição, yaw e cabeça vindos do anfitrião
-    remote: Option<([f32; 3], f32, f32)> }
+    remote: Option<([f32; 3], f32, f32)>,
+    /// De onde veio o último golpe (x, z): a fuga é para o lado oposto.
+    threat: [f32; 2] }
 
 pub const GROW: u32 = 24000;
+
+/// Rumo (yaw) que leva de `from` a `to`; a frente do bicho é (-sen, cos).
+fn heading(from: [f32; 3], to: [f32; 3]) -> f32 { (from[0] - to[0]).atan2(to[2] - from[2]) }
+
+/// Comida de cada espécie: sementes servem para todos; boi e ovelha aceitam trigo, porco raízes, porquinho cenoura.
+pub fn likes(kind: u8, item: u16) -> bool {
+    use rc_world::block::*;
+    SEEDS.contains(&item) || match kind { 3 | 5 => item == WHEAT, 4 => [CARROT, POTATO, BEETROOT].contains(&item), 6 => item == CARROT, _ => false }
+}
+
+/// Decisões que dependem dos outros, antes do `tick`: fuga em bando, seguir comida, par, mãe e rebanho.
+/// `players` = (posição, item na mão).
+pub fn think(list: &mut [Chicken], players: &[([f32; 3], u16)]) {
+    let species = |k: u8| if k < 3 { 0 } else { k };
+    let all: Vec<_> = list.iter().map(|c| (c.pos, species(c.kind), c.dead == 0, c.baby > 0 || c.kind == 2, c.love > 0, c.hurt == 10, c.threat)).collect();
+    let flat = |a: [f32; 3], b: [f32; 3]| (a[0] - b[0]).hypot(a[2] - b[2]);
+    for (i, c) in list.iter_mut().enumerate() {
+        if c.dead > 0 { continue }
+        let at = c.pos;
+        let kin = |j: usize| j != i && all[j].1 == species(c.kind) && all[j].2 && (all[j].0[1] - at[1]).abs() < 3.0;
+        // alguém da espécie apanhou por perto: foge junto
+        if c.panic == 0 { if let Some(j) = (0..all.len()).find(|&j| kin(j) && all[j].5 && flat(at, all[j].0) < 8.0) { (c.panic, c.threat, c.timer, c.sit, c.peck) = (50, all[j].6, 0, 0, 0) } }
+        if c.panic > 0 || c.night { continue }
+        let near = |ok: &dyn Fn(usize) -> bool| (0..all.len()).filter(|&j| kin(j) && ok(j)).map(|j| (flat(at, all[j].0), all[j].0)).min_by(|a, b| a.0.total_cmp(&b.0));
+        let lure = players.iter().filter(|p| likes(c.kind, p.1) && c.baby == 0 && (p.0[1] - at[1]).abs() < 4.0).map(|p| (flat(at, p.0), p.0)).filter(|p| p.0 < 10.0).min_by(|a, b| a.0.total_cmp(&b.0));
+        let mate = if c.love > 0 { near(&|j| all[j].4).filter(|m| m.0 < 8.0) } else { None };
+        let mother = if c.baby > 0 || c.kind == 2 { near(&|j| !all[j].3).filter(|m| m.0 < 16.0) } else { None };
+        // (alvo, distância em que para)
+        if let Some(((d, to), stop)) = mate.map(|m| (m, 1.2)).or(lure.map(|p| (p, 1.8))).or(mother.map(|m| (m, 2.0))) {
+            c.turn = heading(at, to);
+            (c.moving, c.sit, c.peck, c.timer) = (d > stop, 0, 0, 10);
+            c.look = 0.0;
+        } else if c.timer == 0 && c.sit == 0 {
+            // desgarrado: volta para perto do bando
+            if let Some((d, to)) = near(&|_| true).filter(|m| m.0 > 6.0 && m.0 < 20.0) {
+                if c.rand() % 3 != 0 { (c.turn, c.moving, c.timer) = (heading(at, to), true, (d * 8.0) as u32) }
+            }
+        }
+        // parado com alguém por perto: vira a cabeça para olhar
+        if !c.moving && c.sit == 0 && c.peck == 0 {
+            if let Some(p) = players.iter().find(|p| flat(at, p.0) < 5.0) {
+                let a = (heading(at, p.0) - c.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+                if a.abs() < 1.6 { c.look = a.clamp(-1.0, 1.0) }
+            }
+        }
+    }
+}
 const LOVE: u32 = 600;
 const REST: u32 = 6000;
 
@@ -39,11 +88,7 @@ pub fn breed(list: &mut Vec<Chicken>, seed: u32) {
             let (dx, dz, dy) = (b.pos[0] - a.pos[0], b.pos[2] - a.pos[2], b.pos[1] - a.pos[1]);
             let d = dx.hypot(dz);
             if d > 8.0 || dy.abs() > 1.5 { continue }
-            if d > 1.6 {   // aproxima o par
-                let v = [dx / d * 0.04, dz / d * 0.04];
-                list[i].shove(v); list[j].shove([-v[0], -v[1]]);
-                continue
-            }
+            if d > 1.6 { continue }   // ainda se aproximando (ver `think`)
             let kind = if a.kind < 2 { 2 } else { a.kind };
             let mut c = Chicken::of(kind, a.pos, seed.wrapping_add(i as u32));
             c.baby = GROW;
@@ -57,7 +102,7 @@ pub fn breed(list: &mut Vec<Chicken>, seed: u32) {
 impl Chicken {
     pub fn new(pos: [f32; 3], seed: u32) -> Self {
         let yaw = (seed % 628) as f32 / 100.0;
-        Self { tilt: 0.0, prev_tilt: 0.0, coat: seed % 10000, gait: 0.0, prev_gait: 0.0, baby: 0, love: 0, rest: 0, kind: 0, corpse: 0, pos, prev: pos, vy: 0.0, yaw, prev_yaw: yaw, turn: yaw, ground: false, moving: false, timer: 20, rng: seed | 1, step: 0.0, prev_step: 0.0, age: 0, speed: 0.0, peck: 0, look: 0.0, head_yaw: 0.0, prev_head: 0.0, hp: 4, hurt: 0, panic: 0, dead: 0, push: [0.0; 2], voice: None, fly: 0, sit: 0, land: 0, air: 0.0, prev_air: 0.0, sat: 0.0, prev_sat: 0.0, night: false, remote: None }
+        Self { tilt: 0.0, prev_tilt: 0.0, coat: seed % 10000, gait: 0.0, prev_gait: 0.0, baby: 0, love: 0, rest: 0, kind: 0, corpse: 0, pos, prev: pos, vy: 0.0, yaw, prev_yaw: yaw, turn: yaw, ground: false, moving: false, timer: 20, rng: seed | 1, step: 0.0, prev_step: 0.0, age: 0, speed: 0.0, peck: 0, look: 0.0, head_yaw: 0.0, prev_head: 0.0, hp: 4, hurt: 0, panic: 0, dead: 0, push: [0.0; 2], voice: None, fly: 0, sit: 0, land: 0, air: 0.0, prev_air: 0.0, sat: 0.0, prev_sat: 0.0, night: false, remote: None, threat: [0.0; 2] }
     }
     /// 0 galinha, 1 galo, 2 pintinho.
     pub fn of(kind: u8, pos: [f32; 3], seed: u32) -> Self { let mut c = Self::new(pos, seed); c.kind = kind; c.hp = [4, 6, 2, 10, 8, 8, 3][kind as usize % 7]; c }
@@ -392,6 +437,7 @@ impl Chicken {
         let n = dir[0].hypot(dir[1]).max(0.001);
         (self.hp, self.hurt, self.panic, self.peck, self.timer) = (self.hp - damage, 10, 80, 0, 0);
         self.sit = 0;
+        self.threat = [self.pos[0] - dir[0] / n * 3.0, self.pos[2] - dir[1] / n * 3.0];
         // foge para longe de quem bateu
         if n > 0.01 && (dir[0] != 0.0 || dir[1] != 0.0) { self.turn = (-dir[0]).atan2(dir[1]); self.timer = 30 }
         (self.push, self.vy, self.ground, self.voice) = ([dir[0] / n * 0.22, dir[1] / n * 0.22], 0.3, false, Some(true));
@@ -419,7 +465,11 @@ impl Chicken {
         (self.hurt, self.peck, self.panic) = (self.hurt.saturating_sub(1), self.peck.saturating_sub(1), self.panic.saturating_sub(1));
         if self.dead > 0 { self.dead += 1; self.moving = false; self.peck = 0 }
         else if self.panic > 0 {   // fuga: corre e muda de rumo toda hora
-            if self.timer == 0 { self.timer = 8 + self.rand() % 10; self.turn = (self.rand() % 628) as f32 / 100.0 }
+            if self.timer == 0 {   // para longe da ameaça, em zigue-zague
+                self.timer = 8 + self.rand() % 10;
+                let away = heading([self.threat[0], 0.0, self.threat[1]], self.pos);
+                self.turn = away + (self.rand() % 140) as f32 / 100.0 - 0.7;
+            }
             (self.moving, self.look) = (true, 0.0);
         } else if self.night && firm && !water {   // dorme deitado, sem sons
             (self.moving, self.sit, self.peck, self.look) = (false, 40, 0, 0.0);
@@ -480,7 +530,16 @@ impl Chicken {
             let (half, reach) = self.radius();
             let ahead = [self.pos[0] + dx * (v + reach), self.pos[1] + 0.1, self.pos[2] + dz * (v + reach)];   // inclui o bico/focinho
             let blocked = [-half, 0.0, half].iter().any(|&o| at([ahead[0] + dz * o, ahead[1], ahead[2] - dx * o]).0);   // e os dois cantos
-            if !blocked { self.pos[0] += dx * v; self.pos[2] += dz * v; walked = v }
+            // passeando: não se joga de barranco nem entra na água
+            let drop = !blocked && self.ground && !water && self.panic == 0 && {
+                let p = [ahead[0], self.pos[1], ahead[2]];
+                at([p[0], p[1] - 0.5, p[2]]).1 || !(0..3).any(|k| { let q = at([p[0], p[1] - 0.5 - k as f32, p[2]]); q.0 || q.1 })
+            };
+            if drop {
+                self.speed = 0.0;
+                if d.abs() < 0.3 { (self.turn, self.timer) = ((self.yaw + 2.2 + (self.rand() % 190) as f32 / 100.0).rem_euclid(std::f32::consts::TAU), self.timer.max(20)) }
+            }
+            else if !blocked { self.pos[0] += dx * v; self.pos[2] += dz * v; walked = v }
             // na beira: escala o barranco nadando, sem pular
             else if (water || !self.ground && at([self.pos[0], self.pos[1] - 0.6, self.pos[2]]).1) && self.dead == 0 && d.abs() < 0.3 && !at([ahead[0], ahead[1] + 1.0, ahead[2]]).0 {
                 self.pos[1] += 0.14;
@@ -867,6 +926,51 @@ mod tests {
         assert!(e.pos[2] > 0.6, "sem empurrão");
         for _ in 0..4 { assert!(c.hit([0.0, 1.0], 1)); assert!(!c.hit([0.0, 1.0], 1)); for _ in 0..12 { c.tick(&|p| (p[1] < 4.0, false)) } }
         assert!(c.dead > 0, "não morreu");
+    }
+}
+
+#[cfg(test)]
+mod ai_tests {
+    use super::*;
+    fn floor(p: [f32; 3]) -> (bool, bool) { (p[1] < 4.0, false) }
+    fn run(l: &mut [Chicken], players: &[([f32; 3], u16)], n: u32, at: &dyn Fn([f32; 3]) -> (bool, bool)) { for _ in 0..n { think(l, players); for c in l.iter_mut() { c.tick(at) } } }
+    fn dist(c: &Chicken, x: f32, z: f32) -> f32 { (c.pos[0] - x).hypot(c.pos[2] - z) }
+
+    #[test]
+    fn segue_quem_tem_comida() {
+        let mut l = [Chicken::of(3, [0.0, 4.0, 0.0], 7)];
+        run(&mut l, &[([6.0, 4.0, 3.0], rc_world::block::WHEAT)], 300, &floor);
+        assert!(dist(&l[0], 6.0, 3.0) < 2.5, "{:?}", l[0].pos);
+    }
+    #[test]
+    fn cada_especie_tem_sua_comida() {
+        use rc_world::block::*;
+        assert!(likes(3, WHEAT) && likes(4, CARROT) && likes(0, SEEDS[0]) && !likes(0, WHEAT) && !likes(3, CARROT));
+    }
+    #[test]
+    fn bando_foge_para_longe_do_golpe() {
+        let mut l = [Chicken::of(5, [0.0, 4.0, 0.0], 7), Chicken::of(5, [0.0, 4.0, 2.0], 9)];
+        l[0].hit([1.0, 0.0], 1);
+        run(&mut l, &[], 45, &floor);
+        assert!(l.iter().all(|c| c.pos[0] > 1.0), "{:?} {:?}", l[0].pos, l[1].pos);
+    }
+    #[test]
+    fn filhote_vai_atras_do_adulto() {
+        let mut l = [Chicken::of(3, [8.0, 4.0, 0.0], 7), Chicken::of(3, [0.0, 4.0, 0.0], 9)];
+        l[1].baby = GROW;
+        run(&mut l, &[], 250, &floor);
+        assert!(dist(&l[1], l[0].pos[0], l[0].pos[2]) < 4.0);
+    }
+    #[test]
+    fn nao_cai_de_barranco_nem_entra_na_agua_passeando() {
+        for water in [false, true] {
+            // ilha 6x6; em volta, abismo ou água no nível do chão
+            let at = move |p: [f32; 3]| { let land = p[0].abs() < 3.0 && p[2].abs() < 3.0; (land && p[1] < 4.0, water && !land && p[1] < 4.0) };
+            for seed in [1, 7, 99, 1234] {
+                let mut l = [Chicken::of(4, [0.0, 4.0, 0.0], seed)];
+                for _ in 0..3000 { run(&mut l, &[], 1, &at); assert!(l[0].pos[1] > 3.9, "semente {seed}, água {water}: {:?}", l[0].pos) }
+            }
+        }
     }
 }
 

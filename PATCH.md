@@ -1,3 +1,15 @@
+# Patch 214
+Mudou: segurar o botão direito continua colocando blocos; botão do meio pega o bloco mirado; cada animal aceita e segue a sua comida (trigo: boi e ovelha; cenoura, batata, beterraba: porco; cenoura: porquinho; sementes: todos)
+Testado: 166 passam
+Conferir (VIS): ritmo da colocação, botão do meio no X11/Windows, comida na mão
+Obs: aplicar depois do 213
+
+# Patch 213
+Mudou: IA dos animais: fogem para longe do golpe e o bando foge junto; seguem quem segura sementes; desgarrados voltam ao rebanho; filhotes seguem adultos; pares andam até se encontrar; olham o jogador; passeando não caem de barranco nem entram na água
+Testado: 165 passam
+Conferir (VIS): tudo acima em terreno real; cercados e margens
+Obs: aplicar depois do 212
+
 # Patch 212
 Mudou: auditoria dos modelos 3D: rabo do boi saiu de dentro das ancas; espada com fios visíveis; espada, pá e trigo sem faces disputando o z-buffer; pena mais larga; teste novo dos itens e teste de faces cobre ovelha e porquinho
 Testado: 161 passam; conferido em render à parte
