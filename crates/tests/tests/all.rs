@@ -882,7 +882,7 @@ fn boi_e_porco_tem_cortes_que_assam() {
     }
     w.set(BlockPos::new(3, 4, 2), LOG);
     let mut p = Person::new([0.5, 4.0, 0.5], true, 7);
-    for _ in 0..6000 { p.tick(&mut w, &bl, &[], [30.0, 4.0, 30.0]); pega(&mut p); if p.done() { break } }
+    for _ in 0..6000 { p.tick(&mut w, &bl, &[], [30.0, 4.0, 30.0]); pega(&mut p, &mut w); if p.done() { break } }
     assert!(p.done(), "obra parada em {} de {HOUSE}, madeira {}", p.built, p.units());
     let house = plan(p.site.unwrap());
     assert!(house.len() <= HOUSE);
@@ -906,7 +906,7 @@ fn pessoa_contorna_parede_e_olha_o_jogador() {
     for y in 4..9 { w.set(BlockPos::new(0, y, 9), LOG) }
     w.set(BlockPos::new(0, 9, 9), LEAVES);
     let mut p = Person::new([0.5, 4.0, 0.5], false, 3);
-    for _ in 0..600 { p.tick(&mut w, &bl, &[], [30.0, 4.0, 30.0]); pega(&mut p); if p.units() > 0 { break } }
+    for _ in 0..600 { p.tick(&mut w, &bl, &[], [30.0, 4.0, 30.0]); pega(&mut p, &mut w); if p.units() > 0 { break } }
     assert!(p.units() > 0, "parou em {:?}", p.body.pos);
     p.built = HOUSE;
     let me = [p.body.pos[0] + 2.0, p.body.pos[1], p.body.pos[2]];
@@ -931,7 +931,7 @@ fn pessoa_quebra_as_folhas_da_arvore() {
     for &q in &leaves { w.set(q, LEAVES) }
     for y in 4..8 { w.set(BlockPos::new(0, y, 6), LOG) }
     let mut p = Person::new([0.5, 4.0, 0.5], false, 5);
-    for _ in 0..900 { p.tick(&mut w, &bl, &[], [30.0, 4.0, 30.0]) }
+    for _ in 0..900 { p.tick(&mut w, &bl, &[], [30.0, 4.0, 30.0]); pega(&mut p, &mut w) }
     let left = leaves.iter().filter(|&&q| w.get(q) == LEAVES).count();
     assert_eq!(left, 0, "sobraram {left} folhas");
 }
@@ -950,7 +950,7 @@ fn pessoa_sai_das_folhas() {
         for y in 4..8 { w.set(BlockPos::new(0, y, 9), LOG) }
         w.set(BlockPos::new(0, 8, 9), LEAVES);
         let mut p = Person::new([0.5, start, 0.5], true, 9);
-        for _ in 0..1500 { p.tick(&mut w, &bl, &[], [30.0, 4.0, 30.0]); pega(&mut p); if p.units() > 0 { break } }
+        for _ in 0..1500 { p.tick(&mut w, &bl, &[], [30.0, 4.0, 30.0]); pega(&mut p, &mut w); if p.units() > 0 { break } }
         assert!(p.units() > 0, "presa em {:?} (início {start})", p.body.pos);
     }
 }
@@ -969,7 +969,7 @@ fn pessoa_dorme_em_casa_a_noite() {
     assert_eq!(p.body.pose, 4, "não dormiu, está em {:?}", p.body.pos);
     assert!((p.body.pos[0] - 5.5).abs() < 1.0 && (p.body.pos[2] - 5.5).abs() < 1.0, "fora de casa {:?}", p.body.pos);
     w.time = 24000;
-    p.tick(&mut w, &bl, &[], [30.0, 4.0, 30.0]); pega(&mut p);
+    p.tick(&mut w, &bl, &[], [30.0, 4.0, 30.0]); pega(&mut p, &mut w);
     assert_eq!(p.body.pose, 0);
 }
 
@@ -991,7 +991,8 @@ fn pessoa_reage_a_golpes() {
 }
 
 /// Sem o jogo, todo tronco quebrado vai direto para a pessoa.
-fn pega(p: &mut rc_game::people::Person) {
+fn pega(p: &mut rc_game::people::Person, w: &mut rc_world::World) {
+    for (_, q, id) in std::mem::take(&mut p.body.felled) { w.set(q, rc_world::block::AIR); if rc_world::block::is_log(id) { p.gain(id, 1) } }
     for (_, id) in std::mem::take(&mut p.broke) { if rc_world::block::is_log(id) { p.gain(id, 1) } }
 }
 
@@ -1071,7 +1072,7 @@ fn pessoa_sai_quando_fica_presa_e_acena() {
         w.set(BlockPos::new(0, 8, 12), LEAVES);
         let mut p = Person::new([0.5, 4.0, 0.5], false, 5);
         if pit { p.gain(DIRT, 8) }
-        for _ in 0..2000 { p.tick(&mut w, &bl, &[], [40.0, 4.0, 40.0]); pega(&mut p); if p.body.pos[2] > 8.0 { break } }
+        for _ in 0..2000 { p.tick(&mut w, &bl, &[], [40.0, 4.0, 40.0]); pega(&mut p, &mut w); if p.body.pos[2] > 8.0 { break } }
         assert!(p.body.pos[2] > 8.0, "preso (buraco {pit}) em {:?}", p.body.pos);
     }
     let mut w = rc_world::World::flat(2);
@@ -1688,4 +1689,39 @@ fn npc_virando_no_limite_de_180_graus_nao_tomba() {
     p.yaw = -3.1;
     p.pos[2] -= 0.2;
     for _ in 0..10 { a.tick(&p, false); p.prev = p.pos; p.pos[2] -= 0.2; assert!(a.cur.bank.abs() < 0.15, "bank {}", a.cur.bank) }
+}
+
+#[test]
+fn pessoa_derruba_a_arvore_inteira_pelo_toco() {
+    use rc_core::BlockPos;
+    use rc_game::people::Person;
+    use rc_world::block::*;
+    let (mut w, bl) = (rc_world::World::flat(2), vanilla());
+    for y in 4..11 { w.set(BlockPos::new(0, y, 6), LOG) }
+    w.set(BlockPos::new(0, 11, 6), LEAVES);
+    let mut p = Person::new([0.5, 4.0, 0.5], false, 5);
+    for _ in 0..900 { p.tick(&mut w, &bl, &[], [30.0, 4.0, 30.0]); if w.get(BlockPos::new(0, 4, 6)) == AIR { break } }
+    assert_eq!(p.body.felled.iter().filter(|f| is_log(f.2)).count(), 6, "o resto do tronco cai junto");
+}
+
+#[test]
+fn zumbi_e_pessoa_sobem_degrau_e_nao_pulam_em_parede() {
+    use rc_core::BlockPos;
+    use rc_game::{path, zombie::Zombie};
+    use rc_world::block::*;
+    let bl = vanilla();
+    // degrau de 1 (sobe), parede de 3 sem passagem (não pula), parede curta (contorna)
+    for (height, half) in [(1, 40), (3, 40), (3, 3)] {
+        let mut w = rc_world::World::flat(2);
+        for x in -half..=half { for y in 4..4 + height { w.set(BlockPos::new(x, y, 4), PLANKS) } }
+        let mut z = Zombie::new([0.5, 4.0, 0.5]);
+        let (mut top, mut far) = (4.0f32, 0.0f32);
+        for _ in 0..600 { z.tick(&w, &bl, [0.5, 4.0, 10.5]); top = top.max(z.body.pos[1]); far = far.max(z.body.pos[2]) }
+        match (height, half) {
+            (1, _) => assert!(far > 8.0, "não subiu: {far}"),
+            (_, 40) => assert!(top < 4.1, "pulou na parede: {top}"),
+            _ => assert!(far > 8.0, "não contornou: {far}"),
+        }
+        assert_eq!(path::hop(&w, &bl, [0.5, 4.0, 3.6], 0.0), height == 1);
+    }
 }

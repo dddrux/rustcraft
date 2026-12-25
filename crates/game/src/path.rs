@@ -25,6 +25,20 @@ pub fn straight(w: &World, bl: &Blocks, from: [f32; 3], to: Cell) -> bool {
     })
 }
 
+/// Há na frente um degrau de 1 bloco que dá para pular? Parede alta (ou teto baixo) devolve falso.
+pub fn hop(w: &World, bl: &Blocks, pos: [f32; 3], yaw: f32) -> bool {
+    let (dx, dz, y) = (-yaw.sin(), yaw.cos(), (pos[1] + 0.1).floor() as i32);
+    let blocks = |x: f32, h: i32, z: f32| { let c = [x.floor() as i32, h, z.floor() as i32]; solid(w, bl, c) || is_leaves(w.get(BlockPos::new(c[0], c[1], c[2]))) };
+    let ahead = [-0.28, 0.0, 0.28].map(|s| (pos[0] + dx * 0.6 - dz * s, pos[2] + dz * 0.6 + dx * s));
+    !blocks(pos[0], y + 2, pos[2]) && ahead.iter().any(|&(x, z)| blocks(x, y, z) && !blocks(x, y + 1, z) && !blocks(x, y + 2, z))
+}
+
+/// Parede alta logo à frente (2 blocos ou mais): pular de cara nela não adianta.
+pub fn wall(w: &World, bl: &Blocks, pos: [f32; 3], yaw: f32) -> bool {
+    let (x, y, z) = ((pos[0] - yaw.sin() * 0.6).floor() as i32, (pos[1] + 0.1).floor() as i32, (pos[2] + yaw.cos() * 0.6).floor() as i32);
+    solid(w, bl, [x, y, z]) && solid(w, bl, [x, y + 1, z])
+}
+
 /// Caminho (sem a origem) até ficar a `reach` de `goal` (x, z); se não der, até o ponto mais perto achado.
 pub fn find(w: &World, bl: &Blocks, start: Cell, goal: [f32; 2], reach: f32) -> Vec<Cell> {
     let h = |c: Cell| (c[0] as f32 + 0.5 - goal[0]).hypot(c[2] as f32 + 0.5 - goal[1]);

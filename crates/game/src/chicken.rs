@@ -486,10 +486,15 @@ impl Chicken {
                 self.vy = 0.0;
             }
             else if (self.ground || water) && self.fly == 0 && d.abs() < 0.3 {
-                let free = |h: f32| !at([ahead[0], ahead[1] + h, ahead[2]]).0;
+                // centro e quinas livres, e sem teto: senão pularia de cara na parede
+                let free = |h: f32| !at([self.pos[0], self.pos[1] + h + 0.2, self.pos[2]]).0 && [-half, 0.0, half].iter().all(|&o| !at([ahead[0] + dz * o, ahead[1] + h, ahead[2] - dx * o]).0);
                 if free(1.0) { self.vy = 0.5; self.ground = false; self.timer = self.timer.max(20) }   // pulo de 1 bloco
                 else if !cattle && (free(2.0) || free(3.0)) { self.fly = if free(2.0) { 15 } else { 22 }; self.vy = 0.17; self.ground = false; self.timer = self.timer.max(40) }
-                else { self.timer = 0 }
+                else {   // não dá para subir: vira para um lado livre
+                    let side = if self.rand() & 1 == 0 { 1.0 } else { -1.0 };
+                    let open = [1.57 * side, -1.57 * side, 3.14].map(|a| self.yaw + a).into_iter().find(|a| !at([self.pos[0] - a.sin() * (reach + 0.6), self.pos[1] + 0.1, self.pos[2] + a.cos() * (reach + 0.6)]).0);
+                    (self.turn, self.timer) = (open.unwrap_or(self.yaw + 3.14).rem_euclid(std::f32::consts::TAU), self.timer.max(30));
+                }
             }
         }
         if self.ground || water { self.step += walked * 12.0 }

@@ -621,6 +621,7 @@ impl Game {
                 self.people[i].village = self.people.iter().filter_map(|o| o.village).find(|v| (v.x as f32 - p[0]).hypot(v.z as f32 - p[2]) < 48.0);
             }
             self.people[i].tick(&mut self.world, &self.blocks, &taken, me);
+            self.player.felled.append(&mut self.people[i].body.felled);
             for (b, id) in std::mem::take(&mut self.people[i].broke) {
                 if let Some(item) = inv::drop_of(id) { self.pop(item, b) }
             }

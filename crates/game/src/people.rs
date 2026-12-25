@@ -665,8 +665,18 @@ impl Person {
         self.look_to(t);
         self.working = true;
         self.digging += 1;
-        if self.digging >= 6 { self.broke.push((q, w.get(q))); w.set(q, AIR); self.digging = 0 }
+        if self.digging >= 6 { self.cut(w, q); self.digging = 0 }
         true
+    }
+
+    /// Quebra `q` como o jogador: tronco no pé leva a árvore inteira junto (devolve se levou).
+    fn cut(&mut self, w: &mut World, q: BlockPos) -> bool {
+        let fallen = crate::fell::fell(w, q);
+        let whole = !fallen.is_empty();
+        self.body.felled.extend(fallen);
+        self.broke.push((q, w.get(q)));
+        w.set(q, AIR);
+        whole
     }
 
     /// Anda até `goal` pelo caminho calculado; pula degraus e nada para não afundar.
@@ -712,9 +722,14 @@ impl Person {
             keys[17] = self.trait_(3, 4) != 0 && (self.goal[0] - p[0]).hypot(self.goal[1] - p[2]) > 4.0 + self.trait_(4, 12) as f32;   // corre quando está longe
             self.body.pitch = 0.0;
             let moved = (p[0] - self.body.prev[0]).hypot(p[2] - self.body.prev[2]);
-            // só pula para subir degrau, ou se ficou um tempo empurrando sem sair do lugar
+            // só pula para subir degrau, ou se ficou um tempo empurrando; nunca de cara numa parede alta
             self.still = if self.body.ground && moved < 0.02 { self.still + 1 } else { 0 };
-            keys[32] |= self.body.ground && (ty > p[1] + 0.6 || self.still > 10);
+            let wall = crate::path::wall(w, bl, p, self.body.yaw);
+            keys[32] |= self.body.ground && !wall && (ty > p[1] + 0.6 || self.still > 10);
+            // parado na parede: recalcula a rota; sem rota, para de forçar
+            if wall && self.still > 10 {
+                if self.path.is_empty() { keys[87] = false } else { self.path_age = 41 }
+            }
         }
         // em cima da mureta anda agachado, para não cair no poço
         keys[16] |= go && self.crouch && self.body.ground && (self.goal[0] - at[0]).hypot(self.goal[1] - at[2]) < 1.2 && self.village.is_some_and(|v| at[1] > v.y as f32 + 0.5);
@@ -885,10 +900,10 @@ impl Person {
                             if let Some(a) = self.aim_break(w, q) { self.look_to(a) }
                             self.digging += 1;
                             if self.digging >= 24 {
-                                self.broke.push((q, w.get(q)));
-                                w.set(q, AIR);
+                                let whole = self.cut(w, q);
                                 self.digging = 0;
-                                if !(t.y..t.y + 12).any(|y| is_log(w.get(BlockPos::new(t.x, y, t.z)))) { self.crown = crown(w, t); self.tree = None; self.rest = 30 + self.rng % 30 }
+                                if whole { self.tree = None; self.rest = 30 + self.rng % 30 }
+                                else if !(t.y..t.y + 12).any(|y| is_log(w.get(BlockPos::new(t.x, y, t.z)))) { self.crown = crown(w, t); self.tree = None; self.rest = 30 + self.rng % 30 }
                             }
                         }
                         None => self.tree = None,

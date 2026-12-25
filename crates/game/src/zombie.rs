@@ -1,9 +1,10 @@
 //! Zumbis: pessoas transformadas. Aparecem à noite, perseguem o jogador e somem de dia.
 use crate::{anim::Anim, player::Player, skin::Skin, skingen};
+use crate::path;
 use rc_world::{Blocks, World};
 
 pub struct Zombie { /// gente transformada: cada um com a roupa que tinha
-    pub skin: &'static Skin, pub body: Player, pub anim: Anim, pub hp: i32, cd: u8, /// convidado: posição dita pelo anfitrião
+    pub skin: &'static Skin, pub body: Player, pub anim: Anim, pub hp: i32, cd: u8, route: Vec<path::Cell>, age: u8, /// convidado: posição dita pelo anfitrião
     pub remote: Option<[f32; 3]> }
 
 pub fn night(time: u64) -> bool { (13000..23000).contains(&(time % 24000)) }
@@ -15,7 +16,7 @@ impl Zombie {
         let anim = Anim::new(&body);
         static SKINS: std::sync::OnceLock<Vec<Skin>> = std::sync::OnceLock::new();
         let skins = SKINS.get_or_init(|| (0..6).map(|i| Skin::from_pixels(skingen::generate(i % 2 == 0, i * 7919 + 3))).collect());
-        Self { skin: &skins[(pos[0].abs() + pos[2].abs()) as usize % skins.len()], body, anim, hp: 5, cd: 0, remote: None }
+        Self { skin: &skins[(pos[0].abs() + pos[2].abs()) as usize % skins.len()], body, anim, hp: 5, cd: 0, route: Vec::new(), age: 0, remote: None }
     }
     /// Convidado: só segue o anfitrião.
     pub fn follow(&mut self) {
@@ -26,19 +27,29 @@ impl Zombie {
         (self.body.vel[1], self.body.ground) = (dy, dy.abs() < 0.2);
         self.anim.tick(&self.body, false);
     }
-    /// 1 tick: anda até `at` (pulando degraus). true = mordeu.
+    /// 1 tick: anda até `at`, contornando paredes e subindo degraus. true = mordeu.
     pub fn tick(&mut self, w: &World, bl: &Blocks, at: [f32; 3]) -> bool {
         let p = self.body.pos;
         let (x, z) = (at[0] - p[0], at[2] - p[2]);
         let d = x.hypot(z);
-        self.body.yaw = (-x).atan2(z);
+        let chase = d > 0.9 && d < 40.0;
+        // rota refeita a cada segundo; com a reta livre vai direto
+        let goal = [at[0].floor() as i32, (at[1] + 0.1).floor() as i32, at[2].floor() as i32];
+        self.age = self.age.saturating_sub(1);
+        if !chase || path::straight(w, bl, p, goal) { self.route.clear() }
+        else if self.age == 0 && self.body.ground {
+            self.route = path::find(w, bl, [p[0].floor() as i32, (p[1] + 0.1).floor() as i32, p[2].floor() as i32], [at[0], at[2]], 0.8);
+            self.age = 20;
+        }
+        while self.route.first().is_some_and(|c| (c[0] as f32 + 0.5 - p[0]).hypot(c[2] as f32 + 0.5 - p[2]) < 0.35 && (c[1] as f32 - p[1]).abs() < 1.1) { self.route.remove(0); }
+        let (tx, tz) = self.route.first().map_or((at[0], at[2]), |c| (c[0] as f32 + 0.5, c[2] as f32 + 0.5));
+        self.body.yaw = (p[0] - tx).atan2(tz - p[2]);
         self.cd = self.cd.saturating_sub(1);
         let mut k = [false; 256];
-        k[87] = d > 0.9 && d < 40.0;
-        // parado contra um degrau: pula
-        k[32] = k[87] && self.body.ground && (p[0] - self.body.prev[0]).hypot(p[2] - self.body.prev[2]) < 0.02;
+        k[87] = chase;
+        k[32] = chase && (self.body.wet || self.body.ground && path::hop(w, bl, p, self.body.yaw));
         self.body.tick_move(w, bl, &k);
-        for i in [0, 2] { self.body.vel[i] *= 0.75 }   // arrasta os pés
+        if self.body.ground { for i in [0, 2] { self.body.vel[i] *= 0.75 } }   // arrasta os pés (no ar não, senão não sobe o degrau)
         self.anim.tick(&self.body, false);
         let bite = self.cd == 0 && d < 1.3 && (at[1] - self.body.pos[1]).abs() < 1.5;
         if bite { self.cd = 20; self.anim.punch() }
