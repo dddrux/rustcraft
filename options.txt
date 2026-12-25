@@ -1,4 +1,4 @@
-gfx:gl
+gfx:vulkan
 vsync:false
 scale:1
 threads:4
