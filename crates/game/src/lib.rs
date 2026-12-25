@@ -855,7 +855,7 @@ impl Game {
         while k <= 4.0 {
             let q = at(k);
             let id = self.world.get(rc_core::BlockPos::new(q[0].floor() as i32, q[1].floor() as i32, q[2].floor() as i32));
-            if rc_world::block::is_shaped(id) || self.blocks.get(id).opaque { t = (k - 0.2).max(0.1); break }
+            if rc_world::block::is_shaped(id) || self.blocks.get(id).opaque { let (mut a, mut b) = (k - 0.1, k); for _ in 0..8 { let m = (a + b) * 0.5; let q = at(m); let id = self.world.get(rc_core::BlockPos::new(q[0].floor() as i32, q[1].floor() as i32, q[2].floor() as i32)); if rc_world::block::is_shaped(id) || self.blocks.get(id).opaque { b = m } else { a = m } } t = (a - 0.2).max(0.1); break }
             k += 0.1;
         }
         (at(t), if self.view == 1 { p.yaw } else { p.yaw + std::f32::consts::PI }, if self.view == 1 { p.pitch } else { -p.pitch })
