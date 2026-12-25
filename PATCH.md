@@ -1,3 +1,9 @@
+# Patch 195
+Mudou: galinhas com penas em textura e mais leves; boi, porco, ovelha e porquinho-da-índia com modelos, juntas e gestos novos
+Testado: 140 passam (com scripts/mkepe.py apagado)
+Conferir (VIS): aparência e animações dos animais; FPS perto do galinheiro e do rebanho
+Obs: completo, aplicar depois do 194
+
 # Patch 194
 Mudou: zumbis mordem o convidado; cada um usa roupas de gente (não a sua skin)
 Testado: 140 passam (com scripts/mkepe.py apagado)

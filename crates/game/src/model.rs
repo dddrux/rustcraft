@@ -55,6 +55,9 @@ fn grow(q: V3, c: V3, k: V3) -> V3 { std::array::from_fn(|i| c[i] + (q[i] - c[i]
 thread_local!(static LOD: std::cell::Cell<([f32; 3], f32)> = const { std::cell::Cell::new(([0.0; 3], f32::MAX)) });
 /// Detalhe dos mobs: além de `near` blocos de `cam` cada quad junta 2x2 pixels; além do dobro, 4x4. `f32::MAX` desliga.
 pub(crate) fn set_lod(cam: [f32; 3], near: f32) { LOD.with(|l| l.set((cam, near))) }
+thread_local!(static CULL: std::cell::Cell<Option<V3>> = const { std::cell::Cell::new(None) });
+/// Câmera para `paint` descartar faces viradas de costas (None = desenha todas).
+pub(crate) fn set_cull(eye: Option<V3>) { CULL.with(|c| c.set(eye)) }
 pub(crate) fn paint(b: &mut Batch, min: V3, max: V3, tf: &dyn Fn(V3) -> V3, lit: &dyn Fn(V3) -> f32, col: &dyn Fn(usize, V3) -> u32) {
     let c = tf([0, 1, 2].map(|i| (min[i] + max[i]) * 0.5));
     let (cam, near) = LOD.with(|l| l.get());
@@ -69,6 +72,11 @@ pub(crate) fn paint(b: &mut Batch, min: V3, max: V3, tf: &dyn Fn(V3) -> V3, lit:
         let (du, dv) = ((max[u] - min[u]) / nu.max(1) as f32, (max[v] - min[v]) / nv.max(1) as f32);
         let mid = tf(pt((max[u] - min[u]) * 0.5, (max[v] - min[v]) * 0.5));
         let out = sub(mid, c);
+        if let Some(eye) = CULL.with(|e| e.get()) {
+            let o = tf(pt(0.0, 0.0));
+            let n = cross(sub(tf(pt(max[u] - min[u], 0.0)), o), sub(tf(pt(0.0, max[v] - min[v])), o));
+            if dot(n, sub(eye, mid)) * dot(n, out) <= 0.0 { continue }
+        }
         let k = lit(out);
         for y in 0..nv {
             let at = |x: usize| col(i, pt((x as f32 + 0.5) * du, (y as f32 + 0.5) * dv));
