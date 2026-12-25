@@ -1790,14 +1790,14 @@ fn orbe_de_xp_voa_ate_o_jogador() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-#[test] fn tsunami_alaga_e_escoa() {
+#[test] fn tsunami_alaga_e_escoa() {   // no ponto inicial do mundo
     let mut g = rc_game::Game::new(&[]);
     g.frame(rc_gfx::create(16, 16, None).as_mut());
     g.weather.natural = false;
     assert!(g.weather_command("desastre", "tsunami"));
     for _ in 0..100 { g.tick() }
     assert!(g.flood_len() > 0);
-    for _ in 0..600 { g.tick() }
+    for _ in 0..900 { g.tick() }
     assert_eq!(g.flood_len(), 0);
 }
 
