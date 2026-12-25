@@ -21,6 +21,7 @@ impl Game {
             if n.is_host() && self.ticks % 2 == 0 { for line in crate::chicken::net_lines(&self.chickens) { n.send(&line, None) } }
             if n.is_host() && self.ticks % 2 == 0 { for (i, h) in self.people.iter().enumerate() { n.send(&h.net_line(i), None) } }
             if n.is_host() && self.ticks % 2 == 0 { for line in crate::zombie::net_lines(&self.zombies) { n.send(&line, None) } }
+            if n.is_host() && self.ticks % 4 == 0 { for line in self.weather_lines() { n.send(&line, None) } }
         }
         let (lines, gone) = n.pump();
         for (from, l) in lines {
@@ -49,6 +50,7 @@ impl Game {
                 },
                 ["M", d] => if let (false, Ok(d)) = (n.is_host(), d.parse::<i32>()) { self.player.damage(d.clamp(0, 6)) },
                 ["C", ..] => { self.chat_remote(&l[2..]); if n.is_host() { n.send(&l, Some(from)) } }
+                ["W" | "Wt" | "Ww" | "Wm" | "Wb" | "Wi", ..] => if !n.is_host() { self.weather_net(&w) },
                 ["X", id] => if let Ok(id) = id.parse::<u32>() { self.others.remove(&id); },
                 ["d" | "D" | "R" | "A", ..] => { let host = n.is_host(); self.net = Some(n); self.drop_msg(&w, host); n = self.net.take().unwrap() }
                 _ => {}

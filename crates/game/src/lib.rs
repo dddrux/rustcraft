@@ -39,6 +39,7 @@ pub mod zombie;
 pub mod player;
 mod particles;
 mod nuke;
+pub mod weather;
 pub mod survival;
 use anim::Anim;
 use player::Player;
@@ -54,7 +55,7 @@ type HudKey = (u32, u32, usize, [u16; 9], [u8; 9], bool, bool);
 /// FPS com a janela sem foco (os ticks seguem a 20 TPS; multiplayer não para).
 pub const UNFOCUSED_FPS: u32 = 10;
 pub struct Game { /// roda de emotes aberta: cursor virtual em relação ao centro
-    nuke: nuke::State, pub zombies: Vec<zombie::Zombie>, pub people: Vec<people::Person>, pub dialog: Option<dialog::Dialog>, emote: Option<[f32; 2]>, emote_cam: bool, /// gesto em andamento: (índice do emote, ticks restantes)
+    pub weather: weather::State, nuke: nuke::State, pub zombies: Vec<zombie::Zombie>, pub people: Vec<people::Person>, pub dialog: Option<dialog::Dialog>, emote: Option<[f32; 2]>, emote_cam: bool, /// gesto em andamento: (índice do emote, ticks restantes)
     gesture: (usize, u32), tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, guest_ready: bool, binds: Option<binds::Binds>, overlay: Vec<([f32; 4], u32)>, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16, f32, bool)>, sent_at: u64, pub drops: Vec<drops::Item>, pub chickens: Vec<chicken::Chicken>, next_drop: u32, peers: std::collections::HashMap<u32, (Player, Anim)>, flying: Vec<drops::Fly>, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, /// botão direito segurado depois de colocar um bloco: ticks até o próximo
     placing: Option<u8>, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>, occ: Option<std::collections::HashMap<ChunkPos, u16>>, occ_key: Option<([i32; 3], i32)>, pub occlusion: bool, frames: gov::Frames,
     save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub table: u8, pub chests: std::collections::HashMap<(i32, i32, i32), Vec<(u16, u32)>>, pub furnaces: std::collections::HashMap<(i32, i32, i32), furnace::Furnace>, furnace: Option<rc_core::BlockPos>, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, pub loading: bool, slash: u8, slash_side: f32, paint: Option<(bool, inv::Inventory, Vec<usize>)>, fs: bool,
@@ -84,7 +85,7 @@ impl Game {
         player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
-        Self { nuke: Default::default(), zombies: Vec::new(), dialog: None, people: Vec::new(), table: 0, chests: Default::default(), furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, gesture: (0, 0), tab: 0, music: None, sounds: None, chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, placing: None, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, slash: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
+        Self { weather: Default::default(), nuke: Default::default(), zombies: Vec::new(), dialog: None, people: Vec::new(), table: 0, chests: Default::default(), furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, gesture: (0, 0), tab: 0, music: None, sounds: None, chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, placing: None, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, slash: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
             save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), water: Default::default(), redo: Default::default(), hsent: Default::default(), parts: Vec::new() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
@@ -105,6 +106,7 @@ impl Game {
             }
         }
         self.load_drops(&path);
+        self.load_weather(&path);
         self.save_path = Some(path);
     }
     /// Grava o mundo agora (sem efeito se `open_save` não foi chamado).
@@ -121,21 +123,25 @@ impl Game {
         let Some(path) = self.save_path.clone() else { return };
         let p = &self.player;
         let s = rc_world::SavedPlayer { pos: p.pos, yaw: p.yaw, pitch: p.pitch, flying: p.flying, creative: p.creative };
+        if path.exists() { self.save_weather(&path) }
         let seed = self.seed;
         let mut job = self.world.take_save();
         self.saver = Some(std::thread::spawn(move || { rc_core::background_thread(); let r = job.save(&path, seed, &s); (job, r) }));
     }
     pub fn save(&mut self) {
         if self.player.vit.health <= 0 { self.respawn() }
+        self.drain(usize::MAX);   // o save nunca guarda a água do tsunami
         self.join_save();
         self.save_drops();
         let Some(path) = &self.save_path else { return };
         let p = &self.player;
         let s = rc_world::SavedPlayer { pos: p.pos, yaw: p.yaw, pitch: p.pitch, flying: p.flying, creative: p.creative };
         if let Err(e) = self.world.save(path, self.seed, &s) { eprintln!("falha ao salvar o mundo: {e}") }
+        else { self.save_weather(path) }
     }
     /// Descarta o mundo atual (e suas malhas) e gera o chão inicial de `seed`.
     pub(crate) fn reset_world(&mut self, seed: u32) {
+        self.weather = Default::default();   // nada do mundo anterior (água, neve, desastres)
         self.seed = seed;
         self.world = World::terrain(if self.loading { 0 } else { 4 }, seed);
         self.gen = rc_world::Gen::new(seed, rc_world::gen::workers());
@@ -787,6 +793,7 @@ impl Game {
         if broke { if let Some(at) = mined { self.burst(aimed, at) } }
         if self.player.wet && !was_wet && vy < -0.2 { self.splash(self.player.pos); if let Some(s) = &self.sounds { s.splash() } }
         self.tick_nukes();
+        self.tick_weather();
         self.tick_particles();
         self.slash = self.slash.saturating_sub(1);
         let p = &self.player;
@@ -1132,11 +1139,13 @@ impl Game {
         if !self.drops.is_empty() || !self.flying.is_empty() { bs.push(self.drop_batch(&seen)) }
         if !self.parts.is_empty() { bs.push(self.particle_batch(&seen)) }
         self.nuke_batches(&mut bs);
-        let mut cl = clouds::mesh(e, self.ticks as f32 + self.alpha);
+        self.weather_batches(e, &mut bs);
+        let mut cl = clouds::mesh(e, self.ticks as f32 + self.alpha, self.weather.wet);
         // à noite as nuvens ficam bem escuras, azuladas e um pouco mais transparentes
         let day = ((sky::light((self.world.time % 24000) as f32) - 0.10) / 0.90).clamp(0.0, 1.0);
         for v in &mut cl.vertices {
             let a = ((v.rgba & 255) as f32 * (0.65 + 0.35 * day)) as u32;
+            v.rgba = weather::darken(v.rgba, self.weather.dim());
             v.rgba = (((v.rgba >> 24) as f32 * (0.11 + 0.89 * day)) as u32) << 24
                 | ((((v.rgba >> 16) & 255) as f32 * (0.12 + 0.88 * day)) as u32) << 16 | ((((v.rgba >> 8) & 255) as f32 * (0.17 + 0.83 * day)) as u32) << 8 | a;
         }
@@ -1218,10 +1227,12 @@ impl Game {
         }
         let fog = if under { [2.0, 32.0] } else if st.fog { [fend * 0.55, fend] } else { [0.0, 0.0] };
         let time = (self.world.time % 24000) as f32 + self.alpha;
-        bs.insert(0, sky::mesh(e, time));   // o céu vem primeiro
+        let (dim, mut dome) = (self.weather.dim(), sky::mesh(e, time));
+        for v in &mut dome.vertices { v.rgba = weather::darken(v.rgba, dim) }
+        bs.insert(0, dome);   // o céu vem primeiro
         let mut sun = [0.0; 3];
         if st.shadows && !under && gfx.wants_heights() { sun = sky::sun(time); self.send_heights(gfx, e) } else { self.hsent.clear() }
-        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog, fog_rgb: if under { [0.05, 0.1, 0.3] } else { sky::fog_color(time, yaw) }, day: sky::light(time), sun };
+        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog, fog_rgb: if under { [0.05, 0.1, 0.3] } else { sky::fog_color(time, yaw).map(|x| x * dim) }, day: sky::light(time) * dim, sun };
         if !self.overlay.is_empty() {   // controles de toque: só neste quadro (não entram no cache do HUD)
             let mut b = rc_gfx::Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: rc_gfx::Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
             for &([x0, y0, x1, y1], c) in &self.overlay { hud::quad(&mut b, x0, y0, x1, y1, c) }

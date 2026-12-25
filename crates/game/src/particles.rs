@@ -40,7 +40,7 @@ impl Game {
         }
     }
     /// Cor de um ponto sorteado da textura do bloco (`None` = sem textura ou pixel transparente).
-    fn texel(&self, id: u16, n: u32) -> Option<u32> {
+    pub(crate) fn texel(&self, id: u16, n: u32) -> Option<u32> {
         let tile = atlas::tile(self.blocks.get(id).tex, 0) as usize;
         if tile == 0 { return None }
         let c = atlas::pixels()[(tile - 1) * atlas::STRIDE + (noise(n, 1) * 255.0) as usize];

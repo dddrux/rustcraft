@@ -62,7 +62,7 @@ use std::path::Path;
 /// mods + game: mod registra bloco; loop headless termina e roda ticks.
 #[test] fn game_and_mods() {
     let mut g = rc_game::Game::new(&[Box::new(rc_modapi::Example)]);
-    assert_eq!(g.block_count(), rc_world::block::BLOCKS_END as usize + 63);
+    assert_eq!(g.block_count(), rc_world::block::BLOCKS_END as usize + 64);
     let mut gfx = rc_gfx::create(16, 16, None);
     g.run(&mut rc_platform::headless::Headless::new(5), gfx.as_mut());
 }
@@ -611,7 +611,7 @@ fn folhas_transparentes() {
 #[test] fn madeiras_lajes_escadas() {
     use rc_world::block::*;
     let bl = vanilla();
-    assert_eq!(bl.len() as u16, BLOCKS_END + 62);
+    assert_eq!(bl.len() as u16, BLOCKS_END + 63);
     assert_eq!(bl.id("spruce_log"), Some(WOOD0));
     assert_eq!(bl.id("oak_slab"), Some(SLAB0));
     assert_eq!(bl.id("oak_stairs_0"), Some(STAIR0));
@@ -1776,4 +1776,39 @@ fn orbe_de_xp_voa_ate_o_jogador() {
     t.out.clear(); t.down(2, 700.0, 250.0, fb, 1.0); t.up(2, false, 1.1);
     assert_eq!(t.out, [Event::Button { btn: 1, down: true }, Event::Button { btn: 1, down: false }]);
     assert!(!t.overlay(fb).is_empty());
+}
+
+#[test] fn clima_e_salvo() {
+    let dir = std::env::temp_dir().join(format!("rc_clima_{}", std::process::id()));
+    let mut g = rc_game::Game::new(&[]);
+    g.open_save(dir.clone());
+    assert!(g.weather_command("weather", "rain") && g.weather_command("desastre", "off"));
+    g.save();
+    let mut h = rc_game::Game::new(&[]);
+    h.open_save(dir.clone());
+    assert!(h.weather.sky == rc_game::weather::Sky::Rain && !h.weather.natural);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test] fn tsunami_alaga_e_escoa() {
+    let mut g = rc_game::Game::new(&[]);
+    g.frame(rc_gfx::create(16, 16, None).as_mut());
+    g.weather.natural = false;
+    assert!(g.weather_command("desastre", "tsunami"));
+    for _ in 0..100 { g.tick() }
+    assert!(g.flood_len() > 0);
+    for _ in 0..600 { g.tick() }
+    assert_eq!(g.flood_len(), 0);
+}
+
+#[test] fn clima_e_desastres() {
+    let mut g = rc_game::Game::new(&[]);
+    let mut gfx = rc_gfx::create(64, 48, None);
+    g.frame(gfx.as_mut());
+    for (c, a) in [("weather", "thunder"), ("desastre", "tornado"), ("desastre", "terremoto"), ("desastre", "tsunami"), ("desastre", "meteoros"), ("desastre", "raio")] { assert!(g.weather_command(c, a)) }
+    assert!(!g.weather_command("weather", "neve"));
+    for i in 0..400 { g.tick(); if i % 40 == 0 { g.frame(gfx.as_mut()) } }
+    assert_eq!(g.weather.sky, rc_game::weather::Sky::Storm);
+    assert!(g.weather.dim() < 0.6);
+    assert!(g.weather_command("desastre", "off") && !g.weather.natural);
 }

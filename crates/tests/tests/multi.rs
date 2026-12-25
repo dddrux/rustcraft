@@ -15,6 +15,12 @@ fn convidado_recebe_blocos() {
     h.world.set(p, 1);
     for _ in 0..50 { std::thread::sleep(std::time::Duration::from_millis(10)); h.net_tick(); c.net_tick() }
     assert_eq!((c.seed, c.world.get(p)), (99, 1));
+    // clima e desastres chegam ao convidado
+    h.weather.natural = false;
+    assert!(h.weather_command("weather", "rain"));
+    for _ in 0..12 { std::thread::sleep(std::time::Duration::from_millis(10)); h.tick(); c.tick(); h.net_tick(); c.net_tick() }
+    assert_eq!(c.weather.sky, rc_game::weather::Sky::Rain);
+    h.weather_command("weather", "clear");
     // drops: o convidado pede, o anfitrião cria e entrega
     let run = |h: &mut Game, c: &mut Game, n: u32| for _ in 0..n { std::thread::sleep(std::time::Duration::from_millis(10)); h.tick(); c.tick(); h.net_tick(); c.net_tick() };
     h.player.pos = [100.0, 200.0, 100.0];

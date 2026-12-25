@@ -27,9 +27,9 @@ fn heat(t: f32) -> u32 {
     let x = t.clamp(0.0, 0.999) * 5.0;
     lerp(C[x as usize], C[x as usize + 1], x.fract())
 }
-fn batch(pipeline: Pipeline) -> Batch { Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline, vertices: vec![], indices: vec![], id: 0 } }
+pub(crate) fn batch(pipeline: Pipeline) -> Batch { Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline, vertices: vec![], indices: vec![], id: 0 } }
 /// Cubo com luz por face (topo claro, base escura) para ter volume.
-fn cube(b: &mut Batch, c: [f32; 3], h: [f32; 3], col: u32) {
+pub(crate) fn cube(b: &mut Batch, c: [f32; 3], h: [f32; 3], col: u32) {
     cuboid(b, [c[0] - h[0], c[1] - h[1], c[2] - h[2]], [c[0] + h[0], c[1] + h[1], c[2] + h[2]], &|p| p, &|f, _| {
         let k = [0.82, 0.9, 0.62, 1.0, 0.72, 0.78][f];
         let s = |sh: u32| (((col >> sh & 255) as f32 * k) as u32) << sh;
@@ -125,7 +125,7 @@ impl Game {
         (1.0 - (p[0] - c.x as f32).hypot(p[2] - c.z as f32) / range).max(0.0)
     }
     pub(crate) fn shake(&self) -> f32 {
-        self.nuke.blasts.iter().map(|&(c, a)| (1.0 - a as f32 / 70.0).max(0.0) * self.near(c, 140.0)).sum::<f32>().min(1.0) * 0.45
+        self.nuke.blasts.iter().map(|&(c, a)| (1.0 - a as f32 / 70.0).max(0.0) * self.near(c, 140.0)).sum::<f32>().min(1.0) * 0.45 + self.weather.shake()
     }
     pub(crate) fn nuke_flash(&self) -> Option<Batch> {
         let k = self.nuke.blasts.iter().map(|&(c, a)| (1.0 - (a as f32 + self.alpha) / 22.0).max(0.0) * self.near(c, 200.0)).fold(0.0f32, f32::max);

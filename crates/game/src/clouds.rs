@@ -21,7 +21,8 @@ fn noise(x: f32, z: f32, p: f32) -> f32 {
     a + (b - a) * fz
 }
 
-pub fn mesh(eye: [f32; 3], ticks: f32) -> Batch {
+/// `wet` (0..1) fecha o céu em tempo de chuva.
+pub fn mesh(eye: [f32; 3], ticks: f32, wet: f32) -> Batch {
     let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Translucent, vertices: vec![], indices: vec![], id: 0 };
     let off = ticks * 0.03;
     let (cx, cz) = (((eye[0] + off) / CELL).floor() as i32, (eye[2] / CELL).floor() as i32);
@@ -31,7 +32,7 @@ pub fn mesh(eye: [f32; 3], ticks: f32) -> Batch {
         let pos = [wx - off, Y, wz];
         let d = noise(wx, wz, 96.0) * 0.55 + noise(wx, wz, 41.0) * 0.27 + noise(wx, wz, 17.0) * 0.18;
         let fade = ((R as f32 * CELL - (pos[0] - eye[0]).hypot(pos[2] - eye[2])) / 64.0).clamp(0.0, 1.0);   // some aos poucos nos últimos 4 chunks
-        let cover = ((d - 0.45) * 7.0).clamp(0.0, 1.0);
+        let cover = ((d - 0.45 + 0.22 * wet) * 7.0).clamp(0.0, 1.0);
         let g = (255.0 - cover * 12.0) as u32;
         b.vertices.push(Vertex { pos, uv: [0, 0], rgba: g << 24 | g << 16 | g << 8 | (cover * fade * 235.0) as u32, tile: 0 });
     } }

@@ -18,6 +18,13 @@
 - [ ] Água com níveis de altura
 - [ ] Lava líquida (há só o bloco de magma, fundo das cavernas)
 
+## Clima e desastres (`game/src/weather.rs`)
+- [ ] Multijogador: testar em 2 PCs; convidado não vê os destroços do tornado; `/weather` e `/desastre` só no anfitrião (VIS)
+- [ ] Som de meteoro caindo; chuva/vento com áudio em loop de verdade (hoje são rajadas sintetizadas) (VIS)
+- [ ] Poças; neve acumulada em camadas (hoje a grama vira bloco de neve); neve coberta derrete só na mesma sessão; neve/chuva seguem o bioma do jogador, não de cada coluna (VIS)
+- [ ] Tsunami nascer do mar e seguir o relevo (hoje alaga 2 blocos na altura do jogador; se o jogo fechar à força no meio, um autosave pode guardar a água) (VIS)
+- [ ] Raio e meteoro causarem fogo (não há fogo no jogo)
+
 ## Interface
 
 ## Gráficos, plataforma e desempenho
