@@ -17,7 +17,8 @@ pub struct State {
     debris: Vec<(u32, f32, f32, u16)>, /// água posta pelo tsunami, a escoar depois
     flood: Vec<BlockPos>, /// raios e impactos a avisar aos convidados
     events: Vec<String>, /// tranco de impacto/trovão; `hot` = clarão de fogo
-    jolt: u8, hot: bool, rng: u32, flash: u8, thunder: Option<(u32, f32)>, bolt: Option<([f32; 3], u8)>,
+    jolt: u8, hot: bool, /// tiros da bazuca: (posição, velocidade, idade)
+    rockets: Vec<([f32; 3], [f32; 3], u32)>, reload: u8, rng: u32, flash: u8, thunder: Option<(u32, f32)>, bolt: Option<([f32; 3], u8)>,
     /// (posição, velocidade, ticks restantes)
     tornado: Option<([f32; 3], [f32; 2], u32)>,
     quake: u32, crack: [f32; 4],
@@ -27,7 +28,7 @@ pub struct State {
 }
 impl Default for State {
     fn default() -> Self {
-        Self { sky: Sky::Clear, natural: true, left: 6000, wet: 0.0, frozen: vec![], debris: vec![], flood: vec![], events: vec![], jolt: 0, hot: false, rng: 0x9E37_79B9, flash: 0, thunder: None, bolt: None, tornado: None, quake: 0, crack: [0.0; 4], wave: None, showers: 0, meteors: vec![] }
+        Self { sky: Sky::Clear, natural: true, left: 6000, wet: 0.0, frozen: vec![], debris: vec![], flood: vec![], events: vec![], jolt: 0, hot: false, rockets: vec![], reload: 0, rng: 0x9E37_79B9, flash: 0, thunder: None, bolt: None, tornado: None, quake: 0, crack: [0.0; 4], wave: None, showers: 0, meteors: vec![] }
     }
 }
 impl State {
@@ -399,6 +400,64 @@ impl Game {
         if let Some(s) = &self.sounds { s.boom((1.4 - d / 90.0).clamp(0.4, 1.0)) }
     }
 
+    fn holding_bazooka(&self) -> bool { self.player.hotbar.held() == BAZOOKA }
+    /// Agachar com a bazuca na mão aproxima a mira.
+    pub(crate) fn zoom(&self) -> f32 { if self.holding_bazooka() && self.sneaking() { 0.4 } else { 1.0 } }
+    /// Dispara um mini meteoro na direção da mira.
+    pub fn fire_bazooka(&mut self) {
+        if self.guest() || self.weather.reload > 0 { return }
+        let (e, d) = (self.player.eye(), self.player.dir());
+        self.weather.rockets.push((e, d.map(|v| v * 1.6), 0));
+        (self.weather.reload, self.weather.jolt) = (12, self.weather.jolt.max(5));
+        self.anim.punch();
+        if let Some(s) = &self.sounds { s.boom(0.35) }
+    }
+    pub fn rockets_len(&self) -> usize { self.weather.rockets.len() }
+    pub(crate) fn tick_rockets(&mut self) {
+        self.weather.reload = self.weather.reload.saturating_sub(1);
+        let mut list = std::mem::take(&mut self.weather.rockets);
+        list.retain_mut(|(p, v, age)| {
+            *age += 1;
+            // passos curtos: não atravessa paredes nem bichos
+            for _ in 0..4 {
+                for i in 0..3 { p[i] += v[i] / 4.0 }
+                let q = *p;
+                let near = |a: [f32; 3]| (a[0] - q[0]).hypot(a[2] - q[2]) < 0.8 && (q[1] - a[1] - 0.9).abs() < 1.2;
+                let mob = self.zombies.iter().any(|z| near(z.body.pos)) || self.people.iter().any(|h| near(h.body.pos)) || self.chickens.iter().any(|c| near(c.pos));
+                let id = self.world.get(BlockPos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32));
+                if mob || id != AIR && !is_plant(id) { self.explode(*p); return false }
+            }
+            self.particle(*p, [0.0, 0.02, 0.0], 10, if *age % 2 == 0 { 0xFFA020FF } else { 0x605048FF }, 0.18, 0.0);
+            *age < 80
+        });
+        self.weather.rockets = list;
+    }
+    fn explode(&mut self, o: [f32; 3]) {
+        let c = BlockPos::new(o[0].floor() as i32, o[1].floor() as i32, o[2].floor() as i32);
+        self.world.blast(c, 0.0, 3.2, |_, id, _| breakable(id).then_some(AIR));
+        let dist = |a: [f32; 3]| (0..3).map(|i| (a[i] - o[i]).powi(2)).sum::<f32>().sqrt();
+        let d = dist(self.player.pos);
+        if d < 4.0 { self.player.damage(((4.0 - d) * 2.0) as i32) }
+        for a in &mut self.chickens { if dist(a.pos) < 5.0 { a.hit([a.pos[0] - o[0], a.pos[2] - o[2]], 20); } }
+        self.knock(|a| dist(a) < 5.0, o, 10);
+        for i in 0..40 {
+            let (a, v, up) = (i as f32 * 2.4, 0.15 + self.weather.rand() * 0.4, self.weather.rand() * 0.6);
+            self.particle(o, [a.cos() * v, up, a.sin() * v], 30, [0xFFD040FF, 0xFF5008FF, 0x302828FF][i % 3], 0.35, 0.04);
+        }
+        if let Some(s) = &self.sounds { s.boom((1.0 - d / 80.0).clamp(0.2, 0.8)) }
+    }
+    /// Mira da bazuca: anel com marcas; fica cinza enquanto recarrega.
+    pub(crate) fn reticle(&self) -> Option<Batch> {
+        if !self.holding_bazooka() || self.view != 0 || self.inv_open || self.menu != 0 || self.title { return None }
+        let mut b = batch(Pipeline::Ui);
+        let (cx, cy, s) = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0, (self.size.1 as f32 / 240.0).max(1.0));
+        let color = if self.weather.reload > 0 { 0x909090C0 } else { 0xFF3020F0 };
+        let mut dot = |x: f32, y: f32, w: f32, h: f32| crate::hud::quad(&mut b, cx + (x - w) * s, cy + (y - h) * s, cx + (x + w) * s, cy + (y + h) * s, color);
+        for i in 0..32 { let a = i as f32 * std::f32::consts::TAU / 32.0; dot(a.cos() * 16.0, a.sin() * 16.0, 1.0, 1.0) }
+        for k in [-1.0f32, 1.0] { dot(k * 21.0, 0.0, 6.0, 0.7); dot(0.0, k * 21.0, 0.7, 6.0) }
+        for k in 1..4 { dot(0.0, 4.0 + k as f32 * 3.0, 2.0, 0.5) }
+        Some(b)
+    }
     pub(crate) fn weather_batches(&self, e: [f32; 3], out: &mut Vec<Batch>) {
         let w = &self.weather;
         let t = self.ticks as f32 + self.alpha;
@@ -460,6 +519,14 @@ impl Game {
                 let n = (x * 7 + y * 13 + z * 29).rem_euclid(11);
                 let (b, color) = match n { 0 | 1 => (&mut glass, 0xFF7010FF), 2 => (&mut glass, 0xFFC830FF), 3..=6 => (&mut solid, 0x3A241CFF), _ => (&mut solid, 0x241818FF) };
                 cube(b, [c[0] + x as f32, c[1] + y as f32, c[2] + z as f32], [0.5; 3], color);
+            } } }
+        }
+        for &(p, v, _) in &w.rockets {
+            let c: [f32; 3] = std::array::from_fn(|i| p[i] + v[i] * self.alpha);
+            for x in -1i32..=1 { for y in -1i32..=1 { for z in -1i32..=1 {
+                if x.abs() + y.abs() + z.abs() > 2 { continue }
+                let (b, color) = if (x + y * 2 + z * 3).rem_euclid(3) == 0 { (&mut glass, 0xFF7010FF) } else { (&mut solid, 0x3A241CFF) };
+                cube(b, [c[0] + x as f32 * 0.14, c[1] + y as f32 * 0.14, c[2] + z as f32 * 0.14], [0.07; 3], color);
             } } }
         }
         for b in [solid, glass] { if !b.vertices.is_empty() { out.push(b) } }

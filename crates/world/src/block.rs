@@ -194,7 +194,9 @@ pub const POTATO: u16 = CARROT + 1;
 /// Pederneira e isqueiro.
 pub const FLINT: u16 = POTATO + 1;
 pub const FLINT_STEEL: u16 = FLINT + 1;
-pub const ITEM_END: u16 = FLINT_STEEL + 1;
+/// Lança-mini-meteoros.
+pub const BAZOOKA: u16 = FLINT_STEEL + 1;
+pub const ITEM_END: u16 = BAZOOKA + 1;
 pub fn is_armor(id: u16) -> bool { (ARMOR0..ARMOR_END).contains(&id) }
 pub fn is_corpse(id: u16) -> bool { (DEAD_HEN..=ROTTEN).contains(&id) }
 pub fn is_sword(id: u16) -> bool { (ITEM0..CHICKEN_EGG).contains(&id) && (id - ITEM0) % 5 == 0 }

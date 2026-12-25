@@ -244,6 +244,7 @@ pub fn item_name(id: u16) -> &'static str {
     if id == BREAD { return "Pão" }
     if id == FLINT { return "Pederneira" }
     if id == FLINT_STEEL { return "Isqueiro" }
+    if id == rc_world::block::BAZOOKA { return "Bazuca" }
     if id == NUKE { return "Bomba Nuclear" }
     if id == COAL { return "Carvão" }
     if id == DIAMOND { return "Diamante" }
@@ -405,6 +406,11 @@ pub fn sprite(id: u16) -> [u32; 256] {
         let (x, y) = ((k % 16) as i32 - 8, (k / 16) as i32 - 8);
         let d = x.abs() * 3 + y.abs() * 2 + (x * y).signum();
         if d > 15 { 0 } else if x + y < -3 { 0x8A8A94FF } else if x > y { 0x4A4A52FF } else { 0x2A2A30FF } }) }
+    if id == rc_world::block::BAZOOKA { return std::array::from_fn(|k| {   // tubo na diagonal, boca laranja e cabo
+        let (x, y) = ((k % 16) as i32, (k / 16) as i32);
+        let (across, along) = ((x + y - 15).abs(), x - y);
+        if across <= 2 && (-11..=12).contains(&along) { if along > 8 { 0xFF7010FF } else if across == 2 { 0x2C3A22FF } else { 0x56703CFF } }
+        else if (8..=10).contains(&x) && (9..=13).contains(&y) { 0x2A2A30FF } else { 0 } }) }
     if id == FLINT_STEEL { return std::array::from_fn(|k| {
         let (x, y) = ((k % 16) as i32, (k / 16) as i32);
         let r = (x - 6).pow(2) + (y - 6).pow(2);

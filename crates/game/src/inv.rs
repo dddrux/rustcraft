@@ -4,7 +4,7 @@ use rc_world::block::*;
 
 pub const MAX: u8 = 64;
 /// Pilha máxima do item (ferramentas não empilham).
-pub fn max_of(id: u16) -> u8 { if id == rc_world::block::FLINT_STEEL || is_item(id) && id < CHICKEN_EGG || rc_world::block::is_armor(id) { 1 } else { MAX } }
+pub fn max_of(id: u16) -> u8 { if id == rc_world::block::FLINT_STEEL || id == rc_world::block::BAZOOKA || is_item(id) && id < CHICKEN_EGG || rc_world::block::is_armor(id) { 1 } else { MAX } }
 pub const ARMOR: usize = 36; pub const OFF: usize = 40; pub const CRAFT: usize = 41; pub const OUT: usize = 50; pub const FIN: usize = 51; pub const FFUEL: usize = 52; pub const FOUT: usize = 53; pub const N: usize = 54;   // grade: 9 slots (o inventário usa 4)
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -41,7 +41,8 @@ fn shaped(c: &[u16], w: usize) -> Stack {
 /// Receita sem forma da grade 2x2 (`g` = ids ordenados): tronco → 4 tábuas; carvão + tábua → 4 tochas;
 /// 2 iguais → 4 lajes; 3 iguais → 4 escadas (a grade ainda não tem o formato 3x3 do vanilla).
 fn recipe(g: &[u16]) -> Stack {
-    use rc_world::block::{FLINT, FLINT_STEEL, IRON_INGOT, DIAMOND, NUKE};
+    use rc_world::block::{FLINT, FLINT_STEEL, IRON_INGOT, DIAMOND, NUKE, BAZOOKA};
+    if g.len() == 4 && g.contains(&FLINT_STEEL) && g.iter().filter(|&&i| i == IRON_INGOT).count() == 3 { return Stack { id: BAZOOKA, n: 1 } }
     if g.len() == 3 && g.iter().all(|&i| i == GRAVEL) { return Stack { id: FLINT, n: 1 } }
     if g.len() == 2 && g.contains(&FLINT) && g.contains(&IRON_INGOT) { return Stack { id: FLINT_STEEL, n: 1 } }
     if g.len() == 9 && g.iter().filter(|&&i| i == IRON_INGOT).count() == 8 && g.contains(&DIAMOND) { return Stack { id: NUKE, n: 1 } }
@@ -308,7 +309,7 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
 // ---------- Criativo (178x154): abas em cima, catálogo 9x5, hotbar embaixo ----------
 pub const SURVIVAL: usize = 4;
 /// (nome, ícone, itens). A aba `SURVIVAL` mostra o inventário comum.
-const TOOL_IDS: [u16; 38] = { let mut a = [rc_world::block::FLINT_STEEL; 38]; let mut i = 0; while i < 37 { a[i] = if i < 25 { ITEM0 + i as u16 } else { rc_world::block::ARMOR0 + (i - 25) as u16 }; i += 1 } a };   // ferramentas e armaduras
+const TOOL_IDS: [u16; 39] = { let mut a = [rc_world::block::FLINT_STEEL; 39]; let mut i = 0; while i < 37 { a[i] = if i < 25 { ITEM0 + i as u16 } else { rc_world::block::ARMOR0 + (i - 25) as u16 }; i += 1 } a[38] = rc_world::block::BAZOOKA; a };   // ferramentas e armaduras
 const WOOD_IDS: [u16; 27] = [29, 33, 37, 41, 45, 26, 30, 34, 38, 42, 46, 48, 50, 52, 54, 56, 58, 60, 62, 66, 74, 82, 90, 98, 106, 114, 122];
 const TABS: [(&str, u16, &[u16]); 7] = [
     ("Blocos", BRICK, &[STONE, GRASS, DIRT, COBBLE, PLANKS, BEDROCK, SAND, GRAVEL, LOG, BRICK, rc_world::block::STONE_BRICK, rc_world::block::SNOW, rc_world::block::WATER, rc_world::block::CRAFT_TABLE, rc_world::block::FURNACE, rc_world::block::NUKE]),

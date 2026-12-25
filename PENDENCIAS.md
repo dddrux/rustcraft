@@ -25,6 +25,9 @@
 - [ ] Tsunami nascer do mar e seguir o relevo (hoje alaga 2 blocos na altura do jogador; se o jogo fechar à força no meio, um autosave pode guardar a água) (VIS)
 - [ ] Raio e meteoro causarem fogo (não há fogo no jogo)
 
+## Bazuca
+- [ ] Só o anfitrião atira; convidado não vê o projétil em voo; sem munição (tiros infinitos); ícone e modelo simples (VIS)
+
 ## Interface
 
 ## Gráficos, plataforma e desempenho

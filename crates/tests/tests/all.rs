@@ -1801,6 +1801,20 @@ fn orbe_de_xp_voa_ate_o_jogador() {
     assert_eq!(g.flood_len(), 0);
 }
 
+#[test] fn bazuca_atira_e_explode() {
+    let mut g = rc_game::Game::new(&[]);
+    g.frame(rc_gfx::create(16, 16, None).as_mut());
+    g.weather.natural = false;
+    g.player.pitch = -1.5;
+    if g.player.dir()[1] > 0.0 { g.player.pitch = 1.5 }
+    g.world.log.clear();
+    g.fire_bazooka();
+    assert_eq!(g.rockets_len(), 1);
+    for _ in 0..90 { g.tick() }
+    assert_eq!(g.rockets_len(), 0);
+    assert!(g.world.log.is_empty() || g.world.log.iter().all(|&(_, v)| v != rc_world::block::BEDROCK));
+}
+
 #[test] fn clima_e_desastres() {
     let mut g = rc_game::Game::new(&[]);
     let mut gfx = rc_gfx::create(64, 48, None);

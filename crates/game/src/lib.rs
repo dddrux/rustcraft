@@ -291,6 +291,7 @@ impl Game {
                 else if self.sneaking() && held == rc_world::block::CLAY_BALL && self.player.breath_spell() { self.anim.punch() }
                 else if self.sneaking() && held == rc_world::block::WHEAT && !self.guest() && self.player.harvest_spell(&mut self.world) { self.anim.punch() }
                 else if held == rc_world::block::FLINT_STEEL { self.ignite() }
+                else if held == rc_world::block::BAZOOKA { self.fire_bazooka() }
                 else if self.feed_animal() || self.use_corpse() || self.eat() { self.anim.punch() }
                 else if [rc_world::block::CHICKEN_EGG, rc_world::block::COW_EGG, rc_world::block::PIG_EGG, rc_world::block::SHEEP_EGG, rc_world::block::CAVY_EGG].contains(&held) { self.use_egg() }
                 else if self.player.place(&mut self.world) { self.placing = Some(4); self.anim.punch(); let from = self.heard(); if let Some(s) = &self.sounds { s.block(held, sound::Kind::Place, from) } }
@@ -794,6 +795,7 @@ impl Game {
         if self.player.wet && !was_wet && vy < -0.2 { self.splash(self.player.pos); if let Some(s) = &self.sounds { s.splash() } }
         self.tick_nukes();
         self.tick_weather();
+        self.tick_rockets();
         self.tick_particles();
         self.slash = self.slash.saturating_sub(1);
         let p = &self.player;
@@ -1034,7 +1036,7 @@ impl Game {
         }
         self.loaded = true;
         let aspect = self.size.0 as f32 / self.size.1.max(1) as f32;
-        let (an, fov) = (self.anim.at(self.alpha), self.player.fov(self.alpha));
+        let (an, fov) = (self.anim.at(self.alpha), self.player.fov(self.alpha) * self.zoom());
         let st_bob = rc_core::settings::get().bob;
         let vp = Player::view_proj_ex(aspect, e, yaw, pitch, fov, if st_bob { [an.walk, an.bob * (1.0 - 0.7 * an.run), an.tilt] } else { [0.0; 3] });   // mundo: balanço + FOV de corrida
         let vph = Player::view_proj_ex(aspect, e, yaw, pitch, 70.0, [0.0; 3]);   // mão: FOV fixo 70, balanço já está na cadeia da mão
@@ -1180,6 +1182,7 @@ impl Game {
         if let Some((p, k)) = self.player.crack() { bs.push(survival::crack(&self.world, &self.blocks, p, k)) }
         let under = Player::submerged(&self.world, e);
         if under { bs.push(hud::underwater(self.size.0, self.size.1)) }
+        if let Some(r) = self.reticle() { bs.push(r) }
         let nworld = bs.len();
         let st = rc_core::settings::get();
         let key: HudKey = (self.size.0, self.size.1, self.player.hotbar.sel, self.player.hotbar.slots, self.player.hotbar.counts(), st.icons3d, self.view == 0);
