@@ -63,7 +63,7 @@ impl Anim {
         if p.pose != 0 && p.pose == c.pose { c.pw += (1.0 - c.pw) * 0.22 } else { c.pw *= 0.65; if c.pw < 0.05 { c.pose = p.pose; c.pw = 0.0 } }
         let body = c.body;
         c.swing = self.swing_t.max(0) as f32 / 6.0;
-        c.amt += ((d * 4.0).min(1.0) - c.amt) * 0.3;
+        c.amt = if p.climb.is_some() { 0.0 } else { c.amt + ((d * 4.0).min(1.0) - c.amt) * 0.3 };
         // de costas (mesmo critério do yaw do corpo): a passada roda ao contrário; parado, mantém o último sentido
         if d2 > 0.0025 { let back = wrap(p.yaw - (-dx).atan2(dz)).abs() > 95f32.to_radians(); c.back += ((back as u8 as f32) - c.back) * 0.3 }
         c.limb += c.amt * (1.0 - 0.14 * c.run) * (1.0 - c.air) * (1.0 - 2.0 * c.back);   // correndo a passada é mais longa
