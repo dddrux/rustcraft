@@ -46,7 +46,8 @@ pub fn icon(b: &mut Batch, x: f32, y: f32, s: f32, id: u16, bl: &Blocks) {
     if rc_core::settings::get().icons3d {   // ferramentas e graveto: o mesmo modelo 3D da mão
         let mut m = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: rc_gfx::Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
         if crate::items3d::draw(&mut m, &|v| v, id, &|i, _| match i { 3 => 0, 2 => 3, 0 | 1 => 1, _ => 2 }) {
-            crate::model::project(&m, b, 0.6, [x, y, 16.0 * s, 16.0 * s]);
+            let pad = if crate::items3d::compact(id) { 1.5 * s } else { 0.0 };
+            crate::model::project(&m, b, 0.6, [x + pad, y + pad, 16.0 * s - 2.0 * pad, 16.0 * s - 2.0 * pad]);
             return;
         }
     }

@@ -4,7 +4,7 @@
 use crate::mesh::shade;
 use crate::model::cuboid;
 use rc_gfx::{atlas, Batch};
-use rc_world::block::{CHICKEN_EGG, ITEM0, STICK};
+use rc_world::block::*;
 
 type V3 = [f32; 3];
 /// (x0, y0, x1, y1, meia espessura, cor); x e z relativos ao eixo do cabo.
@@ -13,6 +13,80 @@ type P = (f32, f32, f32, f32, f32, u32);
 const WOOD: u32 = 0x8A6432FF;
 const DARK: u32 = 0x5A4019FF;
 const WRAP: u32 = 0x4A2E22FF;
+
+/// Materiais e comidas, centrados em (0, 9). `true` = na diagonal, como o sprite.
+fn extras(id: u16) -> Option<(Vec<P>, bool)> {
+    // lingote: base larga, topo estreito e um risco de brilho
+    let ingot = |hi, mid, lo| vec![(-6.0, 5.5, 6.0, 7.5, 3.0, lo), (-5.4, 7.5, 5.4, 9.5, 2.6, mid), (-4.6, 9.5, 4.6, 11.0, 2.1, mid), (-3.6, 11.0, 1.0, 11.5, 1.2, hi)];
+    // pedra/pelota: fatias que afinam para as pontas
+    let lump = |hi, mid, lo| vec![(-2.5, 4.0, 2.5, 5.5, 2.0, lo), (-4.0, 5.5, 4.0, 7.5, 3.4, lo), (-4.8, 7.5, 4.8, 10.5, 4.0, mid), (-4.0, 10.5, 4.0, 12.5, 3.4, mid), (-2.5, 12.5, 2.5, 14.0, 2.0, hi)];
+    if (MEAT0..MEAT0 + 2 * CUTS_N).contains(&id) { let n = id - MEAT0; return Some((steak((n % CUTS_N) as usize, n >= CUTS_N), false)) }
+    if is_armor(id) { let n = id - ARMOR0; return Some((armor((n / 4) as usize, n % 4), false)) }
+    let v = match id {
+        MUTTON => (steak(5, false), false),
+        COOKED_MUTTON => (steak(5, true), false),
+        CAVY_MEAT => (steak(1, false), false),
+        COOKED_CAVY => (steak(1, true), false),
+        // frango inteiro: corpo, peito e duas coxas com o osso de fora
+        RAW_CHICKEN | COOKED_CHICKEN => {
+            let (mid, lo, hi) = if id == COOKED_CHICKEN { (0xB5702CFF, 0x7A4218FF, 0xD49448FF) } else { (0xF0B8A0FF, 0xC8887AFF, 0xFCD8C4FF) };
+            (vec![(-5.0, 5.0, 5.0, 11.0, 3.6, mid), (-4.0, 3.5, 4.0, 5.0, 3.0, lo), (-3.5, 11.0, 3.5, 12.5, 3.0, hi), (-7.0, 9.0, -4.0, 12.5, 2.0, lo), (4.0, 9.0, 7.0, 12.5, 2.0, lo), (-8.0, 12.0, -6.5, 14.5, 0.8, 0xF6F3E4FF), (6.5, 12.0, 8.0, 14.5, 0.8, 0xF6F3E4FF)], false)
+        }
+        WHEAT => {   // feixe amarrado com espigas
+            let mut v = vec![(-2.4, 6.0, 2.4, 7.5, 1.4, 0x8A5A20FF)];
+            for (k, x) in [-3.6f32, -1.2, 1.2, 3.6].into_iter().enumerate() {
+                let y = if k == 1 || k == 2 { 13.0 } else { 11.0 };
+                v.extend([(x * 0.45 - 0.35, 1.0, x * 0.45 + 0.35, 8.0, 0.35, 0xB89030FF), (x * 0.7 - 0.35, 7.5, x * 0.7 + 0.35, y, 0.35, 0xC8A038FF), (x - 1.0, y, x + 1.0, y + 4.0, 0.9, 0xE8C050FF), (x - 0.5, y + 4.0, x + 0.5, y + 5.0, 0.5, 0xF8DC80FF)]);
+            }
+            (v, false)
+        }
+        IRON_INGOT => (ingot(0xFFFFFFFF, 0xD8D8D8FF, 0x9A9A9AFF), false),
+        GOLD_INGOT => (ingot(0xFFF6B0FF, 0xFCD23BFF, 0xC88A12FF), false),
+        BRICK_ITEM => (ingot(0xD08A70FF, 0xB05A44FF, 0x7E3A2CFF), false),
+        COAL => (lump(0x5A5A5AFF, 0x2E2E2EFF, 0x181818FF), false),
+        CHARCOAL => (lump(0x6B5848FF, 0x3A2E26FF, 0x1E1814FF), false),
+        SNOWBALL => (lump(0xFFFFFFFF, 0xEEF6FAFF, 0xBCD0DCFF), false),
+        CLAY_BALL => (lump(0xC4CAD6FF, 0xA0A7B6FF, 0x747B8AFF), false),
+        POTATO => (lump(0xE0C478FF, 0xC9A455FF, 0x98763AFF), false),
+        DIAMOND => (vec![(-0.8, 2.0, 0.8, 4.0, 0.8, 0x21A596FF), (-2.4, 4.0, 2.4, 6.0, 1.8, 0x21A596FF), (-4.0, 6.0, 4.0, 8.0, 2.8, 0x4AEDD9FF), (-5.6, 8.0, 5.6, 11.0, 3.6, 0x4AEDD9FF), (-4.0, 11.0, 4.0, 13.0, 2.6, 0x8FF7EAFF), (-2.5, 13.0, 1.0, 14.0, 1.6, 0xE8FFFCFF)], false),
+        BREAD => (vec![(-7.0, 6.0, 7.0, 10.0, 2.8, 0xA8742CFF), (-6.0, 10.0, 6.0, 11.5, 2.4, 0xC8913CFF), (-4.5, 11.5, -2.5, 12.2, 2.5, 0xE8C070FF), (-1.0, 11.5, 1.0, 12.2, 2.5, 0xE8C070FF), (2.5, 11.5, 4.5, 12.2, 2.5, 0xE8C070FF)], true),
+        BONE => (vec![(-1.0, 3.0, 1.0, 15.0, 1.0, 0xE8E4D0FF), (-2.6, 1.0, -0.2, 3.6, 1.4, 0xF6F3E4FF), (0.2, 1.0, 2.6, 3.6, 1.4, 0xD6D1BAFF), (-2.6, 14.4, -0.2, 17.0, 1.4, 0xF6F3E4FF), (0.2, 14.4, 2.6, 17.0, 1.4, 0xD6D1BAFF)], true),
+        FEATHER => (vec![(-0.35, 0.0, 0.35, 16.0, 0.35, 0xB8B8B8FF), (-2.6, 5.0, -0.35, 14.0, 0.25, 0xF4F4F4FF), (0.35, 6.0, 2.6, 15.0, 0.25, 0xE2E2E2FF), (-1.6, 14.0, -0.35, 16.0, 0.2, 0xFFFFFFFF), (0.35, 15.0, 1.4, 17.0, 0.2, 0xFFFFFFFF)], true),
+        CARROT => (vec![(-0.6, 1.0, 0.6, 4.0, 0.6, 0xC8641AFF), (-1.4, 4.0, 1.4, 8.0, 1.4, 0xE87A20FF), (-2.2, 8.0, 2.2, 13.0, 2.2, 0xF58C2AFF), (-2.3, 9.5, -0.5, 10.0, 2.3, 0xC8641AFF), (-2.0, 13.0, -0.6, 17.0, 0.6, 0x4C9A2AFF), (-0.4, 13.0, 0.6, 18.0, 0.5, 0x66B83AFF), (0.8, 13.0, 2.0, 16.0, 0.6, 0x3E8022FF)], true),
+        BEETROOT => (vec![(-0.4, 0.5, 0.4, 3.0, 0.4, 0x8A1E32FF), (-2.0, 3.0, 2.0, 5.0, 2.0, 0x8A1E32FF), (-3.8, 5.0, 3.8, 10.0, 3.4, 0xA8283EFF), (-2.6, 10.0, 2.6, 11.5, 2.4, 0xC0405AFF), (-2.4, 11.5, -1.0, 16.0, 0.5, 0x3E8022FF), (-0.5, 11.5, 0.5, 17.0, 0.5, 0xC0405AFF), (1.0, 11.5, 2.6, 15.5, 0.5, 0x4C9A2AFF)], true),
+        _ => return None,
+    };
+    Some(v)
+}
+
+/// Carne: fatia com capa de gordura (crua) ou marcas de grelha (assada). `cut` segue a ordem de `MEAT0`.
+fn steak(cut: usize, done: bool) -> Vec<P> {
+    let (w, h) = [(6.5, 4.5), (5.0, 5.0), (7.0, 3.5), (7.0, 2.5), (5.5, 3.5), (5.0, 6.0), (7.0, 3.0)][cut];
+    let (mid, lo, top) = if done { (0x8A4A22FF, 0x5E3014FF, 0xA8622EFF) } else { (0xD0454AFF, 0x9C2C34FF, 0xF2E4D8FF) };
+    let mut v = vec![(-w, 9.0 - h * 0.6, w, 9.0 + h * 0.6, 1.8, mid), (-w * 0.75, 9.0 - h, w * 0.75, 9.0 - h * 0.6, 1.5, lo), (-w * 0.75, 9.0 + h * 0.6, w * 0.75, 9.0 + h, 1.5, top)];
+    // grelha na assada; veios de gordura na crua (o bacon, listrado, ganha mais)
+    let mark = if done { 0x3C1C0AFF } else { 0xF2C8C0FF };
+    for k in 0..if cut == 6 { 4 } else { 2 } {
+        let x = -w * 0.6 + k as f32 * w * if cut == 6 { 0.36 } else { 0.9 };
+        v.push((x, 9.0 - h * 0.45, x + 0.9, 9.0 + h * 0.45, 2.0, mark));
+    }
+    v
+}
+
+/// Armadura: `piece` = capacete, peitoral, calças, botas.
+fn armor(material: usize, piece: u16) -> Vec<P> {
+    let [hi, mid, lo] = [[0xF2F2F2FF, 0xC8C8C8FF, 0x6E6E6EFF], [0xFFF08AFF, 0xF6D83CFF, 0x9A7A10FF], [0xC8FFF6FF, 0x5CE0D8FF, 0x1C807AFF]][material];
+    match piece {
+        0 => vec![(-4.0, 13.0, 4.0, 14.5, 3.0, hi), (-5.5, 9.0, 5.5, 13.0, 4.0, mid), (-5.5, 5.0, -3.0, 9.0, 4.0, mid), (3.0, 5.0, 5.5, 9.0, 4.0, mid), (-3.0, 8.0, 3.0, 9.0, 4.2, lo)],
+        // peças sem sobreposição: a interface ordena triângulos e caixas encavaladas piscam
+        1 => vec![(-4.5, 3.5, -0.6, 12.0, 2.5, mid), (-0.6, 3.5, 0.6, 12.0, 2.5, lo), (0.6, 3.5, 4.5, 12.0, 2.5, mid), (-4.5, 2.0, 4.5, 3.5, 2.5, lo), (-4.5, 12.0, -1.8, 15.5, 2.5, mid), (1.8, 12.0, 4.5, 15.5, 2.5, mid), (-8.0, 10.0, -4.5, 15.0, 2.8, hi), (4.5, 10.0, 8.0, 15.0, 2.8, hi)],
+        2 => vec![(-5.0, 13.0, 5.0, 15.5, 2.4, lo), (-5.0, 9.5, 5.0, 13.0, 2.4, mid), (-5.0, 7.5, -1.8, 9.5, 2.4, mid), (1.8, 7.5, 5.0, 9.5, 2.4, mid), (-5.0, 5.5, -1.8, 7.5, 2.4, hi), (1.8, 5.5, 5.0, 7.5, 2.4, hi), (-5.0, 2.0, -1.8, 5.5, 2.4, mid), (1.8, 2.0, 5.0, 5.5, 2.4, mid)],
+        _ => vec![(-6.0, 6.0, -1.5, 12.0, 2.2, mid), (1.5, 6.0, 6.0, 12.0, 2.2, mid), (-7.5, 3.5, -1.5, 6.0, 3.4, mid), (1.5, 3.5, 7.5, 6.0, 3.4, mid), (-7.6, 2.5, -1.4, 3.5, 3.6, lo), (1.4, 2.5, 7.6, 3.5, 3.6, lo), (-6.1, 11.0, -1.4, 12.2, 2.4, hi), (1.4, 11.0, 6.1, 12.2, 2.4, hi)],
+    }
+}
+
+/// Modelos que não enchem o quadro (o ícone da interface usa margem).
+pub(crate) fn compact(id: u16) -> bool { extras(id).is_some() }
 
 /// Peças do item, ou None se ainda não tem modelo (continua como sprite).
 fn parts(id: u16) -> Option<Vec<P>> {
@@ -51,10 +125,11 @@ fn parts(id: u16) -> Option<Vec<P>> {
 
 /// Desenha o item no espaço 0..1 do bloco (o mesmo do sprite). `false` = sem modelo.
 pub(crate) fn draw(b: &mut Batch, tf: &dyn Fn(V3) -> V3, id: u16, lvl_of: &dyn Fn(usize, V3) -> usize) -> bool {
-    let Some(v) = parts(id) else { return false };
+    let Some((v, diagonal)) = extras(id).or_else(|| parts(id).map(|v| (v, true))) else { return false };
     const S: f32 = std::f32::consts::FRAC_1_SQRT_2;
     // eixo do cabo: centro do sprite, girado -45° em Z; y 9 do modelo cai no meio
-    let tilt = |q: V3| { let (x, y) = (q[0], q[1] - 9.0); tf([(8.0 + (x + y) * S) / 16.0, (8.0 + (y - x) * S) / 16.0, 0.5 + q[2] / 16.0]) };
+    let tilt = |q: V3| { let (x, y) = (q[0], q[1] - 9.0); let (x, y) = if diagonal { ((x + y) * S, (y - x) * S) } else { (x, y) };
+        tf([(8.0 + x) / 16.0, (8.0 + y) / 16.0, 0.5 + q[2] / 16.0]) };
     for (x0, y0, x1, y1, z, c) in v {
         cuboid(b, [x0, y0, -z], [x1, y1, z], &tilt, &|i, n| Some((shade(c, atlas::LEVELS[lvl_of(i, n)]), 0)));
     }
