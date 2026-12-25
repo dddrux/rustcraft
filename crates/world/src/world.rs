@@ -1,0 +1,516 @@
+use crate::{block::*, Chunk};
+use rc_core::{BlockPos, ChunkPos};
+use std::collections::{HashMap, HashSet};
+use std::sync::{atomic::{AtomicUsize, Ordering}, Arc, Mutex};
+
+/// Bioma (define topo, árvores e relevo).
+/// Lado da célula que sorteia uma torre de pedra.
+pub const TOWER_CELL: i32 = 160;
+/// Comprimento do caminho para o leste.
+pub const PATH_LEN: i32 = 48;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Biome { Plains, Forest, Desert, Mountains, Birch, Taiga, Swamp, Savanna, Jungle, DarkForest, Snow }
+/// Nível do mar: água preenche as colunas mais baixas que isto.
+pub const SEA: i32 = 62;
+
+/// Resultado de um raycast: bloco atingido e o bloco vazio imediatamente antes (onde se coloca).
+#[derive(Clone, Copy, Debug, PartialEq)]
+/// `fy` = altura (0..1) do ponto atingido dentro da célula.
+pub struct Hit { pub pos: BlockPos, pub prev: BlockPos, pub fy: f32 }
+
+#[derive(Default)]
+pub struct World { pub seed: Option<u32>, pub(crate) chunks: HashMap<ChunkPos, Arc<Chunk>>, dirty: HashSet<ChunkPos>, edited: HashSet<ChunkPos>, /// chunks a regravar no próximo save
+    pub(crate) saveq: HashSet<ChunkPos>, /// há edições ainda não gravadas
+    pub unsaved: bool,
+    /// editados fora do alcance: ficam só os dados (sem malha) até o jogador voltar
+    stash: HashMap<ChunkPos, Arc<Chunk>>, /// edições locais ainda não enviadas pela rede
+    pub log: Vec<(BlockPos, u16)>, /// lugares mexidos por `set`, onde areia/cascalho podem ter perdido o apoio
+    pub loose: Vec<BlockPos>,
+    /// Células que a água vai ocupar: (posição, alcance horizontal que resta).
+    pub flow: Vec<(BlockPos, u8)>, /// água corrente (o resto é fonte): alcance que resta
+    pub wet: HashMap<BlockPos, u8>, /// água corrente a conferir se ainda tem de onde vir
+    pub(crate) check: HashSet<BlockPos>, /// hora do mundo em ticks (DayTime)
+    pub time: u64 }
+
+impl World {
+    pub fn chunk(&self, c: ChunkPos) -> Option<&Chunk> { self.chunks.get(&c).map(|c| &**c) }
+    pub fn get(&self, p: BlockPos) -> u16 { self.chunks.get(&p.chunk()).map_or(AIR, |c| c.get(p)) }
+    pub fn set(&mut self, p: BlockPos, id: u16) { self.wet.remove(&p); self.log.push((p, id)); if self.log.len() > 40_000 { self.log.remove(0); }
+        self.loose.extend([p, BlockPos::new(p.x, p.y + 1, p.z)]); self.put(p, id) }
+    /// Edição vinda da rede (não volta para o `log`); chunk não carregado vai para o `stash`.
+    pub fn set_remote(&mut self, p: BlockPos, id: u16, seed: u32) {
+        self.wet.remove(&p);
+        self.loose.extend([p, BlockPos::new(p.x, p.y + 1, p.z)]);   // edição do convidado também solta areia e água no host
+        let c = p.chunk();
+        if self.chunks.contains_key(&c) { return self.put(p, id) }
+        Arc::make_mut(self.stash.entry(c).or_insert_with(|| Arc::new(Self::gen_chunk(seed, c)))).set(p, id);
+    }
+    /// Blocos que diferem do terreno gerado (enviados a quem entra).
+    pub fn diffs(&self, seed: u32) -> Vec<(BlockPos, u16)> {
+        let mut out = vec![];
+        for (k, ch) in self.all_chunks().filter(|(k, _)| self.edited.contains(k)) {
+            let g = Self::gen_chunk(seed, k);
+            for x in 0..16 { for z in 0..16 { for y in 0..256 {
+                let p = BlockPos::new(k.x * 16 + x, y, k.z * 16 + z);
+                if ch.get(p) != g.get(p) { out.push((p, ch.get(p))) }
+            } } }
+        }
+        out
+    }
+    fn put(&mut self, p: BlockPos, id: u16) {
+        let c = p.chunk();
+        let old = self.get(p);
+        Arc::make_mut(self.chunks.entry(c).or_default()).set(p, id);
+        if crate::block::is_torch(old) || crate::block::is_torch(id) {   // a luz alcança os vizinhos
+            for dx in -1..=1 { for dz in -1..=1 { self.dirty.insert(ChunkPos { x: c.x + dx, z: c.z + dz }); } }
+        }   // Arc: snapshot é barato, cópia só se alguém ainda lê
+        self.dirty.insert(c); self.edited.insert(c); self.saveq.insert(c); self.unsaved = true;
+        let (x, _, z) = p.local();
+        if x == 0 { self.dirty.insert(ChunkPos { x: c.x - 1, z: c.z }); }
+        if x == 15 { self.dirty.insert(ChunkPos { x: c.x + 1, z: c.z }); }
+        if z == 0 { self.dirty.insert(ChunkPos { x: c.x, z: c.z - 1 }); }
+        if z == 15 { self.dirty.insert(ChunkPos { x: c.x, z: c.z + 1 }); }
+    }
+    /// Cópia dos 3x3 chunks ao redor de `cp` (tudo que o mesher lê): permite malhar em outra thread sem travar o mundo.
+    pub fn has_torch(&self, c: ChunkPos) -> bool { self.chunks.get(&c).is_some_and(|c| c.sections.iter().flatten().any(|s| s.iter().any(|&b| crate::block::is_torch(b)))) }
+    pub fn loaded(&self, p: BlockPos) -> bool { self.chunks.contains_key(&ChunkPos { x: p.x >> 4, z: p.z >> 4 }) }
+    pub fn snapshot(&self, cp: ChunkPos) -> World {
+        let mut s = World::default();
+        s.seed = self.seed;
+        for dx in -1..=1 { for dz in -1..=1 { let k = ChunkPos { x: cp.x + dx, z: cp.z + dz }; if let Some(c) = self.chunks.get(&k) { s.chunks.insert(k, c.clone()); } } }
+        s
+    }
+    /// Chunks alterados desde a última chamada (e que existem): o mesher refaz só esses.
+    pub fn take_dirty(&mut self) -> Vec<ChunkPos> {
+        let d = std::mem::take(&mut self.dirty);
+        d.into_iter().filter(|c| self.chunks.contains_key(c)).collect()
+    }
+    pub fn chunk_top(&self, c: ChunkPos) -> i32 { self.chunks.get(&c).map_or(0, |c| c.top()) }
+
+    pub(crate) fn noise(seed: u32, x: i32, z: i32) -> f32 {
+        let mut h = (x as u32).wrapping_mul(374761393) ^ (z as u32).wrapping_mul(668265263) ^ seed.wrapping_mul(2246822519);
+        h = (h ^ (h >> 13)).wrapping_mul(1274126177);
+        (h ^ (h >> 16)) as f32 / u32::MAX as f32
+    }
+    pub fn vnoise(seed: u32, x: f32, z: f32) -> f32 {
+        let (xi, zi) = (x.floor(), z.floor());
+        let (fx, fz) = (x - xi, z - zi);
+        let (sx, sz) = (fx * fx * (3.0 - 2.0 * fx), fz * fz * (3.0 - 2.0 * fz));
+        let g = |dx, dz| Self::noise(seed, xi as i32 + dx, zi as i32 + dz);
+        let (a, b) = (g(0, 0) + (g(1, 0) - g(0, 0)) * sx, g(0, 1) + (g(1, 1) - g(0, 1)) * sx);
+        a + (b - a) * sz
+    }
+    pub(crate) fn noise3(seed: u32, x: i32, y: i32, z: i32) -> f32 { Self::noise(seed ^ (y as u32).wrapping_mul(0x9E37_79B1), x, z) }
+    /// Ruído de valor 3D suave (0..1).
+    fn vnoise3(seed: u32, x: f32, y: f32, z: f32) -> f32 {
+        let (xi, yi, zi) = (x.floor(), y.floor(), z.floor());
+        let s = |f: f32| f * f * (3.0 - 2.0 * f);
+        let (fx, fy, fz) = (s(x - xi), s(y - yi), s(z - zi));
+        let g = |a, b, c| Self::noise3(seed, xi as i32 + a, yi as i32 + b, zi as i32 + c);
+        let l = |a: f32, b: f32, t: f32| a + (b - a) * t;
+        let (p, q) = (l(l(g(0, 0, 0), g(1, 0, 0), fx), l(g(0, 0, 1), g(1, 0, 1), fx), fz), l(l(g(0, 1, 0), g(1, 1, 0), fx), l(g(0, 1, 1), g(1, 1, 1), fx), fz));
+        l(p, q, fy)
+    }
+    /// Quão montanhoso (0..1, contínuo: altura sem degraus entre biomas).
+    fn mount(seed: u32, x: i32, z: i32) -> f32 { let t = ((Self::vnoise(seed ^ 0x53, x as f32 / 150.0, z as f32 / 150.0) - 0.55) / 0.15).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
+    pub fn biome(seed: u32, x: i32, z: i32) -> Biome {
+        let v = |k: u32, s: f32| Self::vnoise(seed ^ k, x as f32 / s, z as f32 / s);
+        if Self::mount(seed, x, z) > 0.5 { return Biome::Mountains }
+        let rough = |k: u32| (v(k, 11.0) - 0.5) * 0.045;
+        let (t, h) = (v(0x51, 200.0) + rough(0x61), v(0x52, 170.0) + rough(0x62));
+        if t < 0.27 { Biome::Snow }
+        else if t < 0.37 { Biome::Taiga }
+        else if t > 0.6 { if h < 0.45 { Biome::Desert } else if h < 0.58 { Biome::Savanna } else { Biome::Jungle } }
+        else if h > 0.67 { Biome::Swamp }
+        else if h > 0.53 { let w = v(0x53, 130.0); if w > 0.58 { Biome::DarkForest } else if w < 0.42 { Biome::Birch } else { Biome::Forest } }
+        else { Biome::Plains }
+    }
+    /// Y do bloco mais alto da coluna (x, z): colinas suaves + montanhas.
+    /// Torre da célula `(gx, gz)`: centro e altura do chão. Só em terra firme.
+    pub fn tower_at(seed: u32, gx: i32, gz: i32) -> Option<(i32, i32, i32)> {
+        if Self::noise(seed ^ 0x70E0, gx, gz) >= 0.35 { return None }
+        let at = |k: u32| 8 + (Self::noise(seed ^ k, gx, gz) * (TOWER_CELL - 16) as f32) as i32;
+        let (x, z) = (gx * TOWER_CELL + at(0x70E1), gz * TOWER_CELL + at(0x70E2));
+        let h = Self::height(seed, x, z);
+        (h > SEA && h < 200).then_some((x, h, z))
+    }
+    pub fn height(seed: u32, x: i32, z: i32) -> i32 {
+        let v = |k: u32, s: f32| Self::vnoise(seed ^ k, x as f32 / s, z as f32 / s);
+        // relevo por bioma: pesos contínuos sobre o mesmo clima de `biome` (sem degraus na divisa)
+        let w = |a: f32, b: f32, t: f32| { let k = ((t - a) / (b - a)).clamp(0.0, 1.0); k * k * (3.0 - 2.0 * k) };
+        let (t, m, detail) = (v(0x51, 200.0), v(0x52, 170.0), Self::vnoise(seed ^ 0x9e37, x as f32 / 14.0, z as f32 / 14.0) - 0.5);
+        let hot = w(0.56, 0.66, t);
+        let swamp = w(0.62, 0.72, m) * (1.0 - hot) * w(0.34, 0.42, t);
+        let (jungle, desert) = (hot * w(0.54, 0.66, m), hot * (1.0 - w(0.38, 0.5, m)));
+        let mount = Self::mount(seed, x, z);
+        let mut h = 65.0 + (Self::vnoise(seed, x as f32 / 60.0, z as f32 / 60.0) - 0.5) * 16.0 + detail * 5.0;
+        h += (v(0x55, 26.0) - 0.4) * 16.0 * jungle;                       // selva: morros
+        h += (1.0 - (v(0x56, 11.0) - 0.5).abs() * 4.0).max(0.0) * 4.0 * desert;   // deserto: dunas
+        h += (61.8 + detail * 5.0 - h) * swamp;                            // pântano: plano, com poças
+        h += (v(0x57, 340.0) - 0.5) * 12.0 * (1.0 - swamp);
+        h += ((v(0x59, 29.0) - 0.5) * 6.0 + (v(0x5A, 6.0) - 0.5) * 1.6) * (1.0 - swamp);   // ondulações e irregularidade
+        let ridge = 1.0 - (v(0x58, 24.0) - 0.5).abs() * 2.0;
+        h += mount * (6.0 + v(0x54, 28.0) * 44.0 + ridge * ridge * 10.0);
+        let river = (1.0 - w(0.012, 0.055, (v(0xB1, 150.0) - 0.5).abs())) * (1.0 - mount.min(1.0));
+        h += (58.0 - h).min(0.0) * river;
+        h as i32
+    }
+    /// (altura, bloco do topo, bloco abaixo do topo) da coluna: fundo/praia e deserto = areia, neve, montanha alta = pedra.
+    pub(crate) fn column(seed: u32, x: i32, z: i32) -> (i32, u16, u16) {
+        let h = Self::height(seed, x, z);
+        let gravel = Self::vnoise(seed ^ 0xA1, x as f32 / 9.0, z as f32 / 9.0) > 0.8;
+        let edge = (Self::vnoise(seed ^ 0xA2, x as f32 / 6.0, z as f32 / 6.0) * 8.0) as i32 - 4;
+        let beach = SEA + (Self::vnoise(seed ^ 0xA3, x as f32 / 30.0, z as f32 / 30.0) * 2.4) as i32;
+        match Self::biome(seed, x, z) {
+            _ if h < SEA => (h, if gravel { GRAVEL } else { SAND }, DIRT),
+            Biome::Snow => (h, SNOW, DIRT),
+            Biome::Mountains if h > 108 + edge => (h, SNOW, STONE),
+            Biome::Desert => (h, SAND, SAND),
+            Biome::Mountains if h > 96 + edge => (h, STONE, STONE),
+            Biome::Mountains if h > SEA + 6 && [(2, 0), (-2, 0), (0, 2), (0, -2)].iter().any(|&(a, b)| (Self::height(seed, x + a, z + b) - h).abs() >= 3) => (h, STONE, STONE),
+            b if h <= beach && b != Biome::Swamp => (h, SAND, SAND),
+            _ if gravel => (h, GRAVEL, DIRT),
+            _ => (h, GRASS, DIRT),
+        }
+    }
+    /// Altura do tronco se há árvore na coluna (densidade por bioma; só sobre grama).
+    fn tree(seed: u32, x: i32, z: i32) -> Option<i32> {
+        let d = match Self::biome(seed, x, z) { Biome::Forest => 0.03, Biome::Plains => 0.003, Biome::Mountains => 0.006, Biome::Desert => 0.0,
+            Biome::Birch => 0.028, Biome::Taiga => 0.028, Biome::Swamp => 0.01, Biome::Savanna => 0.005, Biome::Jungle => 0.048, Biome::DarkForest => 0.048, Biome::Snow => 0.008 };
+        let n = Self::noise(seed ^ 0x7EE, x, z);
+        if n >= 0.05 { return None }   // atalho: 99% das colunas saem aqui sem calcular bioma
+        let grove = (Self::vnoise(seed ^ 0x7EF, x as f32 / 28.0, z as f32 / 28.0) * 2.6 - 0.3).clamp(0.15, 1.6);
+        let d = (d * grove).min(0.049);
+        // altura mínima e variação por tipo; 1 em 5 carvalhos é grande
+        let (lo, var) = match Self::biome(seed, x, z) { Biome::Jungle => (7, 6), Biome::Taiga | Biome::Snow | Biome::Mountains => (6, 5), Biome::Birch => (5, 4), Biome::Savanna => (4, 3), Biome::DarkForest => (5, 3), _ => (4, 4) };
+        let v = Self::noise(seed ^ 0x7A11, x, z);
+        (n < d && matches!(Self::column(seed, x, z).1, GRASS | SNOW)).then(|| lo + (v * var as f32) as i32 % var + if var == 4 && v > 0.8 { 2 } else { 0 })
+    }
+    /// Minério pelo bloco de pedra (x, y, z): manchas 3D, mais raras e mais fundas conforme o tipo.
+    fn ore(seed: u32, x: i32, y: i32, z: i32) -> Option<u16> {
+        let v = |k: u32, s: f32| Self::vnoise3(seed ^ k, x as f32 / s, y as f32 / s, z as f32 / s);
+        if y < 16 && v(0xD1, 2.0) > 0.9 { Some(DIAMOND_ORE) } else if y < 32 && v(0xD2, 2.0) > 0.9 { Some(GOLD_ORE) }
+        else if y < 64 && v(0xD3, 2.2) > 0.88 { Some(IRON_ORE) } else if y < 100 && v(0xD4, 2.4) > 0.86 { Some(COAL_ORE) } else { None }
+    }
+    /// Caverna = interseção de dois "túneis" de ruído 3D (finos, achatados na vertical); nunca perto da superfície.
+    fn cave(seed: u32, x: i32, y: i32, z: i32) -> bool {
+        let n = |k: u32| Self::vnoise3(seed ^ k, x as f32 / 22.0, y as f32 / 11.0, z as f32 / 22.0);
+        (n(0xC1) - 0.5).abs() < 0.04 && (n(0xC2) - 0.5).abs() < 0.04
+    }
+
+    pub fn has(&self, c: ChunkPos) -> bool { self.chunks.contains_key(&c) }
+    /// Instala um chunk gerado e marca ele e os 4 vizinhos p/ nova malha (bordas).
+    pub fn insert_chunk(&mut self, c: ChunkPos, ch: Chunk) {
+        let ch = self.stash.remove(&c).unwrap_or_else(|| Arc::new(ch));   // a versão editada vale mais que a gerada
+        self.chunks.insert(c, ch);
+        for (dx, dz) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] { self.dirty.insert(ChunkPos { x: c.x + dx, z: c.z + dz }); }
+    }
+    /// Chunks alterados pelo jogador (os que vão para o save).
+    /// Todos os chunks carregados (o save grava os que ainda não estão em disco).
+    pub(crate) fn all_chunks(&self) -> impl Iterator<Item = (ChunkPos, &Chunk)> { self.chunks.iter().chain(&self.stash).map(|(k, c)| (*k, &**c)) }
+    pub(crate) fn restore_chunk(&mut self, k: ChunkPos, c: Chunk) { self.insert_chunk(k, c); self.edited.insert(k); }
+    /// Gera 1 chunk só a partir de (seed, posição): sem depender de vizinhos, logo o terreno é infinito e determinístico
+    /// (árvores de chunks vizinhos são recalculadas aqui e só a parte interna é escrita).
+    /// Camadas: bedrock irregular (0-4), pedra com minérios e cavernas, 3 de subsolo, topo por bioma; depois árvores.
+    pub fn gen_chunk(seed: u32, cp: ChunkPos) -> Chunk {
+        let mut c = Chunk::default();
+        let (bx, bz) = (cp.x * 16, cp.z * 16);
+        for x in bx..bx + 16 { for z in bz..bz + 16 {
+            let (h, top, sub) = Self::column(seed, x, z);
+            for y in 0..=h {
+                let id = if y == 0 || (y < 5 && Self::noise3(seed ^ 0xBED, x, y, z) < 0.7 - y as f32 * 0.14) { BEDROCK }
+                    else if y == h { top } else if y >= h - 3 { sub }
+                    else if y > 5 && y < h - 4 && Self::cave(seed, x, y, z) { continue }
+                    else if y > 5 && y < 14 && y < h - 5 && Self::cave(seed, x, y + 1, z) && Self::noise3(seed ^ 0x1A7A, x, y, z) < 0.3 { MAGMA }
+                    else { Self::ore(seed, x, y, z).unwrap_or(STONE) };
+                c.set(BlockPos::new(x, y, z), id);
+            }
+            for y in h + 1..=SEA { c.set(BlockPos::new(x, y, z), WATER) }
+        } }
+        let inside = |x: i32, z: i32| x >= bx && x < bx + 16 && z >= bz && z < bz + 16;
+        for x in bx - 7..bx + 23 { for z in bz - 7..bz + 23 {
+            let Some(th) = Self::tree(seed, x, z) else { continue };
+            let h = Self::height(seed, x, z);
+            let bio = Self::biome(seed, x, z);
+            let log = match bio { Biome::Taiga | Biome::Snow | Biome::Mountains => WOOD0, Biome::Birch => WOOD0 + 4, Biome::Jungle => WOOD0 + 8, Biome::Savanna => WOOD0 + 12, Biome::DarkForest => WOOD0 + 16, Biome::Forest if Self::noise(seed ^ 0x313, x, z) < 0.18 => WOOD0 + 4, _ => LOG };
+            let top = h + th;
+            let conifer = matches!(bio, Biome::Taiga | Biome::Snow | Biome::Mountains);
+            // super árvore: tronco 2x2, galhos longos e copa larga (selva e floresta escura têm mais)
+            let often = if matches!(bio, Biome::Jungle | Biome::DarkForest) { 0.3 } else { 0.1 };
+            let giant = !conifer && bio != Biome::Savanna && th >= 7 && Self::noise(seed ^ 0x61A7, x, z) < often;
+            let top = if giant { top + 4 } else { top };
+            // copa: (camada, raio) por tipo de árvore
+            let layers: &[(i32, i32)] = match bio {
+                Biome::Taiga | Biome::Snow | Biome::Mountains if th >= 8 => &[(-6, 2), (-5, 1), (-4, 2), (-3, 1), (-2, 2), (-1, 1), (0, 1), (1, 1), (2, 0)],
+                Biome::Taiga | Biome::Snow | Biome::Mountains => &[(-3, 2), (-2, 1), (-1, 2), (0, 1), (1, 1), (2, 0)],   // pinheiro
+                Biome::Savanna => &[(0, 2), (1, 1)],                                                       // acácia chata
+                _ if giant => &[(-3, 2), (-2, 3), (-1, 3), (0, 2), (1, 2), (2, 1)],
+                _ => &[(-2, 2), (-1, 2), (0, 1), (1, 1)],
+            };
+            for &(dy, r) in layers {
+                let ly = top + dy;
+                for dx in -r..=r { for dz in -r..=r {
+                    let (lx, lz) = (x + dx, z + dz);
+                    if !inside(lx, lz) || (dx == 0 && dz == 0 && ly <= top) { continue }
+                    if r > 0 && dx.abs() + dz.abs() > r + 1 && giant { continue }
+                    if r > 0 && dx.abs() == r && dz.abs() == r && (r == 1 || dy == 1 || Self::noise3(seed ^ 0x1EAF, lx, ly, lz) < 0.5) { continue }
+                    let p = BlockPos::new(lx, ly, lz);
+                    if c.get(p) == AIR { c.set(p, crate::block::leaves_of(log)) }
+                } }
+            }
+            // tronco: grosso embaixo, afina na ponta (os 2 últimos blocos)
+            let thin_from = top - 1;
+            let foot: &[(i32, i32)] = if giant { &[(0, 0), (1, 0), (0, 1), (1, 1)] } else { &[(0, 0)] };
+            for &(ox, oz) in foot {
+                let (tx, tz) = (x + ox, z + oz);
+                if !inside(tx, tz) { continue }
+                let end = if ox + oz == 0 { top } else { top - 3 };
+                for y in Self::height(seed, tx, tz).min(h) + 1..=end {
+                    let id = if y >= thin_from && th >= 6 { crate::block::branch_of(log, 1, true) } else { log };
+                    c.set(BlockPos::new(tx, y, tz), id)
+                }
+            }
+            // galhos: grossos junto ao tronco e finos na ponta, com um tufo de folhas (pinheiros não têm)
+            if th < 6 || conifer { continue }
+            let pick = (Self::noise(seed ^ 0xB4A, x, z) * 1e4) as usize;
+            let count = if giant { 6 } else { 1 + (th >= 8) as usize + (th >= 10) as usize };
+            for i in 0..count {
+                let (dx, dz) = [(1, 0), (0, 1), (-1, 0), (0, -1)][(pick + i) % 4];
+                let len = if giant { 3 + ((pick >> (i + 2)) & 1) as i32 } else { 1 + ((pick >> (i + 2)) & 1) as i32 };
+                let y = if giant { top - 4 - i as i32 } else { top - 2 - i as i32 };
+                // no tronco 2x2, o galho sai da face do lado para onde vai
+                let (sx, sz) = if giant { (x + (dx > 0) as i32, z + (dz > 0) as i32) } else { (x, z) };
+                for ox in -1..=1 { for oz in -1..=1 { for oy in 0..=1 {
+                    let (lx, lz) = (sx + dx * len + ox, sz + dz * len + oz);
+                    if !inside(lx, lz) || (oy == 1 && ox != 0 && oz != 0) { continue }
+                    let p = BlockPos::new(lx, y + oy, lz);
+                    if c.get(p) == AIR { c.set(p, crate::block::leaves_of(log)) }
+                } } }
+                for k in 1..=len {
+                    let p = BlockPos::new(sx + dx * k, y, sz + dz * k);
+                    let id = crate::block::branch_of(log, if dx != 0 { 0 } else { 2 }, k <= len / 2 || giant && k <= 2);
+                    if inside(p.x, p.z) && (c.get(p) == AIR || crate::block::is_leaves(c.get(p))) { c.set(p, id) }
+                }
+            }
+        } }
+        // torres de vigia de pedra (raras; base 5x5, porta ao sul, topo quebrado)
+        for gx in (bx - 8).div_euclid(TOWER_CELL)..=(bx + 23).div_euclid(TOWER_CELL) { for gz in (bz - 8).div_euclid(TOWER_CELL)..=(bz + 23).div_euclid(TOWER_CELL) {
+            let Some((tx, h, tz)) = Self::tower_at(seed, gx, gz) else { continue };
+            for dx in -2..=2i32 { for dz in -2..=2i32 {
+                if !inside(tx + dx, tz + dz) { continue }
+                let wall = dx.abs() == 2 || dz.abs() == 2;
+                let top = if wall { 6 + (Self::noise(seed ^ 0x70E3, tx + dx, tz + dz) * 3.0) as i32 } else { 8 };
+                for y in -4..=top {
+                    let door = dz == 2 && dx == 0 && (y == 1 || y == 2);
+                    let id = if y <= 0 { COBBLE } else if !wall || door { AIR } else if (dx + y) % 3 == 0 { STONE } else { COBBLE };
+                    c.set(BlockPos::new(tx + dx, h + y, tz + dz), id);
+                }
+            } }
+        } }
+        // caminho de cascalho que sai de cada torre para o leste
+        for gx in (bx - 7 - PATH_LEN).div_euclid(TOWER_CELL)..=(bx + 15).div_euclid(TOWER_CELL) { for gz in bz.div_euclid(TOWER_CELL)..=(bz + 15).div_euclid(TOWER_CELL) {
+            let Some((tx, _, tz)) = Self::tower_at(seed, gx, gz) else { continue };
+            // no fim do caminho: um quadrado partido de pedra, com um canto faltando
+            let (ex, eh) = (tx + 5 + PATH_LEN, Self::height(seed, tx + 5 + PATH_LEN, tz));
+            for dx in -2..=2i32 { for dz in -2..=2i32 {
+                if (dx.abs() != 2 && dz.abs() != 2) || (dx > 0 && dz > 0) || !inside(ex + dx, tz + dz) || eh <= SEA { continue }
+                for y in -2..=if dx.abs() == 2 && dz.abs() == 2 { 3 } else { 1 } { c.set(BlockPos::new(ex + dx, eh + y, tz + dz), if y == 3 { STONE } else { COBBLE }) }
+            } }
+            for x in tx + 3..tx + 3 + PATH_LEN { for z in tz..=tz + 1 {
+                if !inside(x, z) || Self::noise(seed ^ 0x70E4, x, z) < 0.15 { continue }
+                let p = BlockPos::new(x, Self::height(seed, x, z), z);
+                if matches!(c.get(p), GRASS | DIRT | SNOW | SAND) { c.set(p, GRAVEL) }
+            } }
+        } }
+        // arbustos (tufos de folhas) e pedras soltas; margem de 1 para atravessar a divisa de chunks
+        for x in bx - 1..bx + 17 { for z in bz - 1..bz + 17 {
+            let n = Self::noise(seed ^ 0xB054, x, z);
+            if n >= 0.04 { continue }
+            let (h, top, _) = Self::column(seed, x, z);
+            if !matches!(top, GRASS | SNOW | STONE) || h < SEA || Self::tree(seed, x, z).is_some() { continue }
+            let bio = Self::biome(seed, x, z);
+            let (bush, rock, leaf) = match bio { Biome::Jungle => (0.04, 0.0, LOG), Biome::DarkForest => (0.02, 0.001, WOOD0 + 16), Biome::Forest => (0.012, 0.001, LOG), Biome::Birch => (0.01, 0.0, WOOD0 + 4),
+                Biome::Taiga => (0.006, 0.003, WOOD0), Biome::Swamp => (0.008, 0.0, LOG), Biome::Savanna => (0.004, 0.002, WOOD0 + 12), Biome::Plains => (0.002, 0.0007, LOG), Biome::Mountains => (0.0, 0.006, LOG), _ => (0.0, 0.0, LOG) };
+            let stone = n < rock;
+            if !stone && (top != GRASS || n >= rock + bush) { continue }
+            let leaf = crate::block::leaves_of(if bio == Biome::Jungle { WOOD0 + 8 } else { leaf });
+            for (i, (dx, dy, dz)) in [(0, 1, 0), (1, 1, 0), (-1, 1, 0), (0, 1, 1), (0, 1, -1), (0, 2, 0)].into_iter().enumerate() {
+                if i > 0 && Self::noise3(seed ^ 0xB055, x + dx, i as i32, z + dz) < 0.4 { continue }
+                let y = if dy == 1 { Self::height(seed, x + dx, z + dz) + 1 } else { h + 2 };   // acompanha o desnível
+                let p = BlockPos::new(x + dx, y, z + dz);
+                if inside(p.x, p.z) && c.get(p) == AIR && c.get(BlockPos::new(p.x, y - 1, p.z)) != WATER { c.set(p, if !stone { leaf } else if i % 2 == 0 { COBBLE } else { STONE }) }
+            }
+        } }
+        // grama alta e flores sobre a grama (flores em manchas; uma cor por mancha)
+        for x in bx..bx + 16 { for z in bz..bz + 16 {
+            let (h, top, _) = Self::column(seed, x, z);
+            let above = BlockPos::new(x, h + 1, z);
+            if top != GRASS || c.get(BlockPos::new(x, h, z)) != GRASS || c.get(above) != AIR { continue }
+            let (grass, flower) = match Self::biome(seed, x, z) { Biome::Plains => (0.18, 0.12), Biome::Forest => (0.08, 0.08), Biome::Mountains => (0.05, 0.05), Biome::Desert => continue,
+                Biome::Birch => (0.1, 0.1), Biome::Taiga => (0.12, 0.02), Biome::Swamp => (0.14, 0.03), Biome::Savanna => (0.3, 0.02), Biome::Jungle => (0.35, 0.05), Biome::DarkForest => (0.1, 0.01), Biome::Snow => continue };
+            let n = Self::noise(seed ^ 0xF10, x, z);
+            let patch = Self::vnoise(seed ^ 0xF11, x as f32 / 7.0, z as f32 / 7.0) > 0.72;
+            if patch && n < flower { c.set(above, if Self::vnoise(seed ^ 0xF12, x as f32 / 23.0, z as f32 / 23.0) > 0.5 { POPPY } else { DANDELION }) }
+            else if n > 1.0 - grass { c.set(above, TALL_GRASS) }
+        } }
+
+        for x in bx..bx + 16 { for z in bz..bz + 16 { Self::ruins(seed, &mut c, x, z) } }
+        c
+    }
+    /// Terreno inicial: `radius` chunks ao redor da origem, gerado por todos os núcleos (resultado idêntico ao serial).
+    pub fn terrain(radius: i32, seed: u32) -> Self {
+        let ks: Vec<ChunkPos> = (-radius..=radius).flat_map(|x| (-radius..=radius).map(move |z| ChunkPos { x, z })).collect();
+        let (next, out) = (AtomicUsize::new(0), Mutex::new(Vec::with_capacity(ks.len())));
+        std::thread::scope(|s| { for _ in 0..crate::gen::workers() { s.spawn(|| loop {
+            let Some(&k) = ks.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
+            let c = Self::gen_chunk(seed, k); out.lock().unwrap().push((k, c));
+        }); } });
+        let mut w = Self::default();
+        w.seed = Some(seed);
+        for (k, c) in out.into_inner().unwrap() { w.insert_chunk(k, c) }
+        w
+    }
+    /// Até `max` chunks faltantes num raio `r` (em chunks) de `c`, os mais próximos primeiro.
+    pub fn missing(&self, c: ChunkPos, r: i32, max: usize) -> Vec<ChunkPos> {
+        let mut miss: Vec<(i32, ChunkPos)> = vec![];
+        for dx in -r..=r { for dz in -r..=r {
+            let k = ChunkPos { x: c.x + dx, z: c.z + dz };
+            if dx * dx + dz * dz <= r * r && !self.has(k) { miss.push((dx * dx + dz * dz, k)) }
+        } }
+        miss.sort_unstable_by_key(|m| m.0);
+        miss.into_iter().take(max).map(|m| m.1).collect()
+    }
+    /// Terreno infinito síncrono: gera até `max` chunks faltantes (o jogo usa `Gen`, em threads).
+    pub fn stream(&mut self, seed: u32, c: ChunkPos, r: i32, max: usize) {
+        for k in self.missing(c, r, max) { self.insert_chunk(k, Self::gen_chunk(seed, k)) }
+    }
+    /// Descarrega chunks além de `r` de `c` e devolve os removidos. Os editados vão p/ `stash` e voltam quando entram no raio.
+    pub fn drop_far(&mut self, c: ChunkPos, r: i32) -> Vec<ChunkPos> {
+        let out = |k: &ChunkPos| (k.x - c.x).pow(2) + (k.z - c.z).pow(2) > r * r;
+        let back: Vec<ChunkPos> = self.stash.keys().copied().filter(|k| !out(k)).collect();
+        for k in back { self.insert_chunk(k, Chunk::default()) }
+        let far: Vec<ChunkPos> = self.chunks.keys().copied().filter(out).collect();
+        for k in &far { if let Some(ch) = self.chunks.remove(k) { if self.edited.contains(k) { self.stash.insert(*k, ch); } } }
+        far
+    }
+
+    /// Mundo plano estilo superflat: bedrock, 2 dirt, grass (topo em y=3). `radius` em chunks.
+    pub fn flat(radius: i32) -> Self {
+        let mut w = Self::default();
+        for (cx, cz) in (-radius..=radius).flat_map(|x| (-radius..=radius).map(move |z| (x, z))) {
+            for (x, z) in (0..16).flat_map(|x| (0..16).map(move |z| (x, z))) {
+                for (y, id) in [BEDROCK, DIRT, DIRT, GRASS].into_iter().enumerate() {
+                    w.set(BlockPos::new(cx * 16 + x, y as i32, cz * 16 + z), id);
+                }
+            }
+        }
+        w
+    }
+
+    /// Raio voxel (Amanatides-Woo): visita cada célula atravessada, sem pular cantos.
+    /// Caixas do bloco `id` na posição `p` (a escada de canto depende dos vizinhos).
+    pub fn boxes_at(&self, p: BlockPos, id: u16) -> ([[f32; 6]; 3], usize) {
+        boxes_in(id, |dx, dz| self.get(BlockPos::new(p.x + dx, p.y, p.z + dz)))
+    }
+    pub fn raycast(&self, o: [f32; 3], d: [f32; 3], max: f32) -> Option<Hit> {
+        let mut p = o.map(|v| v.floor() as i32);
+        let step = d.map(|v| if v > 0.0 { 1 } else { -1 });
+        let delta = d.map(|v| if v == 0.0 { f32::INFINITY } else { (1.0 / v).abs() });
+        let mut tmax = [0, 1, 2].map(|i| if d[i] == 0.0 { f32::INFINITY }
+            else { (if d[i] > 0.0 { p[i] as f32 + 1.0 - o[i] } else { o[i] - p[i] as f32 }) * delta[i] });
+        let (mut prev, mut t) = (p, 0.0f32);
+        loop {
+            let id = self.get(BlockPos::new(p[0], p[1], p[2]));
+            if id != AIR && id != WATER {
+                let pos = BlockPos::new(p[0], p[1], p[2]);
+                let fy = |t: f32| (o[1] + d[1] * t - p[1] as f32).clamp(0.0, 1.0);
+                if !crate::block::is_shaped(id) { return Some(Hit { pos, prev: BlockPos::new(prev[0], prev[1], prev[2]), fy: fy(t) }) }
+                // laje/escada: interseção com as caixas; a face atingida dá o `prev`
+                let (bx, n) = self.boxes_at(pos, id);
+                let mut best: Option<(f32, usize)> = None;
+                for b in &bx[..n] {
+                    let (mut t0, mut t1, mut axis) = (0.0f32, max, 1);
+                    for a in 0..3 {
+                        let (lo, hi) = (p[a] as f32 + b[a] - o[a], p[a] as f32 + b[a + 3] - o[a]);
+                        if d[a] == 0.0 { if lo > 0.0 || hi < 0.0 { t1 = -1.0 } continue }
+                        let (x, y) = (lo / d[a], hi / d[a]);
+                        if x.min(y) > t0 { t0 = x.min(y); axis = a }
+                        t1 = t1.min(x.max(y));
+                    }
+                    if t0 <= t1 && best.map_or(true, |b| t0 < b.0) { best = Some((t0, axis)) }
+                }
+                if let Some((th, a)) = best {
+                    let mut q = p; q[a] -= step[a];
+                    return Some(Hit { pos, prev: BlockPos::new(q[0], q[1], q[2]), fy: fy(th) })
+                }
+            }
+            let a = (0..3).min_by(|&i, &j| tmax[i].total_cmp(&tmax[j])).unwrap();
+            if tmax[a] > max { return None }
+            prev = p; t = tmax[a]; p[a] += step[a]; tmax[a] += delta[a];
+        }
+    }
+}
+
+impl World {
+    /// 1 tick: areia e cascalho sem apoio descem um bloco (20 blocos/s); o `set` acorda o bloco de cima, em cascata.
+    /// Um passo da água: cai sempre que pode; só se espalha de lado quando está apoiada. Sem origem, seca.
+    fn pour(&mut self) {
+        use crate::block::{is_plant, WATER};
+        for (p, reach) in std::mem::take(&mut self.flow) {
+            if p.y <= 0 || p.y >= 256 || !self.chunks.contains_key(&p.chunk()) { continue }
+            let here = self.get(p);
+            if here != 0 && !is_plant(here) { continue }
+            self.set(p, WATER);
+            self.wet.insert(p, reach);
+            let below = BlockPos::new(p.x, p.y - 1, p.z);
+            let under = self.get(below);
+            if under == 0 || is_plant(under) { self.flow.push((below, 7)) }
+            else if under != WATER && reach > 0 {
+                for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] { self.flow.push((BlockPos::new(p.x + dx, p.y, p.z + dz), reach - 1)) }
+            }
+        }
+    }
+    /// Um passo da secagem: some a água corrente sem água em cima nem vizinho mais forte (ou fonte) ao lado.
+    fn dry(&mut self) {
+        use crate::block::WATER;
+        let mut gone = vec![];
+        for p in std::mem::take(&mut self.check) {
+            let Some(&reach) = self.wet.get(&p) else { continue };
+            let sides = Self::sides(p);
+            // vizinho fora da memória: não dá para saber, fica como está
+            if !self.chunks.contains_key(&p.chunk()) || sides.iter().any(|q| !self.chunks.contains_key(&q.chunk())) { continue }
+            if self.get(p) != WATER { self.wet.remove(&p); continue }
+            let fed = self.get(BlockPos::new(p.x, p.y + 1, p.z)) == WATER
+                || sides.iter().any(|q| self.get(*q) == WATER && self.wet.get(q).is_none_or(|&r| r > reach));
+            if !fed { gone.push(p) }
+        }
+        for p in gone { self.set(p, 0) }   // o `set` acorda os vizinhos para o próximo passo
+    }
+    fn sides(p: BlockPos) -> [BlockPos; 4] { [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|(dx, dz)| BlockPos::new(p.x + dx, p.y, p.z + dz)) }
+    pub fn fall(&mut self) {
+        use crate::block::{is_plant, GRAVEL, SAND, WATER};
+        if self.time % 5 == 0 { self.dry(); self.pour() }
+        for p in std::mem::take(&mut self.loose) {
+            let id = if p.y > 0 && p.y < 256 { self.get(p) } else { continue };
+            if !self.wet.is_empty() {
+                let near = [p, BlockPos::new(p.x, p.y + 1, p.z), BlockPos::new(p.x, p.y - 1, p.z)].into_iter().chain(Self::sides(p));
+                self.check.extend(near.filter(|q| self.wet.contains_key(q)));
+            }
+            if id == 0 || is_plant(id) {   // buraco aberto ao lado ou embaixo de água: ela entra
+                if self.get(BlockPos::new(p.x, p.y + 1, p.z)) == WATER { self.flow.push((p, 7)) }
+                else {
+                    // o alcance vem do vizinho mais forte (fonte = 7); água ainda caindo não espalha
+                    let from = Self::sides(p).into_iter().filter(|&q| self.get(q) == WATER).filter_map(|q| match self.wet.get(&q) {
+                        None => Some(7),
+                        Some(&r) => { let u = self.get(BlockPos::new(q.x, q.y - 1, q.z)); (u != 0 && u != WATER && !is_plant(u)).then_some(r) }
+                    }).max();
+                    if let Some(r) = from.filter(|&r| r > 0) { self.flow.push((p, r - 1)) }
+                }
+            }
+            if id != SAND && id != GRAVEL { continue }
+            let below = BlockPos::new(p.x, p.y - 1, p.z);
+            let under = self.get(below);
+            if (under == 0 || under == WATER || is_plant(under)) && self.chunks.contains_key(&p.chunk()) { self.set(below, id); self.set(p, 0) }
+        }
+    }
+}
