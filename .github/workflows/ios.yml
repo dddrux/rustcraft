@@ -1,0 +1,39 @@
+# Gera o rustcraft.ipa (sem assinatura de distribuição) num runner macOS. Baixar em Actions > execução > Artifacts.
+name: ios
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ios.yml', 'ios/**', 'bins/client/**', 'crates/platform/**', 'crates/audio/**']
+permissions:
+  contents: read
+jobs:
+  ipa:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add aarch64-apple-ios
+      - name: Assets
+        run: cargo run -q --release -p rc-soundgen && cargo run -q --release -p rc-texgen
+      - name: Compilar
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: '14.0'
+        run: cargo build --release -p rc-client --bin rc-client --target aarch64-apple-ios
+      - name: Empacotar
+        run: |
+          set -euo pipefail
+          APP=out/Payload/Rustcraft.app
+          mkdir -p "$APP"
+          cp target/aarch64-apple-ios/release/rc-client "$APP/rustcraft"
+          cp ios/Info.plist "$APP/"
+          cp -R assets "$APP/"
+          if [ -d mods ]; then cp -R mods "$APP/"; fi
+          plutil -lint "$APP/Info.plist"
+          codesign --force --sign - "$APP"
+          cd out && zip -qry ../rustcraft.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustcraft-ipa
+          path: rustcraft.ipa
+          if-no-files-found: error

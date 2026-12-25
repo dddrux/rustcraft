@@ -19,3 +19,4 @@ invert:false
 sfx:100
 gui:0
 shadows:false
+show_fps:false
