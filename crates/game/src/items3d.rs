@@ -36,7 +36,7 @@ fn extras(id: u16) -> Option<(Vec<P>, bool)> {
             let mut v = vec![(-2.4, 6.0, 2.4, 7.5, 1.4, 0x8A5A20FF)];
             for (k, x) in [-3.6f32, -1.2, 1.2, 3.6].into_iter().enumerate() {
                 let y = if k == 1 || k == 2 { 13.0 } else { 11.0 };
-                v.extend([(x * 0.45 - 0.35, 1.0, x * 0.45 + 0.35, 8.0, 0.35, 0xB89030FF), (x * 0.7 - 0.35, 7.5, x * 0.7 + 0.35, y, 0.35, 0xC8A038FF), (x - 1.0, y, x + 1.0, y + 4.0, 0.9, 0xE8C050FF), (x - 0.5, y + 4.0, x + 0.5, y + 5.0, 0.5, 0xF8DC80FF)]);
+                v.extend([(x * 0.45 - 0.35, 1.0, x * 0.45 + 0.35, 7.4, 0.35, 0xB89030FF), (x * 0.7 - 0.35, 7.5, x * 0.7 + 0.35, y, 0.35, 0xC8A038FF), (x - 1.0, y, x + 1.0, y + 4.0, 0.9, 0xE8C050FF), (x - 0.5, y + 4.0, x + 0.5, y + 5.0, 0.5, 0xF8DC80FF)]);
             }
             (v, false)
         }
@@ -51,7 +51,7 @@ fn extras(id: u16) -> Option<(Vec<P>, bool)> {
         DIAMOND => (vec![(-0.8, 2.0, 0.8, 4.0, 0.8, 0x21A596FF), (-2.4, 4.0, 2.4, 6.0, 1.8, 0x21A596FF), (-4.0, 6.0, 4.0, 8.0, 2.8, 0x4AEDD9FF), (-5.6, 8.0, 5.6, 11.0, 3.6, 0x4AEDD9FF), (-4.0, 11.0, 4.0, 13.0, 2.6, 0x8FF7EAFF), (-2.5, 13.0, 1.0, 14.0, 1.6, 0xE8FFFCFF)], false),
         BREAD => (vec![(-7.0, 6.0, 7.0, 10.0, 2.8, 0xA8742CFF), (-6.0, 10.0, 6.0, 11.5, 2.4, 0xC8913CFF), (-4.5, 11.5, -2.5, 12.2, 2.5, 0xE8C070FF), (-1.0, 11.5, 1.0, 12.2, 2.5, 0xE8C070FF), (2.5, 11.5, 4.5, 12.2, 2.5, 0xE8C070FF)], true),
         BONE => (vec![(-1.0, 3.0, 1.0, 15.0, 1.0, 0xE8E4D0FF), (-2.6, 1.0, -0.2, 3.6, 1.4, 0xF6F3E4FF), (0.2, 1.0, 2.6, 3.6, 1.4, 0xD6D1BAFF), (-2.6, 14.4, -0.2, 17.0, 1.4, 0xF6F3E4FF), (0.2, 14.4, 2.6, 17.0, 1.4, 0xD6D1BAFF)], true),
-        FEATHER => (vec![(-0.35, 0.0, 0.35, 16.0, 0.35, 0xB8B8B8FF), (-2.6, 5.0, -0.35, 14.0, 0.25, 0xF4F4F4FF), (0.35, 6.0, 2.6, 15.0, 0.25, 0xE2E2E2FF), (-1.6, 14.0, -0.35, 16.0, 0.2, 0xFFFFFFFF), (0.35, 15.0, 1.4, 17.0, 0.2, 0xFFFFFFFF)], true),
+        FEATHER => (vec![(-0.35, 0.0, 0.35, 16.0, 0.35, 0xB8B8B8FF), (-2.4, 4.0, -0.35, 7.0, 0.25, 0xD0D0D0FF), (-3.8, 7.0, -0.35, 14.0, 0.25, 0xF4F4F4FF), (0.35, 5.0, 2.4, 8.0, 0.25, 0xC4C4C4FF), (0.35, 8.0, 3.8, 15.0, 0.25, 0xE2E2E2FF), (-1.6, 14.0, -0.35, 16.0, 0.2, 0xFFFFFFFF), (0.35, 15.0, 1.4, 17.0, 0.2, 0xFFFFFFFF)], true),
         CARROT => (vec![(-0.6, 1.0, 0.6, 4.0, 0.6, 0xC8641AFF), (-1.4, 4.0, 1.4, 8.0, 1.4, 0xE87A20FF), (-2.2, 8.0, 2.2, 13.0, 2.2, 0xF58C2AFF), (-2.3, 9.5, -0.5, 10.0, 2.3, 0xC8641AFF), (-2.0, 13.0, -0.6, 17.0, 0.6, 0x4C9A2AFF), (-0.4, 13.0, 0.6, 18.0, 0.5, 0x66B83AFF), (0.8, 13.0, 2.0, 16.0, 0.6, 0x3E8022FF)], true),
         BEETROOT => (vec![(-0.4, 0.5, 0.4, 3.0, 0.4, 0x8A1E32FF), (-2.0, 3.0, 2.0, 5.0, 2.0, 0x8A1E32FF), (-3.8, 5.0, 3.8, 10.0, 3.4, 0xA8283EFF), (-2.6, 10.0, 2.6, 11.5, 2.4, 0xC0405AFF), (-2.4, 11.5, -1.0, 16.0, 0.5, 0x3E8022FF), (-0.5, 11.5, 0.5, 17.0, 0.5, 0xC0405AFF), (1.0, 11.5, 2.6, 15.5, 0.5, 0x4C9A2AFF)], true),
         _ => return None,
@@ -103,8 +103,8 @@ fn parts(id: u16) -> Option<Vec<P>> {
         0 => { // espada: pomo, punho, guarda, lâmina com vinco central e ponta afinada
             v = vec![(-1.3, -1.5, 1.3, 0.5, 1.1, lo), (-0.7, 0.5, 0.7, 4.0, 0.7, WRAP), (-0.85, 1.4, 0.85, 2.0, 0.85, DARK), (-0.85, 2.8, 0.85, 3.4, 0.85, DARK),
                      (-3.6, 4.0, 3.6, 5.3, 1.0, lo), (-4.4, 3.7, -3.4, 5.9, 1.1, mid), (3.4, 3.7, 4.4, 5.9, 1.1, mid),
-                     (-1.5, 5.3, 1.5, 17.0, 0.4, mid), (-1.5, 5.3, -0.9, 17.0, 0.25, hi), (0.9, 5.3, 1.5, 17.0, 0.25, hi),
-                     (-0.35, 5.3, 0.35, 15.0, 0.65, lo), (-1.0, 17.0, 1.0, 18.3, 0.35, mid), (-0.5, 18.3, 0.5, 19.4, 0.25, hi)];
+                     (-1.5, 5.3, 1.5, 17.0, 0.4, mid), (-1.6, 5.25, -0.9, 16.9, 0.5, hi), (0.9, 5.25, 1.6, 16.9, 0.5, hi),
+                     (-0.35, 5.2, 0.35, 15.0, 0.65, lo), (-1.0, 17.0, 1.0, 18.3, 0.35, mid), (-0.5, 18.3, 0.5, 19.4, 0.25, hi)];
         }
         1 => v.extend([ // picareta: olho no centro e duas pontas curvadas para baixo
             (-1.6, 11.6, 1.6, 14.8, 1.3, mid), (-0.8, 14.8, 0.8, 15.3, 0.8, hi),
@@ -115,7 +115,7 @@ fn parts(id: u16) -> Option<Vec<P>> {
             (-3.4, 9.8, -1.4, 14.4, 0.9, mid), (-5.0, 8.4, -3.4, 15.2, 0.65, mid), (-6.0, 7.4, -5.0, 15.6, 0.4, hi), (-6.6, 8.4, -6.0, 14.8, 0.2, hi)]),
         3 => v.extend([ // pá: colar, lâmina larga com nervura e ponta arredondada
             (-1.2, 11.0, 1.2, 13.4, 1.2, lo), (-3.0, 13.4, 3.0, 18.0, 0.45, mid), (-2.3, 18.0, 2.3, 19.0, 0.4, mid), (-1.3, 19.0, 1.3, 19.7, 0.35, hi),
-            (-3.3, 13.4, -2.6, 17.6, 0.7, hi), (2.6, 13.4, 3.3, 17.6, 0.7, hi), (-0.5, 13.4, 0.5, 17.0, 0.75, lo)]),
+            (-3.3, 13.5, -2.6, 17.6, 0.7, hi), (2.6, 13.5, 3.3, 17.6, 0.7, hi), (-0.5, 13.5, 0.5, 17.0, 0.75, lo)]),
         _ => v.extend([ // enxada: olho, pescoço e lâmina virada para baixo
             (-1.3, 11.8, 1.3, 14.4, 1.2, lo), (-4.6, 12.6, -1.3, 14.0, 0.8, mid),
             (-6.2, 11.8, -4.6, 14.2, 1.6, mid), (-7.0, 9.2, -5.6, 12.2, 1.8, mid), (-7.4, 8.4, -6.2, 9.2, 1.9, hi)]),
@@ -134,4 +134,26 @@ pub(crate) fn draw(b: &mut Batch, tf: &dyn Fn(V3) -> V3, id: u16, lvl_of: &dyn F
         cuboid(b, [x0, y0, -z], [x1, y1, z], &tilt, &|i, n| Some((shade(c, atlas::LEVELS[lvl_of(i, n)]), 0)));
     }
     true
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Nenhuma peça engolida por outra, solta no ar ou com face disputando o z-buffer com cor diferente.
+    #[test]
+    fn itens_3d_sem_peca_escondida_solta_ou_piscando() {
+        for id in 0..2000u16 {
+            let Some((v, _)) = extras(id).or_else(|| parts(id).map(|v| (v, true))) else { continue };
+            let bx: Vec<([f32; 3], [f32; 3], u32)> = v.iter().map(|&(a, b, c, d, z, col)| ([a, b, -z], [c, d, z], col)).collect();
+            let ov = |i: usize, j: usize, k: usize| bx[i].1[k].min(bx[j].1[k]) - bx[i].0[k].max(bx[j].0[k]);
+            for i in 0..bx.len() {
+                assert!(!(0..bx.len()).any(|j| j != i && (0..3).all(|k| bx[j].0[k] <= bx[i].0[k] && bx[j].1[k] >= bx[i].1[k])), "item {id}: peça {i} escondida");
+                assert!((0..bx.len()).any(|j| j != i && (0..3).all(|k| ov(i, j, k) > -1e-3)), "item {id}: peça {i} solta");
+                for j in i + 1..bx.len() { for a in 0..3 { for max in [false, true] {
+                    let p = |n: usize| if max { bx[n].1[a] } else { bx[n].0[a] };
+                    let clash = (p(i) - p(j)).abs() < 1e-4 && bx[i].2 != bx[j].2 && ov(i, j, (a + 1) % 3) > 1e-3 && ov(i, j, (a + 2) % 3) > 1e-3;
+                    assert!(!clash, "item {id}: peças {i} e {j} no mesmo plano");
+                } } }
+            }
+        }
+    }
 }

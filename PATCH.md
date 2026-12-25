@@ -1,3 +1,9 @@
+# Patch 212
+Mudou: auditoria dos modelos 3D: rabo do boi saiu de dentro das ancas; espada com fios visíveis; espada, pá e trigo sem faces disputando o z-buffer; pena mais larga; teste novo dos itens e teste de faces cobre ovelha e porquinho
+Testado: 161 passam; conferido em render à parte
+Conferir (VIS): rabo do boi andando e deitado; espada, pá, trigo e pena na mão
+Obs: aplicar depois do 209; independe do 210 e do 211
+
 # Patch 209
 Mudou: backend iOS (crates/platform/src/ios.rs, ios/Info.plist); controles de toque em touch.rs, usados por Android e iOS
 Testado: 159 passam; cargo check para aarch64-apple-ios e aarch64-linux-android; sem link, sem aparelho

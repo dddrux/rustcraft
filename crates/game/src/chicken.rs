@@ -203,8 +203,8 @@ impl Chicken {
         // onda que desce pelo rabo: a ponta chega atrasada e ele faz curva
         let tail = |p: V3| { let d = (top - p[1]).max(0.0); [p[0] + d * (sway + (age * 0.09 - d * 0.3).sin() * 0.12) - phase.sin() * 0.6 * go, p[1] + bob, p[2] - d * d * 0.012 * (1.0 + run)] };
         if cow {
-            for i in 0..4 { let y = top - 1.0 - 2.0 * i as f32; part([-0.5, y - 2.0, -long - 1.0], [0.5, y, -long], &tail, &|_| hide) }
-            part([-1.0, top - 12.0, -long - 1.5], [1.0, top - 9.0, -long + 0.5], &tail, &|_| 0x241A14FF);
+            for i in 0..4 { let y = top - 1.0 - 2.0 * i as f32; part([-0.5, y - 2.0, -long - 2.0], [0.5, y, -long - 1.0], &tail, &|_| hide) }
+            part([-1.0, top - 12.0, -long - 2.5], [1.0, top - 9.0, -long - 0.5], &tail, &|_| 0x241A14FF);
         } else {
             for (x, y, z) in [(0.0, 3.0, 1.0), (0.0, 2.0, 2.0), (1.0, 2.0, 2.0), (1.0, 3.0, 2.0)] { part([x - 0.5, top - y, -long - z], [x + 0.5, top - y + 1.0, -long - z + 1.0], &tail, &|_| spot) }
         }
@@ -769,7 +769,7 @@ mod tests {
     /// Faces no mesmo plano, viradas p/ o mesmo lado e de cores diferentes disputam o z-buffer (pixel piscando).
     #[test]
     fn bicho_sem_faces_coplanares() {
-        for kind in [3, 4] {
+        for kind in [3, 4, 5, 6] {
             let mut c = super::Chicken::of(kind, [0.0; 3], 1);
             (c.yaw, c.prev_yaw, c.coat, c.peck) = (0.0, 0.0, 0, 0);   // pose reta
             let mut b = rc_gfx::Batch { pipeline: rc_gfx::Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0, secs: vec![], hide: 0, skip: 0, links: vec![] };

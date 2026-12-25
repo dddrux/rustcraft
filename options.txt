@@ -13,7 +13,7 @@ icons3d:true
 auto:false
 lod:false
 fog:true
-music:100
+music:10
 bob:true
 invert:false
 sfx:100
