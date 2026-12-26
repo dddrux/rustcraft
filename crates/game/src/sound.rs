@@ -3,7 +3,10 @@ use rc_audio::{output::{material, Material, Output}, synth};
 use rc_world::block::*;
 use std::sync::Arc;
 
-pub struct Sounds { out: Output, mats: Vec<Vec<Arc<Vec<i16>>>>, turn: std::cell::Cell<u32>, last: std::cell::Cell<u32>, click: Arc<Vec<i16>>, hen: [Vec<Arc<Vec<i16>>>; 2], herd: [[Vec<Arc<Vec<i16>>>; 2]; 2] }
+pub struct Sounds { out: Output, mats: Vec<Vec<Arc<Vec<i16>>>>, turn: std::cell::Cell<u32>, last: std::cell::Cell<u32>, click: Arc<Vec<i16>>, hen: [Vec<Arc<Vec<i16>>>; 2], herd: [[Vec<Arc<Vec<i16>>>; 2]; 2], rain: [Arc<Vec<i16>>; 2], thunder: [Arc<Vec<i16>>; 3] }
+
+/// Gravações reais embutidas no executável (créditos em assets/sounds/weather/CREDITOS.txt).
+macro_rules! rec { ($n:literal) => { Arc::new(pcm(include_bytes!(concat!("../../../assets/sounds/weather/", $n, ".wav"))).unwrap_or_default()) } }
 
 fn find_dir() -> Option<std::path::PathBuf> {
     let exe = std::env::current_exe().ok();
@@ -49,7 +52,9 @@ impl Sounds {
         // galinha: gravações reais (cacarejo, grito)
         let hen = ["say", "hurt"].map(|k| load(format!("../mobs/chicken_{k}")));
         let herd = ["cow", "pig"].map(|a| ["say", "hurt"].map(|k| load(format!("../mobs/{a}_{k}"))));
-        Some(Self { herd, hen, out: Output::open()?, mats, turn: Default::default(), last: Default::default(), click })
+        let rain = [rec!("chuva_leve"), rec!("chuva_forte")];
+        let thunder = [rec!("trovao1"), rec!("trovao2"), rec!("trovao3")];
+        Some(Self { rain, thunder, herd, hen, out: Output::open()?, mats, turn: Default::default(), last: Default::default(), click })
     }
     /// `from` = (centro do bloco, olhos do jogador, yaw); `None` = som do próprio jogador (passos), no centro.
     pub fn block(&self, id: u16, kind: Kind, from: Option<([f32; 3], [f32; 3], f32)>) { self.mix(id, kind, from, 1.0, 0.0) }
@@ -116,8 +121,32 @@ impl Sounds {
     fn vol() -> f32 { rc_core::settings::get().sfx as f32 / 100.0 }
     fn play(&self, s: &Arc<Vec<i16>>, gain: f32) { self.out.play(s, gain * Self::vol()) }
     pub fn splash(&self) { self.play(&Arc::new(synth::hit(500.0, 0.95, 0.12, 9)), 0.6) }
-    /// Trecho de chiado; repetido em intervalos curtos vira chuva.
-    pub fn rain(&self, gain: f32, seed: u32) { self.play(&Arc::new(synth::hit(2600.0, 1.0, 0.22, seed | 1)), gain) }
+    /// Chuva gravada em laço (leve + temporal). Chamar a cada poucos ticks; `cut` < 1 abafa.
+    pub fn rain(&self, light: f32, heavy: f32, cut: f32) {
+        for (i, g) in [light, heavy].into_iter().enumerate() {
+            let g = g * Self::vol();
+            #[cfg(not(target_arch = "wasm32"))] self.out.ambient(i, &self.rain[i], g, cut);
+            // navegador: sem mixer próprio, toca trechos de 1,2 s com as pontas cruzadas
+            #[cfg(target_arch = "wasm32")] {
+                let _ = cut;
+                let s = &self.rain[i];
+                let t = self.turn.get().wrapping_add(26_460) % (s.len() - 26_460).max(1) as u32;
+                if i == 1 { self.turn.set(t) }
+                let v: Vec<i16> = s.iter().skip(t as usize).take(26_460).enumerate().map(|(k, &x)| (x as f32 * (k.min(26_459 - k) as f32 / 4410.0).min(1.0)) as i16).collect();
+                if g > 0.0 { self.out.play(&Arc::new(v), g) }
+            }
+        }
+    }
+    /// Trovão gravado: longe chega mais baixo e grave; `pan` -1..1 = lado do raio; `muffle` = debaixo de teto.
+    pub fn thunder(&self, dist: f32, pan: f32, muffle: bool, seed: u32) {
+        // perto: o estalo seco; longe: os roncos longos
+        let src = &self.thunder[if dist < 14.0 { 0 } else { 1 + seed as usize % 2 }];
+        let cut = (1.0 - dist / 55.0).clamp(0.08, 1.0) * if muffle { 0.3 } else { 1.0 };
+        let mut low = 0.0f32;
+        let v: Arc<Vec<i16>> = Arc::new(src.iter().map(|&x| { low += cut * (x as f32 - low); low as i16 }).collect());
+        let g = (1.2 - dist / 60.0).clamp(0.3, 1.0) * Self::vol();
+        self.out.play_lr(&v, g * (1.0 - pan.max(0.0)), g * (1.0 + pan.min(0.0)));
+    }
     /// Rajada grave: vento do tornado e rugido da onda.
     pub fn wind(&self, gain: f32, seed: u32) { self.play(&Arc::new(synth::hit(90.0, 0.9, 0.7, seed | 1)), gain) }
     /// Explosão nuclear: estrondo grave longo + estalo.

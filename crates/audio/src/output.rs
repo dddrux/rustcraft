@@ -55,7 +55,48 @@ pub fn material(m: Material, long: bool, seed: u32) -> Vec<i16> {
 #[cfg(target_os = "android")] use crate::android::{paused, Stream};
 #[cfg(target_os = "ios")] use crate::ios::{paused, Stream};
 
-pub struct Output(mpsc::Sender<(Arc<Vec<i16>>, [f32; 2])>);
+enum Msg { Play(Arc<Vec<i16>>, [f32; 2]), Loop(usize, Arc<Vec<i16>>, f32, f32) }
+
+/// Som ambiente em laço: ganho e abafamento deslizam até o alvo; sem renovação, some sozinho.
+struct Amb { data: Arc<Vec<i16>>, at: usize, gain: f32, goal: f32, cut: f32, cut_goal: f32, low: [f32; 2], ttl: u32 }
+#[derive(Default)]
+struct Mixer { voices: Vec<(Arc<Vec<i16>>, usize, [f32; 2])>, amb: [Option<Amb>; 4] }
+impl Mixer {
+    fn take(&mut self, m: Msg) {
+        match m {
+            Msg::Play(s, v) => if self.voices.len() < 16 { self.voices.push((s, 0, v)) },
+            Msg::Loop(i, data, goal, cut) => {
+                if i >= self.amb.len() || data.is_empty() { return }
+                let a = self.amb[i].get_or_insert_with(|| Amb { data, at: 0, gain: 0.0, goal, cut, cut_goal: cut, low: [0.0; 2], ttl: 0 });
+                (a.goal, a.cut_goal, a.ttl) = (goal, cut, RATE as u32 / 2);
+            }
+        }
+    }
+    /// Soma as vozes e os laços em `mix` (estéreo intercalado).
+    fn render(&mut self, mix: &mut [f32]) {
+        let n = mix.len() / 2;
+        for (s, at, v) in &mut self.voices { for (m, x) in mix.chunks_exact_mut(2).zip(&s[*at..]) { m[0] += *x as f32 * v[0]; m[1] += *x as f32 * v[1] } *at = (*at + n).min(s.len()) }
+        self.voices.retain(|v| v.1 < v.0.len());
+        for a in self.amb.iter_mut().flatten() {
+            if a.ttl == 0 { a.goal = 0.0 }
+            a.ttl = a.ttl.saturating_sub(n as u32);
+            if a.goal == 0.0 && a.gain < 0.001 { a.gain = 0.0; continue }
+            let len = a.data.len();
+            for m in mix.chunks_exact_mut(2) {
+                a.gain += (a.goal - a.gain) * 0.0002;
+                a.cut += (a.cut_goal - a.cut) * 0.0004;
+                // o ouvido direito lê meia volta adiante: a chuva fica larga, não no meio da cabeça
+                for (ear, off) in [0, len / 2].into_iter().enumerate() {
+                    a.low[ear] += a.cut * (a.data[(a.at + off) % len] as f32 - a.low[ear]);
+                    m[ear] += a.low[ear] * a.gain;
+                }
+                a.at = (a.at + 1) % len;
+            }
+        }
+    }
+}
+
+pub struct Output(mpsc::Sender<Msg>);
 
 #[cfg(target_arch = "wasm32")] #[link(wasm_import_module = "env")] extern "C" { fn js_sound(p: *const i16, n: usize, rate: u32, l: f32, r: f32); }
 impl Output {
@@ -65,18 +106,17 @@ impl Output {
     #[cfg(any(target_os = "android", target_os = "ios"))]
     pub fn open() -> Option<Self> {
         let mut out = Stream::open(RATE as i32, 2, true)?;
-        let (tx, rx) = mpsc::channel::<(Arc<Vec<i16>>, [f32; 2])>();
+        let (tx, rx) = mpsc::channel::<Msg>();
         std::thread::spawn(move || {
             const N: usize = 220; // 10 ms
-            let mut voices: Vec<(Arc<Vec<i16>>, usize, [f32; 2])> = vec![];
+            let mut mixer = Mixer::default();
             'run: loop {
                 loop {
-                    match rx.try_recv() { Ok((s, v)) => if voices.len() < 16 { voices.push((s, 0, v)) }, Err(mpsc::TryRecvError::Empty) => break, Err(_) => break 'run }
+                    match rx.try_recv() { Ok(m) => mixer.take(m), Err(mpsc::TryRecvError::Empty) => break, Err(_) => break 'run }
                 }
-                if paused() { voices.clear(); std::thread::sleep(std::time::Duration::from_millis(50)); continue }
+                if paused() { mixer = Mixer::default(); std::thread::sleep(std::time::Duration::from_millis(50)); continue }
                 let mut mix = [0.0f32; N * 2];
-                for (s, at, v) in &mut voices { for (m, x) in mix.chunks_exact_mut(2).zip(&s[*at..]) { m[0] += *x as f32 * v[0]; m[1] += *x as f32 * v[1] } *at = (*at + N).min(s.len()) }
-                voices.retain(|v| v.1 < v.0.len());
+                mixer.render(&mut mix);
                 out.write(&mix.map(|x| x.clamp(-32768.0, 32767.0) as i16));
             }
         });
@@ -97,18 +137,17 @@ impl Output {
             extern "C" { fn fcntl(fd: i32, cmd: i32, ...) -> i32; }
             unsafe { fcntl(pipe.as_raw_fd(), 1031 /* F_SETPIPE_SZ */, 4096i32) };
         }
-        let (tx, rx) = mpsc::channel::<(Arc<Vec<i16>>, [f32; 2])>();
+        let (tx, rx) = mpsc::channel::<Msg>();
         std::thread::spawn(move || {
             const N: usize = 220; // 10 ms
-            let mut voices: Vec<(Arc<Vec<i16>>, usize, [f32; 2])> = vec![];
+            let mut mixer = Mixer::default();
             let (mut t0, mut sent) = (Instant::now(), 0u64);
             'run: loop {
                 loop {
-                    match rx.try_recv() { Ok((s, v)) => if voices.len() < 16 { voices.push((s, 0, v)) }, Err(mpsc::TryRecvError::Empty) => break, Err(_) => break 'run }
+                    match rx.try_recv() { Ok(m) => mixer.take(m), Err(mpsc::TryRecvError::Empty) => break, Err(_) => break 'run }
                 }
                 let mut mix = [0.0f32; N * 2];
-                for (s, at, v) in &mut voices { for (m, x) in mix.chunks_exact_mut(2).zip(&s[*at..]) { m[0] += *x as f32 * v[0]; m[1] += *x as f32 * v[1] } *at = (*at + N).min(s.len()) }
-                voices.retain(|v| v.1 < v.0.len());
+                mixer.render(&mut mix);
                 let bytes: Vec<u8> = mix.iter().flat_map(|&x| (x.clamp(-32768.0, 32767.0) as i16).to_le_bytes()).collect();
                 if pipe.write_all(&bytes).is_err() { break }
                 sent += N as u64;
@@ -126,5 +165,8 @@ impl Output {
     /// Volume separado por ouvido (som posicionado no mundo).
     pub fn play_lr(&self, sound: &Arc<Vec<i16>>, left: f32, right: f32) {
         #[cfg(target_arch = "wasm32")] unsafe { let _ = &self.0; js_sound(sound.as_ptr(), sound.len(), RATE as u32, left, right) }
-        #[cfg(not(target_arch = "wasm32"))] let _ = self.0.send((sound.clone(), [left, right])); }
+        #[cfg(not(target_arch = "wasm32"))] let _ = self.0.send(Msg::Play(sound.clone(), [left, right])); }
+    /// Renova o laço `slot` (0..4). `cut`: 1 = aberto, perto de 0 = abafado.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn ambient(&self, slot: usize, sound: &Arc<Vec<i16>>, gain: f32, cut: f32) { let _ = self.0.send(Msg::Loop(slot, sound.clone(), gain, cut)); }
 }

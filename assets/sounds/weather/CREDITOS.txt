@@ -1,0 +1,6 @@
+Gravações convertidas (mono 22050 Hz, cortadas e em laço):
+chuva_leve  - Arctura, CC BY 3.0, freesound.org/people/Arctura/sounds/34065/
+chuva_forte - Q.K., CC0, github.com/minetest-mods/mymonths
+trovao1     - hantorio, CC BY-SA, freesound.org/people/hantorio/sounds/121945/
+trovao2     - juskiddink, CC BY-SA, freesound.org/people/juskiddink/sounds/101948/
+trovao3     - IllusiaProductions, CC BY-SA, freesound.org/people/IllusiaProductions/sounds/249950/

@@ -23,7 +23,7 @@ pub struct State {
     rockets: Vec<([f32; 3], [f32; 3], u32)>, /// faixas da onda barradas por terreno alto (bit = faixa)
     blocked: u64, /// ogiva nuclear em voo: (posição, velocidade, idade)
     shell: Option<([f32; 3], [f32; 3], u32)>, /// cogumelo: (centro, idade)
-    mega: Option<([f32; 3], u32)>, recoil: u8, reload: u8, rng: u32, flash: u8, thunder: Option<(u32, f32)>, bolt: Option<([f32; 3], u8)>,
+    mega: Option<([f32; 3], u32)>, recoil: u8, reload: u8, rng: u32, flash: u8, thunder: Option<(u32, f32, f32)>, tops: Tops, bolt: Option<([f32; 3], u8)>,
     /// (posição, velocidade, ticks restantes)
     tornado: Option<([f32; 3], [f32; 2], u32)>,
     quake: u32, crack: [f32; 4],
@@ -33,9 +33,12 @@ pub struct State {
 }
 impl Default for State {
     fn default() -> Self {
-        Self { sky: Sky::Clear, natural: true, left: 6000, wet: 0.0, frozen: vec![], debris: vec![], flood: vec![], events: vec![], jolt: 0, hot: false, rockets: vec![], blocked: 0, shell: None, mega: None, recoil: 0, reload: 0, rng: 0x9E37_79B9, flash: 0, thunder: None, bolt: None, tornado: None, quake: 0, crack: [0.0; 4], wave: None, showers: 0, meteors: vec![] }
+        Self { sky: Sky::Clear, natural: true, left: 6000, wet: 0.0, frozen: vec![], debris: vec![], flood: vec![], events: vec![], jolt: 0, hot: false, rockets: vec![], blocked: 0, shell: None, mega: None, recoil: 0, reload: 0, rng: 0x9E37_79B9, flash: 0, thunder: None, tops: Default::default(), bolt: None, tornado: None, quake: 0, crack: [0.0; 4], wave: None, showers: 0, meteors: vec![] }
     }
 }
+/// Altura do chão por coluna, guardada por alguns ticks (poupa a varredura a cada quadro).
+struct Tops(Vec<std::cell::Cell<(i32, i32, u32, i16)>>);
+impl Default for Tops { fn default() -> Self { Self(vec![std::cell::Cell::new((i32::MAX, 0, 0, 0)); 1024]) } }
 impl State {
     fn rand(&mut self) -> f32 { self.rng ^= self.rng << 13; self.rng ^= self.rng >> 17; self.rng ^= self.rng << 5; (self.rng & 0xFFFF) as f32 / 65536.0 }
     /// Multiplicador de luz do céu (1 = limpo).
@@ -132,11 +135,21 @@ impl Game {
     fn bolt_fx(&mut self, at: [f32; 3]) {
         let d = (at[0] - self.player.pos[0]).hypot(at[2] - self.player.pos[2]);
         if d < 3.0 && (at[1] - self.player.pos[1]).abs() < 4.0 { self.player.damage(5) }
-        (self.weather.bolt, self.weather.flash, self.weather.thunder) = (Some((at, 9)), 9, Some(((d / 6.0) as u32 + 2, d)));
+        (self.weather.bolt, self.weather.flash, self.weather.thunder) = (Some((at, 9)), 9, Some(((d / 6.0) as u32 + 2, d, self.pan_to(at))));
         (self.weather.hot, self.weather.jolt) = (false, self.weather.jolt.max(if d < 24.0 { 8 } else { 0 }));
         self.sparks(at, true);
     }
 
+    /// Lado (-0,8..0,8) de onde vem um som do mundo.
+    fn pan_to(&self, at: [f32; 3]) -> f32 {
+        let (x, z, yaw) = (at[0] - self.player.pos[0], at[2] - self.player.pos[2], self.player.yaw);
+        0.8 * (-yaw.cos() * x - yaw.sin() * z) / x.hypot(z).max(1.0)
+    }
+    /// Altura do bloco sólido sobre a cabeça, se houver.
+    fn roof(&self) -> Option<f32> {
+        let p = self.player.pos;
+        self.surface(p[0].floor() as i32, p[2].floor() as i32, 255).map(|y| y as f32 - p[1]).filter(|&h| h > 1.5)
+    }
     fn fade(&mut self) {
         let w = &mut self.weather;
         let goal = if w.sky == Sky::Clear { 0.0 } else { 1.0 };
@@ -144,8 +157,11 @@ impl Game {
         w.flash = w.flash.saturating_sub(1);
         w.jolt = w.jolt.saturating_sub(1);
         w.bolt = w.bolt.and_then(|(p, t)| (t > 1).then(|| (p, t - 1)));
-        if let Some((t, d)) = w.thunder.take() {
-            if t > 1 { w.thunder = Some((t - 1, d)) } else if let Some(s) = &self.sounds { s.boom((1.3 - d / 60.0).clamp(0.35, 1.0)) }
+        if let Some((t, d, pan)) = w.thunder.take() {
+            if t > 1 { w.thunder = Some((t - 1, d, pan)) } else {
+                let muffle = self.roof().is_some();
+                if let Some(s) = &self.sounds { s.thunder(d, pan, muffle, self.ticks as u32) }
+            }
         }
     }
     /// Convidado: só anima o que o anfitrião mandou e sente os efeitos em si.
@@ -258,11 +274,16 @@ impl Game {
     fn weather_sounds(&self) {
         let Some(s) = &self.sounds else { return };
         let (w, p, t) = (&self.weather, self.player.pos, self.ticks as u32);
-        if w.wet > 0.05 && t % 3 == 0 && !self.snowing() {
-            // abafado debaixo de teto
-            let roof = self.surface(p[0].floor() as i32, p[2].floor() as i32, 255).is_some_and(|y| y as f32 > p[1] + 1.5);
-            s.rain(w.wet * if w.sky == Sky::Storm { 0.14 } else { 0.08 } * if roof { 0.35 } else { 1.0 }, t);
+        if t % 3 == 0 {
+            // abafado debaixo de teto, quase mudo no fundo de cavernas
+            let (cut, k) = match self.roof() { None => (1.0, 1.0), Some(h) if h < 8.0 => (0.14, 0.7), Some(_) => (0.06, 0.25) };
+            let wet = if self.snowing() { 0.0 } else { w.wet * k };
+            let (light, heavy) = if w.sky == Sky::Storm { (0.35, 0.9) } else { (0.75, 0.12) };
+            #[cfg(target_arch = "wasm32")] if t % 21 != 0 { return }
+            s.rain(wet * light, wet * heavy, cut);
         }
+        // trovoada distante, sem raio à vista
+        if w.sky == Sky::Storm && t % 440 == 220 { s.thunder(75.0, ((t / 440 % 5) as f32 - 2.0) * 0.3, self.roof().is_some(), t / 440) }
         if t % 8 != 0 { return }
         // de noite, de vez em quando, algo lamenta ao longe
         if t % 900 < 8 && crate::sky::light((self.world.time % 24000) as f32) < 0.3 { s.lament(t / 900) }
@@ -701,17 +722,29 @@ impl Game {
             let (cx, cz) = (e[0].floor() as i32, e[2].floor() as i32);
             let (storm, snow) = (w.sky == Sky::Storm, self.snowing());
             let n: i32 = if storm { 14 } else { 11 };
+            let look = self.player.dir();
             // inclinação: o vento da tempestade oscila em rajadas
             let wind = if storm { 0.32 + (t * 0.03).sin() * 0.08 } else { 0.07 };
             for x in cx - n..=cx + n { for z in cz - n..=cz + n {
                 let h = (x.wrapping_mul(73_856_093) ^ z.wrapping_mul(19_349_663)) as u32;
                 let near = (1.25 - (x as f32 + 0.5 - e[0]).hypot(z as f32 + 0.5 - e[2]) / n as f32).clamp(0.0, 1.0);
                 if near <= 0.0 { continue }
-                let top = self.surface(x, z, e[1] as i32 + 16).map(|y| y as f32 + 1.0);
-                let drops = if snow { 1 } else if storm { 3 } else { 2 };
+                let (ox, oz) = (x as f32 + 0.5 - e[0], z as f32 + 0.5 - e[2]);
+                // em primeira pessoa, pula o que está atrás da câmera
+                if self.view == 0 && ox * look[0] + oz * look[2] < -3.0 { continue }
+                let away = ox.hypot(oz).max(0.01);
+                let side = [-oz / away, ox / away];
+                let slot = &w.tops.0[((x & 31) << 5 | (z & 31)) as usize];
+                let (tx, tz, at, mut y) = slot.get();
+                if (tx, tz) != (x, z) || (self.ticks as u32).wrapping_sub(at) > 5 {
+                    y = self.surface(x, z, e[1] as i32 + 16).map_or(-1, |y| y as i16);
+                    slot.set((x, z, self.ticks as u32, y));
+                }
+                let top = (y >= 0).then(|| y as f32 + 1.0);
+                let drops = if snow { 1 } else if storm { 4 } else { 3 };
                 for k in 0..drops {
                     let h = h.wrapping_add(k * 0x9E37_79B9).wrapping_mul(2_654_435_761);
-                    let speed = if snow { 0.12 } else { (if storm { 1.3 } else { 0.9 }) * (0.85 + (h % 31) as f32 * 0.01) };
+                    let speed = if snow { 0.12 } else { (if storm { 1.45 } else { 1.05 }) * (0.75 + (h % 51) as f32 * 0.01) };
                     let y = e[1] + 12.0 - (t * speed + (h % 2000) as f32 * 0.01) % 20.0;
                     // debaixo de teto não chove
                     if top.is_some_and(|top| y < top) { continue }
@@ -721,10 +754,10 @@ impl Game {
                         px += (t * 0.08 + (h % 63) as f32 * 0.1).sin() * 0.3;
                         cube(&mut glass, [px, y, pz], [0.045; 3], 0xF4F8FF00 | (w.wet * 230.0) as u32);
                     } else if (px - e[0]).hypot(pz - e[2]) > 1.3 {   // rente à câmera o risco vira um borrão
-                        let len = if storm { 1.1 } else { 0.7 } * (0.7 + (h >> 16 & 7) as f32 * 0.09);
+                        let len = if storm { 1.25 } else { 0.8 } * (0.55 + (h >> 16 & 7) as f32 * 0.12);
                         let close = ((px - e[0]).hypot(pz - e[2]) / 3.0).clamp(0.1, 1.0);
-                        let a = (w.wet * near * close * (110 + (h >> 20 & 63)) as f32) as u32;
-                        streak(&mut glass, [px, y, pz], len, -wind * len, a);
+                        let a = (w.wet * near * close * (70 + (h >> 20 & 127)) as f32) as u32;
+                        streak(&mut glass, [px, y, pz], side, len, -wind * len, a);
                     }
                 }
                 // respingo: anel que abre e some onde a gota bate
@@ -734,9 +767,18 @@ impl Game {
                 let (age, s) = (phase.fract(), h.wrapping_add((phase as u32).wrapping_mul(0x2545_F491)).wrapping_mul(2_654_435_761));
                 let (px, pz) = (x as f32 + 0.15 + (s >> 8 & 15) as f32 / 22.0, z as f32 + 0.15 + (s >> 16 & 15) as f32 / 22.0);
                 let a = (w.wet * (1.0 - age) * 170.0) as u32;
-                let r = 0.04 + age * 0.16;
-                for (dx, dz, sx, sz) in [(-r, 0.0, 0.015, r), (r, 0.0, 0.015, r), (0.0, -r, r, 0.015), (0.0, r, r, 0.015)] {
-                    cube(&mut glass, [px + dx, top + 0.02, pz + dz], [sx, 0.008, sz], 0xC8DCF800 | a);
+                let r = 0.03 + age * 0.19;
+                for (dx, dz, sx, sz) in [(-r, 0.0, 0.012, r), (r, 0.0, 0.012, r), (0.0, -r, r, 0.012), (0.0, r, r, 0.012)] {
+                    flat(&mut glass, [px + dx, top + 0.02, pz + dz], sx, sz, 0xC8DCF800 | a);
+                }
+                // gotículas que saltam do impacto
+                if age < 0.6 {
+                    let k = age / 0.6;
+                    for j in 0..3 {
+                        let ang = (s >> (j * 5) & 31) as f32 * 0.196 + j as f32 * 2.1;
+                        let q = [px + ang.cos() * k * 0.22, top + 0.02 + k * (1.0 - k) * 0.5, pz + ang.sin() * k * 0.22];
+                        streak(&mut glass, q, side, 0.05, 0.0, (w.wet * (1.0 - k) * 210.0) as u32);
+                    }
                 }
             } }
         }
@@ -791,16 +833,20 @@ impl Game {
     }
 }
 
-/// Risco de chuva: duas lâminas cruzadas, transparentes em cima e fortes na ponta de baixo.
-fn streak(b: &mut Batch, p: [f32; 3], len: f32, lean: f32, alpha: u32) {
-    const W: f32 = 0.011;
-    for (dx, dz) in [(W, 0.0), (0.0, W)] {
-        let q = b.vertices.len() as u32;
-        for (side, up, a) in [(-1.0, 0.0, alpha), (1.0, 0.0, alpha), (1.0, 1.0, 0), (-1.0, 1.0, 0)] {
-            b.vertices.push(rc_gfx::Vertex { pos: [p[0] + dx * side + lean * up, p[1] + len * up, p[2] + dz * side], uv: [0, 0], rgba: 0xA8C4EC00 | a.min(255), tile: 0 });
-        }
-        b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3]);
+/// Risco de chuva: uma lâmina virada para a câmera (`side`), transparente em cima.
+fn streak(b: &mut Batch, p: [f32; 3], side: [f32; 2], len: f32, lean: f32, alpha: u32) {
+    const W: f32 = 0.008;
+    let (q, dx, dz) = (b.vertices.len() as u32, side[0] * W, side[1] * W);
+    for (s, up, a) in [(-1.0, 0.0, alpha), (1.0, 0.0, alpha), (1.0, 1.0, 0), (-1.0, 1.0, 0)] {
+        b.vertices.push(rc_gfx::Vertex { pos: [p[0] + dx * s + lean * up, p[1] + len * up, p[2] + dz * s], uv: [0, 0], rgba: 0xB4CAEA00 | a.min(255), tile: 0 });
     }
+    b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3]);
+}
+/// Retângulo deitado (respingo).
+fn flat(b: &mut Batch, p: [f32; 3], sx: f32, sz: f32, rgba: u32) {
+    let q = b.vertices.len() as u32;
+    for (x, z) in [(-sx, -sz), (-sx, sz), (sx, sz), (sx, -sz)] { b.vertices.push(rc_gfx::Vertex { pos: [p[0] + x, p[1], p[2] + z], uv: [0, 0], rgba, tile: 0 }) }
+    b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3]);
 }
 #[cfg(test)]
 mod tests {
