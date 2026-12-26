@@ -43,6 +43,7 @@ pub mod people;
 pub mod zombie;
 pub mod player;
 mod particles;
+mod blockfx;
 mod nuke;
 pub mod weather;
 pub mod survival;
@@ -67,7 +68,7 @@ pub struct Game { /// roda de emotes aberta: cursor virtual em relação ao cent
     clock: f32, intro: f32, slash: u8, slash_side: f32, paint: Option<(bool, inv::Inventory, Vec<usize>)>, fs: bool,
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
     named: (usize, u16, u64),
-    drag: Option<usize>, gen: rc_world::Gen, mesher: mesher::Mesher, inflight: std::collections::HashSet<ChunkPos>, water: std::collections::HashMap<ChunkPos, Batch>, parts: Vec<particles::Particle>, redo: std::collections::HashSet<ChunkPos>, /// chunk já enviado a cada casa 16x16 do mapa de sombras (bool = estava carregado)
+    drag: Option<usize>, gen: rc_world::Gen, mesher: mesher::Mesher, inflight: std::collections::HashSet<ChunkPos>, water: std::collections::HashMap<ChunkPos, Batch>, parts: Vec<particles::Particle>, fx: blockfx::Fx, redo: std::collections::HashSet<ChunkPos>, /// chunk já enviado a cada casa 16x16 do mapa de sombras (bool = estava carregado)
     hsent: std::collections::HashMap<(i32, i32), (ChunkPos, bool)>, grid: lamps::Grid }
 const SEED: u32 = 1337;
 const EMOTES: [&str; 7] = ["Sentar", "Rastejar", "Deitar", "Dormir", "Levantar", "Acenar", "Comemorar"];
@@ -95,7 +96,7 @@ impl Game {
         player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
-        Self { weather: Default::default(), nuke: Default::default(), zombies: Vec::new(), dialog: None, people: Vec::new(), table: 0, chests: Default::default(), chest: None, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, gesture: (0, 0), tab: 0, music: None, sounds: None, chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, placing: None, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, clock: 0.0, intro: title::BREAK, slash: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
+        Self { fx: Default::default(), weather: Default::default(), nuke: Default::default(), zombies: Vec::new(), dialog: None, people: Vec::new(), table: 0, chests: Default::default(), chest: None, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, gesture: (0, 0), tab: 0, music: None, sounds: None, chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, placing: None, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, clock: 0.0, intro: title::BREAK, slash: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
             save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), water: Default::default(), redo: Default::default(), hsent: Default::default(), grid: Default::default(), parts: Vec::new() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
@@ -159,7 +160,7 @@ impl Game {
         self.gen = rc_world::Gen::new(seed, rc_world::gen::workers());
         self.mesher = mesher::Mesher::new(&self.blocks, rc_world::gen::workers());
         self.dead.extend(self.meshes.drain(..).map(|b| b.id)); self.dead.extend(self.water.drain().map(|w| w.1.id)); self.dead.extend(self.reg.drain().map(|r| r.1.id));
-        self.mk.clear(); self.lodp.clear(); self.regdirty.clear(); self.pending.clear(); self.inflight.clear(); self.redo.clear(); self.hsent.clear(); self.grid.clear(); self.others.clear(); self.peers.clear(); self.drops.clear(); self.flying.clear(); self.player.dropped = None; self.player.felled.clear();
+        self.fx = Default::default(); self.mk.clear(); self.lodp.clear(); self.regdirty.clear(); self.pending.clear(); self.inflight.clear(); self.redo.clear(); self.hsent.clear(); self.grid.clear(); self.others.clear(); self.peers.clear(); self.drops.clear(); self.flying.clear(); self.player.dropped = None; self.player.felled.clear();
         self.loaded = false; self.save_path = None; self.guest_ready = false;
         let top = (0..256).rev().find(|&y| self.world.get(rc_core::BlockPos::new(0, y, 0)) != 0).unwrap_or(40);
         let (sens, fov) = (self.player.sens, self.player.fov_base);
@@ -838,13 +839,14 @@ impl Game {
         self.tick_people();
         self.tick_zombies();
         self.tick_dialog();
-        if broke { if let Some(at) = mined { self.burst(aimed, at) } }
+        if broke { if let Some(at) = mined { self.break_fx(aimed, at) } }
         if self.player.wet && !was_wet && vy < -0.2 { self.splash(self.player.pos); if let Some(s) = &self.sounds { s.splash() } }
         self.tick_nukes();
         self.tick_weather();
         self.tick_rockets();
         self.tick_mega();
         self.tick_particles();
+        self.tick_blockfx();
         self.slash = self.slash.saturating_sub(1);
         let p = &self.player;
         if p.wet && !p.ground && self.ticks % 12 == 0 && (p.pos[0] - p.prev[0]).hypot(p.pos[2] - p.prev[2]) > 0.03 { if let Some(s) = &self.sounds { s.swim() } }
@@ -880,7 +882,7 @@ impl Game {
             }
         }
         self.anim.tick(&self.player, hit);
-        if let Some((at, id)) = self.player.placed.take() { self.place_fx(id, at) }
+        if let Some((at, id)) = self.player.placed.take() { self.build_fx(id, at) }
         if self.player.dig().is_some_and(|n| n % 4 == 1) { if let Some((at, _)) = self.player.crack() { let id = self.world.get(at); self.chips(id, at) } }
         // passo: toca quando a fase da animação cruza o ponto em que o calcanhar encosta
         let beat = |l: f32| (l * 0.6662 / std::f32::consts::PI).floor() as i32;
@@ -1070,7 +1072,7 @@ impl Game {
                 let waits = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|&(dx, dz)| { let k = ChunkPos { x: cp.x + dx, z: cp.z + dz }; !self.world.has(k) && (k.x - c.x).pow(2) + (k.z - c.z).pow(2) <= self.vr.pow(2) });
                 if waits { hold.push(cp); continue }
                 if self.inflight.contains(&cp) { self.redo.insert(cp); continue }
-                let lo = self.want_lod(cp); self.mesher.submit(cp, self.world.snapshot(cp), lo); self.inflight.insert(cp);
+                let lo = self.want_lod(cp); let mut snap = self.world.snapshot(cp); self.fx.hide(&mut snap); self.mesher.submit(cp, snap, lo); self.inflight.insert(cp);
             }
             self.pending.extend(hold);
         }
@@ -1193,6 +1195,7 @@ impl Game {
         model::set_lod(e, f32::MAX);   // jogador e mão sempre em detalhe total
         if !self.drops.is_empty() || !self.flying.is_empty() { bs.push(self.drop_batch(&seen)) }
         if !self.parts.is_empty() { bs.push(self.particle_batch(&seen)) }
+        if self.fx.any() { bs.push(self.blockfx_batch()) }
         self.nuke_batches(&mut bs);
         self.weather_batches(e, &mut bs);
         let mut cl = clouds::mesh(e, self.ticks as f32 + self.alpha, self.weather.wet);
