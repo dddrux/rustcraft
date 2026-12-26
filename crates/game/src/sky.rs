@@ -23,6 +23,12 @@ pub fn light(t: f32) -> f32 { 0.10 + 0.90 * daylight(t) }
 /// Direção do sol (x, y) e força da sombra: some à noite e com o sol rente ao horizonte.
 pub fn sun(t: f32) -> [f32; 3] { let (s, c) = angle(t).sin_cos(); [-s, c, daylight(t) * ((c - 0.08) * 5.0).clamp(0.0, 1.0)] }
 
+/// Peso da neblina (0..1): leve ao meio-dia, fechada à noite e pior na alvorada.
+pub fn gloom(t: f32) -> f32 {
+    let dawn = ((t + 500.0).rem_euclid(24000.0) / 1800.0).min((24000.0 - (t + 500.0).rem_euclid(24000.0)) / 1800.0);
+    (0.35 + 0.4 * (1.0 - daylight(t)) + 0.3 * (-dawn * dawn).exp()).min(1.0)
+}
+
 /// Cores por horário: (tick, zênite, horizonte).
 const KEYS: [(f32, [f32; 3], [f32; 3]); 11] = [
     (0.0, [86.0, 120.0, 200.0], [255.0, 166.0, 120.0]),     // nascer
@@ -48,12 +54,15 @@ fn tone(t: f32, k: f32, az: f32) -> [f32; 3] {
     // no nascer/pôr, o lado oposto ao sol fica mais frio
     let away = (1.0 - az.cos() * -s.signum()) * 0.5;
     let cool = (1.0 - c.abs() / 0.4).max(0.0) * away * 0.6;
-    std::array::from_fn(|n| {
+    let c: [f32; 3] = std::array::from_fn(|n| {
         let z = a.1[n] + (b.1[n] - a.1[n]) * f;
         let h = a.2[n] + (b.2[n] - a.2[n]) * f;
         let h = h + (z - h) * cool;
         h + (z - h) * k
-    })
+    });
+    // céu lavado e pesado: puxa para o cinza e escurece um pouco
+    let gray = c[0] * 0.30 + c[1] * 0.59 + c[2] * 0.11;
+    c.map(|x| (x + (gray - x) * 0.45) * 0.84)
 }
 /// Cor da névoa: o horizonte na direção do olhar (0..1).
 pub fn fog_color(t: f32, yaw: f32) -> [f32; 3] { tone(t, 0.0, yaw.cos().atan2(-yaw.sin())).map(|x| x / 255.0) }
@@ -90,6 +99,7 @@ pub fn mesh(e: [f32; 3], ticks: f32) -> Batch {
     square(1.0, 90.0, 0.0, 0.0, 11.0, 0xFFF4_B060);
     square(1.0, 90.0, 0.0, 0.0, 7.0, 0xFFFF_E8FF);
     moon(&mut b, e, ticks, [s, -c, 0.0]);
+    planet(&mut b, e, ticks, day);
     b
 }
 
@@ -244,6 +254,96 @@ fn night(b: &mut Batch, e: D, t: f32, (s, c): (f32, f32), vis: f32) {
             point(&mut trail, mix(from, to, q * 0.5, to, 0.0), 0.14 * f, rgba(0xE8F4FF, f * (1.0 - life)));
         }
         for q in &trail { emit(q, 1.0) }
+    }
+}
+
+/// Planeta gigante quadrado com anéis quadrados, parado no rumo +z (fora do caminho do sol e da lua).
+/// De dia fica alto, visto através do ar (some no azul, esquenta no pôr do sol).
+/// À noite desce, mostra só o alto em um crescente frio, com anéis de poeira de estrelas como as galáxias.
+fn planet(b: &mut Batch, e: D, t: f32, day: f32) {
+    const H: f32 = 22.0;   // meio-lado
+    let lift = day * day * (3.0 - 2.0 * day);
+    let (sn, cs) = (-4.0 + 33.0 * lift).to_radians().sin_cos();
+    let (d, u, v) = ([0.0, sn, cs], [-1.0, 0.0, 0.0], [0.0, cs, -sn]);   // direção, direita, cima
+    let at = |x: f32, y: f32| mix(d.map(|k| k * 98.0), u, x * H, v, y * H);
+    let tilt = |x: f32, y: f32| { let (s, c) = 0.32f32.sin_cos(); at(x * c - y * s, x * s + y * c) };
+    // cor final num ponto: de dia a luz do planeta se soma à do céu; à noite vira cinza azulado como a lua
+    let paint = |p: D, rgb: [f32; 3], lit: f32, a: f32| -> u32 {
+        let el = (p[1] / 98.0).clamp(-1.0, 1.0).asin().to_degrees();
+        let k = if el < 12.0 { (el / 20.0).max(0.0) } else { 0.6 + (el - 12.0) / 57.0 }.min(1.0);
+        let sky = tone(t, k, p[2].atan2(p[0]));
+        let haze = 0.25 + 0.75 * (el / 30.0).clamp(0.0, 1.0);   // mais ar perto do horizonte
+        let gray = (rgb[0] + rgb[1] + rgb[2]) / 3.0;
+        let c: D = std::array::from_fn(|n| {
+            let air = sky[n] + (255.0 - sky[n]) * (rgb[n] / 255.0).powi(3) * lit * 0.95 * haze;
+            let cold = (gray * 0.8 + rgb[n] * 0.2) * [0.90, 0.95, 1.08][n];
+            let night = sky[n] + (cold - sky[n]).max(0.0) * lit;
+            night + (air - night) * day
+        });
+        rgba(c.iter().fold(0, |o, &x| o << 8 | x.clamp(0.0, 255.0) as u32), a)
+    };
+    let put = |b: &mut Batch, p: [(D, u32); 4]| if p.iter().map(|q| q.0[1]).sum::<f32>() > 0.0 { quad(b, e, p) };
+    let side_of = |side: u32, s: f32| match side { 0 => (s, 1.0), 1 => (1.0, s), 2 => (s, -1.0), _ => (-1.0, s) };
+    // anéis de borda macia; `front` = metade que passa na frente do corpo
+    let rings = |b: &mut Batch, front: bool| {
+        for &(r0, r1, col, a) in &[(1.28f32, 1.52f32, [190.0, 175.0, 225.0], 0.45), (1.55, 1.95, [245.0, 225.0, 195.0], 0.75), (2.00, 2.14, [175.0, 215.0, 245.0], 0.45)] {
+            let a = a * (0.38 + 0.47 * day);
+            for side in 0..4u32 { for i in 0..16u32 {
+                let (s0, s1) = (i as f32 / 8.0 - 1.0, i as f32 / 8.0 - 0.875);
+                let (p, q) = (side_of(side, s0), side_of(side, s1));
+                if (p.1 + q.1 < 0.0) != front { continue }
+                let vert = |p: (f32, f32), r: f32, a: f32| { let w = tilt(p.0 * r, p.1 * r * 0.3); (w, paint(w, col, 1.0, a)) };
+                let m = (r0 + r1) * 0.5;
+                for (lo, hi, al, ah) in [(r0, m, 0.0, a), (m, r1, a, 0.0)] { put(b, [vert(p, lo, al), vert(q, lo, al), vert(q, hi, ah), vert(p, hi, ah)]) }
+            } }
+        }
+        // poeira de estrelas sobre os anéis, só quando escurece
+        let night = 1.0 - day;
+        if night <= 0.05 { return }
+        let mut dust = vec![];
+        for i in 0..900u32 {
+            let p = side_of(i % 4, rnd(i, 220) * 2.0 - 1.0);
+            if (p.1 < 0.0) != front { continue }
+            let r = 1.28 + rnd(i, 221) * 0.86;
+            let tw = 0.75 + 0.25 * (t * 0.06 + i as f32).sin();
+            let col = [0xFFFFFF, 0xB8CCFF, 0xFFE9C0, 0xC592F0][(i % 7).min(3) as usize];
+            point(&mut dust, tilt(p.0 * r, p.1 * r * 0.3), 0.06 + rnd(i, 222).powi(4) * 0.14, rgba(col, night * tw * (0.35 + 0.6 * rnd(i, 223))));
+        }
+        for q in dust { put(b, q) }
+    };
+    // brilho próprio, redondo e fraco, como o da lua
+    let mut glow = vec![];
+    let c = mix(d, v, 0.12, v, 0.0);
+    disc(&mut glow, c, 99.0, H * 2.1, rgba(0xC9D8FF, 0.16 - 0.08 * day), rgba(0xC9D8FF, 0.0), false);
+    for q in glow { put(b, q) }
+    rings(b, false);
+    // corpo: 32×32 pixels com grão, faixas suaves e sombra em degraus
+    const BANDS: [[f32; 3]; 6] = [[225.0, 185.0, 155.0], [250.0, 232.0, 205.0], [200.0, 145.0, 165.0], [235.0, 205.0, 175.0], [165.0, 150.0, 205.0], [220.0, 175.0, 160.0]];
+    const N: u32 = 32;
+    for j in 0..N { for i in 0..N {
+        let p = |i: u32, j: u32| (i as f32 / N as f32 * 2.0 - 1.0, j as f32 / N as f32 * 2.0 - 1.0);
+        let ((x0, y0), (x1, y1)) = (p(i, j), p(i + 1, j + 1));
+        let wave = (j as f32 + (i as f32 * 0.3 + t * 0.002).sin() * 1.6 + (i as f32 * 0.11).sin() * 2.0) / 4.5;
+        let (k, f) = (wave.floor() as i32, wave - wave.floor());
+        let (c0, c1) = (BANDS[k.rem_euclid(6) as usize], BANDS[(k + 1).rem_euclid(6) as usize]);
+        let f = ((f - 0.6) / 0.4).max(0.0);
+        let storm = (i as i32 - 20).abs().max((j as i32 - 11).abs() * 2);
+        let grain = 0.93 + 0.14 * rnd(i + j * N, 200);
+        let col: D = std::array::from_fn(|n| { let c = c0[n] + (c1[n] - c0[n]) * f; (if storm <= 3 { c * 0.72 + [70.0, 20.0, 30.0][n] } else { c }) * grain });
+        // luz do alto: de dia quase cheio, à noite um crescente que apaga depressa para baixo
+        let side = y0 * 0.85 - x0 * 0.5;
+        let day_lit = (0.75 + 0.35 * side).clamp(0.12, 1.0);
+        let night_lit = ((side - 0.15) * 1.1).clamp(0.0, 0.92) + 0.03;
+        let lit = night_lit + (day_lit - night_lit) * day;
+        put(b, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| { let w = at(x, y); (w, paint(w, col, lit, 1.0)) }));
+    } }
+    rings(b, true);
+    for (x, y, h, col) in [(-2.05, 0.95, 0.15, [185.0, 225.0, 230.0]), (1.75, 1.35, 0.09, [235.0, 200.0, 215.0])] {
+        let y = y + (t * 0.004 + x).sin() * 0.06;
+        for (dx, dy, lit) in [(-1.0, -1.0, 0.55), (0.0, -1.0, 0.35), (-1.0, 0.0, 1.0), (0.0, 0.0, 0.75)] {
+            let (x, y) = (x + dx * h, y + dy * h);
+            put(b, [(x, y), (x + h, y), (x + h, y + h), (x, y + h)].map(|(x, y)| { let w = at(x, y); (w, paint(w, col, lit, 1.0)) }));
+        }
     }
 }
 

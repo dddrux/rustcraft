@@ -47,7 +47,7 @@ pub const STAIR_MATS: [u16; 8] = [PLANKS, 29, 33, 37, 41, 45, COBBLE, BRICK];
 pub fn is_planks(id: u16) -> bool { id == PLANKS || (WOOD0..SLAB0).contains(&id) && (id - WOOD0) % 4 == 3 }
 pub fn is_slab(id: u16) -> bool { (SLAB0..STAIR0).contains(&id) }
 pub fn is_stair(id: u16) -> bool { (STAIR0..BLOCKS_END).contains(&id) }
-pub fn is_shaped(id: u16) -> bool { is_slab(id) || is_stair(id) || is_branch(id) }
+pub fn is_shaped(id: u16) -> bool { is_slab(id) || is_stair(id) || is_branch(id) || is_furniture(id) }
 /// Galhos (troncos finos das árvores): id = BRANCH0 + espécie*6 + eixo*2 + grossura (0 fino, 1 grosso). Soltam o tronco comum.
 pub const BRANCH0: u16 = STONE_BRICK + 1;
 pub const BRANCH_END: u16 = BRANCH0 + 36;
@@ -69,6 +69,54 @@ pub const POTATO0: u16 = CARROT_RIPE + 1;
 pub const POTATO_RIPE: u16 = POTATO0 + 2;
 /// Bomba nuclear (acesa com o isqueiro).
 pub const NUKE: u16 = POTATO_RIPE + 1;
+/// Móveis de carvalho (no fim p/ não mudar ids salvos). Cadeira e sofá: 4 lados do encosto (0:+x 1:-x 2:+z 3:-z).
+pub const TABLE: u16 = NUKE + 1;
+pub const CHAIR0: u16 = TABLE + 1;
+pub const SOFA0: u16 = CHAIR0 + 4;
+/// Porta: id = DOOR0 + lado + 4*aberta + 8*metade de cima.
+pub const DOOR0: u16 = SOFA0 + 4;
+/// Alçapão: id = TRAP0 + lado da dobradiça + 4*aberto + 8*no alto da célula.
+pub const TRAP0: u16 = DOOR0 + 16;
+pub const FURN_END: u16 = TRAP0 + 16;
+pub fn is_trapdoor(id: u16) -> bool { (TRAP0..FURN_END).contains(&id) }
+pub fn is_furniture(id: u16) -> bool { (TABLE..FURN_END).contains(&id) }
+pub fn is_door(id: u16) -> bool { (DOOR0..TRAP0).contains(&id) }
+/// O móvel como item (sem lado, aberta nem metade); os demais voltam iguais.
+pub fn furniture_base(id: u16) -> u16 { if is_trapdoor(id) { TRAP0 } else if is_door(id) { DOOR0 } else if (SOFA0..DOOR0).contains(&id) { SOFA0 } else if (CHAIR0..SOFA0).contains(&id) { CHAIR0 } else { id } }
+fn furniture_boxes(id: u16) -> ([[f32; 6]; 6], usize) {
+    const P: f32 = 1.0 / 16.0;
+    let mut b = [[0.0; 6]; 6];
+    // placa de espessura `t` encostada no lado `side`, de y0 a y1
+    let panel = |side: u16, t: f32, y0: f32, y1: f32| match side { 0 => [1.0 - t, y0, 0.0, 1.0, y1, 1.0], 1 => [0.0, y0, 0.0, t, y1, 1.0], 2 => [0.0, y0, 1.0 - t, 1.0, y1, 1.0], _ => [0.0, y0, 0.0, 1.0, y1, t] };
+    let leg = |x: f32, z: f32, h: f32| [x * P, 0.0, z * P, (x + 2.0) * P, h * P, (z + 2.0) * P];
+    if is_door(id) {
+        let k = id - DOOR0;
+        let side = if k & 4 == 0 { k % 4 } else { [2, 3, 1, 0][(k % 4) as usize] };
+        b[0] = panel(side, 3.0 * P, 0.0, 1.0);
+        return (b, 1)
+    }
+    if is_trapdoor(id) {
+        let k = id - TRAP0;
+        b[0] = if k & 4 != 0 { panel(k % 4, 3.0 * P, 0.0, 1.0) } else if k & 8 != 0 { [0.0, 13.0 * P, 0.0, 1.0, 1.0, 1.0] } else { [0.0, 0.0, 0.0, 1.0, 3.0 * P, 1.0] };
+        return (b, 1)
+    }
+    if id == TABLE {
+        (b[0], b[1], b[2], b[3]) = (leg(1.0, 13.0, 13.0), leg(13.0, 13.0, 13.0), leg(1.0, 1.0, 13.0), leg(13.0, 1.0, 13.0));
+        b[4] = [0.0, 13.0 * P, 0.0, 1.0, 1.0, 1.0];
+        return (b, 5)
+    }
+    if id < SOFA0 {
+        (b[0], b[1], b[2], b[3]) = (leg(3.0, 11.0, 7.0), leg(11.0, 11.0, 7.0), leg(3.0, 3.0, 7.0), leg(11.0, 3.0, 7.0));
+        b[4] = [3.0 * P, 7.0 * P, 3.0 * P, 13.0 * P, 9.0 * P, 13.0 * P];
+        let mut back = panel((id - CHAIR0) % 4, 5.0 * P, 9.0 * P, 1.0);
+        for a in [0, 2] { back[a] = back[a].max(3.0 * P); back[a + 3] = back[a + 3].min(13.0 * P) }
+        b[5] = back;
+        return (b, 6)
+    }
+    b[0] = [0.0, 0.0, 0.0, 1.0, 7.0 * P, 1.0];
+    b[1] = panel((id - SOFA0) % 4, 5.0 * P, 7.0 * P, 15.0 * P);
+    (b, 2)
+}
 pub fn is_ripe(id: u16) -> bool { matches!(id, CROP_RIPE | BEET_RIPE | CARROT_RIPE | POTATO_RIPE) }
 /// Primeiro estágio da plantação que o item planta.
 pub fn crop_of(item: u16) -> Option<u16> {
@@ -101,10 +149,11 @@ pub fn log_base(id: u16) -> u16 { match id { i if is_branch(i) => match (i - BRA
 pub fn log_axis(id: u16) -> usize { match id { i if is_branch(i) => ((i - BRANCH0) % 6 / 2) as usize, LOG_X => 0, LOG_Z => 2, i if (WOOD0..SLAB0).contains(&i) && (i - WOOD0) % 4 == 1 => 0, i if (WOOD0..SLAB0).contains(&i) && (i - WOOD0) % 4 == 2 => 2, _ => 1 } }
 pub fn log_on_axis(id: u16, axis: usize) -> u16 { let b = log_base(id); match (b == LOG, axis) { (true, 0) => LOG_X, (true, 2) => LOG_Z, (false, 0) => b + 1, (false, 2) => b + 2, _ => b } }
 /// Bloco "parente" (cor e ferramenta): madeiras novas -> carvalho.
-pub fn like(id: u16) -> u16 { let f = full_of(id); if is_leaves(f) { LEAVES } else if is_log(f) { LOG } else if is_planks(f) { PLANKS } else { f } }
+pub fn like(id: u16) -> u16 { let f = full_of(id); if is_leaves(f) { LEAVES } else if is_log(f) { LOG } else if is_planks(f) || is_furniture(f) { PLANKS } else { f } }
 /// Caixas [x0,y0,z0,x1,y1,z1] dentro da célula e quantas valem. Escada: [0] metade cheia, [1] degrau.
-pub fn boxes(id: u16) -> ([[f32; 6]; 3], usize) {
-    let mut b = [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]; 3];
+pub fn boxes(id: u16) -> ([[f32; 6]; 6], usize) {
+    if is_furniture(id) { return furniture_boxes(id) }
+    let mut b = [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]; 6];
     if is_branch(id) {
         let (axis, half) = (log_axis(id), if (id - BRANCH0) % 2 == 1 { 5.0 / 16.0 } else { 3.0 / 16.0 });
         for a in 0..3 { if a != axis { b[0][a] = 0.5 - half; b[0][a + 3] = 0.5 + half } }
@@ -118,7 +167,7 @@ pub fn boxes(id: u16) -> ([[f32; 6]; 3], usize) {
     (b, 2)
 }
 /// `boxes` com a escada de canto (regras do vanilla), decidida pelos vizinhos: `near(dx, dz)` = bloco ao lado.
-pub fn boxes_in(id: u16, near: impl Fn(i32, i32) -> u16) -> ([[f32; 6]; 3], usize) {
+pub fn boxes_in(id: u16, near: impl Fn(i32, i32) -> u16) -> ([[f32; 6]; 6], usize) {
     let (mut b, n) = boxes(id);
     if !is_stair(id) { return (b, n) }
     const DIR: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
@@ -260,5 +309,10 @@ pub fn vanilla() -> Blocks {
     r.register("chest", Block { opaque: true, light: 0, hardness: 2.5, tex: "chest" });
     for t in ["carrot_0", "carrot_1", "carrot_2", "potato_0", "potato_1", "potato_2"] { r.register(t, Block { opaque: false, light: 0, hardness: 0.0, tex: t }); }
     r.register("nuke", Block { opaque: true, light: 0, hardness: 0.5, tex: "nuke_side" });
+    for i in TABLE..FURN_END {
+        let n = if i == TABLE { "table".into() } else if i < SOFA0 { format!("chair_{}", i - CHAIR0) } else if i < DOOR0 { format!("sofa_{}", i - SOFA0) } else if i < TRAP0 { format!("door_{}", i - DOOR0) } else { format!("trapdoor_{}", i - TRAP0) };
+        let tex = if (SOFA0..DOOR0).contains(&i) { "planks_acacia" } else { "planks_oak" };
+        r.register(Box::leak(n.into_boxed_str()), Block { opaque: false, light: 0, hardness: 2.0, tex });
+    }
     r
 }

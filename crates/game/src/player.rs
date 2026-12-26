@@ -126,6 +126,17 @@ impl Player {
             let (x, z) = (-self.yaw.sin(), self.yaw.cos());
             let facing = if x.abs() > z.abs() { if x > 0.0 { 0 } else { 1 } } else if z > 0.0 { 2 } else { 3 };
             id = id - (id - STAIR0) % 8 + facing + 4 * (n[1] < 0 || (n[1] == 0 && h.fy > 0.5)) as u16;
+        } else if rc_world::block::is_furniture(id) {
+            use rc_world::block::{is_door, CHAIR0, SOFA0, TABLE, TRAP0, AIR};
+            let (x, z) = (-self.yaw.sin(), self.yaw.cos());
+            let facing = if x.abs() > z.abs() { if x > 0.0 { 0 } else { 1 } } else if z > 0.0 { 2 } else { 3 };
+            if id == TRAP0 {   // dobradiça na parede clicada (ou no lado oposto ao jogador); metade como a laje
+                let side = match (n[0], n[2]) { (-1, _) => 0, (1, _) => 1, (_, -1) => 2, (_, 1) => 3, _ => facing };
+                id += side + 8 * (n[1] < 0 || (n[1] == 0 && h.fy > 0.5)) as u16;
+            } else if is_door(id) {   // ocupa duas células; fecha do lado de quem coloca
+                if w.get(BlockPos { y: c.y + 1, ..c }) != AIR { return false }
+                id += facing ^ 1;
+            } else if id == CHAIR0 || id == SOFA0 { id += facing } else { debug_assert_eq!(id, TABLE) }
         } else if is_log(id) { id = log_on_axis(id, if n[0] != 0 { 0 } else if n[2] != 0 { 2 } else { 1 }) }
         else if is_torch(id) {
             id = if n[1] > 0 { TORCH } else if let Some(t) = WALL_TORCHES.iter().find(|t| t.1 == n) { t.0 } else { return false };
@@ -140,6 +151,12 @@ impl Player {
         let hi = [p[0] + half[0], p[1] + half[1], p[2] + half[2]];
         let cell = [c.x as f32, c.y as f32, c.z as f32];
         if !is_torch(id) && !is_plant(id) && bx[..count].iter().any(|b| (0..3).all(|a| hi[a] > cell[a] + b[a] + 1e-4 && lo[a] < cell[a] + b[a + 3] - 1e-4)) { return false }
+        if rc_world::block::is_door(id) {
+            let top = BlockPos { y: c.y + 1, ..c };
+            let y = cell[1] + 1.0;
+            if bx[..count].iter().any(|b| (0..3).all(|a| { let o = if a == 1 { y } else { cell[a] }; hi[a] > o + b[a] + 1e-4 && lo[a] < o + b[a + 3] - 1e-4 })) { return false }
+            w.set(top, id + 8);
+        }
         w.set(c, id); if !self.creative { self.hotbar.inv.take_one(self.hotbar.sel); self.hotbar.sync() } true
     }
 }
@@ -424,8 +441,23 @@ impl Player {
     }
 }
 
+/// Abre ou fecha as duas metades da porta em `p`.
+pub(crate) fn toggle_door(w: &mut World, p: BlockPos) {
+    use rc_world::block::{is_door, is_trapdoor, DOOR0, TRAP0};
+    let id = w.get(p);
+    if is_trapdoor(id) { w.set(p, TRAP0 + ((id - TRAP0) ^ 4)); return }
+    if !is_door(id) { return }
+    let other = BlockPos { y: if (id - DOOR0) & 8 == 0 { p.y + 1 } else { p.y - 1 }, ..p };
+    for q in [p, other] { let d = w.get(q); if is_door(d) { w.set(q, DOOR0 + ((d - DOOR0) ^ 4)) } }
+}
+
 pub(crate) fn unsupported(w: &mut World, p: BlockPos) {
     let up = BlockPos { y: p.y + 1, ..p };
+    // metade de porta que ficou sozinha some junto
+    use rc_world::block::{is_door, DOOR0};
+    let down = BlockPos { y: p.y - 1, ..p };
+    if is_door(w.get(up)) && (w.get(up) - DOOR0) & 8 != 0 { w.set(up, AIR) }
+    if is_door(w.get(down)) && (w.get(down) - DOOR0) & 8 == 0 { w.set(down, AIR) }
     if is_plant(w.get(up)) || w.get(up) == TORCH { w.set(up, AIR) }
     for (id, n) in WALL_TORCHES { let q = BlockPos::new(p.x + n[0], p.y, p.z + n[2]); if w.get(q) == id { w.set(q, AIR) } }
 }

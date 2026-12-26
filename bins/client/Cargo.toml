@@ -6,6 +6,9 @@ edition.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]   # cdylib = .so do Android (cargo-apk) e da ponte C; rlib = o `main` desktop
 
+[features]
+pthread-stubs = []   # web: std do wasip1 sem os stubs de pthread (Rust do apt)
+
 [dependencies]
 rc-core = { path = "../../crates/core" }
 rc-platform = { path = "../../crates/platform" }

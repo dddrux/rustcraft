@@ -4,7 +4,8 @@
 
 ## Construções
 - [ ] Mais variações de casas e estruturas (há torre de pedra)
-- [ ] Decorações e móveis (há cadeira, mesa e banco)
+- [ ] Mais decorações (há mesa, cadeira, sofá, porta e alçapão)
+- [ ] Portas: outras madeiras; aldeões e animais saberem atravessar
 
 ## Mundo e lore
 - [ ] Porquinho-da-índia e ovelha com modelos melhores
@@ -20,14 +21,14 @@
 
 ## Clima e desastres (`game/src/weather.rs`)
 - [ ] Multijogador: testar em 2 PCs; convidado não vê os destroços do tornado; `/weather` e `/desastre` só no anfitrião (VIS)
-- [ ] Som de meteoro caindo; chuva/vento com áudio em loop de verdade (hoje são rajadas sintetizadas) (VIS)
+- [ ] Chuva/vento com áudio em loop de verdade (hoje são rajadas sintetizadas) (VIS)
 - [ ] Poças; neve acumulada em camadas (hoje a grama vira bloco de neve); neve coberta derrete só na mesma sessão; neve/chuva seguem o bioma do jogador, não de cada coluna (VIS)
 - [ ] Tsunami: o mar recuar antes da onda; a água seguir o relevo (hoje faixas retas); autosave pode guardar a água se fechar à força; medir FPS (VIS)
 - [ ] Raio e meteoro causarem fogo (não há fogo no jogo)
 
 ## Bazuca
 - [ ] Bazuca Nuclear: desativada no multijogador; só destrói chunks carregados; medir travada na explosão (VIS)
-- [ ] Só o anfitrião atira; convidado não vê o projétil em voo; sem munição (tiros infinitos); ícone e modelo simples (VIS)
+- [ ] Só o anfitrião atira; sem munição (tiros infinitos); ícone e modelo simples (VIS)
 
 ## Interface
 

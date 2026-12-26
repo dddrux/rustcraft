@@ -66,9 +66,9 @@ pub fn plan(c: BlockPos) -> Vec<(BlockPos, u16)> {
     for y in 0..3 {
         // tocha por dentro enquanto a parede ainda é baixa e dá para alcançar
         if y == 1 { v.push((at(1, 0, 1), TORCH)) }
-        if y == 1 { v.push((at(3, 0, 3), STAIR0 + 1)) }   // cadeira no canto
-        if y == 1 { v.push((at(2, 0, 3), rc_world::block::CRAFT_TABLE)) }   // mesa ao lado
-        if y == 1 { v.push((at(1, 0, 3), SLAB0)) }   // banco no outro canto
+        if y == 1 { v.push((at(3, 0, 3), rc_world::block::CHAIR0)) }   // cadeira no canto
+        if y == 1 { v.push((at(2, 0, 3), rc_world::block::TABLE)) }   // mesa ao lado
+        if y == 1 { v.push((at(1, 0, 3), rc_world::block::SOFA0 + 2)) }   // sofá no outro canto, encosto na parede do fundo
         for &(x, z) in &ring {
             let door = x == 2 && z == 0 && y < 2;
             let side = |a: i32| a == 2 || wide && (a == 1 || a == 3);
@@ -485,6 +485,7 @@ impl Person {
                     LOG => { let k = self.wall; self.take(|i| is_log(i) && kind(i) == k).or_else(|| self.take(is_log)).map(|_| if k == 0 { LOG } else { WOOD0 + (k as u16 - 1) * 4 }) }
                     TORCH => self.take(is_torch).or_else(|| self.plank(self.wall, keep).map(|_| TORCH)),
                     PLANKS | ACCENT => self.plank(self.wall, keep).map(|_| planks(self.wall)),
+                    t if rc_world::block::is_furniture(t) => self.plank(self.wall, keep).map(|_| t),
                     t if is_slab(t) => self.plank(self.wall, keep).map(|_| SLAB0 + self.wall as u16 * 2),
                     t => self.plank(self.wall, keep).map(|_| STAIR0 + self.wall as u16 * 8 + (t - STAIR0)),
                 };

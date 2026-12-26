@@ -18,6 +18,7 @@ fn find_dir() -> Option<PathBuf> {
     std::iter::once(std::path::Path::new(".")).chain(near).map(|d| d.join("assets/music")).find(|d| d.is_dir())
 }
 
+#[cfg(target_arch = "wasm32")] #[link(wasm_import_module = "env")] extern "C" { fn js_music(p: *const u8, n: usize, vol: u32); fn js_music_stop(); fn js_music_playing() -> i32; }
 impl Music {
     pub fn open() -> Option<Self> {
         let dir = find_dir()?;
@@ -32,6 +33,9 @@ impl Music {
         self.seed ^= self.seed << 13; self.seed ^= self.seed >> 7; self.seed ^= self.seed << 17;
         lo + (self.seed % (hi - lo + 1) as u64) as u32
     }
+    #[cfg(target_arch = "wasm32")]
+    fn stop(&mut self) { unsafe { js_music_stop() } }
+    #[cfg(not(target_arch = "wasm32"))]
     fn stop(&mut self) { if let Some((mut c, _)) = self.child.take() { let _ = c.kill(); let _ = c.wait(); } }
     fn start(&mut self, mood: Mood, vol: u8) {
         let n = self.lists[mood as usize].len();
@@ -39,9 +43,11 @@ impl Music {
         let mut i = self.rand(0, n as u32 - 1) as usize;
         if self.last.as_ref() == Some(&self.lists[mood as usize][i]) { i = (i + 1) % n }   // não repete a anterior
         let file = self.lists[mood as usize][i].clone();
+        #[cfg(target_arch = "wasm32")] unsafe { let s = file.to_string_lossy(); js_music(s.as_ptr(), s.len(), vol as u32) }
+        #[cfg(target_arch = "wasm32")] let _ = Command::new("");
         #[cfg(target_os = "android")]
         { self.child = Child::play(file.clone(), vol as f32 / 100.0).map(|c| (c, mood)); }
-        #[cfg(not(target_os = "android"))] {
+        #[cfg(not(any(target_os = "android", target_arch = "wasm32")))] {
         let run = |cmd: &str, arg: String| Command::new(cmd).arg(arg).arg(&file).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok();
         let v = vol as u32;
         self.child = run("paplay", format!("--volume={}", v * 65536 / 100)).or_else(|| run("pw-play", format!("--volume={:.2}", v as f32 / 100.0))).map(|c| (c, mood));
@@ -56,6 +62,7 @@ impl Music {
             self.menu = menu; self.stop();
             self.wait = self.rand(0, gap(mood).0 / 2);
         }
+        #[cfg(target_arch = "wasm32")] { if unsafe { js_music_playing() } != 0 { return } }
         if let Some((c, m)) = &mut self.child {
             if matches!(c.try_wait(), Ok(None)) { return }
             let m = *m; self.child = None;

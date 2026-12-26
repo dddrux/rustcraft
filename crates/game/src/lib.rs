@@ -21,7 +21,9 @@ mod screens;
 pub mod dialog;
 pub use screens::worlds;
 pub mod net;
+#[cfg(target_arch = "wasm32")] mod net_web;
 mod clouds;
+mod eco;
 mod shadow;
 mod sky;
 mod chat;
@@ -72,6 +74,8 @@ fn wheel_pick([x, y]: [f32; 2]) -> Option<usize> {
     Some((turn * EMOTES.len() as f32).round() as usize % EMOTES.len())
 }
 fn hud_scale(h: u32) -> f32 { rc_core::settings::gui_scale(h) }
+
+const DOOR_LAST: u16 = rc_world::block::FURN_END - 1;
 
 impl Game {
     /// Entrada: 9x9 chunks na carga inicial; o resto é gerado sob demanda em `tick` (raio = Options → Render Dist).
@@ -126,7 +130,9 @@ impl Game {
         if path.exists() { self.save_weather(&path) }
         let seed = self.seed;
         let mut job = self.world.take_save();
-        self.saver = Some(std::thread::spawn(move || { rc_core::background_thread(); let r = job.save(&path, seed, &s); (job, r) }));
+        #[cfg(not(target_arch = "wasm32"))]
+        { self.saver = Some(std::thread::spawn(move || { rc_core::background_thread(); let r = job.save(&path, seed, &s); (job, r) })); }
+        #[cfg(target_arch = "wasm32")] { if let Err(e) = job.save(&path, seed, &s) { eprintln!("falha ao salvar: {e}"); self.world.retry_save(job) } }
     }
     pub fn save(&mut self) {
         if self.player.vit.health <= 0 { self.respawn() }
@@ -283,6 +289,7 @@ impl Game {
                 let aim = self.player.target(&self.world).map(|h| (h.pos, self.world.get(h.pos))).filter(|_| !self.sneaking());
                 if let Some((p, rc_world::block::FURNACE | rc_world::block::FURNACE_LIT)) = aim { self.open_furnace(p) }
                 else if let Some((p, rc_world::block::CHEST)) = aim { if self.take_chest(p) { self.anim.punch() } }
+                else if let Some((p, rc_world::block::DOOR0..=DOOR_LAST)) = aim { player::toggle_door(&mut self.world, p); self.anim.punch(); let from = self.heard(); if let Some(s) = &self.sounds { s.block(rc_world::block::DOOR0, sound::Kind::Place, from) } }
                 else if !self.sneaking() && self.player.target(&self.world).is_some_and(|h| self.world.get(h.pos) == rc_world::block::CRAFT_TABLE) { self.set_inv(true); self.player.hotbar.inv.wide = true; self.table = 1 }
                 else if self.sneaking() && held == rc_world::block::STICK && self.player.heal_spell() { self.anim.punch() }
                 else if self.sneaking() && held == rc_world::block::FEATHER && self.player.leap_spell() { self.anim.punch() }
@@ -399,6 +406,9 @@ impl Game {
             self.player.hotbar.inv.close(); self.player.hotbar.sync()
         }
     }
+    /// Botões da versão web: -1 fora do jogo (título/menu), 0 sobrevivência, 1 criativo.
+    pub fn mode(&self) -> i32 { if self.title || self.menu != 0 { -1 } else { self.player.creative as i32 } }
+    pub fn toggle_mode(&mut self) { let on = !self.player.creative; if self.mode() >= 0 { self.set_creative(on) } }
     pub fn set_creative(&mut self, on: bool) {
         self.player.creative = on;
         if !on { self.player.flying = false }
@@ -433,15 +443,27 @@ impl Game {
         if self.ticks % 100 == 0 && !self.player.creative {
             let seed = (self.ticks as u32 ^ self.seed).wrapping_mul(2654435761);
             let (sin, cos) = ((seed % 628) as f32 / 100.0).sin_cos();
-            let d = 16.0 + ((seed >> 10) % 17) as f32;
+            let d = 10.0 + ((seed >> 10) % 13) as f32;   // perto o bastante para ver brotar
             let (x, z) = ((me[0] + cos * d).floor() as i32, (me[2] + sin * d).floor() as i32);
             let at = |y| self.world.get(rc_core::BlockPos::new(x, y, z));
-            if let Some(y) = (1..200).rev().find(|&y| at(y) != 0).filter(|&y| at(y) == rc_world::block::GRASS) {
-                self.zombies.push(zombie::Zombie::new([x as f32 + 0.5, y as f32 + 1.0, z as f32 + 0.5]));
+            if let Some(y) = (1..200).rev().find(|&y| at(y) != 0).filter(|&y| matches!(at(y), rc_world::block::GRASS | rc_world::block::DIRT | rc_world::block::SAND) && at(y + 1) == 0 && at(y + 2) == 0) {
+                let mut risen = zombie::Zombie::new([x as f32 + 0.5, y as f32 + 1.0, z as f32 + 0.5]);
+                risen.rise = zombie::RISE;
+                self.zombies.push(risen);
             }
         }
         self.zombies.retain(|z| (z.body.pos[0] - me[0]).hypot(z.body.pos[2] - me[2]) < 80.0);
         self.guards_fight();
+        // torrões de terra e barulho de cavar enquanto saem do chão
+        let digging: Vec<([f32; 3], u8)> = self.zombies.iter().filter(|z| z.rise > 0).map(|z| (z.body.pos, z.rise)).collect();
+        for (p, rise) in digging {
+            for k in 0..3u32 {
+                let a = (rise as u32 * 7 + k * 37) as f32;
+                let (s, c) = a.sin_cos();
+                self.particle([p[0] + c * 0.35, p[1] + 0.05, p[2] + s * 0.35], [c * 0.05, 0.1 + 0.03 * k as f32, s * 0.05], 18, if k == 0 { 0x6E4A2AFF } else { 0x3E2A18FF }, 0.09, 0.02);
+            }
+            if rise % 10 == 0 { if let Some(s) = &self.sounds { s.block(rc_world::block::DIRT, sound::Kind::Break, Some((p, self.player.eye(), self.player.yaw))) } }
+        }
         for (i, z) in self.zombies.iter_mut().enumerate() {
             // cada um geme no seu tempo
             if (self.ticks + i as u64 * 37) % 110 == 0 { if let Some(s) = &self.sounds { s.groan((z.body.pos[0] - me[0]).hypot(z.body.pos[2] - me[2])) } }
@@ -1114,7 +1136,9 @@ impl Game {
             let mut m = skin::with(z.skin, || model::player_with(&z.body, &an, false, 0, &self.blocks));
             shadow::apply(&mut m, shadow::factor(&self.world, &self.blocks, z.body.eye(), sky::light((self.world.time % 24000) as f32)));
             // pele esverdeada
+            let sunk = z.sunk();
             for v in &mut m.vertices {
+                v.pos[1] -= sunk;
                 let [r, g, b, a] = v.rgba.to_be_bytes();
                 v.rgba = u32::from_be_bytes([r / 2, g, b / 2, a]);
             }
@@ -1154,6 +1178,15 @@ impl Game {
                 | ((((v.rgba >> 16) & 255) as f32 * (0.12 + 0.88 * day)) as u32) << 16 | ((((v.rgba >> 8) & 255) as f32 * (0.17 + 0.83 * day)) as u32) << 8 | a;
         }
         bs.push(cl);
+        let now = (self.world.time % 24000) as f32;
+        if rc_core::settings::get().fog && !Player::submerged(&self.world, e) {
+            let ground = |x: i32, z: i32| {
+                let from = e[1] as i32 + 6;
+                (from - 20..=from).rev().find(|&y| { let id = self.world.get(rc_core::BlockPos::new(x, y, z)); id != 0 && self.blocks.get(id).opaque }).map(|y| y as f32 + 1.0)
+            };
+            // o rumo do olhar só muda o tom no nascer/pôr; a névoa usa o da câmera
+            bs.push(clouds::mist(e, self.ticks as f32 + self.alpha, sky::gloom(now), sky::fog_color(now, self.player.yaw).map(|x| x * self.weather.dim()), ground));
+        }
         // em 1ª pessoa é o mesmo corpo da 3ª, sem a cabeça (sem mão flutuante)
         {
             let mut m = if self.view == 0 { model::first_person(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks) }
@@ -1230,7 +1263,7 @@ impl Game {
         } else if st.show_fps && !self.title {
             bs.push(hud::debug(self.size.1, &[format!("FPS: {:.0}", self.fps)]));
         }
-        let fog = if under { [2.0, 32.0] } else if st.fog { [fend * 0.55 * self.weather.sight(), fend * self.weather.sight()] } else { [0.0, 0.0] };
+        let fog = if under { [2.0, 32.0] } else if st.fog { let g = sky::gloom((self.world.time % 24000) as f32); [fend * (0.55 - 0.47 * g) * self.weather.sight(), fend * (1.0 - 0.45 * g) * self.weather.sight()] } else { [0.0, 0.0] };
         let time = (self.world.time % 24000) as f32 + self.alpha;
         let (dim, mut dome) = (self.weather.dim(), sky::mesh(e, time));
         for v in &mut dome.vertices { v.rgba = weather::darken(v.rgba, dim) }
@@ -1273,23 +1306,32 @@ impl Game {
     }
 
     pub fn run(&mut self, p: &mut dyn Platform, gfx: &mut dyn rc_gfx::Backend) {
+        let mut st = self.start(p, gfx);
+        while self.step(&mut st, p, gfx) {}
+    }
+    /// Prepara o laço; o navegador chama `step` a cada quadro.
+    pub fn start(&mut self, p: &mut dyn Platform, gfx: &mut dyn rc_gfx::Backend) -> Loop {
         self.os_cursor = p.has_cursor(); self.title = true;
         self.music = music::Music::open();
         self.sounds = sound::Sounds::open();   // só no jogo de verdade (testes ficam mudos)
-        let mut lost = false;   // perdeu o foco com a câmera ligada: só volta a prender no clique
+        let lost = false;   // perdeu o foco com a câmera ligada: só volta a prender no clique
         self.menu = menu::MAIN; self.cur = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0);
         if rc_core::settings::get().fullscreen { self.fs = true; p.fullscreen(true) }   // começa em tela cheia (Options)
-        let (mut last, mut acc) = (p.now(), 0.0);
-        let mut fr = (p.now(), 0u32);
+        let (last, acc) = (p.now(), 0.0);
+        let fr = (p.now(), 0u32);
         // RC_SCALE=N (1..4): renderiza em 1/N da janela e amplia (nearest) ao apresentar; padrão 1 = imagem idêntica
         let sc: u32 = if gfx.native_present() { 1 } else { rc_core::settings::get().scale as u32 };
-        let mut up: Vec<u32> = vec![];
+        let up: Vec<u32> = vec![];
         // suavização de tempo de quadro (estilo "Smooth FPS"): relógio virtual avança pela média aparada dos últimos quadros,
         // então tick/interpolação andam em ritmo constante mesmo com tempo de render irregular (janela grande/tela cheia)
-        let (mut tcpu, mut tswap) = (0.0f64, 0.0f64);
-        let (mut hist, mut hi, mut vt) = ([0.0f64; 16], 0usize, p.now());
-        let mut saved_at = p.now();
-        'main: loop {
+        let (tcpu, tswap) = (0.0f64, 0.0f64);
+        let (hist, hi, vt) = ([0.0f64; 16], 0usize, p.now());
+        let saved_at = p.now();
+        Loop { lost, last, acc, fr, sc, up, tcpu, tswap, hist, hi, vt, saved_at }
+    }
+    /// Um quadro. `false` = o jogo pediu para sair (já salvo).
+    pub fn step(&mut self, st: &mut Loop, p: &mut dyn Platform, gfx: &mut dyn rc_gfx::Backend) -> bool {
+        let Loop { mut lost, mut last, mut acc, mut fr, sc, mut up, mut tcpu, mut tswap, mut hist, mut hi, mut vt, mut saved_at } = std::mem::take(st);
             for e in p.poll() {
                 let e = match e {   // coordenadas internas (RC_SCALE)
                     Event::Resize { w, h } => Event::Resize { w: (w / sc).max(1), h: (h / sc).max(1) },
@@ -1305,7 +1347,7 @@ impl Game {
                     Event::Focus(true) => fr = (p.now(), 0),   // não mede FPS com os quadros lentos
                     _ => {}
                 }
-                if self.handle(e) { break 'main }
+                if self.handle(e) { self.save(); return false }
             }
             if let Some(f) = self.acts.0.take() { self.fs = f; p.fullscreen(f) }
             let want = self.camera_on() && !lost;   // mouse preso só com a câmera ligada
@@ -1349,10 +1391,10 @@ impl Game {
             let t = p.now(); tcpu += t - now;
             p.present();
             tswap += p.now() - t;
-            if !self.grab { std::thread::sleep(Duration::from_millis(16)) }   // pausado (ESC): ~60 FPS, sem gastar CPU à toa
-            if let Some(c) = Some(self.fps_cap() as f64).filter(|&c| c > 0.0) { let el = p.now() - now; if el < 1.0 / c { std::thread::sleep(std::time::Duration::from_secs_f64(1.0 / c - el)) } }
-        }
-        self.save();
+            if cfg!(not(target_arch = "wasm32")) && !self.grab { std::thread::sleep(Duration::from_millis(16)) }   // pausado (ESC): ~60 FPS, sem gastar CPU à toa
+            if let Some(c) = Some(self.fps_cap() as f64).filter(|&c| c > 0.0) { let el = p.now() - now; if cfg!(not(target_arch = "wasm32")) && el < 1.0 / c { std::thread::sleep(std::time::Duration::from_secs_f64(1.0 / c - el)) } }
+        *st = Loop { lost, last, acc, fr, sc, up, tcpu, tswap, hist, hi, vt, saved_at };
+        true
     }
 }
 
@@ -1376,3 +1418,6 @@ pub fn grow_crops(w: &mut World, at: [f32; 3], tick: u64) {
         if is_crop(id) && !is_ripe(id) && (r >> 40 & 1 == 0 || irrigated(w, p) || w.get(rc_core::BlockPos::new(p.x, p.y - 1, p.z)) == rc_world::block::FARMLAND) { w.set(p, id + 1) }
     } } } }
 }
+
+#[derive(Default)]
+pub struct Loop { lost: bool, last: f64, acc: f64, fr: (f64, u32), sc: u32, up: Vec<u32>, tcpu: f64, tswap: f64, hist: [f64; 16], hi: usize, vt: f64, saved_at: f64 }

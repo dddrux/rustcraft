@@ -152,6 +152,13 @@ impl Game {
             self.weather.wave = Some((o, d, run + 0.6, base));
         }
         for (p, v) in &mut self.weather.meteors { for i in 0..3 { p[i] += v[i] } }
+        let mut shots = std::mem::take(&mut self.weather.rockets);
+        for (p, v, age) in &mut shots {
+            for i in 0..3 { p[i] += v[i] }
+            *age += 1;
+            self.particle(*p, [0.0, 0.02, 0.0], 10, if *age % 2 == 0 { 0xFFA020FF } else { 0x605048FF }, 0.18, 0.0);
+        }
+        self.weather.rockets = shots;
         self.weather_sounds();
     }
     /// Linhas que o anfitrião manda; `W` zera o que estava ativo e as seguintes repõem.
@@ -161,6 +168,7 @@ impl Game {
         if let Some((p, v, _)) = w.tornado { out.push(format!("Wt {} {} {} {} {}", p[0], p[1], p[2], v[0], v[1])) }
         if let Some((o, d, run, base)) = w.wave { out.push(format!("Ww {} {} {} {} {run} {base}", o[0], o[1], d[0], d[1])) }
         for (p, v) in &w.meteors { out.push(format!("Wm {} {} {} {} {} {}", p[0], p[1], p[2], v[0], v[1], v[2])) }
+        for (p, v, _) in &w.rockets { out.push(format!("Wr {} {} {} {} {} {}", p[0], p[1], p[2], v[0], v[1], v[2])) }
         out.append(&mut w.events);
         out
     }
@@ -174,11 +182,13 @@ impl Game {
                 w.sky = [Sky::Clear, Sky::Rain, Sky::Storm][(sky as usize).min(2)];
                 (w.quake, w.tornado, w.wave) = ((quake as u32).min(200), None, None);
                 w.meteors.clear();
+                w.rockets.clear();
             }
             ("Ww", &[_, _, _, _, run, _]) if run < -30.0 => { w.blocked = 0; let n = &n; w.wave = Some(([n[0], n[1]], [n[2], n[3]], run, n[5] as i32)) }
             ("Wt", &[x, y, z, vx, vz]) => w.tornado = Some(([x, y, z], [vx, vz], 1)),
             ("Ww", &[x, z, dx, dz, run, base]) => w.wave = Some(([x, z], [dx, dz], run, base as i32)),
             ("Wm", &[x, y, z, vx, vy, vz]) if w.meteors.len() < 32 => w.meteors.push(([x, y, z], [vx, vy, vz])),
+            ("Wr", &[x, y, z, vx, vy, vz]) if w.rockets.len() < 32 => w.rockets.push(([x, y, z], [vx, vy, vz], 0)),
             ("Wb", &[x, y, z]) => self.bolt_fx([x, y, z]),
             ("Wi", &[x, y, z]) => self.impact_fx([x, y, z]),
             _ => {}
@@ -186,6 +196,7 @@ impl Game {
     }
     pub(crate) fn tick_weather(&mut self) {
         if self.title { return }
+        crate::eco::tick(self);
         if self.guest() { return self.guest_weather() }
         let w = &mut self.weather;
         w.left = w.left.saturating_sub(1);
@@ -242,6 +253,11 @@ impl Game {
             s.rain(w.wet * if w.sky == Sky::Storm { 0.14 } else { 0.08 } * if roof { 0.35 } else { 1.0 }, t);
         }
         if t % 8 != 0 { return }
+        // de noite, de vez em quando, algo lamenta ao longe
+        if t % 900 < 8 && crate::sky::light((self.world.time % 24000) as f32) < 0.3 { s.lament(t / 900) }
+        // só o meteoro mais próximo assobia (evita somar vários tons)
+        let near = w.meteors.iter().map(|(m, _)| ((m[0] - p[0]).hypot(m[2] - p[2]), m[1] - p[1])).min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((d, h)) = near { s.whistle(h, (1.0 - d / 80.0).max(0.0) * 0.6) }
         if w.sky == Sky::Storm { s.wind(0.35 * w.wet, t) }
         if let Some((q, ..)) = w.tornado { s.wind((1.0 - (q[0] - p[0]).hypot(q[2] - p[2]) / 60.0).max(0.0) * 0.8, t) }
         if let Some((o, d, run, _)) = w.wave {
@@ -504,6 +520,7 @@ impl Game {
     }
     pub fn rockets_len(&self) -> usize { self.weather.rockets.len() }
     pub(crate) fn tick_rockets(&mut self) {
+        if self.guest() { return }   // no convidado os projéteis são só visuais (guest_weather)
         self.weather.reload = self.weather.reload.saturating_sub(1);
         let mut list = std::mem::take(&mut self.weather.rockets);
         list.retain_mut(|(p, v, age)| {
@@ -665,6 +682,7 @@ impl Game {
         Some(b)
     }
     pub(crate) fn weather_batches(&self, e: [f32; 3], out: &mut Vec<Batch>) {
+        crate::eco::draw(e, out);
         let w = &self.weather;
         let t = self.ticks as f32 + self.alpha;
         let (mut glass, mut solid) = (batch(Pipeline::Translucent), batch(Pipeline::Cutout));

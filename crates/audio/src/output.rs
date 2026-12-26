@@ -57,7 +57,10 @@ pub fn material(m: Material, long: bool, seed: u32) -> Vec<i16> {
 
 pub struct Output(mpsc::Sender<(Arc<Vec<i16>>, [f32; 2])>);
 
+#[cfg(target_arch = "wasm32")] #[link(wasm_import_module = "env")] extern "C" { fn js_sound(p: *const i16, n: usize, rate: u32, l: f32, r: f32); }
 impl Output {
+    #[cfg(target_arch = "wasm32")]
+    pub fn open() -> Option<Self> { Some(Self(mpsc::channel().0)) }
     /// Android e iOS: mixa direto no AAudio / AudioQueue.
     #[cfg(any(target_os = "android", target_os = "ios"))]
     pub fn open() -> Option<Self> {
@@ -80,7 +83,7 @@ impl Output {
         Some(Self(tx))
     }
     /// `None` se não houver `aplay` nem `paplay`.
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
     pub fn open() -> Option<Self> {
         let rate = RATE.to_string();
         let start = |cmd: &str, args: &[&str]| Command::new(cmd).args(args).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok();
@@ -121,5 +124,7 @@ impl Output {
     }
     pub fn play(&self, sound: &Arc<Vec<i16>>, volume: f32) { self.play_lr(sound, volume, volume) }
     /// Volume separado por ouvido (som posicionado no mundo).
-    pub fn play_lr(&self, sound: &Arc<Vec<i16>>, left: f32, right: f32) { let _ = self.0.send((sound.clone(), [left, right])); }
+    pub fn play_lr(&self, sound: &Arc<Vec<i16>>, left: f32, right: f32) {
+        #[cfg(target_arch = "wasm32")] unsafe { let _ = &self.0; js_sound(sound.as_ptr(), sound.len(), RATE as u32, left, right) }
+        #[cfg(not(target_arch = "wasm32"))] let _ = self.0.send((sound.clone(), [left, right])); }
 }

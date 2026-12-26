@@ -395,6 +395,8 @@ impl World {
     pub fn terrain(radius: i32, seed: u32) -> Self {
         let ks: Vec<ChunkPos> = (-radius..=radius).flat_map(|x| (-radius..=radius).map(move |z| ChunkPos { x, z })).collect();
         let (next, out) = (AtomicUsize::new(0), Mutex::new(Vec::with_capacity(ks.len())));
+        #[cfg(target_arch = "wasm32")] for &k in &ks { let _ = &next; out.lock().unwrap().push((k, Self::gen_chunk(seed, k))); }
+        #[cfg(not(target_arch = "wasm32"))]
         std::thread::scope(|s| { for _ in 0..crate::gen::workers() { s.spawn(|| loop {
             let Some(&k) = ks.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
             let c = Self::gen_chunk(seed, k); out.lock().unwrap().push((k, c));
@@ -443,7 +445,7 @@ impl World {
 
     /// Raio voxel (Amanatides-Woo): visita cada célula atravessada, sem pular cantos.
     /// Caixas do bloco `id` na posição `p` (a escada de canto depende dos vizinhos).
-    pub fn boxes_at(&self, p: BlockPos, id: u16) -> ([[f32; 6]; 3], usize) {
+    pub fn boxes_at(&self, p: BlockPos, id: u16) -> ([[f32; 6]; 6], usize) {
         boxes_in(id, |dx, dz| self.get(BlockPos::new(p.x + dx, p.y, p.z + dz)))
     }
     pub fn raycast(&self, o: [f32; 3], d: [f32; 3], max: f32) -> Option<Hit> {

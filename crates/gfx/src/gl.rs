@@ -7,6 +7,16 @@ use std::ffi::{c_char, c_void, CString};
 /// Resolve o endereço de uma função GL pelo nome (nulo = ausente).
 pub type Loader<'a> = &'a dyn Fn(&str) -> *const c_void;
 
+#[cfg(target_arch = "wasm32")]
+macro_rules! gl_fns { ($($f:ident = $n:literal ($($t:ty),*) $(-> $r:ty)?;)*) => {
+    #[allow(non_snake_case)] mod imp { use super::*; #[link(wasm_import_module = "gl")] extern "C" { $( #[link_name = $n] pub fn $f($(_: $t),*) $(-> $r)?; )* } }
+    struct F { $($f: unsafe extern "C" fn($($t),*) $(-> $r)?),* }
+    impl F { fn load(_: Loader) -> Result<F, String> { let mut f = F { $($f: imp::$f),* }; f.get_string = web_string; Ok(f) } }
+} }
+#[cfg(target_arch = "wasm32")]
+unsafe extern "C" fn web_string(e: u32) -> *const u8 { match e {
+    0x1F02 => b"OpenGL ES 2.0 WebGL\0".as_ptr(), 0x1F03 => b"GL_OES_element_index_uint GL_OES_standard_derivatives\0".as_ptr(), _ => b"WebGL\0".as_ptr() } }
+#[cfg(not(target_arch = "wasm32"))]
 macro_rules! gl_fns { ($($f:ident = $n:literal ($($t:ty),*) $(-> $r:ty)?;)*) => {
     struct F { $($f: unsafe extern "system" fn($($t),*) $(-> $r)?),* }
     impl F { fn load(l: Loader) -> Result<F, String> { Ok(F { $($f: {

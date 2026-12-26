@@ -3,7 +3,11 @@ use crate::{anim::Anim, player::Player, skin::Skin, skingen};
 use crate::path;
 use rc_world::{Blocks, World};
 
-pub struct Zombie { /// gente transformada: cada um com a roupa que tinha
+/// Ticks para um zumbi sair da terra.
+pub const RISE: u8 = 50;
+
+pub struct Zombie { /// ticks que faltam para terminar de sair do chão
+    pub rise: u8, /// gente transformada: cada um com a roupa que tinha
     pub skin: &'static Skin, pub body: Player, pub anim: Anim, pub hp: i32, cd: u8, route: Vec<path::Cell>, age: u8, /// convidado: posição dita pelo anfitrião
     pub remote: Option<[f32; 3]> }
 
@@ -16,7 +20,7 @@ impl Zombie {
         let anim = Anim::new(&body);
         static SKINS: std::sync::OnceLock<Vec<Skin>> = std::sync::OnceLock::new();
         let skins = SKINS.get_or_init(|| (0..6).map(|i| Skin::from_pixels(skingen::generate(i % 2 == 0, i * 7919 + 3))).collect());
-        Self { skin: &skins[(pos[0].abs() + pos[2].abs()) as usize % skins.len()], body, anim, hp: 5, cd: 0, route: Vec::new(), age: 0, remote: None }
+        Self { rise: 0, skin: &skins[(pos[0].abs() + pos[2].abs()) as usize % skins.len()], body, anim, hp: 5, cd: 0, route: Vec::new(), age: 0, remote: None }
     }
     /// Convidado: só segue o anfitrião.
     pub fn follow(&mut self) {
@@ -29,6 +33,14 @@ impl Zombie {
     }
     /// 1 tick: anda até `at`, contornando paredes e subindo degraus. true = mordeu.
     pub fn tick(&mut self, w: &World, bl: &Blocks, at: [f32; 3]) -> bool {
+        if self.rise > 0 {   // cavando: não anda nem morde, só se vira para a presa
+            self.rise -= 1;
+            (self.body.prev, self.body.vel, self.body.ground) = (self.body.pos, [0.0; 3], true);
+            self.body.yaw = (self.body.pos[0] - at[0]).atan2(at[2] - self.body.pos[2]);
+            if self.rise % 12 == 0 { self.anim.punch() }
+            self.anim.tick(&self.body, false);
+            return false
+        }
         let p = self.body.pos;
         let (x, z) = (at[0] - p[0], at[2] - p[2]);
         let d = x.hypot(z);
@@ -55,6 +67,11 @@ impl Zombie {
         if bite { self.cd = 20; self.anim.punch() }
         bite
     }
+    /// Quanto do corpo ainda está enterrado (blocos), com arrancos.
+    pub fn sunk(&self) -> f32 {
+        let k = self.rise as f32 / RISE as f32;
+        k * 1.85 + (self.rise as f32 * 0.9).sin().abs() * 0.08 * k.min(1.0 - k) * 2.0
+    }
     /// Golpe vindo de `from`: empurra e tira 1 de vida. true = morreu.
     pub fn hit(&mut self, from: [f32; 3]) -> bool {
         let (x, z) = (self.body.pos[0] - from[0], self.body.pos[2] - from[2]);
@@ -68,7 +85,7 @@ impl Zombie {
 /// Linha `Z total i x y z yaw` (anfitrião → convidado); `Z 0` limpa.
 pub fn net_lines(list: &[Zombie]) -> Vec<String> {
     if list.is_empty() { return vec!["Z 0".into()] }
-    list.iter().enumerate().map(|(i, z)| { let p = z.body.pos; format!("Z {} {i} {} {} {} {}", list.len(), p[0], p[1], p[2], z.body.yaw) }).collect()
+    list.iter().enumerate().map(|(i, z)| { let mut p = z.body.pos; p[1] -= z.sunk(); format!("Z {} {i} {} {} {} {}", list.len(), p[0], p[1], p[2], z.body.yaw) }).collect()
 }
 pub fn apply_net(list: &mut Vec<Zombie>, w: &[&str]) {
     let Some(n) = w.get(1).and_then(|v| v.parse::<usize>().ok()) else { return };

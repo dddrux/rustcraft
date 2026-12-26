@@ -27,6 +27,11 @@ fn vanilla_of(id: u16) -> (u8, u8) {
     if id == CHEST { return (54, 3) }
     if (CARROT0..=POTATO_RIPE).contains(&id) { let k = id - CARROT0; return (141 + (k / 3) as u8, [0, 4, 7][(k % 3) as usize]) }
     if is_crop(id) { return (59, [0, 4, 7][(id - CROP0) as usize]) }
+    // móveis: porta no id 64; mesa 253; cadeira e sofá 254 (ids livres no 1.12.2)
+    if crate::block::is_door(id) { return (64, (id - crate::block::DOOR0) as u8) }
+    if crate::block::is_trapdoor(id) { return (96, (id - crate::block::TRAP0) as u8) }
+    if id == crate::block::TABLE { return (253, 0) }
+    if crate::block::is_furniture(id) { return (254, (id - crate::block::CHAIR0) as u8) }
     if is_branch(id) { let k = id - BRANCH0; return ([85, 188, 189, 190, 192, 191][(k / 6) as usize], (k % 6) as u8) }
     if id >= BLOCKS_END { return match id { crate::block::STONE_BRICK => (98, 0), WATER => (9, 0), SNOW => (80, 0), CRAFT_TABLE => (58, 0), FURNACE => (61, 2), FURNACE_LIT => (62, 2), LEAF0..=LEAF_LAST => if id - LEAF0 < 3 { (18, (id - LEAF0) as u8 + 1) } else { (161, (id - LEAF0) as u8 - 3) }, _ => (0, 0) } }
     if id < SLAB0 {
@@ -43,6 +48,10 @@ fn vanilla_of(id: u16) -> (u8, u8) {
 }
 fn from_vanilla(id: u16, data: u8) -> u16 {
     if id == 60 { return crate::block::FARMLAND }
+    if id == 64 { return crate::block::DOOR0 + data as u16 }
+    if id == 96 { return crate::block::TRAP0 + data as u16 }
+    if id == 253 { return crate::block::TABLE }
+    if id == 254 && data < 8 { return crate::block::CHAIR0 + data as u16 }
     if id == 207 { return crate::block::BEET0 + if data >= 3 { 2 } else if data >= 1 { 1 } else { 0 } }
     if id == 54 { return crate::block::CHEST }
     if id == 141 || id == 142 { return crate::block::CARROT0 + (id - 141) * 3 + if data >= 7 { 2 } else if data >= 3 { 1 } else { 0 } }

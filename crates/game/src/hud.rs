@@ -275,6 +275,7 @@ pub fn item_name(id: u16) -> &'static str {
             "Picanha Assada", "Alcatra Assada", "Costela Assada", "Fraldinha Assada", "Lombo Assado", "Pernil Assado", "Bacon Assado", "Ovo de Boi (gerador)", "Ovo de Porco (gerador)", "Ovo de Ovelha (gerador)", "Ovo de Porquinho-da-índia (gerador)", "Carneiro Cru", "Carneiro Assado", "Porquinho-da-índia Cru", "Porquinho-da-índia Assado", "Graveto"].map(String::from)).collect())[(id - ITEM0) as usize];
     }
     if is_torch(id) { return "Tocha" }
+    if rc_world::block::is_furniture(id) { use rc_world::block::*; return match furniture_base(id) { TABLE => "Mesa", CHAIR0 => "Cadeira", SOFA0 => "Sofá", TRAP0 => "Alçapão de Carvalho", _ => "Porta de Carvalho" } }
     if id == LOG || id == LOG_X || id == LOG_Z { return "Tronco de Carvalho" }
     if id >= WOOD0 && id < BLOCKS_END {
         static N: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();

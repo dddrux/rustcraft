@@ -21,6 +21,7 @@ fn android_main(p: &mut dyn Platform) { run(p) }
 #[cfg(target_os = "android")]
 rc_platform::android_entry!(android_main);
 
+#[cfg(target_arch = "wasm32")] mod web;
 /// Ponte C: qualquer host (kernel próprio, outro SO, wasm) chama isto com 3 callbacks e pronto.
 #[no_mangle]
 pub extern "C" fn rc_run(host: ffi::Host) { run(&mut ffi::Bridge(host)) }

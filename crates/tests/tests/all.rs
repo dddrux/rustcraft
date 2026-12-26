@@ -62,7 +62,7 @@ use std::path::Path;
 /// mods + game: mod registra bloco; loop headless termina e roda ticks.
 #[test] fn game_and_mods() {
     let mut g = rc_game::Game::new(&[Box::new(rc_modapi::Example)]);
-    assert_eq!(g.block_count(), rc_world::block::BLOCKS_END as usize + 64);
+    assert_eq!(g.block_count(), rc_world::block::FURN_END as usize + 1);   // +1 do mod de exemplo
     let mut gfx = rc_gfx::create(16, 16, None);
     g.run(&mut rc_platform::headless::Headless::new(5), gfx.as_mut());
 }
@@ -74,6 +74,7 @@ use std::path::Path;
         for e in std::fs::read_dir(d).unwrap().flatten() {
             let p = e.path(); let n = e.file_name().to_string_lossy().to_string();
             if p.is_dir() { if !["target", ".git", "assets", "docs"].contains(&n.as_str()) { walk(&p, bad) } }
+            else if p.ends_with("web/rc.js") { }   // único JS permitido: carregador mínimo da versão web
             else if p.extension().and_then(|x| x.to_str()).is_some_and(|x| BAD.contains(&x)) { bad.push(p.display().to_string()) }
         }
     }
@@ -611,7 +612,7 @@ fn folhas_transparentes() {
 #[test] fn madeiras_lajes_escadas() {
     use rc_world::block::*;
     let bl = vanilla();
-    assert_eq!(bl.len() as u16, BLOCKS_END + 63);
+    assert_eq!(bl.len() as u16, rc_world::block::FURN_END);
     assert_eq!(bl.id("spruce_log"), Some(WOOD0));
     assert_eq!(bl.id("oak_slab"), Some(SLAB0));
     assert_eq!(bl.id("oak_stairs_0"), Some(STAIR0));
@@ -1525,7 +1526,7 @@ fn magma_registrado() {
     use rc_game::people::plan;
     let c = BlockPos::new(3, 4, 3);
     assert!(plan(c).iter().any(|b| b.0 == BlockPos::new(6, 4, 6) && rc_world::block::is_shaped(b.1)));
-    assert!(plan(c).iter().any(|b| b.0 == BlockPos::new(5, 4, 6) && b.1 == rc_world::block::CRAFT_TABLE));
+    assert!(plan(c).iter().any(|b| b.0 == BlockPos::new(5, 4, 6) && b.1 == rc_world::block::TABLE));
 }
 
 #[test] fn plantacao_de_trigo() {
@@ -1837,4 +1838,28 @@ fn orbe_de_xp_voa_ate_o_jogador() {
     assert_eq!(g.weather.sky, rc_game::weather::Sky::Storm);
     assert!(g.weather.dim() < 0.6);
     assert!(g.weather_command("desastre", "off") && !g.weather.natural);
+}
+
+/// móveis: porta abre/fecha as duas metades, quebra junta, e tudo sobrevive ao salvar.
+#[test] fn furniture_and_door() {
+    use rc_world::block::*;
+    let bl = vanilla();
+    for id in TABLE..FURN_END { assert!(is_shaped(id) && boxes(id).1 > 0 && !rc_game::hud::item_name(id).is_empty() && bl.get(id).hardness > 0.0); }
+    assert_eq!(rc_game::inv::drop_of(DOOR0 + 13), Some(DOOR0));
+    assert_eq!(rc_game::inv::drop_of(CHAIR0 + 3), Some(CHAIR0));
+    assert_ne!(boxes(DOOR0), boxes(DOOR0 + 4));
+    assert!(is_door(TRAP0 - 1) && !is_door(TRAP0));
+    assert_eq!(rc_game::inv::drop_of(TRAP0 + 13), Some(TRAP0));
+    assert_eq!((boxes(TRAP0).0[0][4], boxes(TRAP0 + 8).0[0][1]), (3.0 / 16.0, 13.0 / 16.0));
+}
+
+/// zumbi brota da terra: enterrado não anda nem morde; depois sai inteiro.
+#[test] fn zumbi_sai_do_chao() {
+    use rc_game::zombie::{Zombie, RISE};
+    let (w, bl) = (rc_world::World::flat(4), rc_world::block::vanilla());
+    let mut z = Zombie::new([0.5, 4.0, 0.5]);
+    z.rise = RISE;
+    assert!(z.sunk() > 1.8);
+    for _ in 0..RISE { assert!(!z.tick(&w, &bl, [1.0, 4.0, 0.5]) && z.body.pos == [0.5, 4.0, 0.5]) }
+    assert_eq!((z.rise, z.sunk()), (0, 0.0));
 }

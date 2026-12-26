@@ -1,0 +1,4 @@
+[package]
+name = "webserve"
+version.workspace = true
+edition.workspace = true

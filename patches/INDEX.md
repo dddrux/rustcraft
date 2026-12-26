@@ -167,3 +167,12 @@
 | 175 | game | patch-212.zip: auditoria dos modelos 3D (rabo do boi, espada, pá, trigo, pena) | 161 passam; VIS |
 | 176 | game | patch-213.zip: IA dos animais (fuga em bando, comida, rebanho, filhotes, barranco/água) | 165 passam; VIS |
 | 177 | game | patch-214.zip: colocar segurando, pegar bloco no botão do meio, comida por espécie | 166 passam; VIS |
+| 178 | game | patch-215.zip: assobio do meteoro caindo (tom desce, volume por distância) | testes passam; ouvir no jogo |
+| 179 | world/game | patch-216.zip: mesa, cadeira, sofá e porta que abre | só falha rust_only (antiga); VIS |
+| 180 | world/game | patch-217.zip: alçapão que abre | só falha rust_only (antiga); VIS |
+| 181 | game | patch-218.zip: móveis novos nas vilas, convidado vê projétil, rust_only aceita web/rc.js | testes passam; VIS |
+| 182 | game | patch-219.zip: planeta quadrado com anéis, nuvens novas | testes passam; VIS |
+| 183 | game | patch-220.zip: planeta atrás da atmosfera; à noite no estilo da lua | testes passam; VIS |
+| 184 | game | patch-221.zip: neblina, névoa rasteira, céu cinzento e lamento noturno | testes passam; VIS, medir FPS |
+| 185 | game | patch-222.zip: ajustes de ambiente | testes passam |
+| 186 | game | patch-223.zip: zumbis saem do chão | testes passam; VIS |

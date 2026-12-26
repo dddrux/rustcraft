@@ -1,6 +1,8 @@
 //! Multiplayer LAN/ZeroTier: UDP descobre mundos, TCP (mesma porta) sincroniza blocos e posições.
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::net::SocketAddr;
+#[cfg(not(target_arch = "wasm32"))] use std::net::{TcpListener, TcpStream, UdpSocket};
+#[cfg(target_arch = "wasm32")] use crate::net_web::{TcpListener, TcpStream, UdpSocket};
 use std::sync::Mutex;
 
 /// Estado que o menu mostra: porta digitada, mundos achados e aviso.
