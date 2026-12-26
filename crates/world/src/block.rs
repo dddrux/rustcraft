@@ -292,13 +292,18 @@ pub const MEGA_BAZOOKA: u16 = BAZOOKA + 1;
 /// Da cana: 3 canas = 3 papéis; 1 cana = 1 açúcar.
 pub const PAPER: u16 = MEGA_BAZOOKA + 1;
 pub const SUGAR: u16 = PAPER + 1;
-pub const ITEM_END: u16 = SUGAR + 1;
+/// Martelos (quebram 3x3 de pedra/pedregulho): id = HAMMER0 + material.
+pub const HAMMER0: u16 = SUGAR + 1;
+pub const ITEM_END: u16 = HAMMER0 + 5;
+pub fn is_hammer(id: u16) -> bool { (HAMMER0..ITEM_END).contains(&id) }
 pub fn is_armor(id: u16) -> bool { (ARMOR0..ARMOR_END).contains(&id) }
 pub fn is_corpse(id: u16) -> bool { (DEAD_HEN..=ROTTEN).contains(&id) }
 pub fn is_sword(id: u16) -> bool { (ITEM0..CHICKEN_EGG).contains(&id) && (id - ITEM0) % 5 == 0 }
 pub fn is_item(id: u16) -> bool { (ITEM0..ITEM_END).contains(&id) }
 /// Multiplicador de quebra da ferramenta `held` no bloco `id` (1.0 = como a mão).
 pub fn mine_speed(held: u16, id: u16) -> f32 {
+    // martelo: um pouco mais lento que a picareta do mesmo material, porque leva 9 blocos
+    if is_hammer(held) { return if matches!(id, STONE | COBBLE) { MATERIALS[(held - HAMMER0) as usize].2 * 0.6 } else { 1.0 } }
     if !is_item(held) || held >= CHICKEN_EGG { return 1.0 }
     let (m, t) = (((held - ITEM0) / 5) as usize, (held - ITEM0) % 5);
     let id = like(id);

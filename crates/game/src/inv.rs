@@ -4,7 +4,7 @@ use rc_world::block::*;
 
 pub const MAX: u8 = 64;
 /// Pilha máxima do item (ferramentas não empilham).
-pub fn max_of(id: u16) -> u8 { if id == rc_world::block::FLINT_STEEL || id == rc_world::block::BAZOOKA || id == rc_world::block::MEGA_BAZOOKA || is_item(id) && id < CHICKEN_EGG || rc_world::block::is_armor(id) { 1 } else { MAX } }
+pub fn max_of(id: u16) -> u8 { if id == rc_world::block::FLINT_STEEL || id == rc_world::block::BAZOOKA || id == rc_world::block::MEGA_BAZOOKA || is_item(id) && id < CHICKEN_EGG || rc_world::block::is_armor(id) || rc_world::block::is_hammer(id) { 1 } else { MAX } }
 pub const ARMOR: usize = 36; pub const OFF: usize = 40; pub const CRAFT: usize = 41; pub const OUT: usize = 50; pub const FIN: usize = 51; pub const FFUEL: usize = 52; pub const FOUT: usize = 53; pub const CH: usize = 54; pub const CHN: usize = 27; pub const N: usize = CH + CHN;   // grade: 9 slots (o inventário usa 4)
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -39,6 +39,7 @@ fn shaped(c: &[u16], w: usize) -> Stack {
     if is(["m  ", "m  ", "   "], m) && is_planks(m) { return Stack { id: STICK, n: 4 } }
     let mat = if is_planks(m) { 0 } else { match m { COBBLE => 1, IRON_INGOT => 2, GOLD_INGOT => 3, DIAMOND_ORE | rc_world::block::DIAMOND => 4, _ => return Stack::default() } };
     // ordem de `TOOLS`: espada, picareta, machado, pá, enxada (machado e enxada também espelhados)
+    if is(["mmm", "msm", " s "], m) { return Stack { id: rc_world::block::HAMMER0 + mat, n: 1 } }
     let shapes: [&[[&str; 3]]; 5] = [&[["m  ", "m  ", "s  "]], &[["mmm", " s ", " s "]], &[["mm ", "ms ", " s "], ["mm ", "sm ", "s  "]],
         &[["m  ", "s  ", "s  "]], &[["mm ", " s ", " s "], ["mm ", "s  ", "s  "]]];
     if mat >= 2 {   // armaduras (ferro, ouro, diamante), só na bancada
@@ -336,7 +337,7 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
 // ---------- Criativo (178x154): abas em cima, catálogo 9x5, hotbar embaixo ----------
 pub const SURVIVAL: usize = 4;
 /// (nome, ícone, itens). A aba `SURVIVAL` mostra o inventário comum.
-const TOOL_IDS: [u16; 40] = { let mut a = [rc_world::block::FLINT_STEEL; 40]; let mut i = 0; while i < 37 { a[i] = if i < 25 { ITEM0 + i as u16 } else { rc_world::block::ARMOR0 + (i - 25) as u16 }; i += 1 } a[38] = rc_world::block::BAZOOKA; a[39] = rc_world::block::MEGA_BAZOOKA; a };   // ferramentas e armaduras
+const TOOL_IDS: [u16; 45] = { let mut a = [rc_world::block::FLINT_STEEL; 45]; let mut i = 0; while i < 37 { a[i] = if i < 25 { ITEM0 + i as u16 } else { rc_world::block::ARMOR0 + (i - 25) as u16 }; i += 1 } a[38] = rc_world::block::BAZOOKA; a[39] = rc_world::block::MEGA_BAZOOKA; let mut k = 0; while k < 5 { a[40 + k] = rc_world::block::HAMMER0 + k as u16; k += 1 } a };   // ferramentas e armaduras
 const WOOD_IDS: [u16; 27] = [29, 33, 37, 41, 45, 26, 30, 34, 38, 42, 46, 48, 50, 52, 54, 56, 58, 60, 62, 66, 74, 82, 90, 98, 106, 114, 122];
 const TABS: [(&str, u16, &[u16]); 7] = [
     ("Blocos", BRICK, &[STONE, GRASS, DIRT, COBBLE, PLANKS, BEDROCK, SAND, GRAVEL, LOG, BRICK, rc_world::block::STONE_BRICK, rc_world::block::SNOW, rc_world::block::WATER, rc_world::block::CRAFT_TABLE, rc_world::block::FURNACE, rc_world::block::NUKE, rc_world::block::BOMB0, rc_world::block::BOMB0 + 1, rc_world::block::BOMB0 + 2, rc_world::block::BOMB0 + 3, rc_world::block::BOMB0 + 4, rc_world::block::CHEST, rc_world::block::HOPPER0, rc_world::block::PISTON, rc_world::block::CANE]),

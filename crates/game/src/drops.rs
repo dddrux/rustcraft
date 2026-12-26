@@ -202,6 +202,7 @@ impl Game {
     pub(crate) fn tick_drops(&mut self) {
         let points = self.player.hotbar.inv.xp_tenths / 10;
         if points > 0 { self.player.hotbar.inv.xp_tenths -= points * 10; if !self.player.creative { self.player.vit.xp += points } }
+        for (b, item) in std::mem::take(&mut self.player.area) { self.pop(item, b) }
         if let Some((b, item)) = self.player.dropped.take() { for _ in 0..if item == rc_world::block::SNOWBALL { 4 } else { 1 } { self.pop(item, b) }
             if item == rc_world::block::WHEAT { self.pop(rc_world::block::SEEDS[0], b) }
             if item == rc_world::block::BEETROOT { self.pop(rc_world::block::SEEDS[3], b) }

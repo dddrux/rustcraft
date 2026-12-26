@@ -237,6 +237,7 @@ pub fn item_name(id: u16) -> &'static str {
     if id == WHEAT { return "Trigo" }
     if id == BREAD { return "Pão" }
     if id == FLINT { return "Pederneira" }
+    if rc_world::block::is_hammer(id) { return ["Martelo de Madeira", "Martelo de Pedra", "Martelo de Ferro", "Martelo de Ouro", "Martelo de Diamante"][(id - rc_world::block::HAMMER0) as usize] }
     if id == PAPER { return "Papel" }
     if id == SUGAR { return "Açúcar" }
     if id == FLINT_STEEL { return "Isqueiro" }
@@ -404,6 +405,13 @@ fn meat(id: u16) -> [u32; 256] {
 }
 pub fn sprite(id: u16) -> [u32; 256] {
     use rc_world::block::*;
+    if is_hammer(id) {   // cabeça larga sobre o cabo, na diagonal (modo de ícones planos)
+        let c = [0x987849FF, 0x858585FF, 0xC8C8C8FF, 0xFCD23BFF, 0x4AEDD9FF][(id - HAMMER0) as usize];
+        return std::array::from_fn(|k| {
+            let (x, y) = ((k % 16) as i32, (k / 16) as i32);
+            let (along, across) = (x - y, x + y - 15);
+            if (2..=10).contains(&along) && across.abs() <= 7 { c } else if (-13..2).contains(&along) && across.abs() <= 1 { 0x8A6432FF } else { 0 } });
+    }
     if id == PAPER { return std::array::from_fn(|k| {   // folha com o canto dobrado
         let (x, y) = ((k % 16) as i32, (k / 16) as i32);
         if !(3..=12).contains(&x) || !(2..=13).contains(&y) || x - y > 7 { 0 } else if x - y == 7 || x == 3 || y == 13 || x == 12 { 0xB8B8B0FF } else if y % 3 == 0 && (5..=10).contains(&x) { 0xD4D4CCFF } else { 0xF6F6F0FF } }) }

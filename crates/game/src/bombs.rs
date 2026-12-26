@@ -50,11 +50,7 @@ impl Game {
             let v: [f32; 3] = std::array::from_fn(|k| (q[k] - o[k]) / r * 0.55);
             self.debris(id, q, [v[0], v[1].abs() + 0.3, v[2]]);
         }
-        for i in 0..36u32 {
-            let (a, k) = (i as f32 * 2.4, (i % 6) as f32 / 6.0);
-            let color = [0xFFF0A0FF, 0xFF8020FF, 0x504848FF][i as usize % 3];
-            self.particle(o, [a.cos() * (0.15 + k * 0.3), k * 0.5 - 0.1, a.sin() * (0.15 + k * 0.3)], 12 + i % 14, color, 0.12 + k * 0.2, 0.01);
-        }
+        self.kaboom(o, r);
         let dist = |q: [f32; 3]| (0..3).map(|i| (q[i] - o[i]).powi(2)).sum::<f32>().sqrt();
         let hit = r + 2.0;
         self.zombies.retain(|z| dist(z.body.pos) > hit);

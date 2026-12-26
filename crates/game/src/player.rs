@@ -35,7 +35,7 @@ const HANG: f32 = 1.9;
 /// Movimento em TICKS de 50 ms como no vanilla 1.12.2: `vel` em blocos/tick; `prev`/`cam` servem à interpolação de câmera.
 pub struct Player { /// altura de onde saiu o último pulo (None: não pode agarrar)
     jump_y: Option<f32>, /// só o jogador de verdade agarra bordas (NPCs usam a mesma física)
-    pub grabs: bool, pub climb: Option<Climb>, pub vit: crate::survival::Vitals, pub wet: bool, pub dropped: Option<(BlockPos, u16)>, pub bonus: Option<u16>, pub cane_extra: Option<(BlockPos, u8)>, pub placed: Option<(BlockPos, u16)>, pub placed_hoppers: Vec<BlockPos>, pub felled: Vec<(u32, BlockPos, u16)>, pub creative: bool, dig_cd: u8, pub dip: f32, pub sens: f32, pub fov_base: f32, pub pos: [f32; 3], pub prev: [f32; 3], pub cam: [f32; 3], pub yaw: f32, pub pitch: f32, pub hotbar: Hotbar, breaking: Option<(BlockPos, u32)>, progress: f32,
+    pub grabs: bool, pub climb: Option<Climb>, pub vit: crate::survival::Vitals, pub wet: bool, pub dropped: Option<(BlockPos, u16)>, pub area: Vec<(BlockPos, u16)>, pub bonus: Option<u16>, pub cane_extra: Option<(BlockPos, u8)>, pub placed: Option<(BlockPos, u16)>, pub placed_hoppers: Vec<BlockPos>, pub felled: Vec<(u32, BlockPos, u16)>, pub creative: bool, dig_cd: u8, pub dip: f32, pub sens: f32, pub fov_base: f32, pub pos: [f32; 3], pub prev: [f32; 3], pub cam: [f32; 3], pub yaw: f32, pub pitch: f32, pub hotbar: Hotbar, breaking: Option<(BlockPos, u32)>, progress: f32,
     pub vel: [f32; 3], pub ground: bool, pub flying: bool, pub sprint: bool, pub sneak: bool, /// altura da caixa (1.8 em pé, 1.65 agachado)
     pub h: f32, /// emote: 0 nenhum, 1 sentado, 2 rastejando, 3 deitado, 4 dormindo
     pub pose: u8, jump_cd: u8, hcol: bool, fly_t: u8, spr_t: u8, jump_prev: bool, fwd_prev: bool, sneak_prev: bool, fovm: f32, fovm_prev: f32,
@@ -43,7 +43,7 @@ pub struct Player { /// altura de onde saiu o último pulo (None: não pode agar
     crouch: f32, crouch_prev: f32, alpha: f32,
     /// mouse ainda não aplicado (câmera suave) e o instante do último quadro; `dip_prev` = `dip` do tick anterior
     look_acc: [f32; 2], look_t: Option<std::time::Instant>, dip_prev: f32 }
-impl Default for Player { fn default() -> Self { Self { grabs: false, jump_y: None, climb: None, vit: Default::default(), wet: false, dropped: None, bonus: None, cane_extra: None, placed: None, placed_hoppers: Vec::new(), felled: Vec::new(), creative: false, dig_cd: 0, dip: 0.0, sens: 1.0, fov_base: 70.0, pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, progress: 0.0, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, pose: 0, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0, crouch: 0.0, crouch_prev: 0.0, alpha: 1.0, look_acc: [0.0; 2], look_t: None, dip_prev: 0.0 } } }
+impl Default for Player { fn default() -> Self { Self { grabs: false, jump_y: None, climb: None, vit: Default::default(), wet: false, dropped: None, area: Vec::new(), bonus: None, cane_extra: None, placed: None, placed_hoppers: Vec::new(), felled: Vec::new(), creative: false, dig_cd: 0, dip: 0.0, sens: 1.0, fov_base: 70.0, pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, progress: 0.0, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, pose: 0, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0, crouch: 0.0, crouch_prev: 0.0, alpha: 1.0, look_acc: [0.0; 2], look_t: None, dip_prev: 0.0 } } }
 
 impl Player {
     pub fn look(&mut self, dx: f32, dy: f32) {
@@ -67,6 +67,7 @@ impl Player {
             self.dig_cd = 5; let id = w.get(h.pos); w.set(h.pos, AIR);
             crate::machine::piston_broken(w, h.pos, id);
             unsupported(w, h.pos);
+            self.hammer(w, h.pos, h.prev, id);
             return true
         }
         let hard = blocks.get(w.get(h.pos)).hardness;
@@ -89,8 +90,27 @@ impl Player {
             w.set(h.pos, AIR); self.breaking = None;
             if crate::machine::piston_broken(w, h.pos, id) { self.dropped = Some((h.pos, rc_world::block::PISTON)) }
             unsupported(w, h.pos);
+            let broken = self.hammer(w, h.pos, h.prev, id);
+            self.area = broken;
             true }
         else { self.breaking = Some((h.pos, n)); self.progress = n as f32 / (hard * 30.0 * slow / mine_speed(self.hotbar.held(), w.get(h.pos))).round().max(1.0); false }
+    }
+    /// Com o martelo, leva junto a pedra/pedregulho do 3x3 na face mirada. Devolve os drops.
+    fn hammer(&self, w: &mut World, c: BlockPos, prev: BlockPos, id: u16) -> Vec<(BlockPos, u16)> {
+        use rc_world::block::{COBBLE, STONE};
+        let mut drops = Vec::new();
+        if !rc_world::block::is_hammer(self.hotbar.held()) || !matches!(id, STONE | COBBLE) { return drops }
+        for a in -1..=1 { for b in -1..=1 {
+            // o plano é o perpendicular à face atingida: chão/teto, parede em X ou parede em Z
+            let (x, y, z) = if prev.y != c.y { (a, 0, b) } else if prev.x != c.x { (0, b, a) } else { (a, b, 0) };
+            let q = BlockPos { x: c.x + x, y: c.y + y, z: c.z + z };
+            let got = w.get(q);
+            if !matches!(got, STONE | COBBLE) { continue }
+            w.set(q, AIR);
+            unsupported(w, q);
+            if let Some(d) = crate::inv::drop_of(got) { drops.push((q, d)) }
+        } }
+        drops
     }
     /// Bloco sendo quebrado e o progresso 0..1.
     pub fn crack(&self) -> Option<(BlockPos, f32)> { self.breaking.map(|b| (b.0, self.progress.min(0.99))) }
@@ -477,4 +497,23 @@ pub(crate) fn unsupported(w: &mut World, p: BlockPos) {
     let mut q = BlockPos { y: up.y + 1, ..up };
     while w.get(q) == rc_world::block::CANE { w.set(q, AIR); q.y += 1 }
     for (id, n) in WALL_TORCHES { let q = BlockPos::new(p.x + n[0], p.y, p.z + n[2]); if w.get(q) == id { w.set(q, AIR) } }
+}
+
+#[cfg(test)]
+mod hammer_tests {
+    use super::*;
+    use rc_world::block::{DIRT, HAMMER0, STONE};
+    #[test] fn hammer_takes_stone_3x3_only() {
+        let mut w = World::terrain(1, 1);
+        let c = BlockPos::new(0, 100, 0);
+        for x in -1..=1 { for y in 99..=101 { w.set(BlockPos::new(x, y, 0), STONE) } }
+        w.set(BlockPos::new(1, 101, 0), DIRT);
+        let mut p = Player::default();
+        p.hotbar.inv.s[0] = crate::inv::Stack { id: HAMMER0, n: 1 };
+        p.hotbar.sel = 0;
+        p.hotbar.sync();
+        w.set(c, AIR);
+        assert_eq!(p.hammer(&mut w, c, BlockPos::new(0, 100, 1), STONE).len(), 7);
+        assert_eq!(w.get(BlockPos::new(1, 101, 0)), DIRT);
+    }
 }

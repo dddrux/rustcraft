@@ -10,7 +10,7 @@ const LIFE: u32 = 220;
 const SHELLS: [f32; 6] = [0.0, 7.0, 12.0, 16.0, 19.0, 22.0];
 
 #[derive(Default)]
-pub struct State { bombs: Vec<(BlockPos, u32)>, blasts: Vec<(BlockPos, u32)> }
+pub struct State { bombs: Vec<(BlockPos, u32)>, blasts: Vec<(BlockPos, u32)>, pub(crate) booms: Vec<([f32; 3], f32, u32)> }
 
 fn hash(x: i32, y: i32, z: i32) -> u32 {
     let h = (x as u32).wrapping_mul(73856093) ^ (y as u32).wrapping_mul(19349663) ^ (z as u32).wrapping_mul(83492791);
@@ -53,6 +53,7 @@ impl Game {
     }
 
     pub(crate) fn tick_nukes(&mut self) {
+        self.tick_booms();
         let mut go = vec![];
         for i in 0..self.nuke.bombs.len() {
             let (p, t) = self.nuke.bombs[i];
@@ -127,7 +128,7 @@ impl Game {
         (1.0 - (p[0] - c.x as f32).hypot(p[2] - c.z as f32) / range).max(0.0)
     }
     pub(crate) fn shake(&self) -> f32 {
-        self.nuke.blasts.iter().map(|&(c, a)| (1.0 - a as f32 / 70.0).max(0.0) * self.near(c, 140.0)).sum::<f32>().min(1.0) * 0.45 + self.weather.shake() + self.kick
+        self.nuke.blasts.iter().map(|&(c, a)| (1.0 - a as f32 / 70.0).max(0.0) * self.near(c, 140.0)).sum::<f32>().min(1.0) * 0.45 + self.weather.shake() + self.kick + self.boom_shake()
     }
     pub(crate) fn nuke_flash(&self) -> Option<Batch> {
         let k = self.nuke.blasts.iter().map(|&(c, a)| (1.0 - (a as f32 + self.alpha) / 22.0).max(0.0) * self.near(c, 200.0)).fold(0.0f32, f32::max);
@@ -138,6 +139,7 @@ impl Game {
     }
 
     pub(crate) fn nuke_batches(&self, out: &mut Vec<Batch>) {
+        self.boom_batches(out);
         if self.nuke.bombs.is_empty() && self.nuke.blasts.is_empty() { return }
         let (mut solid, mut glow) = (batch(Pipeline::Cutout), batch(Pipeline::Translucent));
         // bomba armada em 3D: corpo, ogiva, faixas e aletas, piscando

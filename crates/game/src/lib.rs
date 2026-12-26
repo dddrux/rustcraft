@@ -47,6 +47,7 @@ mod blockfx;
 mod bombs;
 mod pvp;
 mod armor;
+mod boom;
 mod nuke;
 pub mod weather;
 pub mod survival;

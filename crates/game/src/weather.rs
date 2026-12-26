@@ -545,6 +545,7 @@ impl Game {
         let o = [c.x as f32 + 0.5, c.y as f32 + 1.0, c.z as f32 + 0.5];
         self.event('i', o);
         self.impact_fx(o);
+        self.kaboom(o, 9.0);
         for a in &mut self.chickens { let r = [a.pos[0] - o[0], a.pos[2] - o[2]]; if r[0].hypot(r[1]) < 13.0 { a.hit(r, 20); } }
         self.knock(|a| (0..3).map(|i| (a[i] - o[i]).powi(2)).sum::<f32>() < 196.0, o, 20);
     }
@@ -602,10 +603,7 @@ impl Game {
         if d < 4.0 { self.player.damage(((4.0 - d) * 2.0) as i32) }
         for a in &mut self.chickens { if dist(a.pos) < 5.0 { a.hit([a.pos[0] - o[0], a.pos[2] - o[2]], 20); } }
         self.knock(|a| dist(a) < 5.0, o, 10);
-        for i in 0..40 {
-            let (a, v, up) = (i as f32 * 2.4, 0.15 + self.weather.rand() * 0.4, self.weather.rand() * 0.6);
-            self.particle(o, [a.cos() * v, up, a.sin() * v], 30, [0xFFD040FF, 0xFF5008FF, 0x302828FF][i % 3], 0.35, 0.04);
-        }
+        self.kaboom(o, 3.2);
         if let Some(s) = &self.sounds { s.boom((1.0 - d / 80.0).clamp(0.2, 0.8)) }
     }
     /// Dispara a ogiva nuclear (só sem convidados: milhões de blocos não passam pela rede).

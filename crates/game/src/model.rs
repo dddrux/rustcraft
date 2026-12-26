@@ -297,12 +297,19 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         ra[0] -= (0.2 + 0.8 * (sp * 2.0 * PI).sin()) * free_arm;
     }
     ra[0] += (1.0 - s.equip) * 0.9 * free_arm;
+    // bazuca no ombro: direita no cabo (cotovelo bem dobrado), esquerda cruzada segurando por baixo
+    let bazooka = matches!(item, rc_world::block::BAZOOKA | rc_world::block::MEGA_BAZOOKA);
+    let carry = if bazooka { free_arm * s.equip } else { 0.0 };
+    for (arm, t) in [(&mut ra, [-0.3 + p.pitch * 0.5, 0.0, 0.3]), (&mut la, [-1.5 + p.pitch, 0.8, 0.0])] {
+        for i in 0..3 { arm[i] += (t[i] - arm[i]) * carry }
+    }
     let elbow_e = match k_e { 1 => -0.15, 2 => -0.5, 4 => -1.5, _ => -0.05 };
     // cotovelos: dobram mais quando o braço vai à frente; ~80° correndo
     let elbow = |a: f32| -(0.5 * rise + 0.35 * fall + 0.14 * calm + 0.05 * breath + 0.12 * amt + 1.2 * run + (-a).clamp(0.0, 1.2) * 0.45 * gait);
     for (piv, rot, x0, part) in [(rp, ra, -3.0, &ARM_R), (lp, la, -1.0, &ARM_L)] {
         let e0 = elbow(rot[0]); let elbow = e0 + (elbow_e - e0) * w_e;
         let elbow = elbow + (-0.2 - 1.4 * pull - elbow) * cw;
+        let elbow = elbow + (if x0 < -2.0 { -1.9 } else { -0.2 } - elbow) * carry;
         let (base, over, wide) = (skin_px(part, false, x0 + 2.0, -2.0), skin_px(part, true, x0 + 2.0, -2.0), |q| grow(q, [x0 + 2.0, 4.0, 0.0], [1.12, 1.01, 1.12]));
         for (y0, y1, a) in [(-2.0, 4.0, 0.0), (4.0, 10.0, elbow)] {
             paint(&mut b, [x0, y0, -2.0], [x0 + 4.0, y1, 2.0], &|q| world(&c, piv, rot, bend(q, 4.0, a)), &level, &base);
@@ -389,7 +396,14 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     if !headless { paint(&mut b, [-4.0, -8.0, -4.0], [4.0, 0.0, 4.0], &tf, &level, &skin_px(&HEAD, false, 0.0, -8.0)) }
     if !headless { paint(&mut b, [-4.0, -8.0, -4.0], [4.0, 0.0, 4.0], &|q| tf(grow(q, [0.0, -4.0, 0.0], [1.125; 3])), &level, &skin_px(&HEAD, true, 0.0, -8.0)) }
     if let Some(m) = armor::worn(p, 0).filter(|_| !headless) { armor::helmet(&mut b, m, &tf, &level) }
-    if let Some((item, bl)) = held.filter(|h| h.0 != 0) {
+    if bazooka && !headless {
+        // apoiada no ombro direito, seguindo a mira; +x da arma = frente, +y = cima
+        let aim = [p.pitch, wrap(p.yaw - s.body).clamp(-1.3, 1.3), 0.0];
+        let k = 0.25 + 0.75 * s.equip;
+        let tf = |q: V3| world(&c, [-6.2, -2.3, -1.0], aim, [q[2] * k, -q[1] * k, -q[0] * k]);
+        crate::items3d::bazooka(&mut b, &tf, item, &|_, n| { let l = level(n); if l > 0.99 { 0 } else if l > 0.7 { 1 } else if l > 0.6 { 2 } else { 3 } });
+    }
+    if let Some((item, bl)) = held.filter(|h| h.0 != 0 && !bazooka) {
         // LayerHeldItem: gira -90° em X e 180° em Y, vai à mão (1/16, 0.125, -0.625) e aplica o "thirdperson_righthand" do bloco
         // (translação y 2.5/16, rot X 75 e Y 45, escala 0.375); tudo no espaço do braço direito, então segue o balanço/golpe.
         let mut m = ID;
