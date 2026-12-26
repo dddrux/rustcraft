@@ -74,7 +74,7 @@ pub fn reproject(old: &[[f32; 4]; 4], new: &[[f32; 4]; 4]) -> Option<[[f32; 3]; 
     if (0..3).map(|i| (p[i] - q[i]).powi(2)).sum::<f32>() > 4.0 { return None }   // teleporte/renascer
     for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
         let v = h.map(|r| r[0] * x + r[1] * y + r[2]);
-        if v[2] <= 0.1 || (v[0] / v[2]).abs() > 1.5 || (v[1] / v[2]).abs() > 1.5 { return None }   // giro brusco
+        if v[2] <= 0.1 || (v[0] / v[2]).abs() > 1.12 || (v[1] / v[2]).abs() > 1.12 { return None }   // giro brusco
     }
     Some(h)
 }
@@ -96,14 +96,14 @@ pub fn between(old: &[[f32; 4]; 4], new: &[[f32; 4]; 4]) -> Option<[[f32; 4]; 4]
 /// Reprojeção por pixel: chuta a profundidade no mesmo ponto e refina 3 vezes (o movimento entre dois quadros é pequeno).
 fn warp_depth_src() -> (String, String) {
     let (v, _) = warp_src(false);
-    (v, "#version 120\nvarying vec2 q; uniform sampler2D scr; uniform sampler2D dep; uniform vec4 g0; uniform vec4 g1; uniform vec4 g3;\nvoid main(){ vec2 uv = q * 0.5 + 0.5; for (int i = 0; i < 3; i++) { vec4 p = vec4(q, texture2D(dep, uv).r * 2.0 - 1.0, 1.0); uv = vec2(dot(g0, p), dot(g1, p)) / dot(g3, p) * 0.5 + 0.5; } gl_FragColor = texture2D(scr, uv); }\n".into())
+    (v, "#version 120\nvarying vec2 q; uniform sampler2D scr; uniform sampler2D dep; uniform vec4 g0; uniform vec4 g1; uniform vec4 g3; uniform vec3 h0; uniform vec3 h1; uniform vec3 h2;\nvoid main(){ vec2 uv = q * 0.5 + 0.5; for (int i = 0; i < 3; i++) { vec4 p = vec4(q, texture2D(dep, uv).r * 2.0 - 1.0, 1.0); uv = vec2(dot(g0, p), dot(g1, p)) / dot(g3, p) * 0.5 + 0.5; } vec4 e = vec4(q, texture2D(dep, uv).r * 2.0 - 1.0, 1.0); if (distance(vec2(dot(g0, e), dot(g1, e)) / dot(g3, e) * 0.5 + 0.5, uv) > 0.003) { vec3 v = vec3(q, 1.0); uv = vec2(dot(h0, v), dot(h1, v)) / dot(h2, v) * 0.5 + 0.5; } gl_FragColor = texture2D(scr, 1.0 - abs(1.0 - abs(uv))); }\n".into())
 }
 
 fn warp_src(es: bool) -> (String, String) {
     let head = if es { "" } else { "#version 120\n#define highp\n#define mediump\n" };
     let prec = if es { "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n" } else { "" };
     (format!("{head}attribute vec3 p; varying vec2 q;\nvoid main(){{ q = p.xy; gl_Position = vec4(p.xy, 0.0, 1.0); }}\n"),
-     format!("{head}{prec}varying vec2 q; uniform sampler2D scr; uniform vec3 h0; uniform vec3 h1; uniform vec3 h2;\nvoid main(){{ vec3 v = vec3(q, 1.0); float w = dot(h2, v); gl_FragColor = texture2D(scr, vec2(dot(h0, v), dot(h1, v)) / w * 0.5 + 0.5); }}\n"))
+     format!("{head}{prec}varying vec2 q; uniform sampler2D scr; uniform vec3 h0; uniform vec3 h1; uniform vec3 h2;\nvoid main(){{ vec3 v = vec3(q, 1.0); float w = dot(h2, v); vec2 uv = vec2(dot(h0, v), dot(h1, v)) / w * 0.5 + 0.5; gl_FragColor = texture2D(scr, 1.0 - abs(1.0 - abs(uv))); }}\n"))
 }
 
 /// Fonte GLSL gerada em Rust (regra RUST_ONLY: nada de shader escrito à mão em arquivo). `es` = GLSL ES 1.00; senão GLSL 1.20 (GL 2.1).
@@ -472,7 +472,7 @@ struct Prog { id: u32, ps: i32, org: i32, m: i32, vp: i32, tx: i32, cut: i32, mi
 pub struct Gl { /// gerador de quadros: programa de reprojeção, linhas da homografia, textura, câmera e tamanho do último quadro real
     warp: Option<(Prog, [i32; 3])>, fg_tex: u32, fg_size: (u32, u32), fg_vp: Option<[[f32; 4]; 4]>, fg_gen: bool,
     /// variante com profundidade (só OpenGL de desktop): acompanha também o andar, não só o giro
-    warp_d: Option<(Prog, [i32; 4])>, fg_dtex: u32, fg_depth: bool,
+    warp_d: Option<(Prog, [i32; 7])>, fg_dtex: u32, fg_depth: bool,
     /// programas do shader (opaco, recorte, água); vazio = GPU não suporta
     shadow: Option<[Prog; 3]>, flare: Option<Prog>, /// cópia da tela (reflexo, refração e raios) e o tamanho dela
     scr: u32, scr_size: (u32, u32), /// mapa de sombra dos mobs: programa, textura, lado e se vale neste quadro
@@ -545,7 +545,7 @@ impl Gl {
                     Ok(p) => {
                         let g = &gl.f;
                         let u = |n: &str| { let c = CString::new(n).unwrap(); (g.uniform_loc)(p.id, c.as_ptr()) };
-                        let r = [u("g0"), u("g1"), u("g2"), u("g3")];
+                        let r = [u("g0"), u("g1"), u("g2"), u("g3"), u("h0"), u("h1"), u("h2")];
                         (g.use_program)(p.id); (g.uniform_1i)(u("scr"), 5); (g.uniform_1i)(u("dep"), 6); gl.warp_d = Some((p, r)); gl.fg_depth = true;
                     }
                     Err(e) => eprintln!("gerador com profundidade indisponível: {e}"),
@@ -670,7 +670,7 @@ impl Gl {
     unsafe fn warp(&mut self, h: [[f32; 3]; 3], full: Option<[[f32; 4]; 4]>) {
         let g = &self.f;
         match (full.filter(|_| self.fg_depth), self.warp_d.as_ref()) {
-            (Some(m), Some((p, u))) => { (g.use_program)(p.id); for k in 0..4 { (g.uniform_4f)(u[k], m[k][0], m[k][1], m[k][2], m[k][3]) } }
+            (Some(m), Some((p, u))) => { (g.use_program)(p.id); for k in 0..4 { (g.uniform_4f)(u[k], m[k][0], m[k][1], m[k][2], m[k][3]) } for k in 0..3 { (g.uniform_3f)(u[4 + k], h[k][0], h[k][1], h[k][2]) } }
             _ => { let (p, u) = self.warp.as_ref().unwrap(); (g.use_program)(p.id); for k in 0..3 { (g.uniform_3f)(u[k], h[k][0], h[k][1], h[k][2]) } }
         }
         for cap in [0x0B71, 0x0B44, 0x0BE2] { (g.disable)(cap) }
