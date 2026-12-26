@@ -21,3 +21,4 @@ gui:0
 shadows:true
 show_fps:true
 framegen:false
+res3d:100
