@@ -110,6 +110,8 @@ impl Chicken {
         Self { tilt: 0.0, prev_tilt: 0.0, coat: seed % 10000, gait: 0.0, prev_gait: 0.0, baby: 0, love: 0, rest: 0, kind: 0, corpse: 0, pos, prev: pos, vy: 0.0, yaw, prev_yaw: yaw, turn: yaw, ground: false, moving: false, timer: 20, rng: seed | 1, step: 0.0, prev_step: 0.0, age: 0, speed: 0.0, peck: 0, look: 0.0, head_yaw: 0.0, prev_head: 0.0, hp: 4, hurt: 0, panic: 0, dead: 0, push: [0.0; 2], voice: None, fly: 0, sit: 0, land: 0, air: 0.0, prev_air: 0.0, sat: 0.0, prev_sat: 0.0, night: false, remote: None, threat: [0.0; 2] }
     }
     /// 0 galinha, 1 galo, 2 pintinho.
+    /// Para onde está virado (rad), para a sombra da luz de tocha.
+    pub fn yaw(&self) -> f32 { self.yaw }
     pub fn of(kind: u8, pos: [f32; 3], seed: u32) -> Self { let mut c = Self::new(pos, seed); c.kind = kind; c.hp = [4, 6, 2, 10, 8, 8, 3][kind as usize % 7]; c }
     pub fn size(&self) -> f32 { [1.0, 1.15, 0.5, 1.5, 1.1, 1.25, 0.55][self.kind as usize % 7] * self.young() }
     fn young(&self) -> f32 { if self.baby > 0 && self.kind >= 3 { 0.55 } else { 1.0 } }

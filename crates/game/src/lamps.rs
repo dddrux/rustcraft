@@ -33,7 +33,7 @@ impl Grid {
         }
         let mut list: Vec<[f32; 3]> = self.torches.iter().flatten().copied().collect();
         nearest(&mut list, eye, |p| *p);
-        Lamps { org: org.map(|v| v as f32), list, boxes: vec![] }
+        Lamps { org: org.map(|v| v as f32), list, bodies: vec![] }
     }
 }
 

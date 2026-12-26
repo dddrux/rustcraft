@@ -94,25 +94,43 @@ vec3 normal(){ return normalize(cross(dFdx(wp), dFdy(wp))); }
 vec3 normal(){ return vec3(0.0, 1.0, 0.0); }
 #endif
 uniform sampler2D mobs; uniform float mobsOn;
-float mob(vec2 u, float mine){ vec4 s = texture2D(mobs, u); return s.b > 0.5 && (s.r + s.g/255.0)/s.b > mine + 0.0012 ? 0.0 : 1.0; }
+float mob(vec2 u, float mine){ vec4 s = texture2D(mobs, u); return s.b > 0.5 ? (s.r + s.g/255.0)/s.b - mine : 0.0; }
 float mobshade(vec3 n){
-  vec3 q = wp + n*0.03 - cam;
-  vec2 u = vec2(q.z, q.y*sun.x - q.x*sun.y) / 48.0 + 0.5;
+  vec3 q = (floor((wp + n*0.01)*16.0) + 0.5) / 16.0 - floor(cam*16.0)/16.0;
+  vec2 u = vec2(q.z, q.y*sun.x - q.x*sun.y) / 32.0 + 0.5;
   if (mobsOn < 0.5 || abs(u.x - 0.5) > 0.49 || abs(u.y - 0.5) > 0.49) return 1.0;
   float mine = 0.5 + dot(q.xy, sun.xy) / 96.0;
-  if (steps < 20.0) return mob(u, mine);
-  return 0.25*(mob(u + vec2(0.0008, 0.0003), mine) + mob(u - vec2(0.0008, 0.0003), mine) + mob(u + vec2(-0.0003, 0.0008), mine) + mob(u - vec2(-0.0003, 0.0008), mine));
+  float g = mob(u, mine);
+  float hit = step(0.0012, g);
+  if (steps < 20.0) return 1.0 - hit;
+  float r = (1.0 + min(max(g, 0.0)*96.0, 3.0)) / 512.0;
+  return 1.0 - (2.0*hit + step(0.0012, mob(u + vec2(r, 0.0), mine)) + step(0.0012, mob(u - vec2(r, 0.0), mine)) + step(0.0012, mob(u + vec2(0.0, r), mine)) + step(0.0012, mob(u - vec2(0.0, r), mine))) / 6.0;
 }
-uniform sampler2D vox; uniform vec3 vorg; uniform vec3 lamps[6]; uniform float nlamps; uniform vec3 bmin[6]; uniform vec3 bmax[6]; uniform float nbox;
+uniform sampler2D vox; uniform vec3 vorg; uniform vec3 lamps[6]; uniform float nlamps; uniform vec4 body[6]; uniform float kind[6]; uniform float nbox;
+bool box(vec3 o, vec3 iv, float far, vec3 lo, vec3 hi){
+  vec3 a = (lo - o)*iv; vec3 b = (hi - o)*iv; vec3 n = min(a, b); vec3 m = max(a, b);
+  float t0 = max(max(n.x, n.y), n.z); float t1 = min(min(m.x, m.y), m.z);
+  return t0 < t1 && t1 > 0.03 && t0 < far;
+}
 /* 0 = bloco ou mob entre o ponto e a tocha: anda bloco a bloco (DDA) na grade e testa as caixas dos mobs */
 float ray(highp vec3 p, vec3 d, float len){
   d += step(abs(d), vec3(0.0001))*0.0002;
   vec3 inv = 1.0/d;
   for (int i = 0; i < 6; i++) {
     if (float(i) >= nbox) break;
-    vec3 a = (bmin[i] - p)*inv; vec3 b = (bmax[i] - p)*inv; vec3 lo = min(a, b); vec3 hi = max(a, b);
-    float t0 = max(max(lo.x, lo.y), lo.z); float t1 = min(min(hi.x, hi.y), hi.z);
-    if (t0 < t1 && t1 > 0.05 && t0 < len - 0.3) return 0.0;
+    float k = abs(kind[i]); vec3 rel = p - body[i].xyz;
+    vec3 mid = vec3(0.0, k, 0.0) - rel; float tm = dot(mid, d);
+    if (tm < -k || tm > len + k || dot(mid, mid) - tm*tm > 1.3*k*k) continue;
+    float cs = cos(body[i].w); float sn = sin(body[i].w);
+    vec3 o = vec3(rel.x*cs + rel.z*sn, rel.y, rel.z*cs - rel.x*sn) / k;
+    vec3 v = vec3(d.x*cs + d.z*sn, d.y, d.z*cs - d.x*sn);
+    vec3 iv = 1.0/(v + step(abs(v), vec3(0.0001))*0.0002);
+    float far = (len - 0.3)/k; bool hit;
+    if (kind[i] > 0.0) hit = box(o, iv, far, vec3(-0.25, 1.40, -0.25), vec3(0.25, 1.90, 0.25)) || box(o, iv, far, vec3(-0.50, 0.70, -0.13), vec3(0.50, 1.40, 0.13))
+      || box(o, iv, far, vec3(-0.25, 0.0, -0.13), vec3(-0.03, 0.70, 0.13)) || box(o, iv, far, vec3(0.03, 0.0, -0.13), vec3(0.25, 0.70, 0.13));
+    else hit = box(o, iv, far, vec3(-0.22, 0.22, -0.28), vec3(0.22, 0.62, 0.25)) || box(o, iv, far, vec3(-0.13, 0.55, 0.15), vec3(0.13, 0.90, 0.42))
+      || box(o, iv, far, vec3(-0.13, 0.0, -0.06), vec3(-0.05, 0.22, 0.04)) || box(o, iv, far, vec3(0.05, 0.0, -0.06), vec3(0.13, 0.22, 0.04));
+    if (hit) return 0.0;
   }
   vec3 q = p - vorg; vec3 cell = floor(q); vec3 s = sign(d);
   vec3 next = (cell + max(s, 0.0) - q)*inv; vec3 delta = abs(inv);
@@ -136,7 +154,11 @@ float torchlit(vec3 n){
     vec3 d = lamps[i] - p; float len = length(d); float w = max(12.0 - len, 0.0);
     if (w <= 0.0) continue;
     w *= w; sum += w;
-    if (dot(n, d) > 0.0) got += w*ray(p, d/len, len);
+    if (dot(n, d) <= 0.0) continue;
+    if (steps < 20.0) { got += w*ray(p, d/len, len); continue; }
+    vec3 side = normalize(vec3(-d.z, 0.35*length(d.xz) + 0.001, d.x))*0.22;
+    vec3 a = d + side; vec3 b = d - side; float la = length(a); float lb = length(b);
+    got += 0.5*w*(ray(p, a/la, la) + ray(p, b/lb, lb));
   }
   return sum > 0.0 ? got/sum : 1.0;
 }
@@ -160,11 +182,12 @@ void main(){";
     float a = 1.0 - smoothstep(64.0, 96.0, dist); if (direct > 0.0 && a > 0.0 && steps > 0.0) direct *= mix(1.0, min(sunlit(n), mobshade(n)), a);
     vec3 li = ambc * (0.92 + 0.08*n.y) + vec3(0.04, 0.02, 0.0) * (1.0 - abs(n.y)) + sunc * direct;
     float tl = 1.0; if (vk.y > 0.01 && vk.x > 0.0 && nlamps > 0.0 && dist < 48.0) tl = torchlit(n);
-    li = mix(li, vec3(1.22, 0.97, 0.68) * mix(0.34, 1.0, tl), vk.y);
+    vec3 warm = mix(vec3(1.14, 0.84, 0.62), vec3(1.20, 1.03, 0.82), smoothstep(0.25, 0.90, vc.r)) * (1.0 + 0.018*sin(time*7.3) + 0.012*sin(time*12.7));
+    li = mix(li, warm * mix(vec3(0.46, 0.45, 0.52), vec3(1.0), smoothstep(0.0, 1.0, tl)), smoothstep(0.0, 1.0, vk.y));
     o.rgb *= mix(vec3(1.0), li, vk.x);
     o.rgb = mix(vec3(dot(o.rgb, vec3(0.3, 0.59, 0.11))), o.rgb, 1.12);
     o.rgb = min(o.rgb, 0.82) + 0.18 * (1.0 - exp(-max(o.rgb - 0.82, 0.0) * 5.5));
-    o.rgb = mix(o.rgb, o.rgb*o.rgb*(3.0 - 2.0*o.rgb), 0.22 * vk.x); }
+    o.rgb = mix(o.rgb, o.rgb*o.rgb*(3.0 - 2.0*o.rgb), 0.22 * vk.x * (1.0 - 0.8*vk.y)); }
   if (fog.y > 0.0)";
     let f = f.replacen("void main(){", code, 1).replace("  if (fog.y > 0.0)", light)
         .replace("o.rgb = mix(o.rgb, fogc, far); }", "float g = max(dot(normalize(wp - cam).xy, sun.xy), 0.0); g *= g; g *= g*g; o.rgb = mix(o.rgb, fogc + sunc*(g*sun.z*0.6), far); }");
@@ -217,11 +240,11 @@ void main(){";
     (v, f.replacen("void main(){", decl, 1).replacen("  if (fog.y > 0.0)", water, 1))
 }
 
-/// Mapa de sombra dos mobs e do jogador: a silhueta vista do sol (16×48 m em volta da câmera); R+G = distância rumo ao sol.
+/// Mapa de sombra dos mobs e do jogador: a silhueta vista do sol (32×32 m em volta da câmera, 16 px por bloco como as texturas); R+G = distância rumo ao sol.
 pub fn caster(es: bool) -> (String, String) {
     let head = if es { "" } else { "#version 120\n" };
     let prec = if es { "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n" } else { "" };
-    let v = format!("{head}attribute vec3 p; uniform vec3 cam; uniform vec3 sun; varying float d;\nvoid main(){{ vec3 q = p - cam; float along = dot(q.xy, sun.xy); d = 0.5 + along/96.0;\n  gl_Position = vec4(q.z/24.0, (q.y*sun.x - q.x*sun.y)/24.0, -along/48.0, 1.0); }}\n");
+    let v = format!("{head}attribute vec3 p; uniform vec3 cam; uniform vec3 sun; varying float d;\nvoid main(){{ vec3 q = p - floor(cam*16.0)/16.0; float along = dot(q.xy, sun.xy); d = 0.5 + along/96.0;\n  gl_Position = vec4(q.z/16.0, (q.y*sun.x - q.x*sun.y)/16.0, -along/48.0, 1.0); }}\n");
     let f = format!("{head}{prec}varying float d;\nvoid main(){{ float x = clamp(d, 0.0, 1.0)*255.0; gl_FragColor = vec4(floor(x)/255.0, fract(x), 1.0, 1.0); }}\n");
     (v, f)
 }
@@ -291,7 +314,7 @@ pub fn camera(m: &[[f32; 4]; 4]) -> [f32; 3] {
 const DISCARD: &str = "if (cut > 0.5 && S(0.0, i).a < 0.5) discard;";
 
 #[derive(Default)]
-struct Prog { id: u32, ps: i32, org: i32, m: i32, vp: i32, tx: i32, cut: i32, mip: i32, fog: i32, fogc: i32, eye: i32, day: i32, sun: i32, maxh: i32, sunc: i32, ambc: i32, cam: i32, ent: i32, steps: i32, time: i32, mv: i32, res: i32, sunuv: i32, mobs_on: i32, vorg: i32, nlamps: i32, nbox: i32, lamps: [i32; 6], bmin: [i32; 6], bmax: [i32; 6] }
+struct Prog { id: u32, ps: i32, org: i32, m: i32, vp: i32, tx: i32, cut: i32, mip: i32, fog: i32, fogc: i32, eye: i32, day: i32, sun: i32, maxh: i32, sunc: i32, ambc: i32, cam: i32, ent: i32, steps: i32, time: i32, mv: i32, res: i32, sunuv: i32, mobs_on: i32, vorg: i32, nlamps: i32, nbox: i32, lamps: [i32; 6], body: [i32; 6], kind: [i32; 6] }
 
 pub struct Gl { /// programas do shader (opaco, recorte, água); vazio = GPU não suporta
     shadow: Option<[Prog; 3]>, flare: Option<Prog>, /// cópia da tela (reflexo, refração e raios) e o tamanho dela
@@ -379,7 +402,7 @@ impl Gl {
         if ok == 0 { let mut b = vec![0 as c_char; 1024]; (g.program_log)(id, 1024, std::ptr::null_mut(), b.as_mut_ptr()); return Err(format!("link: {}", std::ffi::CStr::from_ptr(b.as_ptr()).to_string_lossy())) }
         let u = |n: &str| { let c = CString::new(n).unwrap(); (g.uniform_loc)(id, c.as_ptr()) };
         Ok(Prog { id, ps: u("ps"), org: u("org"), m: u("m"), vp: u("vp"), tx: u("tx"), cut: u("cut"), mip: u("mip"), fog: u("fog"), eye: u("eye"), fogc: u("fogc"), day: u("day"), sun: u("sun"), maxh: u("maxh"), sunc: u("sunc"), ambc: u("ambc"), cam: u("cam"), ent: u("ent"), steps: u("steps"), time: u("time"), mv: u("mv"), res: u("res"), sunuv: u("sunuv"), mobs_on: u("mobsOn"), vorg: u("vorg"), nlamps: u("nlamps"), nbox: u("nbox"),
-            lamps: std::array::from_fn(|i| u(&format!("lamps[{i}]"))), bmin: std::array::from_fn(|i| u(&format!("bmin[{i}]"))), bmax: std::array::from_fn(|i| u(&format!("bmax[{i}]"))) })
+            lamps: std::array::from_fn(|i| u(&format!("lamps[{i}]"))), body: std::array::from_fn(|i| u(&format!("body[{i}]"))), kind: std::array::from_fn(|i| u(&format!("kind[{i}]"))) })
     }
 
     /// Programa, estados e uniforms de um pipeline (iguais ao soft): Opaque/Cutout/Hand = z-test+z-write+cull · Translucent = z-test, sem z-write, blend · Ui = só blend.
@@ -403,9 +426,9 @@ impl Gl {
             let n = lm.list.len().min(match perf { 0 | 1 => 6, 2 | 3 => 3, _ => 0 });
             (g.uniform_1f)(p.nlamps, n as f32); (g.uniform_3f)(p.vorg, lm.org[0], lm.org[1], lm.org[2]);
             for (k, v) in lm.list.iter().take(n).enumerate() { (g.uniform_3f)(p.lamps[k], v[0], v[1], v[2]) }
-            let nb = if matches!(pipe, Pipeline::Entity | Pipeline::Hand) { 0 } else { lm.boxes.len().min(6) };
+            let nb = if matches!(pipe, Pipeline::Entity | Pipeline::Hand) { 0 } else { lm.bodies.len().min(6) };
             (g.uniform_1f)(p.nbox, nb as f32);
-            for (k, b) in lm.boxes.iter().take(nb).enumerate() { (g.uniform_3f)(p.bmin[k], b[0][0], b[0][1], b[0][2]); (g.uniform_3f)(p.bmax[k], b[1][0], b[1][1], b[1][2]) }
+            for (k, b) in lm.bodies.iter().take(nb).enumerate() { (g.uniform_4f)(p.body[k], b[0], b[1], b[2], b[3]); (g.uniform_1f)(p.kind[k], b[4]) }
             (g.uniform_1f)(p.ent, matches!(pipe, Pipeline::Entity | Pipeline::Hand) as u8 as f32);
             (g.uniform_1f)(p.steps, match rc_core::settings::perf() { 0 | 1 => 24.0, 2 | 3 => 12.0, _ => 0.0 });   // governador alivia a sombra
         }

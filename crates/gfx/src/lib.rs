@@ -53,9 +53,9 @@ pub struct DrawList { pub view_proj: [[f32; 4]; 4], pub hand_proj: [[f32; 4]; 4]
     pub casters: Vec<Batch>, /// tochas e mobs para a sombra da luz de tocha
     pub lamps: Lamps }
 
-/// `org` = canto da grade de `shadow_voxels`; `list` = tochas; `boxes` = [mínimo, máximo] de cada mob (máx. 6 de cada).
+/// `org` = canto da grade de `shadow_voxels`; `list` = tochas; `bodies` = [x, y, z (pés), giro, escala (< 0 = galinha)] de cada mob (máx. 6 de cada).
 #[derive(Default)]
-pub struct Lamps { pub org: [f32; 3], pub list: Vec<[f32; 3]>, pub boxes: Vec<[[f32; 3]; 2]> }
+pub struct Lamps { pub org: [f32; 3], pub list: Vec<[f32; 3]>, pub bodies: Vec<[f32; 5]> }
 
 pub trait Backend {
     fn name(&self) -> &'static str;

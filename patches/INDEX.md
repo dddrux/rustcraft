@@ -182,3 +182,4 @@
 | 227 | game/gfx/core | patch-227.zip: Shaders 16x (GL): sombra suave, luz de sol/céu por horário, tocha quente, neblina do sol, água com reflexo | 185 passam; VIS, medir FPS |
 | 228 | game/gfx/web | patch-228.zip: água com refração e reflexo do terreno/céu, raios/brilho do sol, sombra de mobs e do jogador | 185 passam; VIS, medir FPS |
 | 229 | game/gfx | patch-229.zip: luz de tocha com sombra (blocos e mobs); corrige água com imagem congelada | 185 passam; VIS, medir FPS |
+| 230 | game/gfx | patch-230.zip: sombra de mobs/jogador em 16x; sombra de tocha com formato do corpo; luz de tocha mais suave | 185 passam; VIS, medir FPS |

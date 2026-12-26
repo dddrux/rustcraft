@@ -1303,13 +1303,13 @@ impl Game {
         if fx > 0.0 {
             lamps = self.grid.update(&self.world, &self.blocks, gfx, e);
             if !lamps.list.is_empty() {   // mobs e jogador barram a luz da tocha
-                let body = |p: [f32; 3], r: f32, h: f32| [[p[0] - r, p[1], p[2] - r], [p[0] + r, p[1] + h, p[2] + r]];
-                let mut boxes = vec![body(self.player.pos, 0.28, 1.8)];
-                boxes.extend(self.zombies.iter().map(|z| body(z.body.pos, 0.28, 1.8)));
-                boxes.extend(self.people.iter().map(|h| body(h.body.pos, 0.28 * h.scale(), 1.8 * h.scale())));
-                boxes.extend(self.chickens.iter().map(|c| body(c.pos, 0.28, 0.7)));
-                lamps::nearest(&mut boxes, e, |b| b[0]);
-                lamps.boxes = boxes;
+                let body = |p: [f32; 3], yaw: f32, k: f32| [p[0], p[1], p[2], yaw, k];
+                let mut bodies = vec![body(self.player.pos, self.player.yaw, 1.0)];
+                bodies.extend(self.zombies.iter().map(|z| body(z.body.pos, z.body.yaw, 1.0)));
+                bodies.extend(self.people.iter().map(|h| body(h.body.pos, h.body.yaw, h.scale())));
+                bodies.extend(self.chickens.iter().map(|c| body(c.pos, c.yaw(), -1.0)));
+                lamps::nearest(&mut bodies, e, |b| [b[0], b[1], b[2]]);
+                lamps.bodies = bodies;
             }
         }
         let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog, fog_rgb: if under { [0.05, 0.1, 0.3] } else { self.weather.tint(sky::fog_color(time, yaw)) }, day: sky::light(time) * dim, sun, fx, casters, lamps };
