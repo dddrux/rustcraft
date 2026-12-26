@@ -759,8 +759,6 @@ impl Game {
                 let away = ox.hypot(oz).max(0.01);
                 let far = away > 12.0;
                 if (snow && away > 14.0) || (away > 18.0 && (x + z) & 1 != 0) { continue }
-                let k = (away / 8.0).max(1.0);
-                let side = [-oz / away * k, ox / away * k];
                 let slot = &w.tops.0[((x & 63) << 6 | (z & 63)) as usize];
                 let (tx, tz, at, mut y) = slot.get();
                 if (tx, tz) != (x, z) || (self.ticks as u32).wrapping_sub(at) > 5 {
@@ -783,11 +781,14 @@ impl Game {
                         px += (t * 0.08 + (h % 63) as f32 * 0.1).sin() * 0.3;
                         cube(&mut glass, [px, y, pz], [0.045; 3], 0xF4F8FF00 | (w.wet * 230.0) as u32);
                     } else if (px - e[0]).hypot(pz - e[2]) > 1.3 {   // rente à câmera o risco vira um borrão
-                        // o borrão acompanha a velocidade: gota rápida (grande) deixa risco mais longo
-                        let len = speed * if far { 1.5 } else { 0.75 };
+                        // gota voxel, igual ao respingo: cubinho na ponta e, de perto, outro mais claro em cima
                         let close = ((px - e[0]).hypot(pz - e[2]) / 3.0).clamp(0.1, 1.0);
                         let a = (w.wet * near * close * sheet * (120 + (h >> 17 & 127)) as f32) as u32;
-                        streak(&mut glass, [px, y, pz], side, len, -wind * len, a);
+                        cube(&mut glass, [px, y, pz], [0.028; 3], 0x3C5A8C00 | a.min(255));
+                        if !far {
+                            let gap = speed * 0.12; // gota rápida estica mais
+                            cube(&mut glass, [px - wind * gap, y + gap, pz], [0.022; 3], 0x5878AA00 | (a / 2).min(255));
+                        }
                     }
                 }
                 // respingo: anel que abre e some onde a gota bate
@@ -858,17 +859,6 @@ impl Game {
             out.push(f);
         }
     }
-}
-
-/// Risco de chuva: uma lâmina virada para a câmera (`side`), transparente em cima.
-fn streak(b: &mut Batch, p: [f32; 3], side: [f32; 2], len: f32, lean: f32, alpha: u32) {
-    // gota em forma de agulha: cabeça mais larga e opaca, cauda fina e transparente
-    let w = 0.004 + len.min(1.6) * 0.004;
-    let (q, dx, dz) = (b.vertices.len() as u32, side[0] * w, side[1] * w);
-    for (s, up, a) in [(-1.0, 0.0, alpha), (1.0, 0.0, alpha), (0.25, 1.0, 0), (-0.25, 1.0, 0)] {
-        b.vertices.push(rc_gfx::Vertex { pos: [p[0] + dx * s + lean * up, p[1] + len * up, p[2] + dz * s], uv: [0, 0], rgba: 0x4A689C00 | a.min(255), tile: 0 });
-    }
-    b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3]);
 }
 #[cfg(test)]
 mod tests {
