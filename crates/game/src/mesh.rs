@@ -365,3 +365,17 @@ pub fn water(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
     } }
     b
 }
+
+/// Luz (cor de vértice) em cada face do bloco `p` como se ele fosse ar. Ordem: eixo*2 + lado positivo.
+pub(crate) fn face_light(w: &World, bl: &Blocks, p: rc_core::BlockPos) -> [u32; 6] {
+    let cp = p.chunk();
+    let mut snap = w.snapshot(cp); snap.set(p, 0);
+    let h = (snap.chunk_top(cp).max(p.y) + 4) as usize;
+    let (sky, torch) = (skylight(&snap, bl, cp, h), torchlight(&snap, bl, cp, h));
+    std::array::from_fn(|f| {
+        let mut c = [p.x - cp.x * 16 + 16, p.y + 1, p.z - cp.z * 16 + 16]; c[f / 2] += if f % 2 == 1 { 1 } else { -1 };
+        let i = ((c[1].max(0) * 48 + c[2]) * 48 + c[0]) as usize;
+        let v = |l: &[u8]| l.get(i).map_or(0, |&n| (bright(n as f32) * 255.0).round() as u8);
+        lit(v(&sky), v(&torch))
+    })
+}

@@ -4,11 +4,11 @@ use rc_core::{BlockPos, ChunkPos};
 use rc_gfx::{atlas, Batch, Pipeline, Vertex};
 use rc_world::{block::is_shaped, World};
 
-const RISE: u32 = 6;   // ticks surgindo
+const RISE: u32 = 5;   // ticks saindo da face
 const HOLD: u32 = 4;   // cobre o bloco enquanto a malha nova não chega
 
-struct Rise { p: BlockPos, id: u16, tint: u8, age: u32 }
-struct Piece { pos: [f32; 3], prev: [f32; 3], vel: [f32; 3], rot: [f32; 2], spin: [f32; 2], age: u32, life: u32, id: u16, tint: u8, cell: [u8; 3] }
+struct Rise { p: BlockPos, id: u16, tint: u8, light: [u32; 6], age: u32, axis: usize, low: bool }
+struct Piece { pos: [f32; 3], prev: [f32; 3], vel: [f32; 3], rot: [f32; 2], spin: [f32; 2], age: u32, life: u32, id: u16, tint: u8, light: [u32; 6], cell: [u8; 3] }
 #[derive(Default)]
 pub(crate) struct Fx { rise: Vec<Rise>, pieces: Vec<Piece> }
 
@@ -18,25 +18,25 @@ impl Fx {
     pub(crate) fn any(&self) -> bool { !self.rise.is_empty() || !self.pieces.is_empty() }
 }
 
-/// Cubo texturizado: `cell`/`n` recorta o pedaço da textura; `rot` = giro em Y e em X.
-fn cube(b: &mut Batch, name: &str, tint: u8, c: [f32; 3], size: f32, rot: [f32; 2], cell: [u8; 3], n: f32) {
+/// Caixa texturizada: mostra o trecho `off..off+span` do bloco; `rot` = giro em Y e em X.
+fn cube(b: &mut Batch, name: &str, tint: u8, light: &[u32; 6], c: [f32; 3], size: [f32; 3], rot: [f32; 2], off: [f32; 3], span: [f32; 3]) {
     let (sy, cy) = rot[0].sin_cos();
     let (sx, cx) = rot[1].sin_cos();
     for a in 0..3usize { for pos in [false, true] {
         let (u, v) = ((a + 1) % 3, (a + 2) % 3);
         let face = match name { "grass_top" if a != 1 => "grass_side", "grass_top" if !pos => "dirt", "farmland" if a != 1 || !pos => "dirt", f => f };
-        let (lvl, light) = match (a, pos) { (1, true) => (0, 255u32), (0, _) => (1, 153), (1, _) => (3, 128), _ => (2, 204) };
+        let lvl = match (a, pos) { (1, true) => 0, (0, _) => 1, (1, _) => 3, _ => 2 };   // o sombreado da face já vem no tile
         let tile = atlas::tile(atlas::tinted(face, tint as usize), lvl);
         if tile == 0 { continue }
         let q = b.vertices.len() as u32;
         for (du, dv) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
             let mut l = [0.0f32; 3]; l[a] = pos as u8 as f32; l[u] = du; l[v] = dv;
-            let t: [f32; 3] = std::array::from_fn(|k| (cell[k] as f32 + l[k]) / n);
+            let t: [f32; 3] = std::array::from_fn(|k| off[k] + l[k] * span[k]);
             let (tx, ty) = match a { 0 => (if pos { 1.0 - t[2] } else { t[2] }, 1.0 - t[1]), 1 => (t[0], t[2]), _ => (if pos { t[0] } else { 1.0 - t[0] }, 1.0 - t[1]) };
-            let [x, y, z] = l.map(|k| (k - 0.5) * size);
+            let [x, y, z]: [f32; 3] = std::array::from_fn(|k| (l[k] - 0.5) * size[k]);
             let (y, z) = (y * cx - z * sx, y * sx + z * cx);
             let (x, z) = (x * cy + z * sy, z * cy - x * sy);
-            b.vertices.push(Vertex { pos: [c[0] + x, c[1] + y, c[2] + z], uv: [(tx * 256.0) as u16, (ty * 256.0) as u16], rgba: light * 0x0101_0100 | 255, tile });
+            b.vertices.push(Vertex { pos: [c[0] + x, c[1] + y, c[2] + z], uv: [(tx * 256.0) as u16, (ty * 256.0) as u16], rgba: light[a * 2 + pos as usize], tile });
         }
         b.indices.extend(if pos { [q, q + 1, q + 2, q, q + 2, q + 3] } else { [q, q + 2, q + 1, q, q + 3, q + 2] });
     } }
@@ -55,12 +55,22 @@ impl Game {
     pub(crate) fn build_fx(&mut self, id: u16, p: BlockPos) {
         if !self.is_cube(id) { return self.place_fx(id, p) }
         let tint = self.tint_at(p);
-        self.fx.rise.push(Rise { p, id, tint, age: 0 });
+        let light = crate::mesh::face_light(&self.world, &self.blocks, p);
+        // sai do bloco de apoio: o vizinho sólido que está na direção do olhar
+        let d = self.player.dir();
+        let (mut axis, mut low, mut best) = (1, true, f32::MIN);
+        for a in 0..3 { for s in [-1i32, 1] {
+            let mut n = [p.x, p.y, p.z]; n[a] += s;
+            let look = d[a] * s as f32;
+            if look > best && self.blocks.get(self.world.get(BlockPos::new(n[0], n[1], n[2]))).opaque { (axis, low, best) = (a, s < 0, look) }
+        } }
+        self.fx.rise.push(Rise { p, id, tint, light, age: 0, axis, low });
     }
     /// Bloco quebrado: 27 pedaços que estouram, giram, quicam e encolhem.
     pub(crate) fn break_fx(&mut self, id: u16, p: BlockPos) {
         if !self.is_cube(id) { return self.burst(id, p) }
         let tint = self.tint_at(p);
+        let light = crate::mesh::face_light(&self.world, &self.blocks, p);
         for i in 0..27u32 {
             let h = (i + 1).wrapping_mul(2_654_435_761) ^ (self.ticks as u32).wrapping_mul(1_013_904_223);
             let r = |k: u32| (h.wrapping_mul(k * 2 + 1).wrapping_mul(1_664_525) >> 24) as f32 / 255.0 - 0.5;
@@ -69,7 +79,7 @@ impl Game {
             let pos = [p.x as f32 + 0.5 + o[0], p.y as f32 + 0.5 + o[1], p.z as f32 + 0.5 + o[2]];
             let vel = [o[0] * 0.22 + r(1) * 0.05, o[1] * 0.12 + 0.1 + r(2) * 0.08, o[2] * 0.22 + r(3) * 0.05];
             if self.fx.pieces.len() >= 270 { self.fx.pieces.remove(0); }
-            self.fx.pieces.push(Piece { pos, prev: pos, vel, rot: [0.0; 2], spin: [r(4) * 0.5, r(5) * 0.7], age: 0, life: 20 + ((r(6) + 0.5) * 14.0) as u32, id, tint, cell });
+            self.fx.pieces.push(Piece { pos, prev: pos, vel, rot: [0.0; 2], spin: [r(4) * 0.5, r(5) * 0.7], age: 0, life: 20 + ((r(6) + 0.5) * 14.0) as u32, id, tint, light, cell });
             // um pouco de pó junto
             if let Some(color) = self.texel(id, h) { self.particle(pos, [r(7) * 0.15, r(8) * 0.12 + 0.04, r(9) * 0.15], 9, color, 0.03, 0.02) }
         }
@@ -102,16 +112,19 @@ impl Game {
         let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Cutout, vertices: vec![], indices: vec![], id: 0 };
         for r in &self.fx.rise {
             let t = ((r.age as f32 + self.alpha) / RISE as f32).min(1.0);
-            let k = t - 1.0;
-            let e = 1.0 + 2.7 * k * k * k + 1.7 * k * k;   // passa um pouco do tamanho e assenta
-            let c = [r.p.x as f32 + 0.5, r.p.y as f32 + 0.5 - (1.0 - e.min(1.0)) * 0.35, r.p.z as f32 + 0.5];
-            cube(&mut b, self.blocks.get(r.id).tex, r.tint, c, (0.25 + 0.75 * e) * 1.002, [k * k * 0.6, 0.0], [0; 3], 1.0);
+            let e = 1.0 - (1.0 - t).powi(3);   // sai rápido e freia no fim
+            let (mut c, mut size, mut off, mut span) = ([r.p.x as f32 + 0.5, r.p.y as f32 + 0.5, r.p.z as f32 + 0.5], [1.002; 3], [0.0; 3], [1.0; 3]);
+            c[r.axis] += if r.low { e - 1.0 } else { 1.0 - e } * 0.5;
+            size[r.axis] = e * 1.002;
+            span[r.axis] = e;
+            if r.low { off[r.axis] = 1.0 - e }   // a textura desliza junto, sem esticar
+            cube(&mut b, self.blocks.get(r.id).tex, r.tint, &r.light, c, size, [0.0; 2], off, span);
         }
         for q in &self.fx.pieces {
             let c = std::array::from_fn(|i| q.prev[i] + (q.pos[i] - q.prev[i]) * self.alpha);
             let fade = ((q.life as f32 - q.age as f32 - self.alpha) / (q.life as f32 * 0.4)).clamp(0.0, 1.0);
             let rot = std::array::from_fn(|i| q.rot[i] + q.spin[i] * self.alpha);
-            cube(&mut b, self.blocks.get(q.id).tex, q.tint, c, 0.31 * fade, rot, q.cell, 3.0);
+            cube(&mut b, self.blocks.get(q.id).tex, q.tint, &q.light, c, [0.31 * fade; 3], rot, q.cell.map(|k| k as f32 / 3.0), [1.0 / 3.0; 3]);
         }
         b
     }
