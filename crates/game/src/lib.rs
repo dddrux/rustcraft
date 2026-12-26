@@ -882,7 +882,6 @@ impl Game {
             }
         }
         self.anim.tick(&self.player, hit);
-        if let Some((at, id)) = self.player.placed.take() { self.build_fx(id, at) }
         if self.player.dig().is_some_and(|n| n % 4 == 1) { if let Some((at, _)) = self.player.crack() { let id = self.world.get(at); self.chips(id, at) } }
         // passo: toca quando a fase da animação cruza o ponto em que o calcanhar encosta
         let beat = |l: f32| (l * 0.6662 / std::f32::consts::PI).floor() as i32;
@@ -1044,6 +1043,8 @@ impl Game {
         self.player.smooth_look();
         self.player.set_cam(self.alpha);
         if self.loading { self.stream() }
+        // antes de malhar: o clique coloca o bloco fora do tick, e a malha não pode sair com ele
+        if let Some((at, id)) = self.player.placed.take() { self.build_fx(id, at) }
         for cp in self.world.take_dirty() { if !self.pending.contains(&cp) { self.pending.push(cp) } }
         let (mut e, yaw, mut pitch) = self.camera();
         let k = self.shake();
