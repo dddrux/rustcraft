@@ -50,7 +50,12 @@ pub struct DrawList { pub view_proj: [[f32; 4]; 4], pub hand_proj: [[f32; 4]; 4]
     /// Sol do shader: [x, y] da direção (z = 0) e força 0..1 (0 = sem sol direto).
     pub sun: [f32; 3], /// > 0 = shader ligado; é o relógio (segundos) que anima a água. 0 = desligado.
     pub fx: f32, /// malhas que só fazem sombra (corpo inteiro do jogador em 1ª pessoa); as `Entity` de `batches` já fazem
-    pub casters: Vec<Batch> }
+    pub casters: Vec<Batch>, /// tochas e mobs para a sombra da luz de tocha
+    pub lamps: Lamps }
+
+/// `org` = canto da grade de `shadow_voxels`; `list` = tochas; `boxes` = [mínimo, máximo] de cada mob (máx. 6 de cada).
+#[derive(Default)]
+pub struct Lamps { pub org: [f32; 3], pub list: Vec<[f32; 3]>, pub boxes: Vec<[[f32; 3]; 2]> }
 
 pub trait Backend {
     fn name(&self) -> &'static str;
@@ -72,6 +77,8 @@ pub trait Backend {
     fn wants_heights(&self) -> bool { false }
     /// Alturas do chunk (cx, cz), 16x16 em RGBA (z*16+x): R = topo sólido, G >= 128 soma meio bloco.
     fn shadow_heights(&mut self, _cx: i32, _cz: i32, _h: &[u8]) {}
+    /// Fatia `y` (0..32) da grade do que barra a luz: 64×64 RGBA (z*64+x), alfa 255 = bloco.
+    fn shadow_voxels(&mut self, _y: usize, _rgba: &[u8]) {}
     fn framebuffer(&self) -> Option<(u32, u32, &[u32])> { None }
 }
 

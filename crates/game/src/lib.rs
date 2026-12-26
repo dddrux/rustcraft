@@ -26,6 +26,7 @@ pub mod net;
 mod clouds;
 mod eco;
 mod shadow;
+pub mod lamps;
 mod sky;
 mod chat;
 mod sound;
@@ -65,7 +66,7 @@ pub struct Game { /// roda de emotes aberta: cursor virtual em relação ao cent
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
     named: (usize, u16, u64),
     drag: Option<usize>, gen: rc_world::Gen, mesher: mesher::Mesher, inflight: std::collections::HashSet<ChunkPos>, water: std::collections::HashMap<ChunkPos, Batch>, parts: Vec<particles::Particle>, redo: std::collections::HashSet<ChunkPos>, /// chunk já enviado a cada casa 16x16 do mapa de sombras (bool = estava carregado)
-    hsent: std::collections::HashMap<(i32, i32), (ChunkPos, bool)> }
+    hsent: std::collections::HashMap<(i32, i32), (ChunkPos, bool)>, grid: lamps::Grid }
 const SEED: u32 = 1337;
 const EMOTES: [&str; 7] = ["Sentar", "Rastejar", "Deitar", "Dormir", "Levantar", "Acenar", "Comemorar"];
 /// Fatia apontada pelo cursor da roda; perto do centro não escolhe nada.
@@ -93,7 +94,7 @@ impl Game {
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
         Self { weather: Default::default(), nuke: Default::default(), zombies: Vec::new(), dialog: None, people: Vec::new(), table: 0, chests: Default::default(), chest: None, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, gesture: (0, 0), tab: 0, music: None, sounds: None, chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, placing: None, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, slash: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
-            save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), water: Default::default(), redo: Default::default(), hsent: Default::default(), parts: Vec::new() }
+            save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), water: Default::default(), redo: Default::default(), hsent: Default::default(), grid: Default::default(), parts: Vec::new() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
     /// Save ilegível é renomeado para `.bak`, para nunca ser sobrescrito.
@@ -156,7 +157,7 @@ impl Game {
         self.gen = rc_world::Gen::new(seed, rc_world::gen::workers());
         self.mesher = mesher::Mesher::new(&self.blocks, rc_world::gen::workers());
         self.dead.extend(self.meshes.drain(..).map(|b| b.id)); self.dead.extend(self.water.drain().map(|w| w.1.id)); self.dead.extend(self.reg.drain().map(|r| r.1.id));
-        self.mk.clear(); self.lodp.clear(); self.regdirty.clear(); self.pending.clear(); self.inflight.clear(); self.redo.clear(); self.hsent.clear(); self.others.clear(); self.peers.clear(); self.drops.clear(); self.flying.clear(); self.player.dropped = None; self.player.felled.clear();
+        self.mk.clear(); self.lodp.clear(); self.regdirty.clear(); self.pending.clear(); self.inflight.clear(); self.redo.clear(); self.hsent.clear(); self.grid.clear(); self.others.clear(); self.peers.clear(); self.drops.clear(); self.flying.clear(); self.player.dropped = None; self.player.felled.clear();
         self.loaded = false; self.save_path = None; self.guest_ready = false;
         let top = (0..256).rev().find(|&y| self.world.get(rc_core::BlockPos::new(0, y, 0)) != 0).unwrap_or(40);
         let (sens, fov) = (self.player.sens, self.player.fov_base);
@@ -1071,7 +1072,7 @@ impl Game {
             let (done, total) = self.load_progress();
             if done < total {
                 let ui = loading::draw(self.size.0, self.size.1, done, total);
-                gfx.render(&DrawList { view_proj: Default::default(), hand_proj: Default::default(), batches: vec![ui], fog: [0.0; 2], fog_rgb: [0.0; 3], day: 1.0, sun: [0.0; 3], fx: 0.0, casters: vec![] });
+                gfx.render(&DrawList { view_proj: Default::default(), hand_proj: Default::default(), batches: vec![ui], fog: [0.0; 2], fog_rgb: [0.0; 3], day: 1.0, sun: [0.0; 3], fx: 0.0, casters: vec![], lamps: Default::default() });
                 if !self.dead.is_empty() { gfx.forget(&self.dead); self.dead.clear() }
                 return;
             }
@@ -1297,8 +1298,21 @@ impl Game {
             // volta a cada 20π s: todas as frequências das ondas são múltiplas de 0,1
             fx = ((self.world.time % 1_256_637) as f32 + self.alpha) / 20.0 % (20.0 * std::f32::consts::PI) + 0.001;
             self.send_heights(gfx, e)
-        } else { self.hsent.clear() }
-        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog, fog_rgb: if under { [0.05, 0.1, 0.3] } else { self.weather.tint(sky::fog_color(time, yaw)) }, day: sky::light(time) * dim, sun, fx, casters };
+        } else { self.hsent.clear(); self.grid.clear() }
+        let mut lamps = rc_gfx::Lamps::default();
+        if fx > 0.0 {
+            lamps = self.grid.update(&self.world, &self.blocks, gfx, e);
+            if !lamps.list.is_empty() {   // mobs e jogador barram a luz da tocha
+                let body = |p: [f32; 3], r: f32, h: f32| [[p[0] - r, p[1], p[2] - r], [p[0] + r, p[1] + h, p[2] + r]];
+                let mut boxes = vec![body(self.player.pos, 0.28, 1.8)];
+                boxes.extend(self.zombies.iter().map(|z| body(z.body.pos, 0.28, 1.8)));
+                boxes.extend(self.people.iter().map(|h| body(h.body.pos, 0.28 * h.scale(), 1.8 * h.scale())));
+                boxes.extend(self.chickens.iter().map(|c| body(c.pos, 0.28, 0.7)));
+                lamps::nearest(&mut boxes, e, |b| b[0]);
+                lamps.boxes = boxes;
+            }
+        }
+        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog, fog_rgb: if under { [0.05, 0.1, 0.3] } else { self.weather.tint(sky::fog_color(time, yaw)) }, day: sky::light(time) * dim, sun, fx, casters, lamps };
         if !self.overlay.is_empty() {   // controles de toque: só neste quadro (não entram no cache do HUD)
             let mut b = rc_gfx::Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: rc_gfx::Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
             for &([x0, y0, x1, y1], c) in &self.overlay { hud::quad(&mut b, x0, y0, x1, y1, c) }

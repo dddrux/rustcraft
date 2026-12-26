@@ -103,6 +103,43 @@ float mobshade(vec3 n){
   if (steps < 20.0) return mob(u, mine);
   return 0.25*(mob(u + vec2(0.0008, 0.0003), mine) + mob(u - vec2(0.0008, 0.0003), mine) + mob(u + vec2(-0.0003, 0.0008), mine) + mob(u - vec2(-0.0003, 0.0008), mine));
 }
+uniform sampler2D vox; uniform vec3 vorg; uniform vec3 lamps[6]; uniform float nlamps; uniform vec3 bmin[6]; uniform vec3 bmax[6]; uniform float nbox;
+/* 0 = bloco ou mob entre o ponto e a tocha: anda bloco a bloco (DDA) na grade e testa as caixas dos mobs */
+float ray(highp vec3 p, vec3 d, float len){
+  d += step(abs(d), vec3(0.0001))*0.0002;
+  vec3 inv = 1.0/d;
+  for (int i = 0; i < 6; i++) {
+    if (float(i) >= nbox) break;
+    vec3 a = (bmin[i] - p)*inv; vec3 b = (bmax[i] - p)*inv; vec3 lo = min(a, b); vec3 hi = max(a, b);
+    float t0 = max(max(lo.x, lo.y), lo.z); float t1 = min(min(hi.x, hi.y), hi.z);
+    if (t0 < t1 && t1 > 0.05 && t0 < len - 0.3) return 0.0;
+  }
+  vec3 q = p - vorg; vec3 cell = floor(q); vec3 s = sign(d);
+  vec3 next = (cell + max(s, 0.0) - q)*inv; vec3 delta = abs(inv);
+  for (int i = 0; i < 18; i++) {
+    float t;
+    if (next.x < next.y && next.x < next.z) { t = next.x; next.x += delta.x; cell.x += s.x; }
+    else if (next.y < next.z) { t = next.y; next.y += delta.y; cell.y += s.y; }
+    else { t = next.z; next.z += delta.z; cell.z += s.z; }
+    if (t > len - 0.45 || cell.x < 0.0 || cell.y < 0.0 || cell.z < 0.0 || cell.x > 63.5 || cell.y > 31.5 || cell.z > 63.5) break;
+    vec2 at = vec2(cell.x + mod(cell.y, 8.0)*64.0 + 0.5, cell.z + floor(cell.y/8.0)*64.0 + 0.5) / vec2(512.0, 256.0);
+    if (texture2D(vox, at).a > 0.5) return 0.0;
+  }
+  return 1.0;
+}
+/* quanto da luz de tocha chega: média das tochas próximas, pesada pela força de cada uma aqui */
+float torchlit(vec3 n){
+  vec3 p = (floor((wp + n*0.02)*16.0) + 0.5) / 16.0;
+  float sum = 0.0; float got = 0.0;
+  for (int i = 0; i < 6; i++) {
+    if (float(i) >= nlamps) break;
+    vec3 d = lamps[i] - p; float len = length(d); float w = max(12.0 - len, 0.0);
+    if (w <= 0.0) continue;
+    w *= w; sum += w;
+    if (dot(n, d) > 0.0) got += w*ray(p, d/len, len);
+  }
+  return sum > 0.0 ? got/sum : 1.0;
+}
 float sunlit(vec3 n){
   if (dot(n.xy, sun.xy) < -0.05) return 0.0;
   vec3 q = (floor((wp + n*0.01)*16.0) + 0.5) / 16.0;
@@ -122,7 +159,8 @@ void main(){";
     float direct = sqrt(max(dot(n, normalize(vec3(sun.xy, 0.35))), 0.0)) * sun.z * step(0.001, vk.x);
     float a = 1.0 - smoothstep(64.0, 96.0, dist); if (direct > 0.0 && a > 0.0 && steps > 0.0) direct *= mix(1.0, min(sunlit(n), mobshade(n)), a);
     vec3 li = ambc * (0.92 + 0.08*n.y) + vec3(0.04, 0.02, 0.0) * (1.0 - abs(n.y)) + sunc * direct;
-    li = mix(li, vec3(1.18, 0.95, 0.68), vk.y);
+    float tl = 1.0; if (vk.y > 0.01 && vk.x > 0.0 && nlamps > 0.0 && dist < 48.0) tl = torchlit(n);
+    li = mix(li, vec3(1.22, 0.97, 0.68) * mix(0.34, 1.0, tl), vk.y);
     o.rgb *= mix(vec3(1.0), li, vk.x);
     o.rgb = mix(vec3(dot(o.rgb, vec3(0.3, 0.59, 0.11))), o.rgb, 1.12);
     o.rgb = min(o.rgb, 0.82) + 0.18 * (1.0 - exp(-max(o.rgb - 0.82, 0.0) * 5.5));
@@ -253,12 +291,12 @@ pub fn camera(m: &[[f32; 4]; 4]) -> [f32; 3] {
 const DISCARD: &str = "if (cut > 0.5 && S(0.0, i).a < 0.5) discard;";
 
 #[derive(Default)]
-struct Prog { id: u32, ps: i32, org: i32, m: i32, vp: i32, tx: i32, cut: i32, mip: i32, fog: i32, fogc: i32, eye: i32, day: i32, sun: i32, maxh: i32, sunc: i32, ambc: i32, cam: i32, ent: i32, steps: i32, time: i32, mv: i32, res: i32, sunuv: i32, mobs_on: i32 }
+struct Prog { id: u32, ps: i32, org: i32, m: i32, vp: i32, tx: i32, cut: i32, mip: i32, fog: i32, fogc: i32, eye: i32, day: i32, sun: i32, maxh: i32, sunc: i32, ambc: i32, cam: i32, ent: i32, steps: i32, time: i32, mv: i32, res: i32, sunuv: i32, mobs_on: i32, vorg: i32, nlamps: i32, nbox: i32, lamps: [i32; 6], bmin: [i32; 6], bmax: [i32; 6] }
 
 pub struct Gl { /// programas do shader (opaco, recorte, água); vazio = GPU não suporta
     shadow: Option<[Prog; 3]>, flare: Option<Prog>, /// cópia da tela (reflexo, refração e raios) e o tamanho dela
     scr: u32, scr_size: (u32, u32), /// mapa de sombra dos mobs: programa, textura, lado e se vale neste quadro
-    caster: Option<Prog>, mob_tex: u32, mob_size: u32, mobs_on: bool, hm: u32, maxh: f32, f: F, w: u32, h: u32, world: Prog, cutout: Prog, ui: Prog, vbo: u32, ibo: u32, tex: u32, u32_idx: bool, idx: Vec<u16>, cache: std::collections::HashMap<u64, (u32, u32, u64, i32, bool)>, frame: u64, pub info: String,
+    caster: Option<Prog>, vox: u32, mob_tex: u32, mob_size: u32, mobs_on: bool, hm: u32, maxh: f32, f: F, w: u32, h: u32, world: Prog, cutout: Prog, ui: Prog, vbo: u32, ibo: u32, tex: u32, u32_idx: bool, idx: Vec<u16>, cache: std::collections::HashMap<u64, (u32, u32, u64, i32, bool)>, frame: u64, pub info: String,
     multi: Option<Multi>, pages: Vec<Option<Page>>, slots: std::collections::HashMap<u64, Slot>, /// false = caminho antigo (p/ comparar)
     pub arena: bool, /// chamadas de desenho do último quadro
     pub draws: usize }
@@ -273,7 +311,7 @@ impl Gl {
         let major: u32 = ver.trim_start_matches("OpenGL ES ").chars().next().and_then(|c| c.to_digit(10)).unwrap_or(0);
         if major < 2 { return Err(format!("OpenGL {ver}: precisa de 2.0+ / ES 2.0+")) }
         let (aw, ah, img) = crate::atlas::grid_mips();
-        let mut gl = Gl { w, h, world: Prog::default(), cutout: Prog::default(), ui: Prog::default(), shadow: None, flare: None, scr: 0, scr_size: (0, 0), caster: None, mob_tex: 0, mob_size: 0, mobs_on: false, hm: 0, maxh: 0.0,
+        let mut gl = Gl { w, h, world: Prog::default(), cutout: Prog::default(), ui: Prog::default(), shadow: None, flare: None, scr: 0, scr_size: (0, 0), caster: None, vox: 0, mob_tex: 0, mob_size: 0, mobs_on: false, hm: 0, maxh: 0.0,
             vbo: 0, ibo: 0, tex: 0, u32_idx: !es || ext.contains("GL_OES_element_index_uint"), idx: vec![], cache: Default::default(), frame: 0,
             multi: { let p = load("glMultiDrawElements"); (!p.is_null() && !es).then(|| unsafe { std::mem::transmute::<*const c_void, Multi>(p) }) },
             pages: vec![], slots: Default::default(), arena: true, draws: 0, info: format!("{} | {}", s(0x1F01), ver), f };
@@ -301,6 +339,10 @@ impl Gl {
             (g.gen_textures)(1, &mut gl.mob_tex); (g.active_texture)(0x84C3); (g.bind_texture)(0x0DE1, gl.mob_tex);
             for (k, v) in [(0x2800, 0x2600), (0x2801, 0x2600), (0x2802, 0x812F), (0x2803, 0x812F)] { (g.tex_param)(0x0DE1, k, v) }
             for p in gl.shadow.iter().flatten() { (g.use_program)(p.id); let c = CString::new("mobs").unwrap(); (g.uniform_1i)((g.uniform_loc)(p.id, c.as_ptr()), 3) }
+            (g.gen_textures)(1, &mut gl.vox); (g.active_texture)(0x84C4); (g.bind_texture)(0x0DE1, gl.vox);
+            for (k, v) in [(0x2800, 0x2600), (0x2801, 0x2600), (0x2802, 0x812F), (0x2803, 0x812F)] { (g.tex_param)(0x0DE1, k, v) }
+            (g.tex_image)(0x0DE1, 0, 0x1908, 512, 256, 0, 0x1908, 0x1401, vec![0u8; 512 * 256 * 4].as_ptr() as *const c_void);
+            for p in gl.shadow.iter().flatten() { (g.use_program)(p.id); let c = CString::new("vox").unwrap(); (g.uniform_1i)((g.uniform_loc)(p.id, c.as_ptr()), 4) }
             (g.gen_textures)(1, &mut gl.scr); (g.active_texture)(0x84C2); (g.bind_texture)(0x0DE1, gl.scr);
             for (k, v) in [(0x2800, 0x2601), (0x2801, 0x2601), (0x2802, 0x812F), (0x2803, 0x812F)] { (g.tex_param)(0x0DE1, k, v) }   // LINEAR, CLAMP
             for p in gl.shadow.iter().flatten().chain(gl.flare.iter()) { (g.use_program)(p.id); let c = CString::new("scr").unwrap(); (g.uniform_1i)((g.uniform_loc)(p.id, c.as_ptr()), 2) }
@@ -336,7 +378,8 @@ impl Gl {
         let mut ok = 0; (g.get_programiv)(id, 0x8B82, &mut ok);
         if ok == 0 { let mut b = vec![0 as c_char; 1024]; (g.program_log)(id, 1024, std::ptr::null_mut(), b.as_mut_ptr()); return Err(format!("link: {}", std::ffi::CStr::from_ptr(b.as_ptr()).to_string_lossy())) }
         let u = |n: &str| { let c = CString::new(n).unwrap(); (g.uniform_loc)(id, c.as_ptr()) };
-        Ok(Prog { id, ps: u("ps"), org: u("org"), m: u("m"), vp: u("vp"), tx: u("tx"), cut: u("cut"), mip: u("mip"), fog: u("fog"), eye: u("eye"), fogc: u("fogc"), day: u("day"), sun: u("sun"), maxh: u("maxh"), sunc: u("sunc"), ambc: u("ambc"), cam: u("cam"), ent: u("ent"), steps: u("steps"), time: u("time"), mv: u("mv"), res: u("res"), sunuv: u("sunuv"), mobs_on: u("mobsOn") })
+        Ok(Prog { id, ps: u("ps"), org: u("org"), m: u("m"), vp: u("vp"), tx: u("tx"), cut: u("cut"), mip: u("mip"), fog: u("fog"), eye: u("eye"), fogc: u("fogc"), day: u("day"), sun: u("sun"), maxh: u("maxh"), sunc: u("sunc"), ambc: u("ambc"), cam: u("cam"), ent: u("ent"), steps: u("steps"), time: u("time"), mv: u("mv"), res: u("res"), sunuv: u("sunuv"), mobs_on: u("mobsOn"), vorg: u("vorg"), nlamps: u("nlamps"), nbox: u("nbox"),
+            lamps: std::array::from_fn(|i| u(&format!("lamps[{i}]"))), bmin: std::array::from_fn(|i| u(&format!("bmin[{i}]"))), bmax: std::array::from_fn(|i| u(&format!("bmax[{i}]"))) })
     }
 
     /// Programa, estados e uniforms de um pipeline (iguais ao soft): Opaque/Cutout/Hand = z-test+z-write+cull · Translucent = z-test, sem z-write, blend · Ui = só blend.
@@ -348,7 +391,7 @@ impl Gl {
         (g.use_program)(p.id);
         let (blend, ztest) = (matches!(pipe, Pipeline::Ui | Pipeline::Translucent | Pipeline::Water), !ui);
         for (cap, on) in [(0x0BE2, blend), (0x0B71, ztest), (0x0B44, !blend)] { if on { (g.enable)(cap) } else { (g.disable)(cap) } }
-        (g.depth_mask)((!blend) as u8);
+        (g.depth_mask)((!blend || (pipe == Pipeline::Water && rt.is_some())) as u8);
         if ui { (g.uniform_2f)(p.vp, self.w as f32, self.h as f32); (g.uniform_1f)(p.tx, 0.0); (g.uniform_1f)(p.cut, 0.0); return p }
         if rt.is_some() {
             let (sc, ac) = sky_light(l.sun[1], l.day);
@@ -356,6 +399,13 @@ impl Gl {
             (g.uniform_3f)(p.sun, l.sun[0], l.sun[1], l.sun[2]); (g.uniform_3f)(p.sunc, sc[0], sc[1], sc[2]); (g.uniform_3f)(p.ambc, ac[0], ac[1], ac[2]);
             (g.uniform_3f)(p.cam, c[0], c[1], c[2]); (g.uniform_1f)(p.maxh, self.maxh); (g.uniform_1f)(p.time, l.fx);
             (g.uniform_1f)(p.mobs_on, (self.mobs_on && !matches!(pipe, Pipeline::Entity | Pipeline::Hand)) as u8 as f32);   // mob não sombreia mob (sem manchas)
+            let (perf, lm) = (rc_core::settings::perf(), &l.lamps);   // governador: menos tochas com sombra
+            let n = lm.list.len().min(match perf { 0 | 1 => 6, 2 | 3 => 3, _ => 0 });
+            (g.uniform_1f)(p.nlamps, n as f32); (g.uniform_3f)(p.vorg, lm.org[0], lm.org[1], lm.org[2]);
+            for (k, v) in lm.list.iter().take(n).enumerate() { (g.uniform_3f)(p.lamps[k], v[0], v[1], v[2]) }
+            let nb = if matches!(pipe, Pipeline::Entity | Pipeline::Hand) { 0 } else { lm.boxes.len().min(6) };
+            (g.uniform_1f)(p.nbox, nb as f32);
+            for (k, b) in lm.boxes.iter().take(nb).enumerate() { (g.uniform_3f)(p.bmin[k], b[0][0], b[0][1], b[0][2]); (g.uniform_3f)(p.bmax[k], b[1][0], b[1][1], b[1][2]) }
             (g.uniform_1f)(p.ent, matches!(pipe, Pipeline::Entity | Pipeline::Hand) as u8 as f32);
             (g.uniform_1f)(p.steps, match rc_core::settings::perf() { 0 | 1 => 24.0, 2 | 3 => 12.0, _ => 0.0 });   // governador alivia a sombra
         }
@@ -535,6 +585,15 @@ impl Backend for Gl {
             (g.active_texture)(0x84C0);
         }
     }
+    fn shadow_voxels(&mut self, y: usize, rgba: &[u8]) {
+        assert!(y < 32 && rgba.len() == 64 * 64 * 4);
+        let g = &self.f;
+        unsafe {
+            (g.active_texture)(0x84C4);
+            (g.tex_sub)(0x0DE1, 0, (y % 8 * 64) as i32, (y / 8 * 64) as i32, 64, 64, 0x1908, 0x1401, rgba.as_ptr() as *const c_void);
+            (g.active_texture)(0x84C0);
+        }
+    }
     fn resident(&self, id: u64) -> bool { id != 0 && (self.cache.contains_key(&id) || self.slots.contains_key(&id)) }
     fn forget(&mut self, ids: &[u64]) { for id in ids {
         if let Some(s) = self.slots.remove(id) {
@@ -573,7 +632,7 @@ impl Backend for Gl {
                     continue;
                 }
                 if !runs.is_empty() { self.flush(&mut runs, l, mipv); last = None }
-                if !grabbed && b.pipeline == Pipeline::Water && !b.vertices.is_empty() { grabbed = true; self.grab() }
+                if !grabbed && b.pipeline == Pipeline::Water { grabbed = true; self.grab() }
                 if !flared && matches!(b.pipeline, Pipeline::Hand | Pipeline::Ui) { flared = true; self.flare(l); last = None }
                 let g = &self.f;
                 let hit = b.id != 0 && self.cache.contains_key(&b.id);
