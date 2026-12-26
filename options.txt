@@ -17,7 +17,7 @@ music:10
 bob:true
 invert:false
 sfx:100
-gui:0
+gui:3
 shadows:true
 show_fps:true
 framegen:false
