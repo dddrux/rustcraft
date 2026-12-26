@@ -870,9 +870,11 @@ impl Backend for Gl {
         let has_world = l.batches.iter().any(|b| !matches!(b.pipeline, Pipeline::Hand | Pipeline::Ui));
         // resolução 3D menor: o mundo é desenhado num canto e ampliado antes da mão e do HUD (dispensa o gerador)
         let full = (self.w, self.h);
-        let scaled = st.res3d < 100 && has_world && self.warp.is_some();
+        // Pi 3B: se a saída não pôde ir para 480p, o mundo 3D é desenhado em 480 linhas e ampliado
+        let res = if rc_core::settings::PI3 && full.1 > 480 { 48000 / full.1 } else { st.res3d as u32 };
+        let scaled = res < 100 && has_world && self.warp.is_some();
         let fg = st.framegen && !scaled;
-        if scaled { let k = st.res3d as u32; (self.w, self.h) = ((full.0 * k / 100).max(1), (full.1 * k / 100).max(1)) }
+        if scaled { let k = res; (self.w, self.h) = ((full.0 * k / 100).max(1), (full.1 * k / 100).max(1)) }
         // alterna: real, gerado, real... (só se houver um quadro anterior compatível)
         let gen = self.fg_vp.filter(|_| fg && has_world && !self.fg_gen && self.warp.is_some() && self.fg_size == (self.w, self.h))
             .and_then(|old| reproject(&old, &l.view_proj).map(|h| (h, between(&old, &l.view_proj))));

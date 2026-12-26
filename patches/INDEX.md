@@ -194,3 +194,5 @@
 | 239 | game/ui | patch-239.zip: menu e quebra da lua em 2D com VFX por ruído (nebulosa, raios, onda de choque, plasma, poeira, pedras, lente) | VIS, medir FPS |
 | 240 | game/ui | patch-240.zip: logo do jogo no menu (assets/logo.bin), estrelas cadentes novas, explosão em pixels com rasgo no céu | VIS, medir FPS |
 | 241 | world/game | patch-241.zip: fogo (luz, dano, alastra, apaga com água), Pedra Luminosa e Lanterna do Mar, fogo nas explosões e no isqueiro | VIS, medir FPS |
+| 242 | build/platform/game | patch-242.zip: só exporta Pi 3B 32 bits, perfil mínimo 480p, gamepad, scripts de otimização | compila ARM; testes NÃO rodados; VIS |
+| 243 | game | patch-243.zip (inclui o 242): drops escuros em caverna, martelo na 3ª pessoa, rachadura/pedaços 3x3, câmera de 3ª pessoa sem xray | 187 passam, 2 falhas antigas (anim_vanilla, menu_e_opcoes); VIS |

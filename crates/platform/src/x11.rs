@@ -102,7 +102,7 @@ pub struct X11 {
     wm_delete: u32, root: u32, net: (u32, u32), min_kc: u8, keymap: Vec<u32>, shiftmap: Vec<u32>,
     grab: bool, focused: bool, xi_major: u8, shm_major: u8, base: u32, seg_ptr: *mut u8, seg_len: usize, retry: bool, warping: u8, t0: Instant, last: Option<(i32, i32)>, size: (u32, u32), pending: Vec<Event>, early: Vec<[u8; 32]>,
     gl: Option<super::glx::Glx>,
-    top: u32, outer: (u32, u32), fs: bool, title: String, click: u32,   // moldura própria (`top` = janela externa; `win` = área do jogo)
+    pad: crate::gamepad::Pad, pad_used: bool, top: u32, outer: (u32, u32), fs: bool, title: String, click: u32,   // moldura própria (`top` = janela externa; `win` = área do jogo)
 }
 
 impl X11 {
@@ -139,7 +139,7 @@ impl X11 {
         let (win, gc) = (base | 1, base | 2);
         let glx = if super::gl_wanted() { super::glx::Glx::probe().filter(|g| g.depth == depth) } else { None };   // sem GLX/GL: janela comum + soft
 
-        let mut x = X11 { c, win, gc, depth, msb: order == 1, max_req, wm_delete: 0, root, net: (0, 0), min_kc, keymap: vec![], shiftmap: vec![],
+        let mut x = X11 { pad: crate::gamepad::Pad::open("/dev/input/js0"), pad_used: false, c, win, gc, depth, msb: order == 1, max_req, wm_delete: 0, root, net: (0, 0), min_kc, keymap: vec![], shiftmap: vec![],
             grab: false, focused: true, xi_major: 0, shm_major: 0, base, seg_ptr: std::ptr::null_mut(), seg_len: 0, retry: false, warping: 0, t0: Instant::now(), last: None, size: (w, h), pending: vec![Event::Resize { w, h }], early: vec![], gl: None,
             top: base | 8, outer: (w + 2 * EDGE as u32, h + (BAR + EDGE) as u32), fs: false, title: title.into(), click: 0 };
 
@@ -428,7 +428,13 @@ impl Platform for X11 {
             self.warping = 0;
         }
     }
-    fn has_cursor(&self) -> bool { true }
+    #[cfg(target_os = "linux")]
+    fn gamepad(&mut self) -> Option<crate::gamepad::PadState> {
+        let s = self.pad.poll();
+        if s.is_some_and(|s| s.buttons != 0 || s.axes[0].abs() > 0.5 || s.axes[1].abs() > 0.5) { self.pad_used = true }
+        s
+    }
+    fn has_cursor(&self) -> bool { !self.pad_used }   // usando o controle, o jogo desenha o ponteiro
     fn now(&self) -> f64 { self.t0.elapsed().as_secs_f64() }
 
     /// PutImage ZPixmap em tiras (o pedido tem tamanho máximo `max_req`).

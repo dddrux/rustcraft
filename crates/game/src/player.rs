@@ -95,21 +95,28 @@ impl Player {
             true }
         else { self.breaking = Some((h.pos, n)); self.progress = n as f32 / (hard * 30.0 * slow / mine_speed(self.hotbar.held(), w.get(h.pos))).round().max(1.0); false }
     }
-    /// Com o martelo, leva junto a pedra/pedregulho do 3x3 na face mirada. Devolve os drops.
-    fn hammer(&self, w: &mut World, c: BlockPos, prev: BlockPos, id: u16) -> Vec<(BlockPos, u16)> {
+    /// Vizinhos que o martelo leva junto com `c` (3x3 na face mirada; `id` = bloco central). Vazio sem martelo.
+    pub fn hammer_area(&self, w: &World, c: BlockPos, prev: BlockPos, id: u16) -> Vec<BlockPos> {
         use rc_world::block::{COBBLE, STONE};
-        let mut drops = Vec::new();
-        if !rc_world::block::is_hammer(self.hotbar.held()) || !matches!(id, STONE | COBBLE) { return drops }
+        if !rc_world::block::is_hammer(self.hotbar.held()) || !matches!(id, STONE | COBBLE) { return Vec::new() }
+        let mut out = Vec::new();
         for a in -1..=1 { for b in -1..=1 {
             // o plano é o perpendicular à face atingida: chão/teto, parede em X ou parede em Z
             let (x, y, z) = if prev.y != c.y { (a, 0, b) } else if prev.x != c.x { (0, b, a) } else { (a, b, 0) };
             let q = BlockPos { x: c.x + x, y: c.y + y, z: c.z + z };
+            if q != c && matches!(w.get(q), STONE | COBBLE) { out.push(q) }
+        } }
+        out
+    }
+    /// Com o martelo, quebra o 3x3 junto. Devolve os drops.
+    fn hammer(&self, w: &mut World, c: BlockPos, prev: BlockPos, id: u16) -> Vec<(BlockPos, u16)> {
+        let mut drops = Vec::new();
+        for q in self.hammer_area(w, c, prev, id) {
             let got = w.get(q);
-            if !matches!(got, STONE | COBBLE) { continue }
             w.set(q, AIR);
             unsupported(w, q);
             if let Some(d) = crate::inv::drop_of(got) { drops.push((q, d)) }
-        } }
+        }
         drops
     }
     /// Bloco sendo quebrado e o progresso 0..1.

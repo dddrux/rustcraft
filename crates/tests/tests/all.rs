@@ -1909,3 +1909,30 @@ fn orbe_de_xp_voa_ate_o_jogador() {
     for _ in 0..20 { p.tick_vitals(&w) }
     assert!(p.vit.health < h);
 }
+
+#[test]
+fn pi3_perfil_e_gamepad() {
+    use rc_platform::{gamepad::{Pad, PadState}, Event};
+    let mut s = rc_core::settings::Settings { shadows: true, aa: 8, view: 32, ..Default::default() };
+    s.lite();
+    assert!(!s.shadows && !s.mips && !s.fog && s.fullscreen && s.aa == 0 && s.view == 4 && s.fps == 30);
+    // 2 eventos no formato js_event: botão A apertado e analógico esquerdo para cima
+    let f = std::env::temp_dir().join("rc_js_teste");
+    std::fs::write(&f, [0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0x80, 2, 1]).unwrap();
+    let st = Pad::open(f.to_str().unwrap()).poll().unwrap();
+    assert!(st.buttons == 1 && st.axes[1] < -0.99);
+    let mut m = rc_game::pad::PadMap::default();
+    let keys = [87, 83, 65, 68, 32, 16, 69, 81, 116, 66];
+    let ev = m.events(st, true, keys, (0.0, 0.0), (854, 480), 0.03);
+    assert!(ev.contains(&Event::Key { code: 87, down: true }) && ev.contains(&Event::Key { code: 32, down: true }));
+    assert!(m.events(PadState::default(), true, keys, (0.0, 0.0), (854, 480), 0.03).contains(&Event::Key { code: 87, down: false }));
+    let ev = m.events(st, false, keys, (400.0, 200.0), (854, 480), 0.03);
+    assert!(ev.iter().any(|e| matches!(e, Event::MousePos { y, .. } if *y < 200.0)) && ev.contains(&Event::Button { btn: 0, down: true }));
+}
+
+#[test]
+fn martelo_e_camera() {
+    let k = rc_game::camera_reach(|k| k > 1.23);
+    assert!((k - 1.23).abs() < 0.01);
+    assert!(rc_game::camera_reach(|_| false) > 3.9 && rc_game::camera_reach(|_| true) < 0.01);
+}

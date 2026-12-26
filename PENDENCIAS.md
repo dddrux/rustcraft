@@ -59,3 +59,10 @@
 
 ## Névoa e chuva
 - [ ] Névoa de distância no Soft/web; medir FPS na tempestade (VIS)
+
+## Pi 3B (patch 242)
+- [ ] Rodar testes em ARM; testar no Pi: FPS, 480p, gamepad, GLIBC do binário cruzado (VIS)
+
+## Testes (patch 243)
+- [ ] anim_vanilla e menu_e_opcoes já falhavam antes (conferidos no a.zip original)
+- [ ] Conferir no jogo: drops em caverna/noite com tocha, martelo em 1ª e 3ª pessoa, 3x3, câmera 3ª pessoa (VIS)

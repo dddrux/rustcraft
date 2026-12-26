@@ -33,6 +33,19 @@ pub struct Settings {
     pub res3d: u8,      // resolução do mundo 3D em % (só OpenGL/WebGL)
     pub framegen: bool, // gerador de quadros 2x (só OpenGL/WebGL)
 }
+/// Build do Raspberry Pi 3B 32 bits (`build.sh` passa `--cfg pi3`): gráficos fixos no mínimo, 480p, tela cheia.
+#[allow(unexpected_cfgs)]
+pub const PI3: bool = cfg!(pi3);
+impl Settings {
+    /// Perfil Pi 3B: aprimoramentos sempre desligados (o menu não consegue religar).
+    pub fn lite(&mut self) {
+        if self.gfx == Gfx::Vulkan { self.gfx = Gfx::Auto }
+        (self.shadows, self.framegen, self.mips, self.icons3d, self.bob, self.fog, self.vsync) = (false, false, false, false, false, false, false);
+        (self.lod, self.auto, self.fullscreen) = (true, true, true);
+        (self.aa, self.scale, self.res3d, self.fps) = (0, 1, 100, 30);
+        self.view = self.view.min(4);
+    }
+}
 impl Default for Settings {
     fn default() -> Self { Self { gfx: Gfx::Auto, vsync: false, scale: 1, threads: 0, fps: 0, view: 6, fov: 70, sens: 100, gui: 0, sfx: 100, music: 50, fullscreen: false, aa: 4, fog: true, lod: false, auto: false, mips: true, icons3d: true, shadows: false, show_fps: false, bob: true, invert: false, framegen: false, res3d: 100 } }
 }
@@ -127,7 +140,7 @@ fn cell() -> &'static Mutex<Settings> {
     static S: OnceLock<Mutex<Settings>> = OnceLock::new();
     S.get_or_init(|| {
         let mut s = Settings::parse(&std::fs::read_to_string(FILE).unwrap_or_default());
-        s.env(); Mutex::new(s)
+        s.env(); if PI3 { s.lite() } Mutex::new(s)
     })
 }
 /// Configurações atuais (cópia barata).
@@ -138,7 +151,7 @@ pub fn gui_scale(h: u32) -> f32 {
 }
 pub fn get() -> Settings { *cell().lock().unwrap() }
 /// Troca e grava `options.txt` (falha de I/O é ignorada: o jogo segue com o valor em memória).
-pub fn set(s: Settings) { *cell().lock().unwrap() = s; let _ = std::fs::write(FILE, s.to_text()); }
+pub fn set(mut s: Settings) { if PI3 { s.lite() } *cell().lock().unwrap() = s; let _ = std::fs::write(FILE, s.to_text()); }
 
 #[cfg(test)] mod t { use super::*;
     #[test] fn texto_ida_e_volta() {

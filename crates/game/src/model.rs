@@ -119,6 +119,9 @@ fn bend(q: V3, joint: f32, a: f32) -> V3 { let r = rot3([q[0], q[1] - joint, q[2
 
 /// Corpo completo na posição interpolada do jogador. `s` = animação interpolada, `sneak` = agachado.
 pub fn player(p: &Player, s: &Snap, sneak: bool) -> Batch { body(p, s, sneak, None, false).0 }
+/// Ferramentas (inclui os martelos, fora da faixa de ids das demais).
+pub fn is_tool(id: u16) -> bool { (ITEM0..CHICKEN_EGG).contains(&id) || rc_world::block::is_hammer(id) }
+
 /// Corpo segurando o bloco `item` na mão direita (LayerHeldItem do vanilla).
 pub fn player_with(p: &Player, s: &Snap, sneak: bool, item: u16, bl: &Blocks) -> Batch { body(p, s, sneak, Some((item, bl)), false).0 }
 /// Corpo visto pelos próprios olhos: exatamente o da 3ª pessoa (mesma pose e proporções), só sem a cabeça.
@@ -293,7 +296,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     } else if rc_world::block::is_sword(item) {   // corte na diagonal, atravessando o corpo
         let cut = (sp * PI).sin();
         ra[0] -= (0.35 + 0.5 * cut) * free_arm; ra[1] -= 0.9 * cut * free_arm; ra[2] += 0.25 * cut * free_arm;
-    } else if (ITEM0..CHICKEN_EGG).contains(&item) {   // picareta, machado...: ergue e desce com força
+    } else if is_tool(item) {   // picareta, machado...: ergue e desce com força
         ra[0] -= (0.2 + 0.8 * (sp * 2.0 * PI).sin()) * free_arm;
     }
     ra[0] += (1.0 - s.equip) * 0.9 * free_arm;
@@ -408,7 +411,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         // (translação y 2.5/16, rot X 75 e Y 45, escala 0.375); tudo no espaço do braço direito, então segue o balanço/golpe.
         let mut m = ID;
         // "thirdperson_righthand": handheld (ferramentas), generated (demais itens planos) ou bloco
-        let disp = if (ITEM0..CHICKEN_EGG).contains(&item) { [tr(0.0, 4.0 / 16.0, 0.5 / 16.0), grot(-90.0, 1), grot(55.0, 2), sc(0.85)] }
+        let disp = if is_tool(item) { [tr(0.0, 4.0 / 16.0, 0.5 / 16.0), grot(-90.0, 1), grot(55.0, 2), sc(0.85)] }
             else if is_flat(item) { [tr(0.0, 3.0 / 16.0, 1.0 / 16.0), ID, ID, sc(0.55)] }
             else { [tr(0.0, 2.5 / 16.0, 0.0), grot(75.0, 0), grot(45.0, 1), sc(0.375)] };
         // o item novo cresce na mão ao ser sacado

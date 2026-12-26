@@ -43,6 +43,7 @@ pub mod people;
 pub mod zombie;
 pub mod player;
 mod particles;
+pub mod pad;
 mod blockfx;
 mod bombs;
 mod fire;
@@ -73,6 +74,7 @@ pub struct Game { /// roda de emotes aberta: cursor virtual em relação ao cent
     clock: f32, intro: f32, slash: u8, slash_side: f32, kick: f32, kick_at: u64, paint: Option<(bool, inv::Inventory, Vec<usize>)>, fs: bool,
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
     named: (usize, u16, u64),
+    pad: pad::PadMap,
     drag: Option<usize>, gen: rc_world::Gen, mesher: mesher::Mesher, inflight: std::collections::HashSet<ChunkPos>, water: std::collections::HashMap<ChunkPos, Batch>, parts: Vec<particles::Particle>, fx: blockfx::Fx, bombs: bombs::State, fire: fire::State, pvp: pvp::State, redo: std::collections::HashSet<ChunkPos>, /// chunk já enviado a cada casa 16x16 do mapa de sombras (bool = estava carregado)
     hsent: std::collections::HashMap<(i32, i32), (ChunkPos, bool)>, grid: lamps::Grid }
 const SEED: u32 = 1337;
@@ -101,7 +103,7 @@ impl Game {
         player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
-        Self { pvp: Default::default(), bombs: Default::default(), fire: Default::default(), fx: Default::default(), weather: Default::default(), nuke: Default::default(), zombies: Vec::new(), dialog: None, people: Vec::new(), table: 0, chests: Default::default(), chest: None, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, gesture: (0, 0), tab: 0, music: None, sounds: None, chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, placing: None, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, clock: 0.0, intro: title::BREAK, slash: 0, kick: 0.0, kick_at: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
+        Self { pad: Default::default(), pvp: Default::default(), bombs: Default::default(), fire: Default::default(), fx: Default::default(), weather: Default::default(), nuke: Default::default(), zombies: Vec::new(), dialog: None, people: Vec::new(), table: 0, chests: Default::default(), chest: None, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, gesture: (0, 0), tab: 0, music: None, sounds: None, chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, placing: None, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, clock: 0.0, intro: title::BREAK, slash: 0, kick: 0.0, kick_at: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
             save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), water: Default::default(), redo: Default::default(), hsent: Default::default(), grid: Default::default(), parts: Vec::new() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
@@ -846,6 +848,7 @@ impl Game {
         let aimed = self.player.target(&self.world).filter(|_| self.attack).map_or(0, |h| self.world.get(h.pos));
         self.player.tick_vitals(&self.world); self.check_death();
         let mined = self.player.target(&self.world).map(|h| h.pos);
+        let around = self.player.target(&self.world).filter(|_| self.attack).map_or(Vec::new(), |h| self.player.hammer_area(&self.world, h.pos, h.prev, aimed));
         self.repeat_place();
         let broke = self.player.tick_break(&mut self.world, &self.blocks, self.attack);
         self.tick_drops();
@@ -857,7 +860,7 @@ impl Game {
         self.tick_people();
         self.tick_zombies();
         self.tick_dialog();
-        if broke { if let Some(at) = mined { self.break_fx(aimed, at) } }
+        if broke { if let Some(at) = mined { self.break_fx(aimed, at) } for q in around { if self.world.get(q) == 0 { self.break_fx(aimed, q) } } }
         if self.player.wet && !was_wet && vy < -0.2 { self.splash(self.player.pos); if let Some(s) = &self.sounds { s.splash() } }
         self.tick_nukes();
         self.tick_bombs();
@@ -866,7 +869,7 @@ impl Game {
         self.tick_weather();
         self.tick_rockets();
         self.tick_mega();
-        self.tick_particles();
+        if !rc_core::settings::PI3 { self.tick_particles(); }
         self.tick_blockfx();
         self.slash = self.slash.saturating_sub(1);
         self.kick = if self.kick < 0.004 { 0.0 } else { self.kick * 0.68 };
@@ -997,14 +1000,11 @@ impl Game {
         }
         let (e0, d, s) = (p.eye(), p.dir(), if self.view == 1 { -1.0 } else { 1.0 });
         let at = |k: f32| [e0[0] + d[0] * s * k, e0[1] + d[1] * s * k, e0[2] + d[2] * s * k];
-        let mut t = 4.0;
-        let mut k = 0.2;
-        while k <= 4.0 {
-            let q = at(k);
-            let id = self.world.get(rc_core::BlockPos::new(q[0].floor() as i32, q[1].floor() as i32, q[2].floor() as i32));
-            if rc_world::block::is_shaped(id) || self.blocks.get(id).opaque { let (mut a, mut b) = (k - 0.1, k); for _ in 0..8 { let m = (a + b) * 0.5; let q = at(m); let id = self.world.get(rc_core::BlockPos::new(q[0].floor() as i32, q[1].floor() as i32, q[2].floor() as i32)); if rc_world::block::is_shaped(id) || self.blocks.get(id).opaque { b = m } else { a = m } } t = (a - 0.2).max(0.1); break }
-            k += 0.1;
-        }
+        // testa uma caixa em volta da câmera (não só o ponto): o plano próximo não corta paredes (xray)
+        let t = camera_reach(|k| { let q = at(k); (0..8).any(|c| {
+            let v: [i32; 3] = std::array::from_fn(|i| (q[i] + if c >> i & 1 == 0 { -0.17 } else { 0.17 }).floor() as i32);
+            let id = self.world.get(rc_core::BlockPos::new(v[0], v[1], v[2]));
+            rc_world::block::is_shaped(id) || rc_world::block::is_leaves(id) || self.blocks.get(id).opaque }) });
         (at(t), if self.view == 1 { p.yaw } else { p.yaw + std::f32::consts::PI }, if self.view == 1 { p.pitch } else { -p.pitch })
     }
 
@@ -1101,7 +1101,7 @@ impl Game {
         }
         if self.loading {
             let (done, total) = self.load_progress();
-            let breaking = self.intro < title::BREAK;   // a lua se parte antes de o mundo aparecer
+            let breaking = !rc_core::settings::PI3 && self.intro < title::BREAK;   // a lua se parte antes de o mundo aparecer
             if breaking || done < total {
                 let ui = if breaking { title::breaking(self.size.0, self.size.1, self.clock, self.intro) } else { loading::draw(self.size.0, self.size.1, done, total, self.clock) };
                 gfx.render(&DrawList { view_proj: Default::default(), hand_proj: Default::default(), batches: vec![ui], fog: [0.0; 2], fog_rgb: [0.0; 3], day: 1.0, sun: [0.0; 3], fx: 0.0, casters: vec![], lamps: Default::default(), weather: [0.0; 2] });
@@ -1234,7 +1234,7 @@ impl Game {
             v.rgba = (((v.rgba >> 24) as f32 * (0.11 + 0.89 * day)) as u32) << 24
                 | ((((v.rgba >> 16) & 255) as f32 * (0.12 + 0.88 * day)) as u32) << 16 | ((((v.rgba >> 8) & 255) as f32 * (0.17 + 0.83 * day)) as u32) << 8 | a;
         }
-        bs.push(cl);
+        if !rc_core::settings::PI3 { bs.push(cl) }
         let now = (self.world.time % 24000) as f32;
         if rc_core::settings::get().fog && gfx.name() != "gl" && !Player::submerged(&self.world, e) {
             let ground = |x: i32, z: i32| {
@@ -1272,8 +1272,13 @@ impl Game {
         wk.reverse();
         let (wat_at, wat_n) = (bs.len(), wk.len());
         for c in &wk { bs.push(self.water.remove(c).unwrap()) }
-        if self.slash > 0 && self.slash <= 6 && self.view == 0 { bs.push(slash::arc(e, self.player.dir(), (6.0 - self.slash as f32 + self.alpha) / 6.0, self.anim.combo())) }
-        if let Some((p, k)) = self.player.crack() { bs.push(survival::crack(&self.world, &self.blocks, p, k)) }
+        if !rc_core::settings::PI3 && self.slash > 0 && self.slash <= 6 && self.view == 0 { bs.push(slash::arc(e, self.player.dir(), (6.0 - self.slash as f32 + self.alpha) / 6.0, self.anim.combo())) }
+        if let Some((p, k)) = self.player.crack() {
+            bs.push(survival::crack(&self.world, &self.blocks, p, k));
+            if let Some(h) = self.player.target(&self.world).filter(|h| h.pos == p) {
+                for q in self.player.hammer_area(&self.world, p, h.prev, self.world.get(p)) { bs.push(survival::crack(&self.world, &self.blocks, q, k)) }
+            }
+        }
         let under = Player::submerged(&self.world, e);
         if under { bs.push(hud::underwater(self.size.0, self.size.1)) }
         if let Some(r) = self.reticle() { bs.push(r) }
@@ -1415,7 +1420,15 @@ impl Game {
     /// Um quadro. `false` = o jogo pediu para sair (já salvo).
     pub fn step(&mut self, st: &mut Loop, p: &mut dyn Platform, gfx: &mut dyn rc_gfx::Backend) -> bool {
         let Loop { mut lost, mut last, mut acc, mut fr, sc, mut up, mut tcpu, mut tswap, mut hist, mut hi, mut vt, mut saved_at } = std::mem::take(st);
-            for e in p.poll() {
+            let mut evs = p.poll();
+            if let Some(s) = p.gamepad() {
+                let keys = self.binds().0;
+                let cur = (self.cur.0 * sc as f32, self.cur.1 * sc as f32);
+                let size = (self.size.0 * sc, self.size.1 * sc);
+                let play = self.camera_on();
+                evs.extend(self.pad.events(s, play, keys, cur, size, ((p.now() - last) as f32).min(0.05)));
+            }
+            for e in evs {
                 let e = match e {   // coordenadas internas (RC_SCALE)
                     Event::Resize { w, h } => Event::Resize { w: (w / sc).max(1), h: (h / sc).max(1) },
                     Event::MousePos { x, y } => Event::MousePos { x: x / sc as f32, y: y / sc as f32 },
@@ -1485,6 +1498,21 @@ impl Game {
         *st = Loop { lost, last, acc, fr, sc, up, tcpu, tswap, hist, hi, vt, saved_at };
         true
     }
+}
+
+/// Maior distância (até 4) da câmera de 3ª pessoa antes do 1º ponto bloqueado.
+pub fn camera_reach(blocked: impl Fn(f32) -> bool) -> f32 {
+    let mut free = 0.0;
+    for i in 1..=40 {
+        let k = i as f32 * 0.1;
+        if blocked(k) {
+            let mut b = k;
+            for _ in 0..8 { let m = (free + b) * 0.5; if blocked(m) { b = m } else { free = m } }
+            return free;
+        }
+        free = k;
+    }
+    free
 }
 
 /// Gente e bicho além de 64 blocos (na horizontal) não são montados nem desenhados.

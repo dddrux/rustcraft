@@ -355,6 +355,8 @@ impl Game {
         });
         for (d, pos, size) in ground.filter(|g| !block::is_corpse(g.0.item)).chain(flying) {
             if (pos[0] - self.player.pos[0]).hypot(pos[2] - self.player.pos[2]) > 48.0 || !seen(pos, 0.7, -0.2, 1.2) { continue }
+            let first = b.vertices.len();
+            'draw: {
             // vanilla: gira 1 rad a cada 20 ticks e sobe/desce 0.1 com período de ~63 ticks
             // recém-solto: rodopia, cresce com um leve excesso e só depois começa a flutuar
             let age = d.age as f32 + a;
@@ -367,7 +369,7 @@ impl Game {
             // item com modelo 3D: mesmo tamanho e giro do sprite
             let k = 0.4 * size;
             let spin = |v: [f32; 3]| { let (x, z) = ((v[0] - 0.5) * k, (v[2] - 0.5) * k); [pos[0] + x * c - z * s, pos[1] + up + v[1] * k * tall, pos[2] + x * s + z * c] };
-            if crate::items3d::draw(&mut b, &spin, d.item, &|i, _| match i { 3 => 0, 2 => 3, 0 | 1 => 1, _ => 2 }) { continue }
+            if crate::items3d::draw(&mut b, &spin, d.item, &|i, _| match i { 3 => 0, 2 => 3, 0 | 1 => 1, _ => 2 }) { break 'draw }
             if block::is_item(d.item) || block::is_torch(d.item) || block::is_plant(d.item) {   // item plano (2 lados)
                 let px: [u32; 256] = if block::is_plant(d.item) {
                     let t = atlas::tile(self.blocks.get(d.item).tex, 0) as usize;
@@ -380,7 +382,7 @@ impl Game {
                     for (dx, dy) in [(0.0, 0.0), (k, 0.0), (k, k * tall), (0.0, k * tall)] { b.vertices.push(Vertex { pos: [pos[0] + (x + dx) * c, pos[1] + up + y + dy, pos[2] + (x + dx) * s], uv: [0, 0], rgba: col, tile: 0 }) }
                     b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2]);
                 }
-                continue
+                break 'draw
             }
             let tf = |v: [f32; 3]| { let (x, z) = ((v[0] - 0.5) * 0.25 * size, (v[2] - 0.5) * 0.25 * size); [pos[0] + x * c - z * s, pos[1] + up + v[1] * 0.25 * size * tall, pos[2] + x * s + z * c] };
             let name = self.blocks.get(d.item).tex;
@@ -392,6 +394,11 @@ impl Game {
                     Some((0xFFFF_FFFF, atlas::tile(nm, lvl)))
                 });
             }
+            }
+            // escuro de caverna: o pipeline Cutout já aplica o dia, então compensa para a luz do lugar
+            let day = (crate::sky::light((self.world.time % 24000) as f32) * self.weather.dim()).max(0.01);
+            let l = (crate::shadow::factor(&self.world, &self.blocks, [pos[0], pos[1] + 0.3, pos[2]], day) / day).min(1.0);
+            for v in &mut b.vertices[first..] { v.rgba = crate::mesh::shade(v.rgba, l) }
         }
         b
     }

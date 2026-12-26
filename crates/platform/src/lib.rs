@@ -6,6 +6,8 @@ pub mod ffi;
 #[cfg(all(unix, not(any(target_os = "android", target_os = "macos", target_os = "ios"))))] pub mod vkx;
 #[cfg(all(unix, not(any(target_os = "android", target_os = "macos", target_os = "ios"))))] pub mod fbdev;
 pub mod frame;
+#[cfg(target_os = "linux")] pub mod gamepad;
+#[cfg(not(target_os = "linux"))] pub mod gamepad { #[derive(Clone, Copy, Debug, Default, PartialEq)] pub struct PadState { pub axes: [f32; 8], pub buttons: u32 } }
 pub mod headless;
 pub mod keys;
 #[cfg(windows)] pub mod win32;
@@ -32,6 +34,8 @@ pub trait Platform {
     fn present(&mut self) {}
     /// Captura o mouse (cursor preso no centro; só deltas). Padrão: no-op.
     fn grab(&mut self, _on: bool) {}
+    /// Estado do gamepad (nenhum = `None`).
+    fn gamepad(&mut self) -> Option<gamepad::PadState> { None }
     /// O SO desenha o ponteiro e envia `MousePos` quando solto? Senão o jogo desenha o seu.
     fn has_cursor(&self) -> bool { false }
     /// Liga/desliga tela cheia (F11). Padrão: no-op (Android já é tela cheia). O SO responde com `Event::Resize`.

@@ -242,6 +242,7 @@ fn place(w: f32, h: f32, s: f32, main: bool) -> (f32, f32, f32) {
 }
 /// Fundo dos menus.
 pub fn background(b: &mut Batch, w: f32, h: f32, s: f32, t: f32, main: bool) {
+    if rc_core::settings::PI3 { return quad(b, 0.0, 0.0, w, h, 0x0B1022FF) }
     let (x, y, r) = place(w, h, s, main);
     let y = y + (t * 0.7).sin() * 2.0 * s;
     let pulse = 0.5 + 0.5 * (t * 1.8).sin();
@@ -250,6 +251,7 @@ pub fn background(b: &mut Batch, w: f32, h: f32, s: f32, t: f32, main: bool) {
 }
 /// Fundo com a lua já partida (tela de carregamento).
 pub fn broken(b: &mut Batch, w: f32, h: f32, s: f32, t: f32) {
+    if rc_core::settings::PI3 { return quad(b, 0.0, 0.0, w, h, 0x0B1022FF) }
     let (x, y, r) = place(w, h, s, true);
     space(b, w, h, t, Light { x, y, r, halo: 0.3, rays: 0.12, ..Default::default() });
     moon(b, x, y, r, 1.0, 0.5, 1.0, t);
