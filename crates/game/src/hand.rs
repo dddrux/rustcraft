@@ -49,6 +49,27 @@ pub fn hand(p: &Player, eye: V3, s: &Snap, item: u16, bl: &Blocks) -> Batch {
         let l = (k[0] * 0.15 + k[1] * 1.0 + k[2] * 0.6) / (k[0] * k[0] + k[1] * k[1] + k[2] * k[2]).sqrt().max(1e-6) / 1.17;
         0.45 + 0.55 * l.max(0.0)
     };
+    if item == rc_world::block::BAZOOKA || item == rc_world::block::MEGA_BAZOOKA {
+        // apoiada à direita, apontando para a mira, com recuo no disparo e as duas mãos nela
+        let kick = (sp * PI).sin();
+        let mut g = tr(0.36, -0.36 + eq * -0.6, -0.85 + kick * 0.16);
+        for t in [rot(kick * 9.0, 0), rot(96.0, 1), sc(0.042)] { g = mul(&g, &t) }
+        crate::items3d::bazooka(&mut b, &|q| to_world(ap(&m, ap(&g, q))), item, &|i, _| match i { 3 => 0, 2 => 3, 0 | 1 => 1, _ => 2 });
+        // (ponto na arma, de onde vem o braço em relação a ele)
+        for (grip, from) in [([0.0, -5.0, 0.0], [0.22, -0.42, 0.42]), ([4.8, -4.8, 0.0], [-0.46, -0.4, 0.34])] {
+            let hand = ap(&g, grip);
+            let s0: V3 = std::array::from_fn(|i| hand[i] + from[i]);
+            let along: V3 = from.map(|v| -v / 12.0);
+            let unit = |v: V3| { let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-6); v.map(|c| c * 0.045 / n) };
+            let wide = unit([along[1], -along[0], 0.0]);
+            let thick = unit([along[1] * wide[2] - along[2] * wide[1], along[2] * wide[0] - along[0] * wide[2], along[0] * wide[1] - along[1] * wide[0]]);
+            let at = |q: V3, k: f32| to_world(ap(&m, std::array::from_fn(|i| s0[i] + along[i] * q[1] + (wide[i] * (q[0] + 6.0) + thick[i] * q[2]) * k)));
+            paint(&mut b, [-8.0, 0.0, -2.0], [-4.0, 12.0, 2.0], &|q| at(q, 1.0), &light, &skin_px(&ARM_R, false, -6.0, 0.0));
+            paint(&mut b, [-8.0, 0.0, -2.0], [-4.0, 12.0, 2.0], &|q| at(q, 1.12), &light, &skin_px(&ARM_R, true, -6.0, 0.0));
+            if let Some(a) = crate::armor::worn(p, 1) { crate::armor::plate(&mut b, a, [-8.0, 0.0, -2.0], [-4.0, 8.0, 2.0], &|q| at(q, 1.22), &light, &|_| false) }
+        }
+        return b;
+    }
     for side in [1.0f32, -1.0] {
         if side > 0.0 && item != 0 { continue }
         let (sp, f1, eq) = if side > 0.0 { (sp, f1, eq) } else { (0.0, 0.0, 0.0) };

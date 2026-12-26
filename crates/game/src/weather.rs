@@ -672,27 +672,14 @@ impl Game {
             self.particle(o, [a.cos() * v, up, a.sin() * v], 90, [0xFFE060FF, 0xFF6010FF, 0x302828FF, 0x6A5A48FF][i % 4], 1.2, 0.04);
         }
     }
-    /// Lança-mísseis na mão (1ª pessoa), com recuo, ogiva e bola de fogo/cogumelo em voxels.
+    /// Clarão da bazuca, ogiva em voo e bola de fogo/cogumelo em voxels.
     fn mega_batches(&self, solid: &mut Batch, glow: &mut Batch) {
         let t = self.ticks as f32 + self.alpha;
-        if self.holding_bazooka() && self.view == 0 {
-            let big = self.player.hotbar.held() == MEGA_BAZOOKA;
-            let (e, f) = (self.player.eye(), self.player.dir());
-            let n = f[0].hypot(f[2]).max(0.001);
-            let r = [-f[2] / n, 0.0, f[0] / n];
-            let u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
-            let kick = self.weather.recoil.max(self.weather.reload) as f32 / 20.0 * 0.25;
-            // (lado, cima, frente) -> mundo; aproximada da mira ao dar zoom
-            let side = if self.zoom() < 1.0 { 0.12 } else { 0.28 };
-            let at = |x: f32, y: f32, z: f32| -> [f32; 3] { std::array::from_fn(|i| e[i] + r[i] * (side + x) + u[i] * (y - 0.22 + kick * 0.3) + f[i] * (z - kick)) };
-            let w = if big { 0.05 } else { 0.035 };
-            for k in 0..14 {
-                let color = if k > 11 { if big { 0xFFD820FF } else { 0xFF7010FF } } else if k % 4 == 0 { 0x202428FF } else if big { 0x606870FF } else { 0x56703CFF };
-                cube(solid, at(0.0, 0.0, 0.3 + k as f32 * w * 1.2), [w * if k > 11 { 1.4 } else { 1.0 }; 3], color);
-            }
-            cube(solid, at(0.0, w + 0.04, 0.6), [0.02, 0.035, 0.02], 0x202020FF);   // luneta
-            cube(solid, at(0.0, -w - 0.05, 0.45), [0.02, 0.06, 0.02], 0x2A2A30FF);   // cabo
-            if self.weather.recoil > 15 { cube(glow, at(0.0, 0.0, 1.35), [0.14; 3], 0xFFC040FF) }
+        // a arma em si é desenhada em `hand`; aqui fica só o clarão na boca
+        if self.holding_bazooka() && self.view == 0 && self.weather.recoil > 15 {
+            let [r, u, f] = crate::player::Player::basis(self.player.yaw, self.player.pitch);
+            let e = self.player.eye();
+            cube(glow, std::array::from_fn(|i| e[i] + r[i] * 0.3 - u[i] * 0.34 + f[i] * 1.5), [0.12; 3], 0xFFC040FF);
         }
         if let Some((p, v, _)) = self.weather.shell {
             for k in 0..5 { let k = k as f32; cube(if k > 3.0 { &mut *glow } else { &mut *solid }, std::array::from_fn(|i| p[i] + v[i] * (self.alpha - k * 0.18)), [0.35 - k * 0.03; 3], if k == 0.0 { 0xFFD820FF } else if k > 3.0 { 0xFF8020FF } else { 0x505860FF }) }

@@ -58,10 +58,6 @@ fn extras(id: u16) -> Option<(Vec<P>, bool)> {
         BEETROOT => (vec![(-0.4, 0.5, 0.4, 3.0, 0.4, 0x8A1E32FF), (-2.0, 3.0, 2.0, 5.0, 2.0, 0x8A1E32FF), (-3.8, 5.0, 3.8, 10.0, 3.4, 0xA8283EFF), (-2.6, 10.0, 2.6, 11.5, 2.4, 0xC0405AFF), (-2.4, 11.5, -1.0, 16.0, 0.5, 0x3E8022FF), (-0.5, 11.5, 0.5, 17.0, 0.5, 0xC0405AFF), (1.0, 11.5, 2.6, 15.5, 0.5, 0x4C9A2AFF)], true),
         FLINT => (vec![(-1.5, 3.5, 1.0, 5.5, 1.0, 0x222228FF), (-3.5, 5.5, 3.0, 8.0, 2.0, 0x2E2E36FF), (-5.0, 8.0, 4.5, 11.0, 2.4, 0x44444EFF), (-3.0, 11.0, 4.0, 13.0, 1.8, 0x55555FFF), (0.0, 13.0, 2.5, 14.5, 1.0, 0x80808CFF), (-4.0, 9.0, -1.5, 10.0, 2.6, 0x8A8A96FF)], false),
         // fuzil em C de aço + lasca de pederneira
-        rc_world::block::MEGA_BAZOOKA => (vec![(-7.0, 2.0, -3.0, 6.0, 3.2, 0x202428FF), (-5.0, 4.0, 1.0, 10.0, 3.0, 0x606870FF), (-1.0, 8.0, 5.0, 14.0, 2.8, 0x505860FF),
-            (3.0, 12.0, 8.0, 17.0, 3.6, 0xFFD820FF), (0.3, 2.6, 3.4, 8.6, 1.2, 0x2A2A30FF)], false),
-        rc_world::block::BAZOOKA => (vec![(-7.0, 2.0, -3.0, 6.0, 2.4, 0x2C3A22FF), (-5.0, 4.0, 1.0, 10.0, 2.2, 0x56703CFF), (-1.0, 8.0, 5.0, 14.0, 2.0, 0x4C6434FF),
-            (3.0, 12.0, 8.0, 17.0, 2.8, 0xFF7010FF), (0.3, 2.6, 3.4, 8.6, 1.2, 0x2A2A30FF)], false),
         FLINT_STEEL => (vec![(-6.0, 7.0, -3.8, 15.0, 1.1, 0xB8BAC4FF), (-3.8, 13.0, 3.0, 15.0, 1.1, 0xE8EAF2FF), (-3.8, 7.0, -1.0, 9.0, 1.1, 0x80828CFF), (1.0, 11.0, 3.0, 13.0, 1.1, 0x9A9CA6FF),
             (0.0, 2.0, 3.0, 4.0, 1.0, 0x222228FF), (0.5, 4.0, 5.0, 7.0, 1.7, 0x34343CFF), (2.5, 7.0, 5.0, 9.0, 1.2, 0x5E5E6AFF)], false),
         _ => return None,
@@ -106,7 +102,28 @@ fn armor(material: usize, piece: u16) -> Vec<P> {
 }
 
 /// Modelos que não enchem o quadro (o ícone da interface usa margem).
-pub(crate) fn compact(id: u16) -> bool { extras(id).is_some() }
+pub(crate) fn compact(id: u16) -> bool { is_bazooka(id) || extras(id).is_some() }
+
+fn is_bazooka(id: u16) -> bool { id == BAZOOKA || id == MEGA_BAZOOKA }
+
+/// Bazuca em caixas: +x = boca, +y = cima, em px. O mesmo modelo vai na mão, no inventário e no chão.
+pub(crate) fn bazooka(b: &mut Batch, tf: &dyn Fn(V3) -> V3, id: u16, lvl_of: &dyn Fn(usize, V3) -> usize) {
+    let mega = id == MEGA_BAZOOKA;
+    let (body, ring, tip) = if mega { (0x606870FF, 0xE8C020FF, 0xFFD820FF) } else { (0x56703CFF, 0x2C3A22FF, 0xFF7010FF) };
+    const DARK: u32 = 0x202428FF;
+    let fat = if mega { 1.3 } else { 1.0 };
+    // (x0, x1, y0, y1, meia largura, cor)
+    for (x0, x1, y0, y1, z, c) in [
+        (-9.0, 7.0, -2.0, 2.0, 2.0, body), (-8.8, 6.8, -2.5, 2.5, 1.2, body), (-8.6, 6.6, -1.2, 1.2, 2.5, body),   // tubo arredondado
+        (7.0, 9.0, -3.0, 3.0, 3.0, DARK), (-11.0, -9.0, -3.2, 3.2, 3.2, DARK),                                     // boca e escape
+        (-5.0, -3.8, -2.8, 2.8, 2.8, ring), (3.0, 4.2, -2.8, 2.8, 2.8, ring),                                      // cintas
+        (9.0, 11.0, -1.8, 1.8, 1.8, tip), (11.0, 12.5, -1.0, 1.0, 1.0, tip),                                       // ogiva
+        (-1.0, 1.0, -6.5, -2.4, 0.8, DARK), (1.0, 2.2, -4.2, -3.6, 0.4, DARK), (4.0, 5.6, -5.8, -2.4, 0.8, DARK),  // cabo, gatilho, apoio
+        (-1.0, 3.0, 2.8, 4.2, 0.7, DARK), (-0.2, 0.6, 2.4, 2.8, 0.4, DARK), (3.0, 3.4, 3.0, 4.0, 0.5, 0x60D0FFFF), // luneta
+    ] {
+        cuboid(b, [x0, y0 * fat, -z * fat], [x1, y1 * fat, z * fat], tf, &|i, n| Some((shade(c, atlas::LEVELS[lvl_of(i, n)]), 0)));
+    }
+}
 
 /// Peças do item, ou None se ainda não tem modelo (continua como sprite).
 fn parts(id: u16) -> Option<Vec<P>> {
@@ -145,6 +162,11 @@ fn parts(id: u16) -> Option<Vec<P>> {
 
 /// Desenha o item no espaço 0..1 do bloco (o mesmo do sprite). `false` = sem modelo.
 pub(crate) fn draw(b: &mut Batch, tf: &dyn Fn(V3) -> V3, id: u16, lvl_of: &dyn Fn(usize, V3) -> usize) -> bool {
+    if is_bazooka(id) {   // na diagonal, como um sprite
+        const S: f32 = std::f32::consts::FRAC_1_SQRT_2;
+        bazooka(b, &|q| { let (x, y) = (q[0] - 0.7, q[1] + 1.0); tf([(8.0 + (x - y) * S) / 16.0, (8.0 + (x + y) * S) / 16.0, 0.5 + q[2] / 16.0]) }, id, lvl_of);
+        return true
+    }
     let Some((v, diagonal)) = extras(id).or_else(|| parts(id).map(|v| (v, true))) else { return false };
     const S: f32 = std::f32::consts::FRAC_1_SQRT_2;
     // eixo do cabo: centro do sprite, girado -45° em Z; y 9 do modelo cai no meio
