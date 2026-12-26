@@ -737,7 +737,7 @@ impl Game {
                 let slot = &w.tops.0[((x & 31) << 5 | (z & 31)) as usize];
                 let (tx, tz, at, mut y) = slot.get();
                 if (tx, tz) != (x, z) || (self.ticks as u32).wrapping_sub(at) > 5 {
-                    y = self.surface(x, z, e[1] as i32 + 16).map_or(-1, |y| y as i16);
+                    y = (1..=(e[1] as i32 + 16).min(255)).rev().find(|&y| { let id = self.world.get(BlockPos::new(x, y, z)); id != AIR && !is_plant(id) }).map_or(-1, |y| y as i16);
                     slot.set((x, z, self.ticks as u32, y));
                 }
                 let top = (y >= 0).then(|| y as f32 + 1.0);
