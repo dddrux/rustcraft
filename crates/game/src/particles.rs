@@ -116,6 +116,20 @@ impl Game {
         let n = self.ticks as u32;
         self.particle(at, [(noise(n, 2) - 0.5) * 0.02, 0.025, (noise(n, 3) - 0.5) * 0.02], 34, 0xDDE8FFFF, 0.03 + noise(n, 4) * 0.025, -0.0004);
     }
+    /// Impacto de um golpe: faíscas para todo lado e um anel que se abre.
+    pub(crate) fn hit_sparks(&mut self, p: [f32; 3], big: bool) {
+        let t = self.ticks as u32;
+        for i in 0..if big { 48u32 } else { 24 } {
+            let n = i.wrapping_add(t.wrapping_mul(61));
+            let v = std::array::from_fn(|k| (noise(n, k as u32 + 1) - 0.5) * if big { 0.5 } else { 0.32 });
+            let color = [0xFFFFFFFF, 0xFFE060FF, 0xFF8A20FF][(i % 3) as usize];
+            self.particle(p, v, 5 + (noise(n, 4) * 8.0) as u32, color, 0.02 + noise(n, 5) * 0.03, 0.02);
+        }
+        for i in 0..if big { 24u32 } else { 0 } {
+            let (s, c) = (i as f32 * std::f32::consts::TAU / 24.0).sin_cos();
+            self.particle(p, [c * 0.3, 0.0, s * 0.3], 7, 0xC8E8FFFF, 0.05, 0.0);
+        }
+    }
     /// Gotas ao cair na água.
     pub(crate) fn splash(&mut self, p: [f32; 3]) {
         for i in 0..40u32 {

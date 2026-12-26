@@ -42,11 +42,11 @@ pub fn arc(eye: [f32; 3], d: [f32; 3], t: f32, combo: u8) -> Batch {
         let k = i as f32 / N as f32 * head;   // 0 = começo do corte, head = ponta
         let a = (k * 2.4 - 1.2) * side;
         let alpha = (220.0 * fade * k / head.max(0.001)) as u32;
-        let width = 0.02 + 0.16 * (k * std::f32::consts::PI).sin();
-        for rad in [0.9, 0.9 - width] {
+        let width = (0.02 + 0.16 * (k * std::f32::consts::PI).sin()) * if combo == 3 { 2.2 } else { 1.5 };
+        for rad in [if combo == 3 { 1.1 } else { 0.95 }, 0.9 - width] {
             let (f, x, y) = (a.cos() * rad + 0.3, a.sin() * rad, -0.15 - (k - 0.5) * 0.45);
             let pos = std::array::from_fn(|j| eye[j] + d[j] * f + r[j] * x + u[j] * y);
-            b.vertices.push(Vertex { pos, uv: [0, 0], rgba: 0xE8F4_FF00 | alpha, tile: 0 });
+            b.vertices.push(Vertex { pos, uv: [0, 0], rgba: if combo == 3 { 0xFFD050_00 } else { 0xE8F4_FF00 } | alpha, tile: 0 });
         }
         if i > 0 { let q = (i as u32 - 1) * 2; b.indices.extend([q, q + 1, q + 3, q, q + 3, q + 2]) }
     }

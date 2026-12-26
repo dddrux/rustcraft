@@ -784,10 +784,10 @@ impl Game {
                         // gota voxel, igual ao respingo: cubinho na ponta e, de perto, outro mais claro em cima
                         let close = ((px - e[0]).hypot(pz - e[2]) / 3.0).clamp(0.1, 1.0);
                         let a = (w.wet * near * close * sheet * (120 + (h >> 17 & 127)) as f32) as u32;
-                        cube(&mut glass, [px, y, pz], [0.028; 3], 0x3C5A8C00 | a.min(255));
+                        drop_cube(&mut glass, e, [px, y, pz], [0.028; 3], 0x3C5A8C00 | a.min(255));
                         if !far {
                             let gap = speed * 0.12; // gota rápida estica mais
-                            cube(&mut glass, [px - wind * gap, y + gap, pz], [0.022; 3], 0x5878AA00 | (a / 2).min(255));
+                            drop_cube(&mut glass, e, [px - wind * gap, y + gap, pz], [0.022; 3], 0x5878AA00 | (a / 2).min(255));
                         }
                     }
                 }
@@ -801,12 +801,12 @@ impl Game {
                 if age >= 0.6 || far { continue }
                 let k = age / 0.6;
                 let a = (w.wet * (1.0 - k * k) * 235.0) as u32;
-                if k < 0.3 { cube(&mut glass, [px, top + 0.015, pz], [0.07, 0.015, 0.07], 0x3C5A8C00 | a) }
+                if k < 0.3 { drop_cube(&mut glass, e, [px, top + 0.015, pz], [0.07, 0.015, 0.07], 0x3C5A8C00 | a) }
                 for j in 0..4u32 {
                     let ang = (s >> (j * 5) & 31) as f32 * 0.196 + j as f32 * 1.57;
                     let reach = k * (0.18 + (s >> (j * 3) & 7) as f32 * 0.02);
                     let q = [px + ang.cos() * reach, top + 0.03 + k * (1.0 - k) * 0.7, pz + ang.sin() * reach];
-                    cube(&mut glass, q, [0.028; 3], if j & 1 == 0 { 0x3C5A8C00 } else { 0x5878AA00 } | a);
+                    drop_cube(&mut glass, e, q, [0.028; 3], if j & 1 == 0 { 0x3C5A8C00 } else { 0x5878AA00 } | a);
                 }
             } }
         }
@@ -860,6 +860,23 @@ impl Game {
         }
     }
 }
+/// Cubo da chuva: só as 3 faces voltadas para o olho (metade da geometria, mesma aparência voxel).
+fn drop_cube(b: &mut Batch, eye: [f32; 3], c: [f32; 3], h: [f32; 3], col: u32) {
+    for a in 0..3 {
+        let s = if eye[a] > c[a] { 1.0 } else { -1.0 };
+        let (u, v) = ((a + 1) % 3, (a + 2) % 3);
+        let pts = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(du, dv)| {
+            let mut p = c;
+            p[a] += s * h[a]; p[u] += du * h[u]; p[v] += dv * h[v];
+            p
+        });
+        let k = [0.82, 0.9, 0.62, 1.0, 0.72, 0.78][a * 2 + (s > 0.0) as usize];
+        let mut out = [0.0; 3];
+        out[a] = s;
+        crate::model::quad(b, pts, [[0; 2]; 4], 0, crate::mesh::shade(col, k), out);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

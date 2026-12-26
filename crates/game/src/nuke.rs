@@ -127,7 +127,7 @@ impl Game {
         (1.0 - (p[0] - c.x as f32).hypot(p[2] - c.z as f32) / range).max(0.0)
     }
     pub(crate) fn shake(&self) -> f32 {
-        self.nuke.blasts.iter().map(|&(c, a)| (1.0 - a as f32 / 70.0).max(0.0) * self.near(c, 140.0)).sum::<f32>().min(1.0) * 0.45 + self.weather.shake()
+        self.nuke.blasts.iter().map(|&(c, a)| (1.0 - a as f32 / 70.0).max(0.0) * self.near(c, 140.0)).sum::<f32>().min(1.0) * 0.45 + self.weather.shake() + self.kick
     }
     pub(crate) fn nuke_flash(&self) -> Option<Batch> {
         let k = self.nuke.blasts.iter().map(|&(c, a)| (1.0 - (a as f32 + self.alpha) / 22.0).max(0.0) * self.near(c, 200.0)).fold(0.0f32, f32::max);
