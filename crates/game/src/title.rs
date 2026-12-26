@@ -49,10 +49,11 @@ fn field(b: &mut Batch, [x0, y0, x1, y1]: [f32; 4], nx: u32, ny: u32, f: impl Fn
     for j in 0..ny { for i in 0..nx { let k = base + j * (nx + 1) + i; b.indices.extend([k, k + 1, k + nx + 2, k, k + nx + 2, k + nx + 1]) } }
 }
 
-/// O céu noturno do jogo visto por uma câmera parada (olhando para o planeta, 25° acima do horizonte).
+/// O céu noturno do jogo visto por uma câmera que gira devagar (começa no planeta, 22° acima do horizonte).
 fn sky(b: &mut Batch, w: f32, h: f32, t: f32) {
     let m = crate::sky::menu_mesh(t * 20.0);   // 20 ticks por segundo, como no mundo
-    let (sn, cs) = 25f32.to_radians().sin_cos();
+    let (sn, cs) = 22f32.to_radians().sin_cos();
+    let (ys, yc) = (t * 0.026).sin_cos();   // uma volta a cada 4 min
     let f = h / 2.0 / 35f32.to_radians().tan();
     const NEAR: f32 = 10.0;   // tudo está a 90+; perto demais estoura as coordenadas no Soft
     let ch = |c: u32, sh: u32| (c >> sh & 255) as f32;
@@ -60,7 +61,7 @@ fn sky(b: &mut Batch, w: f32, h: f32, t: f32) {
     let (mut cam, mut cut) = (Vec::with_capacity(5), Vec::with_capacity(5));
     for q in m.vertices.chunks_exact(4) {
         cam.clear();
-        cam.extend(q.iter().map(|v| { let [x, y, z] = v.pos; ([-x, y * cs - z * sn, y * sn + z * cs], v.rgba) }));
+        cam.extend(q.iter().map(|v| { let [x, y, z] = v.pos; let (x, z) = (x * yc - z * ys, x * ys + z * yc); ([-x, y * cs - z * sn, y * sn + z * cs], v.rgba) }));
         // corta o que passa atrás da câmera
         cut.clear();
         for i in 0..4 {

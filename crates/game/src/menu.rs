@@ -104,7 +104,7 @@ pub fn draw_at(menu: u8, title: bool, st: &Settings, w: u32, h: u32, cur: (f32, 
         ring(&mut b, x0, oy + 22.0 * s, x1 - x0, 149.0 * s, s, 0xFFFFFF20);
     }
     if menu == MAIN {
-        crate::title::logo(&mut b, w as f32 / 2.0, (oy + 78.0 * s).round(), 240.0 * s);
+        crate::title::logo(&mut b, w as f32 / 2.0, (oy + 84.0 * s).round(), 180.0 * s);
     }
     for k in buttons(menu, st, w, h) {
         if k.id >= WORLD { crate::screens::row(&mut b, &k, hov == Some(k.id), s) } else if crate::screens::disabled(k.id) { button(&mut b, &k, false, s); quad(&mut b, k.x, k.y, k.x + k.w, k.y + k.h, 0x00000090) } else { button(&mut b, &k, hov == Some(k.id), s) }

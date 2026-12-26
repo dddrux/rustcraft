@@ -91,7 +91,7 @@ pub(crate) fn menu_mesh(t: f32) -> Batch {
     let mut b = empty();
     dome(&mut b, [0.0; 3], MIDNIGHT);
     night(&mut b, [0.0; 3], t, angle(MIDNIGHT).sin_cos(), 1.0);
-    planet(&mut b, [0.0; 3], MIDNIGHT, 0.0, t);
+    planet(&mut b, [0.0; 3], MIDNIGHT, 0.0, t, Some(10.0));   // inteiro: o menu não tem chão
     b
 }
 
@@ -117,7 +117,7 @@ pub fn mesh(e: [f32; 3], ticks: f32) -> Batch {
     square(1.0, 90.0, 0.0, 0.0, 11.0, 0xFFF4_B060);
     square(1.0, 90.0, 0.0, 0.0, 7.0, 0xFFFF_E8FF);
     moon(&mut b, e, ticks, [s, -c, 0.0]);
-    planet(&mut b, e, ticks, day, ticks);
+    planet(&mut b, e, ticks, day, ticks, None);
     b
 }
 
@@ -278,10 +278,10 @@ fn night(b: &mut Batch, e: D, t: f32, (s, c): (f32, f32), vis: f32) {
 /// Planeta gigante quadrado com anéis quadrados, parado no rumo +z (fora do caminho do sol e da lua).
 /// De dia fica alto, visto através do ar (some no azul, esquenta no pôr do sol).
 /// À noite desce, mostra só o alto em um crescente frio, com anéis de poeira de estrelas como as galáxias.
-fn planet(b: &mut Batch, e: D, t: f32, day: f32, anim: f32) {
+fn planet(b: &mut Batch, e: D, t: f32, day: f32, anim: f32, lone: Option<f32>) {
     const H: f32 = 22.0;   // meio-lado
     let lift = day * day * (3.0 - 2.0 * day);
-    let (sn, cs) = (-4.0 + 33.0 * lift).to_radians().sin_cos();
+    let (sn, cs) = lone.unwrap_or(-4.0 + 33.0 * lift).to_radians().sin_cos();
     let (d, u, v) = ([0.0, sn, cs], [-1.0, 0.0, 0.0], [0.0, cs, -sn]);   // direção, direita, cima
     let at = |x: f32, y: f32| mix(d.map(|k| k * 98.0), u, x * H, v, y * H);
     let tilt = |x: f32, y: f32| { let (s, c) = 0.32f32.sin_cos(); at(x * c - y * s, x * s + y * c) };
@@ -300,7 +300,7 @@ fn planet(b: &mut Batch, e: D, t: f32, day: f32, anim: f32) {
         });
         rgba(c.iter().fold(0, |o, &x| o << 8 | x.clamp(0.0, 255.0) as u32), a)
     };
-    let put = |b: &mut Batch, p: [(D, u32); 4]| if p.iter().map(|q| q.0[1]).sum::<f32>() > 0.0 { quad(b, e, p) };
+    let put = |b: &mut Batch, p: [(D, u32); 4]| if lone.is_some() || p.iter().map(|q| q.0[1]).sum::<f32>() > 0.0 { quad(b, e, p) };
     let side_of = |side: u32, s: f32| match side { 0 => (s, 1.0), 1 => (1.0, s), 2 => (s, -1.0), _ => (-1.0, s) };
     // anéis de borda macia; `front` = metade que passa na frente do corpo
     let rings = |b: &mut Batch, front: bool| {
