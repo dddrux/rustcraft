@@ -28,6 +28,10 @@ pub struct Chicken { pub kind: u8, pub corpse: u8, pub pos: [f32; 3], prev: [f32
     threat: [f32; 2] }
 
 pub const GROW: u32 = 24000;
+/// Limites: no mundo todo e perto de um jogador (raio `NEAR`); acima disso nada nasce.
+pub const MAX: usize = 40;
+pub const MAX_NEAR: usize = 18;
+pub const NEAR: f32 = 64.0;
 
 /// Rumo (yaw) que leva de `from` a `to`; a frente do bicho é (-sen, cos).
 fn heading(from: [f32; 3], to: [f32; 3]) -> f32 { (from[0] - to[0]).atan2(to[2] - from[2]) }
@@ -82,6 +86,7 @@ const REST: u32 = 6000;
 pub fn breed(list: &mut Vec<Chicken>, seed: u32) {
     let species = |k: u8| if k < 2 { 0 } else { k };
     for i in 0..list.len() {
+        if list.len() >= MAX { return }
         for j in i + 1..list.len() {
             let (a, b) = (&list[i], &list[j]);
             if a.love == 0 || b.love == 0 || a.dead > 0 || b.dead > 0 || species(a.kind) != species(b.kind) { continue }
@@ -568,6 +573,12 @@ impl Chicken {
         self.tilt += (tilt - self.tilt) * 0.45;
         self.sat += (if self.sit > 0 { 1.0 } else { 0.0 } - self.sat) * 0.2;
     }
+    /// Longe demais para simular: zera a interpolação (senão o bicho treme no lugar) e o empurrão acumulado.
+    pub fn freeze(&mut self) {
+        (self.prev, self.prev_yaw, self.prev_step, self.prev_head) = (self.pos, self.yaw, self.step, self.head_yaw);
+        (self.prev_air, self.prev_sat, self.prev_gait, self.prev_tilt) = (self.air, self.sat, self.gait, self.tilt);
+        self.push = [0.0; 2];
+    }
     /// Convidado: vai suavemente até onde o anfitrião disse e anima (sem IA nem física).
     pub fn follow(&mut self) {
         (self.prev, self.prev_yaw, self.prev_step, self.prev_head) = (self.pos, self.yaw, self.step, self.head_yaw);
@@ -992,6 +1003,15 @@ mod swim_tests {
 #[cfg(test)]
 mod net_test {
     use super::*;
+    #[test] fn longe_nao_treme_e_cria_respeita_limite() {
+        let mut c = Chicken::new([0.5, 1.0, 0.5], 1);
+        c.pos[0] += 1.0; c.shove([0.5, 0.0]); c.freeze();
+        assert_eq!((c.prev, c.push), (c.pos, [0.0; 2]));
+        let mut l: Vec<Chicken> = (0..MAX as u32).map(|i| Chicken::of(3, [0.0; 3], i)).collect();
+        for c in &mut l { c.love = 100 }
+        breed(&mut l, 7);
+        assert_eq!(l.len(), MAX);
+    }
     #[test] fn bichos_chegam_ao_convidado() {
         let host = vec![Chicken::of(0, [1.0, 5.0, 2.0], 7), Chicken::of(3, [4.0, 5.0, 6.0], 8)];
         let mut guest = vec![];

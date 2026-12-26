@@ -33,7 +33,7 @@ pub fn label(i: usize, s: &Settings) -> String {
         7 => format!("Escala*: {}x", s.scale), 8 => if s.threads == 0 { "Threads*: Auto".into() } else { format!("Threads*: {}", s.threads) },
         9 => if s.aa == 0 { "Suavização*: Não".into() } else { format!("Suavização*: {}x", s.aa) },
         23 => format!("Mostrar FPS: {}", on(s.show_fps)),
-        22 => format!("Sombras 16x: {}", on(s.shadows)),
+        22 => format!("Shaders 16x: {}", on(s.shadows)),
         14 => format!("Névoa: {}", on(s.fog)),
         13 => format!("LOD distante: {}", on(s.lod)),
         12 => format!("Desempenho auto: {}", on(s.auto)),

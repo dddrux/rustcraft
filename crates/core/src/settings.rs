@@ -28,7 +28,7 @@ pub struct Settings {
     pub bob: bool,       // balanço da câmera ao andar
     pub invert: bool,    // inverte o eixo Y do mouse
     pub show_fps: bool,  // contador de FPS no canto da tela (sem F3, ex.: Android)
-    pub shadows: bool,   // sombras do sol presas aos pixels 16x dos blocos (GL), na hora
+    pub shadows: bool,   // shaders 16x (GL): sombra suave, luz de sol/céu, água com reflexo; vale na hora
     pub aa: u8,          // * MSAA do GL: 0 (off), 2, 4 ou 8 amostras (cai para o maior suportado)
 }
 impl Default for Settings {

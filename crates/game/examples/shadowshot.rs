@@ -18,6 +18,7 @@ fn main() {
     for x in -8..=8 { for z in -12..=2 { set(x, 0, z) } }
     for dy in 1..=3 { set(-2, dy, -6); }
     for x in 1..=3 { set(x, 3, -5) }
+    for x in 3..=7 { for z in -11..=-6 { g.world.set(rc_core::BlockPos::new(at[0] + x, y, at[2] + z), rc_world::block::WATER); } }
     g.player.pos = [at[0] as f32 + 0.5, (y + 4) as f32, at[2] as f32 + 1.5];
     g.player.flying = true;
     g.player.yaw = std::f32::consts::PI; g.player.pitch = 0.6;

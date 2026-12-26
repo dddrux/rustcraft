@@ -60,9 +60,9 @@ fn tone(t: f32, k: f32, az: f32) -> [f32; 3] {
         let h = h + (z - h) * cool;
         h + (z - h) * k
     });
-    // céu lavado e pesado: puxa para o cinza e escurece um pouco
+    // leve véu cinza, sem apagar o azul
     let gray = c[0] * 0.30 + c[1] * 0.59 + c[2] * 0.11;
-    c.map(|x| (x + (gray - x) * 0.45) * 0.84)
+    c.map(|x| (x + (gray - x) * 0.18) * 0.95)
 }
 /// Cor da névoa: o horizonte na direção do olhar (0..1).
 pub fn fog_color(t: f32, yaw: f32) -> [f32; 3] { tone(t, 0.0, yaw.cos().atan2(-yaw.sin())).map(|x| x / 255.0) }

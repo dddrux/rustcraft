@@ -668,11 +668,24 @@ impl Game {
     pub fn spawn_animals(&mut self, seed: u32) {
         let me = self.player.pos;
         if self.guest() { return }
+        let dist = |c: &chicken::Chicken| (c.pos[0] - me[0]).hypot(c.pos[2] - me[2]);
+        // no limite, some 1 bicho distante para nascerem outros perto; save antigo lotado encolhe até o limite.
+        // Nunca filhote nem quem foi alimentado há pouco.
+        let players: Vec<[f32; 3]> = std::iter::once(me).chain(self.others.values().map(|o| o.0)).collect();
+        let away = |c: &chicken::Chicken| players.iter().map(|p| (c.pos[0] - p[0]).hypot(c.pos[2] - p[2])).fold(f32::MAX, f32::min);
+        while self.chickens.len() >= chicken::MAX {
+            let min = if self.chickens.len() > chicken::MAX { 0.0 } else { 96.0 };
+            let far = self.chickens.iter().enumerate().filter(|(_, c)| c.baby == 0 && c.love == 0 && c.rest == 0 && away(c) >= min).max_by(|a, b| away(a.1).total_cmp(&away(b.1))).map(|x| x.0);
+            let Some(i) = far else { break };
+            self.chickens.swap_remove(i);
+        }
+        let room = chicken::MAX.saturating_sub(self.chickens.len()).min(chicken::MAX_NEAR.saturating_sub(self.chickens.iter().filter(|c| dist(c) < chicken::NEAR).count()));
+        if room == 0 { return }
         let (sin, cos) = ((seed % 628) as f32 / 100.0).sin_cos();
         let d = 16.0 + ((seed >> 10) % 25) as f32;
         let (x, z) = ((me[0] + cos * d).floor() as i32, (me[2] + sin * d).floor() as i32);
         let kind = [0, 3, 4, 5, 6][(seed >> 20) as usize % 5];
-        for i in 0..2 + (seed >> 28) as i32 % 2 {
+        for i in 0..(2 + (seed >> 28) as i32 % 2).min(room as i32) {
             let at = |y| self.world.get(rc_core::BlockPos::new(x + i, y, z));
             let Some(y) = (1..200).rev().find(|&y| at(y) != 0) else { continue };
             if at(y) != rc_world::block::GRASS { continue }
@@ -731,9 +744,10 @@ impl Game {
         let held = self.player.hotbar.held();
         let seen: Vec<([f32; 3], u16)> = players.iter().enumerate().map(|(i, p)| (*p, if i == 0 { held } else { 0 })).collect();
         chicken::think(&mut self.chickens, &seen);
-        for c in self.chickens.iter_mut().filter(|c| players.iter().any(|p| (c.pos[0] - p[0]).hypot(c.pos[2] - p[2]) < 48.0)) { c.tick(&at) }
+        let active: Vec<bool> = self.chickens.iter().map(|c| players.iter().any(|p| (c.pos[0] - p[0]).hypot(c.pos[2] - p[2]) < 48.0)).collect();
+        for (c, &on) in self.chickens.iter_mut().zip(&active) { if on { c.tick(&at) } else { c.freeze() } }
         // bichos não ficam um dentro do outro: empurrão leve entre quem se sobrepõe
-        let body: Vec<([f32; 3], f32)> = self.chickens.iter().map(|c| (c.pos, if c.dead > 0 { 0.0 } else { 0.28 * c.size() })).collect();
+        let body: Vec<([f32; 3], f32)> = self.chickens.iter().zip(&active).map(|(c, &on)| (c.pos, if c.dead > 0 || !on { 0.0 } else { 0.28 * c.size() })).collect();
         for (i, c) in self.chickens.iter_mut().enumerate() {
             for (j, &(p, r)) in body.iter().enumerate() {
                 let (dx, dz) = (c.pos[0] - p[0], c.pos[2] - p[2]);
@@ -1057,7 +1071,7 @@ impl Game {
             let (done, total) = self.load_progress();
             if done < total {
                 let ui = loading::draw(self.size.0, self.size.1, done, total);
-                gfx.render(&DrawList { view_proj: Default::default(), hand_proj: Default::default(), batches: vec![ui], fog: [0.0; 2], fog_rgb: [0.0; 3], day: 1.0, sun: [0.0; 3] });
+                gfx.render(&DrawList { view_proj: Default::default(), hand_proj: Default::default(), batches: vec![ui], fog: [0.0; 2], fog_rgb: [0.0; 3], day: 1.0, sun: [0.0; 3], fx: 0.0 });
                 if !self.dead.is_empty() { gfx.forget(&self.dead); self.dead.clear() }
                 return;
             }
@@ -1184,7 +1198,7 @@ impl Game {
         }
         bs.push(cl);
         let now = (self.world.time % 24000) as f32;
-        if rc_core::settings::get().fog && !Player::submerged(&self.world, e) {
+        if rc_core::settings::get().fog && gfx.name() != "gl" && !Player::submerged(&self.world, e) {
             let ground = |x: i32, z: i32| {
                 let from = e[1] as i32 + 6;
                 (from - 20..=from).rev().find(|&y| { let id = self.world.get(rc_core::BlockPos::new(x, y, z)); id != 0 && self.blocks.get(id).opaque }).map(|y| y as f32 + 1.0)
@@ -1275,8 +1289,14 @@ impl Game {
         self.weather.overcast(&mut dome, e, time);
         bs.insert(0, dome);   // o céu vem primeiro
         let mut sun = [0.0; 3];
-        if st.shadows && !under && gfx.wants_heights() { sun = sky::sun(time); self.send_heights(gfx, e) } else { self.hsent.clear() }
-        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog, fog_rgb: if under { [0.05, 0.1, 0.3] } else { self.weather.tint(sky::fog_color(time, yaw)) }, day: sky::light(time) * dim, sun };
+        let mut fx = 0.0;
+        if st.shadows && gfx.wants_heights() {
+            sun = sky::sun(time); sun[2] *= if under { 0.0 } else { dim };
+            // volta a cada 20π s: todas as frequências das ondas são múltiplas de 0,1
+            fx = ((self.world.time % 1_256_637) as f32 + self.alpha) / 20.0 % (20.0 * std::f32::consts::PI) + 0.001;
+            self.send_heights(gfx, e)
+        } else { self.hsent.clear() }
+        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog, fog_rgb: if under { [0.05, 0.1, 0.3] } else { self.weather.tint(sky::fog_color(time, yaw)) }, day: sky::light(time) * dim, sun, fx };
         if !self.overlay.is_empty() {   // controles de toque: só neste quadro (não entram no cache do HUD)
             let mut b = rc_gfx::Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: rc_gfx::Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
             for &([x0, y0, x1, y1], c) in &self.overlay { hud::quad(&mut b, x0, y0, x1, y1, c) }

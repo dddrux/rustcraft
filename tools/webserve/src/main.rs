@@ -47,7 +47,7 @@ fn serve(mut s: TcpStream, assets: &[u8], room: &Mutex<ws::Room>) -> std::io::Re
 fn main() -> std::io::Result<()> {
     let port: u16 = std::env::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(8080);
     let mut assets = vec![]; pack(Path::new("assets"), &mut assets);
-    if !Path::new(WASM).exists() { eprintln!("falta {WASM}: rode ./web.sh") }
+    if !Path::new(WASM).exists() { eprintln!("falta {WASM}: rode ./scripts/web.sh") }
     let l = TcpListener::bind(("0.0.0.0", port))?;
     // IP da LAN: o "connect" de UDP não envia nada, só escolhe a interface de saída.
     let ip = UdpSocket::bind("0.0.0.0:0").and_then(|u| { u.connect("192.168.0.1:9")?; u.local_addr() }).map(|a| a.ip().to_string()).unwrap_or("IP-DESTE-PC".into());

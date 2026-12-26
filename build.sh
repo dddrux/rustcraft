@@ -133,7 +133,7 @@ build_one() {   # $1 = índice em T; roda em subshell (não vaza env)
   if (( n == 0 )); then echo "  nada gerado em $dir" >&2; return 1; fi
   if [[ $t == *android* ]]; then
     local abi; case $t in aarch64*) abi=arm64-v8a;; armv7*) abi=armeabi-v7a;; i686*) abi=x86;; *) abi=x86_64;; esac
-    ./apk.sh "$out" "$abi" || return 1
+    ./scripts/apk.sh "$out" "$abi" || return 1
   fi
   echo "  ok -> $out/"
 }

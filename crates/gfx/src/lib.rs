@@ -47,8 +47,9 @@ impl Batch {
 /// `day` = brilho do céu (1 = meio-dia); escurece Opaque, Cutout e Hand (GL e Vulkan).
 /// `fog` = [início, fim] da névoa de distância em blocos (fim <= 0 desliga); só GL e Vulkan aplicam.
 pub struct DrawList { pub view_proj: [[f32; 4]; 4], pub hand_proj: [[f32; 4]; 4], pub batches: Vec<Batch>, pub fog: [f32; 2], pub fog_rgb: [f32; 3], pub day: f32,
-    /// Sol para as sombras: [x, y] da direção (z = 0) e força 0..1 (0 = sem sombra).
-    pub sun: [f32; 3] }
+    /// Sol do shader: [x, y] da direção (z = 0) e força 0..1 (0 = sem sol direto).
+    pub sun: [f32; 3], /// > 0 = shader ligado; é o relógio (segundos) que anima a água. 0 = desligado.
+    pub fx: f32 }
 
 pub trait Backend {
     fn name(&self) -> &'static str;

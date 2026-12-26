@@ -1,13 +1,13 @@
 # SKILL — Rustcraft (leia SÓ este arquivo; outros docs só se a tarefa pedir)
 
 ## 1. Tokens (ordem fixa, barata → cara)
-`./ctx.sh <regex>` (arquivo:linha) → `./mapa.sh <crate|arq>` (API) → `sed -n 'A,Bp' arq`. Nunca `cat` de arquivo; > 150 linhas só por intervalo.
+`./scripts/ctx.sh <regex>` (arquivo:linha) → `./scripts/mapa.sh <crate|arq>` (API) → `sed -n 'A,Bp' arq`. Nunca `cat` de arquivo; > 150 linhas só por intervalo.
 1. Não releia o que acabou de escrever nem o já visto; não imprima diff (`git diff --stat | tail -5`).
 2. Edições em lote (1 `sed -i`/script python com asserts); arquivo novo = 1 `cat > f <<'E'`. Nunca reescreva arquivo grande p/ 3 linhas.
 3. Saída filtrada: `./teste.sh` (2–3 linhas), `./build.sh`, `cargo … 2>&1 | grep -E "^error|-->|Finished" | head`.
 4. Faltou arquivo? Peça, não invente. Backup antes: `tar --exclude=target -czf ../bk.tgz .`
 5. 1 patch por vez, 2–4 itens; zip só do que mudou (sem `target/`, sem `Cargo.lock` local); teste antes de zipar.
-6. Imagem só se for o ponto (1/patch, ≤ 480 px); paridade = `./glcheck.sh`, não olhar.
+6. Imagem só se for o ponto (1/patch, ≤ 480 px); paridade = `./scripts/glcheck.sh`, não olhar.
 7. Resposta final ~8 linhas: **Mudou / Testado / Conferir (VIS) / AINDA FALTA / Zip**. Nunca "funciona no app": "compila e passa nos testes"; (VIS) = só o dono vê.
 8. `PENDENCIAS.md` = fila; `patches/INDEX.md` = histórico; 1 linha por patch, edite a linha.
 9. Meça antes de otimizar: `cargo run --release -p rc-game --example bench [W H]`. Pesquisa/instalação: 1 comando, `| tail -2`.
@@ -16,7 +16,7 @@
 100% Rust (`docs/RUST_ONLY.md`) · clean-room · dependências só descem (`game→…→core`) · SO/GPU só atrás de `Platform`/`Backend` · código curto, dados > código · pendência = `TODO(patch)`.
 
 ## 3. Gráficos
-GL (`gl.rs`, padrão Linux/Windows) e Soft (`soft.rs`, portátil e referência) andam juntos; Vulkan (`vulkan.rs`+`spirv.rs`) é opt-in. Configuração = `rc_core::settings::get()` (arquivo `options.txt`, menu ESC→Options em `game/src/menu.rs`; nova opção = campo em `Settings` + `step`/`label`). `RC_GFX|VSYNC|SCALE|FPS|THREADS|VIEW|FULLSCREEN` só sobrescrevem a sessão. NUNCA leia `env::var` direto no código. Feature visual nasce em `DrawList`/`Pipeline` e vai nos backends. Mudou `Pipeline`/`Vertex`? Atualize soft, gl (`VERTEX_LAYOUT`,`sources`), vulkan/`spirv.rs` e testes `gfx_gl_layout`/`gfx_spirv_wellformed`. Paridade: `./glcheck.sh` (< 2%).
+GL (`gl.rs`, padrão Linux/Windows) e Soft (`soft.rs`, portátil e referência) andam juntos; Vulkan (`vulkan.rs`+`spirv.rs`) é opt-in. Configuração = `rc_core::settings::get()` (arquivo `options.txt`, menu ESC→Options em `game/src/menu.rs`; nova opção = campo em `Settings` + `step`/`label`). `RC_GFX|VSYNC|SCALE|FPS|THREADS|VIEW|FULLSCREEN` só sobrescrevem a sessão. NUNCA leia `env::var` direto no código. Feature visual nasce em `DrawList`/`Pipeline` e vai nos backends. Mudou `Pipeline`/`Vertex`? Atualize soft, gl (`VERTEX_LAYOUT`,`sources`), vulkan/`spirv.rs` e testes `gfx_gl_layout`/`gfx_spirv_wellformed`. Paridade: `./scripts/glcheck.sh` (< 2%).
 
 ## 4. Patch
 `patch-NN.zip` (NN = último do INDEX + 1), caminhos relativos à raiz. `./patch.sh` descompacta, testa, registra e commita. Ajuste os testes da área (`crates/tests/tests/all.rs`, 1 fn por área) e `INDEX.md`.

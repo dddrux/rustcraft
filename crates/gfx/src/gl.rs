@@ -32,7 +32,7 @@ gl_fns! {
     create_program = "glCreateProgram"() -> u32; attach_shader = "glAttachShader"(u32, u32); bind_attrib = "glBindAttribLocation"(u32, u32, *const c_char);
     link_program = "glLinkProgram"(u32); get_programiv = "glGetProgramiv"(u32, u32, *mut i32); program_log = "glGetProgramInfoLog"(u32, i32, *mut i32, *mut c_char);
     use_program = "glUseProgram"(u32); uniform_loc = "glGetUniformLocation"(u32, *const c_char) -> i32;
-    uniform_m4 = "glUniformMatrix4fv"(i32, i32, u8, *const f32); uniform_2f = "glUniform2f"(i32, f32, f32); uniform_3f = "glUniform3f"(i32, f32, f32, f32); uniform_1f = "glUniform1f"(i32, f32); uniform_1i = "glUniform1i"(i32, i32);
+    uniform_m4 = "glUniformMatrix4fv"(i32, i32, u8, *const f32); uniform_2f = "glUniform2f"(i32, f32, f32); uniform_3f = "glUniform3f"(i32, f32, f32, f32); uniform_1f = "glUniform1f"(i32, f32); uniform_4f = "glUniform4f"(i32, f32, f32, f32, f32); uniform_1i = "glUniform1i"(i32, i32);
     gen_buffers = "glGenBuffers"(i32, *mut u32); del_buffers = "glDeleteBuffers"(i32, *const u32); bind_buffer = "glBindBuffer"(u32, u32); buffer_data = "glBufferData"(u32, isize, *const c_void, u32);
     enable_attrib = "glEnableVertexAttribArray"(u32); attrib_ptr = "glVertexAttribPointer"(u32, i32, u32, u8, i32, *const c_void);
     draw_elements = "glDrawElements"(u32, i32, u32, *const c_void); buffer_sub = "glBufferSubData"(u32, isize, isize, *const c_void); gen_textures = "glGenTextures"(i32, *mut u32); active_texture = "glActiveTexture"(u32); tex_sub = "glTexSubImage2D"(u32, i32, i32, i32, i32, i32, u32, u32, *const c_void); bind_texture = "glBindTexture"(u32, u32);
@@ -55,6 +55,13 @@ struct Run { pipe: Pipeline, page: usize, counts: Vec<i32>, offs: Vec<*const c_v
 /// Matriz do jogo (linhas, `clip[r] = Σ m[r][j]·p[j]`) -> 16 floats em ordem de coluna (glUniformMatrix4fv sem transpose, válido em GLES2).
 pub fn colmajor(m: &[[f32; 4]; 4]) -> [f32; 16] { std::array::from_fn(|i| m[i % 4][i / 4]) }
 
+/// Parte vertical da base da câmera (direita, cima, frente) e a altura dela, tiradas de `view_proj`: a névoa usa a altura do mundo.
+fn eye_height(m: &[[f32; 4]; 4]) -> [f32; 4] {
+    let axis = |r: usize| { let n = (m[r][0] * m[r][0] + m[r][1] * m[r][1] + m[r][2] * m[r][2]).sqrt().max(1e-6); (m[r][1] / n, m[r][3] / n) };
+    let a = [axis(0), axis(1), axis(3)];
+    [a[0].0, a[1].0, a[2].0, -a.iter().map(|(y, t)| y * t).sum::<f32>()]
+}
+
 /// Fonte GLSL gerada em Rust (regra RUST_ONLY: nada de shader escrito à mão em arquivo). `es` = GLSL ES 1.00; senão GLSL 1.20 (GL 2.1).
 /// `ui`: posição em pixels (y p/ baixo) em vez de matriz. Retorna (vértice, fragmento).
 pub fn sources(es: bool, ui: bool, atlas: (usize, usize)) -> (String, String) {
@@ -67,49 +74,98 @@ pub fn sources(es: bool, ui: bool, atlas: (usize, usize)) -> (String, String) {
     let prec = if es { "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n" } else { "" };
     let dx = "#ifdef GL_OES_standard_derivatives\n#extension GL_OES_standard_derivatives : enable\n#endif\n";
     let lod = "  float l = 0.0;\n#if defined(GL_OES_standard_derivatives) || !defined(GL_ES)\n  if (mip > 0.5) { vec2 t = vuv * 16.0; float d = max(dot(dFdx(t), dFdx(t)), dot(dFdy(t), dFdy(t))); l = clamp(0.5 * log2(max(d, 1e-8)) - 0.35, 0.0, 4.0); }\n#endif\n";
-    let f = format!("{head}{dx}{prec}uniform sampler2D tex; uniform float tx; uniform float cut; uniform float mip; uniform vec2 fog; uniform vec3 fogc;\nvarying highp vec2 vuv; varying vec4 vc; varying float vt; varying vec3 vv;\n\
+    let f = format!("{head}{dx}{prec}uniform sampler2D tex; uniform float tx; uniform float cut; uniform float mip; uniform vec2 fog; uniform vec3 fogc; uniform vec4 eye;\nvarying highp vec2 vuv; varying vec4 vc; varying float vt; varying vec3 vv;\n\
         vec4 S(float m, float i){{ float row = floor(i / {cols:.1}); float col = i - row * {cols:.1}; float e = exp2(-m); float s = 16.0 * e;\n  vec2 q = clamp(fract(vuv) * s, 0.001, s - 0.001);\n  return texture2D(tex, (vec2({aw:.1} * 2.0 * (1.0 - e) + col * s, row * s) + q) / vec2({w:.1}, {h:.1})); }}\n\
-        void main(){{ vec4 o = vc;\n{lod}  if (tx > 0.5 && vt > 0.5) {{\n    float i = floor(vt + 0.5) - 1.0; float m0 = floor(l);\n    float fr = l - m0; o = S(m0, i); if (fr > 0.02) o = mix(o, S(min(m0 + 1.0, 4.0), i), fr);\n    o.rgb *= vc.rgb; {DISCARD} }}\n  if (fog.y > 0.0) {{ o.rgb = mix(o.rgb, fogc, smoothstep(fog.x, fog.y, length(vv))); }}\n  gl_FragColor = o; }}\n", DISCARD = DISCARD, cols = COLS as f32, aw = (COLS * 16) as f32, w = atlas.0 as f32, h = atlas.1 as f32);
+        void main(){{ vec4 o = vc;\n{lod}  if (tx > 0.5 && vt > 0.5) {{\n    float i = floor(vt + 0.5) - 1.0; float m0 = floor(l);\n    float fr = l - m0; o = S(m0, i); if (fr > 0.02) o = mix(o, S(min(m0 + 1.0, 4.0), i), fr);\n    o.rgb *= vc.rgb; {DISCARD} }}\n  if (fog.y > 0.0) {{ float dist = length(vv); float far = smoothstep(fog.x, fog.y, dist);\n    float k = max(0.6 - fog.x / fog.y, 0.0) * 0.014; float fy = eye.w + dot(eye.xyz, vv);\n    if (k > 0.0) {{ o.rgb = mix(vec3(dot(o.rgb, vec3(0.3, 0.59, 0.11))), o.rgb, 1.12);\n      float low = exp(-max((min(eye.w, fy) + (eye.w + fy) * 0.5) * 0.5 - 64.0, 0.0) / 14.0);\n      far = 1.0 - (1.0 - far) * exp(-max(dist - 6.0, 0.0) * k * low); }}\n    o.rgb = mix(o.rgb, fogc, far); }}\n  gl_FragColor = o; }}\n", DISCARD = DISCARD, cols = COLS as f32, aw = (COLS * 16) as f32, w = atlas.0 as f32, h = atlas.1 as f32);
     (v, f)
 }
 
-/// Variante com sombra do sol. O ponto é preso ao centro do pixel 1/16 do bloco e um raio anda coluna a coluna no mapa de
-/// alturas (o sol só anda em X e Y): borda serrilhada igual à textura, sem passada extra de geometria nem tremedeira.
+/// Shader "RTX leve" (opção Shaders 16x): sombra suave do sol presa aos pixels 1/16, sol quente + céu frio (luz indireta
+/// falsa), tocha alaranjada, curva de cor e neblina que brilha do lado do sol. Uma passada só, sem framebuffer extra.
+/// A sombra é um raio que anda coluna a coluna no mapa de alturas (o sol só anda em X e Y); a penumbra cresce com a distância.
 pub fn shadowed((v, f): (String, String)) -> (String, String) {
-    let v = v.replace("void main(){", "uniform vec3 sun; varying highp vec3 wp; varying float vk;\nvoid main(){ wp = p*ps+org;")
-        // vk = quanto sobra da cor na sombra: a tocha (G) não é sombreada; lugar já escuro (caverna) não escurece mais
-        .replace("vt = t; ", "vt = t; { float s = 1.0 - 0.45*sun.z; float k = s; if (t > 0.5 && abs(c.a - c.b) > 0.001) k = max(c.a*day*s, c.b) / max(max(c.a*day, c.b), 0.001); vk = mix(1.0, k, smoothstep(0.12, 0.4, c.a)); } ");
-    let code = "uniform sampler2D hm; uniform vec3 sun; uniform float maxh; varying highp vec3 wp; varying float vk;
+    let v = v.replace("void main(){", "uniform float ent; varying highp vec3 wp; varying vec2 vk;\nvoid main(){ wp = p*ps+org;")
+        // vk.x = quanto o ponto vê o céu (caverna não muda) · vk.y = quanto da luz dele é de tocha
+        .replace("vt = t; ", "vt = t; { float r = c.a*day; vk = vec2(mix(smoothstep(0.12, 0.4, c.a), 1.0, ent), (t > 0.5 && abs(c.a - c.b) > 0.001) ? c.b / max(max(r, c.b), 0.001) : 0.0); } ");
+    let code = "uniform sampler2D hm; uniform vec3 sun; uniform vec3 sunc; uniform vec3 ambc; uniform vec3 cam; uniform float maxh; uniform float steps; uniform float time; varying highp vec3 wp; varying vec2 vk;
 #if defined(GL_OES_standard_derivatives) || !defined(GL_ES)
-float shade(){
-  vec3 n = normalize(cross(dFdx(wp), dFdy(wp)));
+vec3 normal(){ return normalize(cross(dFdx(wp), dFdy(wp))); }
+#else
+vec3 normal(){ return vec3(0.0, 1.0, 0.0); }
+#endif
+float sunlit(vec3 n){
+  if (dot(n.xy, sun.xy) < -0.05) return 0.0;
   vec3 q = (floor((wp + n*0.01)*16.0) + 0.5) / 16.0;
-  if (dot(n.xy, sun.xy) < -0.05) return 1.0;
   float d = sun.x >= 0.0 ? 1.0 : -1.0; float k = sun.y / max(abs(sun.x), 0.001);
-  float cell = floor(q.x); float z = (floor(q.z) + 0.5) / 256.0; float t = 0.0;
+  float cell = floor(q.x); float z = (floor(q.z) + 0.5) / 256.0; float t = 0.0; float lit = 1.0;
   for (int i = 0; i < 24; i++) {
-    float y = q.y + t*k; if (y >= maxh) break;
+    float y = q.y + t*k; if (y >= maxh || float(i) >= steps) break;
     vec2 h = texture2D(hm, vec2((cell + 0.5) / 256.0, z)).rg;
-    if (floor(h.r*255.0 + 0.5) + step(0.25, h.g)*0.5 > y) return 1.0;
+    float gap = y - floor(h.r*255.0 + 0.5) - step(0.25, h.g)*0.5;
+    if (gap < 0.0) { lit = min(lit, 1.0 + gap / (0.03 + t*0.16)); if (lit <= 0.0) return 0.0; }
     cell += d; t = d > 0.0 ? cell - q.x : q.x - cell - 1.0;
   }
-  return 0.0;
+  return lit;
 }
-#else
-float shade(){ return 0.0; }
-#endif
 void main(){";
-    let f = f.replacen("void main(){", code, 1).replace("  if (fog.y > 0.0)", "  if (sun.z > 0.0) { float a = 1.0 - smoothstep(80.0, 100.0, length(vv)); if (a > 0.0) o.rgb *= mix(1.0, vk, shade()*a); }\n  if (fog.y > 0.0)");
+    let light = "  { float dist = length(vv); vec3 n = normal();
+    float direct = sqrt(max(dot(n, normalize(vec3(sun.xy, 0.35))), 0.0)) * sun.z * step(0.001, vk.x);
+    float a = 1.0 - smoothstep(64.0, 96.0, dist); if (direct > 0.0 && a > 0.0 && steps > 0.0) direct *= mix(1.0, sunlit(n), a);
+    vec3 li = ambc * (0.92 + 0.08*n.y) + vec3(0.04, 0.02, 0.0) * (1.0 - abs(n.y)) + sunc * direct;
+    li = mix(li, vec3(1.18, 0.95, 0.68), vk.y);
+    o.rgb *= mix(vec3(1.0), li, vk.x);
+    o.rgb = mix(vec3(dot(o.rgb, vec3(0.3, 0.59, 0.11))), o.rgb, 1.12);
+    o.rgb = min(o.rgb, 0.82) + 0.18 * (1.0 - exp(-max(o.rgb - 0.82, 0.0) * 5.5));
+    o.rgb = mix(o.rgb, o.rgb*o.rgb*(3.0 - 2.0*o.rgb), 0.22 * vk.x); }
+  if (fog.y > 0.0)";
+    let f = f.replacen("void main(){", code, 1).replace("  if (fog.y > 0.0)", light)
+        .replace("o.rgb = mix(o.rgb, fogc, far); }", "float g = max(dot(normalize(wp - cam).xy, sun.xy), 0.0); g *= g; g *= g*g; o.rgb = mix(o.rgb, fogc + sunc*(g*sun.z*0.6), far); }");
     (v, f)
+}
+
+/// Água do shader (sobre `shadowed`): ondas animadas, reflexo do céu por Fresnel e o brilho do sol.
+pub fn watery((v, f): (String, String)) -> (String, String) {
+    let water = "  { vec3 n = normal(); if (n.y > 0.5) {
+    vec3 q = (floor(wp*16.0) + 0.5) / 16.0; float fade = 1.0 - smoothstep(20.0, 80.0, length(vv));
+    float a = q.x*1.7 + time*1.6; float b = (q.x + q.z)*2.9 - time*2.3; float c = q.z*2.1 + time*1.3; float e = (q.x - q.z)*3.7 + time*2.0;
+    vec3 wn = normalize(vec3(-(0.055*cos(a) + 0.035*cos(b) + 0.025*cos(e))*fade, 1.0, -(0.055*cos(c) + 0.035*cos(b) - 0.025*cos(e))*fade));
+    vec3 V = normalize(cam - wp); float m = 1.0 - clamp(dot(wn, V), 0.0, 1.0); float fr = 0.04 + 0.96*m*m*m*m;
+    vec3 R = reflect(-V, wn); vec3 sky = mix(fogc, fogc*vec3(0.42, 0.62, 0.98), clamp(R.y*1.6, 0.0, 1.0));
+    float sp = pow(max(dot(R, vec3(sun.xy, 0.0)), 0.0), 80.0) * sun.z * vk.x;
+    o.rgb *= vec3(0.72, 0.92, 1.05) * (1.0 + (sin(a) + sin(c))*0.05*fade);
+    o.rgb = mix(o.rgb, sky, fr*0.9*vk.x) + sunc*sp*3.5;
+    o.a = clamp(o.a + fr*0.45*vk.x + sp, 0.0, 1.0); } }
+  if (fog.y > 0.0)";
+    (v, f.replacen("  if (fog.y > 0.0)", water, 1))
+}
+
+/// Cor do sol (somada) e do céu (multiplica) a partir da altura do sol (`y`) e do brilho do dia.
+pub fn sky_light(y: f32, day: f32) -> ([f32; 3], [f32; 3]) {
+    let mix = |a: [f32; 3], b: [f32; 3], t: f32| -> [f32; 3] { std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t) };
+    let noon = ((y - 0.08) / 0.62).clamp(0.0, 1.0);
+    let light = ((day - 0.1) / 0.9).clamp(0.0, 1.0);
+    let sun = mix([1.05, 0.52, 0.10], [0.66, 0.52, 0.30], noon);
+    let amb = mix([1.00, 1.18, 1.70], mix([0.66, 0.60, 0.74], [0.60, 0.69, 0.90], noon), light);
+    (sun, amb)
+}
+
+/// Posição da câmera no mundo: o ponto em que as linhas x, y e w de `view_proj` zeram (Cramer).
+pub fn camera(m: &[[f32; 4]; 4]) -> [f32; 3] {
+    let det = |a: [[f32; 3]; 3]| a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
+    let r = [m[0], m[1], m[3]];
+    let a: [[f32; 3]; 3] = std::array::from_fn(|i| [r[i][0], r[i][1], r[i][2]]);
+    let d = det(a);
+    if d.abs() < 1e-9 { return [0.0; 3] }
+    std::array::from_fn(|k| { let mut c = a; for i in 0..3 { c[i][k] = -r[i][3] } det(c) / d })
 }
 
 const DISCARD: &str = "if (cut > 0.5 && S(0.0, i).a < 0.5) discard;";
 
 #[derive(Default)]
-struct Prog { id: u32, ps: i32, org: i32, m: i32, vp: i32, tx: i32, cut: i32, mip: i32, fog: i32, fogc: i32, day: i32, sun: i32, maxh: i32 }
+struct Prog { id: u32, ps: i32, org: i32, m: i32, vp: i32, tx: i32, cut: i32, mip: i32, fog: i32, fogc: i32, eye: i32, day: i32, sun: i32, maxh: i32, sunc: i32, ambc: i32, cam: i32, ent: i32, steps: i32, time: i32 }
 
-pub struct Gl { /// programas com sombra (opaco, recorte); vazio = GPU não suporta
-    shadow: Option<[Prog; 2]>, hm: u32, maxh: f32, f: F, w: u32, h: u32, world: Prog, cutout: Prog, ui: Prog, vbo: u32, ibo: u32, tex: u32, u32_idx: bool, idx: Vec<u16>, cache: std::collections::HashMap<u64, (u32, u32, u64, i32, bool)>, frame: u64, pub info: String,
+pub struct Gl { /// programas do shader (opaco, recorte, água); vazio = GPU não suporta
+    shadow: Option<[Prog; 3]>, hm: u32, maxh: f32, f: F, w: u32, h: u32, world: Prog, cutout: Prog, ui: Prog, vbo: u32, ibo: u32, tex: u32, u32_idx: bool, idx: Vec<u16>, cache: std::collections::HashMap<u64, (u32, u32, u64, i32, bool)>, frame: u64, pub info: String,
     multi: Option<Multi>, pages: Vec<Option<Page>>, slots: std::collections::HashMap<u64, Slot>, /// false = caminho antigo (p/ comparar)
     pub arena: bool, /// chamadas de desenho do último quadro
     pub draws: usize }
@@ -136,9 +192,10 @@ impl Gl {
             if !es || ext.contains("GL_OES_standard_derivatives") {
                 let (v, fs) = shadowed(sources(es, false, (aw, ah)));
                 let fs = if es { format!("#extension GL_OES_standard_derivatives : enable\n{fs}") } else { fs };
-                match (gl.program((v.clone(), fs.replace(DISCARD, ""))), gl.program((v, fs))) {
-                    (Ok(a), Ok(b)) => gl.shadow = Some([a, b]),
-                    (Err(e), _) | (_, Err(e)) => eprintln!("sombras indisponíveis: {e}"),
+                let solid = fs.replace(DISCARD, "");
+                match (gl.program((v.clone(), solid.clone())), gl.program((v.clone(), fs)), gl.program(watery((v, solid)))) {
+                    (Ok(a), Ok(b), Ok(c)) => gl.shadow = Some([a, b, c]),
+                    (Err(e), ..) | (_, Err(e), _) | (.., Err(e)) => eprintln!("shaders indisponíveis: {e}"),
                 }
             }
             let g = &gl.f;
@@ -174,25 +231,34 @@ impl Gl {
         let mut ok = 0; (g.get_programiv)(id, 0x8B82, &mut ok);
         if ok == 0 { let mut b = vec![0 as c_char; 1024]; (g.program_log)(id, 1024, std::ptr::null_mut(), b.as_mut_ptr()); return Err(format!("link: {}", std::ffi::CStr::from_ptr(b.as_ptr()).to_string_lossy())) }
         let u = |n: &str| { let c = CString::new(n).unwrap(); (g.uniform_loc)(id, c.as_ptr()) };
-        Ok(Prog { id, ps: u("ps"), org: u("org"), m: u("m"), vp: u("vp"), tx: u("tx"), cut: u("cut"), mip: u("mip"), fog: u("fog"), fogc: u("fogc"), day: u("day"), sun: u("sun"), maxh: u("maxh") })
+        Ok(Prog { id, ps: u("ps"), org: u("org"), m: u("m"), vp: u("vp"), tx: u("tx"), cut: u("cut"), mip: u("mip"), fog: u("fog"), eye: u("eye"), fogc: u("fogc"), day: u("day"), sun: u("sun"), maxh: u("maxh"), sunc: u("sunc"), ambc: u("ambc"), cam: u("cam"), ent: u("ent"), steps: u("steps"), time: u("time") })
     }
 
     /// Programa, estados e uniforms de um pipeline (iguais ao soft): Opaque/Cutout/Hand = z-test+z-write+cull · Translucent = z-test, sem z-write, blend · Ui = só blend.
     unsafe fn state(&self, pipe: Pipeline, l: &DrawList, mipv: f32) -> &Prog {
         let g = &self.f;
         let ui = pipe == Pipeline::Ui;
-        let shade = l.sun[2] > 0.0 && matches!(pipe, Pipeline::Opaque | Pipeline::Cutout);
-        let p = match (pipe, self.shadow.as_ref().filter(|_| shade)) { (Pipeline::Cutout, Some(s)) => &s[1], (_, Some(s)) => &s[0], (Pipeline::Ui, _) => &self.ui, (Pipeline::Cutout, _) => &self.cutout, _ => &self.world };
+        let rt = self.shadow.as_ref().filter(|_| l.fx > 0.0 && !matches!(pipe, Pipeline::Ui | Pipeline::Translucent));
+        let p = match (pipe, rt) { (Pipeline::Cutout, Some(s)) => &s[1], (Pipeline::Water, Some(s)) => &s[2], (_, Some(s)) => &s[0], (Pipeline::Ui, _) => &self.ui, (Pipeline::Cutout, _) => &self.cutout, _ => &self.world };
         (g.use_program)(p.id);
         let (blend, ztest) = (matches!(pipe, Pipeline::Ui | Pipeline::Translucent | Pipeline::Water), !ui);
         for (cap, on) in [(0x0BE2, blend), (0x0B71, ztest), (0x0B44, !blend)] { if on { (g.enable)(cap) } else { (g.disable)(cap) } }
         (g.depth_mask)((!blend) as u8);
         if ui { (g.uniform_2f)(p.vp, self.w as f32, self.h as f32); (g.uniform_1f)(p.tx, 0.0); (g.uniform_1f)(p.cut, 0.0); return p }
-        if shade { (g.uniform_3f)(p.sun, l.sun[0], l.sun[1], l.sun[2]); (g.uniform_1f)(p.maxh, self.maxh) }
+        if rt.is_some() {
+            let (sc, ac) = sky_light(l.sun[1], l.day);
+            let c = camera(&l.view_proj);
+            (g.uniform_3f)(p.sun, l.sun[0], l.sun[1], l.sun[2]); (g.uniform_3f)(p.sunc, sc[0], sc[1], sc[2]); (g.uniform_3f)(p.ambc, ac[0], ac[1], ac[2]);
+            (g.uniform_3f)(p.cam, c[0], c[1], c[2]); (g.uniform_1f)(p.maxh, self.maxh); (g.uniform_1f)(p.time, l.fx);
+            (g.uniform_1f)(p.ent, matches!(pipe, Pipeline::Entity | Pipeline::Hand) as u8 as f32);
+            (g.uniform_1f)(p.steps, match rc_core::settings::perf() { 0 | 1 => 24.0, 2 | 3 => 12.0, _ => 0.0 });   // governador alivia a sombra
+        }
         let m = colmajor(if pipe == Pipeline::Hand { &l.hand_proj } else { &l.view_proj });
         (g.uniform_m4)(p.m, 1, 0, m.as_ptr());
         (g.uniform_1f)(p.ps, 1.0); (g.uniform_3f)(p.org, 0.0, 0.0, 0.0);
         (g.uniform_3f)(p.fogc, l.fog_rgb[0], l.fog_rgb[1], l.fog_rgb[2]);
+        let e = eye_height(&l.view_proj);
+        (g.uniform_4f)(p.eye, e[0], e[1], e[2], e[3]);
         (g.uniform_1f)(p.day, if matches!(pipe, Pipeline::Translucent | Pipeline::Entity | Pipeline::Hand) { 1.0 } else { l.day });
         (g.uniform_1f)(p.tx, (pipe != Pipeline::Translucent) as u8 as f32);   // soft: translucente nunca usa textura
         (g.uniform_1f)(p.cut, (pipe == Pipeline::Cutout) as u8 as f32); (g.uniform_1f)(p.mip, mipv);
