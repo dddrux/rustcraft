@@ -645,6 +645,17 @@ impl Gl {
         (g.active_texture)(0x84C0);
     }
 
+    /// Fim do mundo 3D: guarda a imagem e, com resolução reduzida, amplia para a janela inteira.
+    unsafe fn finish(&mut self, l: &DrawList, full: Option<(u32, u32)>) {
+        self.keep(l);
+        let Some((w, h)) = full else { return };
+        (self.w, self.h) = (w, h);
+        (self.f.viewport)(0, 0, w as i32, h as i32);
+        self.warp([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], None);
+        (self.f.clear)(0x100);   // a profundidade pequena não vale para a mão
+        self.fg_vp = None;
+    }
+
     /// Guarda o mundo recém-desenhado (antes da mão e do HUD) para o próximo quadro gerado.
     unsafe fn keep(&mut self, l: &DrawList) {
         let g = &self.f;
@@ -857,11 +868,16 @@ impl Backend for Gl {
         let (mut tris, st, perf) = (0, rc_core::settings::get(), rc_core::settings::perf());
         let mipv = (st.mips && perf < 3) as u8 as f32;   // governador: nível 3 tira o mipmap, 4 tira o MSAA
         let has_world = l.batches.iter().any(|b| !matches!(b.pipeline, Pipeline::Hand | Pipeline::Ui));
+        // resolução 3D menor: o mundo é desenhado num canto e ampliado antes da mão e do HUD (dispensa o gerador)
+        let full = (self.w, self.h);
+        let scaled = st.res3d < 100 && has_world && self.warp.is_some();
+        let fg = st.framegen && !scaled;
+        if scaled { let k = st.res3d as u32; (self.w, self.h) = ((full.0 * k / 100).max(1), (full.1 * k / 100).max(1)) }
         // alterna: real, gerado, real... (só se houver um quadro anterior compatível)
-        let gen = self.fg_vp.filter(|_| st.framegen && has_world && !self.fg_gen && self.warp.is_some() && self.fg_size == (self.w, self.h))
+        let gen = self.fg_vp.filter(|_| fg && has_world && !self.fg_gen && self.warp.is_some() && self.fg_size == (self.w, self.h))
             .and_then(|old| reproject(&old, &l.view_proj).map(|h| (h, between(&old, &l.view_proj))));
         self.fg_gen = gen.is_some();
-        if !st.framegen || !has_world { self.fg_vp = None }
+        if !fg || !has_world { self.fg_vp = None }
         unsafe {
             if gen.is_none() { self.cast(l) }
             let g = &self.f;
@@ -876,7 +892,7 @@ impl Backend for Gl {
             let mut runs: Vec<Run> = vec![];
             self.draws = 0;
             let (mut grabbed, mut flared) = (l.fx <= 0.0 || self.shadow.is_none(), gen.is_some());
-            let mut kept = gen.is_some() || !st.framegen || !has_world;
+            let mut kept = gen.is_some() || !(fg || scaled) || !has_world;
             for b in &l.batches {
                 if gen.is_some() && !matches!(b.pipeline, Pipeline::Hand | Pipeline::Ui) { continue }
                 // malhas de chunk (têm seções) vão para a arena
@@ -893,7 +909,7 @@ impl Backend for Gl {
                 if !runs.is_empty() { self.flush(&mut runs, l, mipv); last = None }
                 if !grabbed && b.pipeline == Pipeline::Water { grabbed = true; self.grab() }
                 if !flared && matches!(b.pipeline, Pipeline::Hand | Pipeline::Ui) { flared = true; self.flare(l); last = None }
-                if !kept && matches!(b.pipeline, Pipeline::Hand | Pipeline::Ui) { kept = true; self.keep(l) }
+                if !kept && matches!(b.pipeline, Pipeline::Hand | Pipeline::Ui) { kept = true; self.finish(l, scaled.then_some(full)); last = None }
                 let g = &self.f;
                 let hit = b.id != 0 && self.cache.contains_key(&b.id);
                 if !hit && (b.vertices.is_empty() || b.indices.len() < 3) { continue }
@@ -932,7 +948,7 @@ impl Backend for Gl {
             }
             self.flush(&mut runs, l, mipv);
             if !flared { self.flare(l) }
-            if !kept { self.keep(l) }
+            if !kept { self.finish(l, scaled.then_some(full)) }
         }
         tris
     }

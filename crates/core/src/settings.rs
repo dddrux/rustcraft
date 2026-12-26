@@ -30,10 +30,11 @@ pub struct Settings {
     pub show_fps: bool,  // contador de FPS no canto da tela (sem F3, ex.: Android)
     pub shadows: bool,   // shaders 16x (GL): sombra suave, luz de sol/céu, água com reflexo; vale na hora
     pub aa: u8,          // * MSAA do GL: 0 (off), 2, 4 ou 8 amostras (cai para o maior suportado)
+    pub res3d: u8,      // resolução do mundo 3D em % (só OpenGL/WebGL)
     pub framegen: bool, // gerador de quadros 2x (só OpenGL/WebGL)
 }
 impl Default for Settings {
-    fn default() -> Self { Self { gfx: Gfx::Auto, vsync: false, scale: 1, threads: 0, fps: 0, view: 6, fov: 70, sens: 100, gui: 0, sfx: 100, music: 50, fullscreen: false, aa: 4, fog: true, lod: false, auto: false, mips: true, icons3d: true, shadows: false, show_fps: false, bob: true, invert: false, framegen: false } }
+    fn default() -> Self { Self { gfx: Gfx::Auto, vsync: false, scale: 1, threads: 0, fps: 0, view: 6, fov: 70, sens: 100, gui: 0, sfx: 100, music: 50, fullscreen: false, aa: 4, fog: true, lod: false, auto: false, mips: true, icons3d: true, shadows: false, show_fps: false, bob: true, invert: false, framegen: false, res3d: 100 } }
 }
 
 pub const FPS_STEPS: [u16; 6] = [0, 30, 60, 120, 144, 240];
@@ -46,6 +47,7 @@ impl Settings {
         let n = || v.trim().parse::<i64>().ok();
         match k.trim() {
             "gfx" => if let Some(g) = GFX.iter().find(|g| g.0 == v.trim()) { self.gfx = g.1 },
+            "res3d" => self.res3d = v.trim().parse().unwrap_or(100).clamp(50, 100),
             "framegen" => self.framegen = v.trim() == "true" || v.trim() == "1",
             "vsync" => self.vsync = v.trim() == "true" || v.trim() == "1",
             "fullscreen" => self.fullscreen = v.trim() == "true" || v.trim() == "1",
@@ -74,11 +76,11 @@ impl Settings {
     pub fn parse(text: &str) -> Self { let mut s = Self::default(); for l in text.lines() { if let Some((k, v)) = l.split_once(':') { s.set_kv(k, v) } } s }
     pub fn to_text(&self) -> String {
         let g = GFX.iter().find(|g| g.1 == self.gfx).unwrap().0;
-        format!("gfx:{g}\nvsync:{}\nscale:{}\nthreads:{}\nfps:{}\nview:{}\nfov:{}\nsens:{}\nfullscreen:{}\naa:{}\nmips:{}\nicons3d:{}\nauto:{}\nlod:{}\nfog:{}\nmusic:{}\nbob:{}\ninvert:{}\nsfx:{}\ngui:{}\nshadows:{}\nshow_fps:{}\nframegen:{}\n", self.vsync, self.scale, self.threads, self.fps, self.view, self.fov, self.sens, self.fullscreen, self.aa, self.mips, self.icons3d, self.auto, self.lod, self.fog, self.music, self.bob, self.invert, self.sfx, self.gui, self.shadows, self.show_fps, self.framegen)
+        format!("gfx:{g}\nvsync:{}\nscale:{}\nthreads:{}\nfps:{}\nview:{}\nfov:{}\nsens:{}\nfullscreen:{}\naa:{}\nmips:{}\nicons3d:{}\nauto:{}\nlod:{}\nfog:{}\nmusic:{}\nbob:{}\ninvert:{}\nsfx:{}\ngui:{}\nshadows:{}\nshow_fps:{}\nframegen:{}\nres3d:{}\n", self.vsync, self.scale, self.threads, self.fps, self.view, self.fov, self.sens, self.fullscreen, self.aa, self.mips, self.icons3d, self.auto, self.lod, self.fog, self.music, self.bob, self.invert, self.sfx, self.gui, self.shadows, self.show_fps, self.framegen, self.res3d)
     }
     /// Sobrescritas `RC_*` (só nesta sessão).
     fn env(&mut self) {
-        for (e, k) in [("RC_GFX", "gfx"), ("RC_VSYNC", "vsync"), ("RC_SCALE", "scale"), ("RC_THREADS", "threads"), ("RC_FPS", "fps"), ("RC_VIEW", "view"), ("RC_AA", "aa"), ("RC_MIPS", "mips"), ("RC_ICONS3D", "icons3d"), ("RC_AUTO", "auto"), ("RC_LOD", "lod"), ("RC_FOG", "fog"), ("RC_SHADOWS", "shadows"), ("RC_FRAMEGEN", "framegen")] {
+        for (e, k) in [("RC_GFX", "gfx"), ("RC_VSYNC", "vsync"), ("RC_SCALE", "scale"), ("RC_THREADS", "threads"), ("RC_FPS", "fps"), ("RC_VIEW", "view"), ("RC_AA", "aa"), ("RC_MIPS", "mips"), ("RC_ICONS3D", "icons3d"), ("RC_AUTO", "auto"), ("RC_LOD", "lod"), ("RC_FOG", "fog"), ("RC_SHADOWS", "shadows"), ("RC_FRAMEGEN", "framegen"), ("RC_RES", "res3d")] {
             if let Ok(v) = std::env::var(e) { self.set_kv(k, &v) }
         }
         if std::env::var_os("RC_FULLSCREEN").is_some() { self.fullscreen = true }
@@ -110,6 +112,7 @@ impl Settings {
             22 => self.shadows = !self.shadows,
             23 => self.show_fps = !self.show_fps,
             24 => self.framegen = !self.framegen,
+            25 => cyc(&mut self.res3d, &[100, 85, 70, 50], dir),
             _ => {}
         }
     }
