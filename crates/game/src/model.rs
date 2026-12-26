@@ -50,7 +50,7 @@ pub(crate) fn skin_px(part: &'static Part, over: bool, cx: f32, top: f32) -> imp
 }
 
 /// Escala `q` em torno de `c`: a camada de cima fica um pouco para fora, na mesma grade de pixels.
-fn grow(q: V3, c: V3, k: V3) -> V3 { std::array::from_fn(|i| c[i] + (q[i] - c[i]) * k[i]) }
+pub(crate) fn grow(q: V3, c: V3, k: V3) -> V3 { std::array::from_fn(|i| c[i] + (q[i] - c[i]) * k[i]) }
 
 /// Caixa pintada pixel a pixel (1 px do modelo), fundindo vizinhos da mesma cor. `col(face, centro)`.
 thread_local!(static LOD: std::cell::Cell<([f32; 3], f32)> = const { std::cell::Cell::new(([0.0; 3], f32::MAX)) });
@@ -191,17 +191,8 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     let chest = |q: V3| { let k = (1.0 - q[1] / 12.0) * breath; world(&c, [0.0; 3], brot, [q[0] * (1.0 + 0.05 * k), q[1] - 0.35 * k, q[2] * (1.0 + if q[2] < 0.0 { 0.22 } else { 0.08 } * k)]) };
     paint(&mut b, [-4.0, 0.0, -2.0], [4.0, 12.0, 2.0], &chest, &level, &skin_px(&TORSO, false, 0.0, 0.0));
     paint(&mut b, [-4.0, 0.0, -2.0], [4.0, 12.0, 2.0], &|q| chest(grow(q, [0.0, 6.0, 0.0], [1.06, 1.01, 1.12])), &level, &skin_px(&TORSO, true, 0.0, 0.0));
-    if let Some(m) = armor::worn(p, 1) {
-        let tf = |q: V3| chest(grow(q, [0.0, 6.0, 0.0], [1.14, 1.02, 1.34]));
-        armor::plate(&mut b, m, [-4.0, 0.0, -2.0], [4.0, 10.0, 2.0], &tf, &level, &|q| q[1] < 2.0 && q[0].abs() < 2.0);
-        armor::detail(&mut b, m, 3, [-2.0, 3.0, -3.2], [2.0, 7.0, -2.4], &chest, &level);
-        armor::detail(&mut b, m, 4, [-1.0, 4.0, -3.6], [1.0, 6.0, -3.0], &chest, &level);
-    }
-    if let Some(m) = armor::worn(p, 2) {
-        let tf = |q: V3| chest(grow(q, [0.0, 11.0, 0.0], [1.11, 1.0, 1.24]));
-        armor::plate(&mut b, m, [-4.0, 10.0, -2.0], [4.0, 12.0, 2.0], &tf, &level, &|_| false);
-        armor::detail(&mut b, m, 0, [-1.0, 10.0, -3.0], [1.0, 12.0, -2.4], &chest, &level);
-    }
+    if let Some(m) = armor::worn(p, 1) { armor::torso(&mut b, m, &chest, &level) }
+    if let Some(m) = armor::worn(p, 2) { armor::hips(&mut b, m, &chest, &level) }
     let roll = s.bank * (0.1 + 0.07 * s.run + 0.3 * go) * (1.0 - swim) + (s.age * 0.34).cos() * 0.2 * swim * go_w;
     // braços
     let (st, ct) = twist.sin_cos();
@@ -317,18 +308,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
             paint(&mut b, [x0, y0, -2.0], [x0 + 4.0, y1, 2.0], &|q| world(&c, piv, rot, bend(q, 4.0, a)), &level, &base);
             // manga: sem tampa no cotovelo, só no ombro e no punho
             paint(&mut b, [x0, y0, -2.0], [x0 + 4.0, y1, 2.0], &|q| world(&c, piv, rot, bend(wide(q), 4.0, a)), &level, &|i, p| if i == if y0 < 0.0 { 3 } else { 2 } { 0 } else { over(i, p) });
-            if let Some(m) = armor::worn(p, 1) {
-                let side = if x0 < -2.0 { -1.0 } else { 1.0 };
-                let cx = x0 + 2.0;
-                let tf = |q: V3| world(&c, piv, rot, bend(grow(q, [cx, 4.0, 0.0], [1.22, 1.0, 1.22]), 4.0, a));
-                if y0 < 0.0 {   // ombreira em dois degraus
-                    armor::plate(&mut b, m, [x0, -2.6, -2.0], [x0 + 4.0, 2.0, 2.0], &tf, &level, &|_| false);
-                    let o = cx + side * 1.6;
-                    armor::plate(&mut b, m, [o - 1.2, -3.8, -2.4], [o + 1.2, -0.6, 2.4], &tf, &level, &|_| false);
-                } else {
-                    armor::plate(&mut b, m, [x0, 5.5, -2.0], [x0 + 4.0, 10.2, 2.0], &tf, &level, &|_| false);
-                }
-            }
+            if let Some(m) = armor::worn(p, 1) { armor::arm(&mut b, m, x0, y0 < 0.0, &|q| world(&c, piv, rot, bend(q, 4.0, a)), &level) }
         }
     }
     // pernas: o joelho dobra quando a perna vem para a frente
@@ -397,17 +377,8 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         for (y0, y1, a) in [(0.0, 6.0, 0.0), (6.0, 12.0, knee)] {
             paint(&mut b, [-2.0, y0, -2.0], [2.0, y1, 2.0], &|q| world(&c, piv, rot, bend(q, 6.0, a)), &level, &base);
             paint(&mut b, [-2.0, y0, -2.0], [2.0, y1, 2.0], &|q| world(&c, piv, rot, bend(wide(q), 6.0, a)), &level, &|i, p| if i == if y0 == 0.0 { 3 } else { 2 } { 0 } else { over(i, p) });
-            if let Some(m) = armor::worn(p, 2) {
-                let tf = |q: V3| world(&c, piv, rot, bend(grow(q, [0.0, 6.0, 0.0], [1.17, 1.0, 1.17]), 6.0, a));
-                armor::plate(&mut b, m, [-2.0, y0, -2.0], [2.0, if y0 == 0.0 { 6.0 } else { 9.0 }, 2.0], &tf, &level, &|_| false);
-                if y0 > 0.0 { armor::detail(&mut b, m, 0, [-1.4, 6.0, -3.0], [1.4, 8.0, -2.2], &tf, &level) }
-            }
-            if let Some(m) = armor::worn(p, 3).filter(|_| y0 > 0.0) {
-                let tf = |q: V3| world(&c, piv, rot, bend(grow(q, [0.0, 6.0, 0.0], [1.28, 1.01, 1.28]), 6.0, a));
-                armor::plate(&mut b, m, [-2.0, 8.0, -2.0], [2.0, 12.0, 2.0], &tf, &level, &|_| false);
-                armor::plate(&mut b, m, [-2.0, 10.0, -3.0], [2.0, 12.0, -2.0], &tf, &level, &|_| false);
-                armor::detail(&mut b, m, 4, [-2.3, 8.0, -2.3], [2.3, 8.8, 2.3], &tf, &level);
-            }
+            if let Some(m) = armor::worn(p, 2) { armor::leg(&mut b, m, y0, &|q| world(&c, piv, rot, bend(q, 6.0, a)), &level) }
+            if let Some(m) = armor::worn(p, 3).filter(|_| y0 > 0.0) { armor::boot(&mut b, m, &|q| world(&c, piv, rot, bend(q, 6.0, a)), &level) }
         }
     }
     // cabeça: segue yaw/pitch do olhar (relativo ao corpo)
@@ -417,14 +388,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     let tf = |q: V3| world(&c, piv, rot, grow(q, [0.0; 3], [1.0 + s.baby; 3]));
     if !headless { paint(&mut b, [-4.0, -8.0, -4.0], [4.0, 0.0, 4.0], &tf, &level, &skin_px(&HEAD, false, 0.0, -8.0)) }
     if !headless { paint(&mut b, [-4.0, -8.0, -4.0], [4.0, 0.0, 4.0], &|q| tf(grow(q, [0.0, -4.0, 0.0], [1.125; 3])), &level, &skin_px(&HEAD, true, 0.0, -8.0)) }
-    if let Some(m) = armor::worn(p, 0).filter(|_| !headless) {
-        let big = |q: V3| tf(grow(q, [0.0, -4.0, 0.0], [1.22; 3]));
-        // rosto aberto em T: olhos e boca aparecem, com protetor de nariz
-        armor::plate(&mut b, m, [-4.0, -8.0, -4.0], [4.0, 0.0, 4.0], &big, &level, &|q| (q[2] < -3.0 && ((q[1] > -5.0 && q[1] < -3.0 && q[0].abs() < 3.0) || (q[1] >= -3.0 && q[0].abs() < 2.0))) || q[1] > -0.9);
-        armor::detail(&mut b, m, 4, [-0.6, -11.2, -3.0], [0.6, -8.8, 4.2], &tf, &level);
-        for x in [-5.6, 4.8] { armor::detail(&mut b, m, 3, [x, -6.0, -1.0], [x + 0.8, -3.0, 1.0], &tf, &level) }
-        armor::detail(&mut b, m, 0, [-0.5, -5.8, -5.4], [0.5, -3.4, -4.8], &tf, &level);
-    }
+    if let Some(m) = armor::worn(p, 0).filter(|_| !headless) { armor::helmet(&mut b, m, &tf, &level) }
     if let Some((item, bl)) = held.filter(|h| h.0 != 0) {
         // LayerHeldItem: gira -90° em X e 180° em Y, vai à mão (1/16, 0.125, -0.625) e aplica o "thirdperson_righthand" do bloco
         // (translação y 2.5/16, rot X 75 e Y 45, escala 0.375); tudo no espaço do braço direito, então segue o balanço/golpe.
