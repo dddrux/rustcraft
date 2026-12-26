@@ -58,11 +58,11 @@ fn field(b: &mut Batch, [x0, y0, x1, y1]: [f32; 4], nx: u32, ny: u32, f: impl Fn
 
 /// Luz da cena sobre o céu: centro e tamanho da lua, halo, raios, anel de choque (raio em `r`) e escurecimento.
 #[derive(Clone, Copy, Default)]
-struct Light { x: f32, y: f32, r: f32, halo: f32, rays: f32, ring: f32, amp: f32, dark: f32 }
+struct Light { x: f32, y: f32, r: f32, halo: f32, rays: f32, ring: f32, amp: f32, dark: f32, split: f32 }
 fn space(b: &mut Batch, w: f32, h: f32, s: f32, t: f32, l: Light) {
     let (gs, gc) = (-0.3f32).sin_cos();
     field(b, [0.0, 0.0, w, h], 96, 54, |x, y| {
-        let (u, v) = (x / h, y / h);
+        let (u, v) = (x / h, (y + if x < l.x { l.split } else { -l.split }) / h);
         // nebulosa: ruído distorcido por ruído (filamentos) e faixas escuras de poeira
         let warp = fbm(u * 2.2 + t * 0.012, v * 2.2);
         let n = fbm(u * 3.0 + warp * 2.4, v * 3.0 + warp * 1.6 - t * 0.008);
@@ -144,38 +144,6 @@ pub fn moon(b: &mut Batch, cx: f32, cy: f32, r: f32, open: f32, crack: f32, dim:
     }
 }
 
-/// Plasma turbulento jorrando da fenda e a nuvem de poeira do estouro, por cima da lua.
-fn plasma(b: &mut Batch, cx: f32, cy: f32, r: f32, open: f32, power: f32, q: f32, t: f32) {
-    let dust = if q > 0.0 { (q * 6.0).min(1.0) * (-q * 0.75).exp() } else { 0.0 };
-    let reach = 1.0 - (-q * 1.8).exp();
-    field(b, [cx - r * 4.5, cy - r * 3.0, cx + r * 4.5, cy + r * 3.0], 80, 56, |x, y| {
-        let (px, py) = ((x - cx) / r, (y - cy) / r);
-        let fade = smooth((4.5 - px.abs()) / 1.2) * smooth((3.0 - py.abs()) / 0.8);
-        if fade <= 0.0 { return 0 }
-        // turbulência que escorre para fora da fenda
-        let w = fbm(px * 2.0 - px.signum() * t * 0.9, py * 2.6 + t * 0.4);
-        let n = fbm(px * 3.4 - px.signum() * t * 2.4 + w * 2.0, py * 3.8 + w * 2.0);
-        let ax = (px - 0.08).abs();
-        let jet = (-ax / (0.07 + open.min(1.0) * 0.3 + n * n * 0.55)).exp() * (-(py / 1.25).powi(6)).exp();
-        let e = jet * (0.25 + n * n * 2.4) * power * fade;
-        let glowc = [e * 0.30 + (e - 0.55).max(0.0) * 1.3, e * 0.68 + (e - 0.55).max(0.0), e * 1.15];
-        // poeira lunar: frente irregular que se expande para os lados, iluminada pelo centro
-        let (mut d, mut rock) = (0.0, [0.0; 3]);
-        if dust > 0.0 {
-            let dist = (px * px * 0.55 + py * py * 1.7).sqrt();
-            let k = dist / (0.5 + 2.6 * reach);
-            let puff = fbm(px * 1.9 / (0.6 + reach) + w * 1.6, py * 1.9 / (0.6 + reach) - w);
-            d = smooth((puff - 0.36) * 3.2) * smooth((1.15 - k) * 2.5) * smooth(k * 1.6) * dust * fade;
-            let lit = (-dist * 0.9).exp() * (0.4 + power);
-            let tone = 0.2 + puff * 0.35;
-            rock = [tone + lit * 0.25, tone * 0.96 + lit * 0.45, tone * 0.98 + lit * 0.7];
-        }
-        let ea = glowc[2].max(glowc[0]).min(1.0);
-        let al = ea + d * (1.0 - ea);
-        if al <= 0.004 { return 0 }
-        col(std::array::from_fn(|i| (glowc[i] + rock[i] * d * (1.0 - ea)) / al), al)
-    });
-}
 /// Pedras da lua (quadradas, com as cores da textura) e faíscas com rastro saindo da fenda.
 fn debris(b: &mut Batch, cx: f32, cy: f32, r: f32, q: f32, t: f32) {
     let fly = |i: u32, k: u32, speed: f32, q: f32| {
@@ -202,28 +170,111 @@ fn debris(b: &mut Batch, cx: f32, cy: f32, r: f32, q: f32, t: f32) {
         let sp = 3.0 + rnd(i, 83).powi(2) * 10.0;
         let (h, tail) = (fly(i, 60, sp, q), fly(i, 60, sp, q - 0.05));
         let (dx, dy) = (h.0 - tail.0, h.1 - tail.1);
-        let l = (dx * dx + dy * dy).sqrt().max(0.01);
-        let w = r * (0.006 + rnd(i, 86) * 0.014);
-        let (nx, ny) = (-dy / l * w, dx / l * w);
-        let c = col([0.45 + life, 0.75 + life * 0.4, 1.0], life * 1.6);
-        tri(b, [(h.0 + nx, h.1 + ny, c), (h.0 - nx, h.1 - ny, c), (tail.0, tail.1, c & !255)]);
+        let w = r * (0.012 + rnd(i, 86) * 0.02);
+        for n in 0..3 {   // rastro de pixels
+            let f = n as f32 / 3.0;
+            let (px, py, e) = (h.0 - dx * f, h.1 - dy * f, w * (1.0 - f));
+            quad(b, px - e, py - e, px + e, py + e, col([0.45 + life, 0.75 + life * 0.4, 1.0], life * 1.6 * (1.0 - f)));
+        }
     }
 }
-/// Reflexos de lente: risco anamórfico e discos ao longo do eixo até o centro da tela.
-fn flare(b: &mut Batch, w: f32, h: f32, x: f32, y: f32, r: f32, k: f32) {
-    if k <= 0.01 { return }
-    glow(b, x, y, w * 0.6, r * 0.06, a(0xBFE4FFF0, k));
-    glow(b, x, y, w * 0.25, r * 0.025, a(0xFFFFFFFF, k));
-    glow(b, x, y, r * 0.9, r * 0.9, a(0xE8F6FFC0, k));
-    for (p, size, c) in [(0.55, 0.16, 0x6FA8FF50u32), (1.5, 0.3, 0x9C7CFF38), (2.1, 0.12, 0x7FF0E050)] {
-        let (gx, gy) = (x + (w / 2.0 - x) * p, y + (h / 2.0 - y) * p * 2.0);
-        glow(b, gx, gy, r * size * 2.0, r * size * 2.0, a(c, k));
+/// Logo do jogo (retângulos gerados de um PNG: u16 largura, altura; depois x, y, w, h, RGBA), com um brilho que passa.
+pub fn logo(b: &mut Batch, cx: f32, y: f32, width: f32) {
+    let d: &[u8] = include_bytes!("../../../assets/logo.bin");
+    let n = |i: usize| u16::from_le_bytes([d[i], d[i + 1]]) as f32;
+    let k = width / n(0);
+    let x = cx - width / 2.0;
+    for i in (4..d.len()).step_by(12) {
+        quad(b, x + n(i) * k, y + n(i + 2) * k, x + (n(i) + n(i + 4)) * k, y + (n(i + 2) + n(i + 6)) * k, u32::from_be_bytes([d[i + 8], d[i + 9], d[i + 10], d[i + 11]]));
     }
+}
+/// Estrelas cadentes: 3 camadas em tempos próprios; rastro curvo que afina, cabeça com halo e brasas soltas.
+fn meteors(b: &mut Batch, w: f32, h: f32, s: f32, t: f32, dim: f32) {
+    for (lane, period) in [2.9f32, 4.3, 7.7].into_iter().enumerate() {
+        let tt = t + lane as f32 * 1.7;
+        let (n, age) = ((tt / period) as u32 * 3 + lane as u32, tt % period);
+        let life = 0.9 + rnd(n, 12) * 0.6;
+        if age > life { continue }
+        let big = if lane == 2 { 1.8 } else { 0.7 + rnd(n, 13) * 0.5 };
+        let (x0, y0) = (w * (0.25 + rnd(n, 8) * 0.9), h * (rnd(n, 9) * 0.45 - 0.05));
+        let (vx, vy) = (-w * (0.28 + rnd(n, 10) * 0.25), h * (0.18 + rnd(n, 11) * 0.3));
+        let at = |a: f32| (x0 + vx * a, y0 + vy * a + h * 0.05 * a * a);
+        let fade = dim * smooth(age * 6.0) * smooth((life - age) * 2.5);
+        let tint = if lane == 2 { [1.0, 0.62, 0.3] } else { [0.45, 0.68, 1.0] };
+        let mut prev = at(age);
+        for i in 1..=14 {
+            let k = 1.0 - i as f32 / 14.0;
+            let p = at((age - i as f32 * 0.022).max(0.0));
+            let (dx, dy) = (prev.0 - p.0, prev.1 - p.1);
+            let l = (dx * dx + dy * dy).sqrt().max(0.01);
+            let edge = |k: f32| (-dy / l * s * big * 1.3 * k, dx / l * s * big * 1.3 * k);
+            let (a0, a1) = (edge(k + 1.0 / 14.0), edge(k));
+            let color = |k: f32| col(std::array::from_fn(|c| tint[c] + (1.0 - tint[c]) * k * k * k), k * k * fade);
+            poly(b, [(prev.0 + a0.0, prev.1 + a0.1, color(k + 1.0 / 14.0)), (p.0 + a1.0, p.1 + a1.1, color(k)), (p.0 - a1.0, p.1 - a1.1, color(k)), (prev.0 - a0.0, prev.1 - a0.1, color(k + 1.0 / 14.0))]);
+            prev = p;
+        }
+        for i in 0..10u32 {   // brasas que ficam para trás
+            let born = age - rnd(i, n) * 0.5;
+            if born <= 0.0 { continue }
+            let (p, old) = (at(born), age - born);
+            let (x, y) = (p.0 + (rnd(i, n + 1) - 0.5) * 30.0 * s * old, p.1 + (rnd(i, n + 2) - 0.3) * 30.0 * s * old);
+            quad(b, x, y, x + s * big, y + s * big, col(tint, (1.0 - old * 2.0) * fade));
+        }
+        let head = at(age);
+        glow(b, head.0, head.1, 7.0 * s * big, 7.0 * s * big, col(tint, 0.8 * fade));
+        glow(b, head.0, head.1, 2.2 * s * big, 2.2 * s * big, col([1.0; 3], fade));
+    }
+}
+/// O rasgo no céu: a mesma linha serrilhada da fenda da lua, prolongada até as bordas da tela.
+fn tear(b: &mut Batch, x: f32, y: f32, r: f32, h: f32, reach: f32, al: f32, t: f32) {
+    if al <= 0.01 { return }
+    let p = r / 8.0;
+    let cut = |j: i32| (0..16).find(|&i| moon_texel(i, j.rem_euclid(16) as u32).1).unwrap_or(8) as f32 - 8.0;
+    for (from, dir) in [(y - r, -1.0f32), (y + r, 1.0)] {
+        let len = reach * if dir < 0.0 { from.max(0.0) } else { (h - from).max(0.0) };
+        for j in 0..(len / p) as i32 {
+            let (px, py) = (x + cut(j) * p, from + dir * j as f32 * p - if dir < 0.0 { p } else { 0.0 });
+            let k = al * (1.0 - j as f32 * p / len.max(1.0)) * (0.65 + 0.35 * noise(j as f32 * 0.6, t * 18.0));
+            quad(b, px - p, py, px + p, py + p, a(0x3D8BFF70, k));
+            quad(b, px - p * 0.3, py, px + p * 0.3, py + p, a(0xF4FDFFFF, k * 1.4));
+        }
+    }
+}
+/// Ondas de choque feitas de blocos: losangos quadrados que crescem girando.
+fn voxel_waves(b: &mut Batch, x: f32, y: f32, r: f32, q: f32) {
+    for (w, (delay, c)) in [(0.0, 0xF4FDFFFFu32), (0.14, 0x66C8FFFF), (0.3, 0x8A6CFFFF)].into_iter().enumerate() {
+        let p = (q - delay) / 1.2;
+        if !(0.0..1.0).contains(&p) { continue }
+        let d = r * (1.0 + 7.0 * (1.0 - (1.0 - p).powi(3)));
+        let (sn, cs) = (0.785 + p * (w as f32 - 1.0) * 0.9).sin_cos();
+        let size = r * 0.13 * (1.0 - p);
+        for side in 0..4 { for i in 0..22 {
+            let u = i as f32 / 11.0 - 1.0;
+            let (lx, ly) = match side { 0 => (u, -1.0), 1 => (1.0, u), 2 => (-u, 1.0), _ => (-1.0, -u) };
+            let (px, py) = (x + (lx * cs - ly * sn) * d * 0.75, y + (lx * sn + ly * cs) * d * 0.6);
+            quad(b, px - size, py - size, px + size, py + size, a(c, 1.0 - p));
+        } }
+    }
+}
+/// Fogo lunar em pixels do tamanho dos da lua, em 4 tons (no estilo do jogo).
+fn voxel_fire(b: &mut Batch, x: f32, y: f32, r: f32, power: f32, q: f32, t: f32) {
+    let p = r / 8.0;
+    let spread = 0.12 + (1.0 - (-q * 2.0).exp()) * 0.35;
+    for j in -18..18 { for i in -30..30 {
+        let (u, v) = ((i as f32 + 0.5) / 8.0, (j as f32 + 0.5) / 8.0);
+        let w = noise(u * 2.0 - u.signum() * t * 1.5, v * 2.0 + t);
+        let n = fbm(u * 2.6 - u.signum() * t * 3.0 + w, v * 3.2 + w);
+        let e = power * (-(u - 0.08).abs() / (spread + n * n)).exp() * (-(v / 1.3).powi(4)).exp() * (n * n * 3.2);
+        if e < 0.16 { continue }
+        let c = if e > 0.9 { 0xF4FDFFF0u32 } else if e > 0.55 { 0x7FE0FFD0 } else if e > 0.32 { 0x3D8BFFA8 } else { 0x5B3FC870 };
+        let (px, py) = (x + i as f32 * p, y + j as f32 * p);
+        quad(b, px, py, px + p, py + p, c);
+    } }
 }
 /// Onde fica a lua: (cx, cy, meio-lado). `main` = menu inicial (grande, no alto).
 fn place(w: f32, h: f32, s: f32, main: bool) -> (f32, f32, f32) {
     let oy = (h - 240.0 * s) / 2.0;
-    if main { (w / 2.0, oy + 52.0 * s, 30.0 * s) } else { (w - 34.0 * s, 34.0 * s, 13.0 * s) }
+    if main { (w / 2.0, oy + 44.0 * s, 27.0 * s) } else { (w - 34.0 * s, 34.0 * s, 13.0 * s) }
 }
 /// Fundo dos menus.
 pub fn background(b: &mut Batch, w: f32, h: f32, s: f32, t: f32, main: bool) {
@@ -232,19 +283,15 @@ pub fn background(b: &mut Batch, w: f32, h: f32, s: f32, t: f32, main: bool) {
     let pulse = 0.5 + 0.5 * (t * 1.8).sin();
     space(b, w, h, s, t, Light { x, y, r, halo: 0.22 + 0.08 * pulse, rays: 0.05, ..Default::default() });
     moon(b, x, y, r, 0.0, 0.25 + 0.3 * pulse, if main { 1.0 } else { 0.7 }, t);
-    let k = (t / 5.0).fract() * 5.0;   // estrela cadente a cada 5 s
-    if k < 0.9 {
-        let n = (t / 5.0) as u32;
-        let (mx, my) = (w * (0.35 + rnd(n, 8) * 0.65) - k * w * 0.35, h * rnd(n, 9) * 0.4 + k * h * 0.22);
-        tri(b, [(mx, my, a(0xFFFFFFFF, 1.0 - k)), (mx + 60.0 * s, my - 38.0 * s, 0x88AAFF00), (mx + s, my + 1.5 * s, a(0xFFFFFFFF, 1.0 - k))]);
-    }
+    meteors(b, w, h, s, t, 1.0);
 }
 /// Fundo com a lua já partida (tela de carregamento).
 pub fn broken(b: &mut Batch, w: f32, h: f32, s: f32, t: f32) {
     let (x, y, r) = place(w, h, s, true);
     space(b, w, h, s, t, Light { x, y, r, halo: 0.3, rays: 0.12, ..Default::default() });
+    meteors(b, w, h, s, t, 0.8);
     moon(b, x, y, r, 1.0, 0.5, 1.0, t);
-    plasma(b, x, y, r, 1.0, 0.35, 0.0, t);
+    voxel_fire(b, x, y, r, 0.35, 9.0, t);
 }
 /// Quadro da quebra; `k` = segundos desde o clique (0..BREAK).
 pub fn breaking(w: u32, h: u32, t: f32, k: f32) -> Batch {
@@ -263,7 +310,7 @@ pub fn breaking(w: u32, h: u32, t: f32, k: f32) -> Batch {
     let fade = (-q * 1.7).exp();
     let open = if boom { 1.0 - (-q * 3.6).exp() * (q * 5.0).cos() } else { 0.0 };   // salta e assenta
     let c3 = charge * charge * charge;
-    let light = if boom { Light { x, y, r, halo: 0.25 + fade * 1.1, rays: 0.12 + fade * 0.6, ring: 1.0 + 9.0 * (1.0 - (-q * 1.6).exp()), amp: 0.9 * (-q * 1.9).exp(), dark: 0.0 } }
+    let light = if boom { Light { x, y, r, halo: 0.25 + fade * 1.1, rays: fade * 0.15, split: h as f32 * 0.07 * (-q * 2.2).exp(), ..Default::default() } }
         else { Light { x, y, r, halo: 0.25 + c3 * 0.55, rays: c3 * 0.5, dark: 0.55 * charge + 0.3 * hold, ..Default::default() } };
     space(&mut b, fw, fh, s, t, light);
     if !boom {
@@ -274,13 +321,14 @@ pub fn breaking(w: u32, h: u32, t: f32, k: f32) -> Batch {
             tri(&mut b, [(x + cs * d0, y + sn * d0, a(0xDDF2FFFF, charge * (1.0 - f))), (x + cs * d1 - sn * s * 0.7, y + sn * d1 + cs * s * 0.7, 0x4488FF00), (x + cs * d1 + sn * s * 0.7, y + sn * d1 - cs * s * 0.7, 0x4488FF00)]);
         }
     }
-    moon(&mut b, x, y, r, open, if boom { 0.5 + fade * 0.5 } else { 0.3 + charge * 0.7 }, 1.0 + hold * 0.15, t);
-    plasma(&mut b, x, y, r, open, if boom { 0.3 + fade * 1.3 } else { c3 * (1.0 - hold * 0.6) }, q, k);
+    let heat = if boom { 0.5 + fade * 0.5 } else { 0.3 + charge * 0.7 };
+    if boom { voxel_waves(&mut b, x, y, r, q); tear(&mut b, x, y, r, fh, 1.0, fade, k) } else { tear(&mut b, x, y, r, fh, c3, c3, k) }
+    moon(&mut b, x, y, r, open, heat, 1.0 + hold * 0.15, t);
     if boom {
+        voxel_fire(&mut b, x, y, r, 0.25 + fade * 1.2, q, k);
         debris(&mut b, x, y, r, q, t);
-        flare(&mut b, fw, fh, x, y, r, (-q * 2.6).exp());
-        if q < 0.28 { quad(&mut b, 0.0, 0.0, fw, fh, a(0xEEF8FFFF, 1.0 - q / 0.28)) }   // clarão
-    } else { flare(&mut b, fw, fh, x, y, r, hold * 0.8) }
+        if q < 0.22 { quad(&mut b, 0.0, 0.0, fw, fh, a(0xEEF8FFFF, 1.0 - q / 0.22)) }   // clarão
+    } else { voxel_fire(&mut b, x, y, r, c3 * (1.0 - hold * 0.6), 0.0, k) }
     if k > BREAK - 0.5 { quad(&mut b, 0.0, 0.0, fw, fh, a(0x000000FF, (k - (BREAK - 0.5)) / 0.5)) }
     b
 }
