@@ -1126,7 +1126,7 @@ impl Game {
             p.set_cam(alpha);
             if !seen(p.pos, 2.0, -2.0, 3.0) { continue }   // jogador fora da tela: nem monta o modelo
             let mut m = model::player_with(p, &an.at(alpha), p.sneak, item, &self.blocks);
-            shadow::apply(&mut m, shadow::factor(&self.world, &self.blocks, p.eye(), sky::light((self.world.time % 24000) as f32)));
+            shadow::apply(&mut m, shadow::factor(&self.world, &self.blocks, p.eye(), sky::light((self.world.time % 24000) as f32) * self.weather.dim()));
             bs.push(m);
         }
         // muitos mobs = simplifica mais perto
@@ -1139,7 +1139,7 @@ impl Game {
             let mut an = z.anim.at(alpha);
             an.zed = true;
             let mut m = skin::with(z.skin, || model::player_with(&z.body, &an, false, 0, &self.blocks));
-            shadow::apply(&mut m, shadow::factor(&self.world, &self.blocks, z.body.eye(), sky::light((self.world.time % 24000) as f32)));
+            shadow::apply(&mut m, shadow::factor(&self.world, &self.blocks, z.body.eye(), sky::light((self.world.time % 24000) as f32) * self.weather.dim()));
             // pele esverdeada
             let sunk = z.sunk();
             for v in &mut m.vertices {
@@ -1159,7 +1159,7 @@ impl Game {
             let mut an = h.anim.at(alpha);
             an.baby = h.baby();
             let mut m = skin::with(h.skin, || model::player_with(&h.body, &an, h.body.sneak, item, &self.blocks));
-            let dark = shadow::factor(&self.world, &self.blocks, h.body.eye(), sky::light((self.world.time % 24000) as f32));
+            let dark = shadow::factor(&self.world, &self.blocks, h.body.eye(), sky::light((self.world.time % 24000) as f32) * self.weather.dim());
             shadow::apply(&mut m, dark);
             let k = h.scale();
             if k < 1.0 {   // criança: encolhe em volta dos pés
@@ -1196,14 +1196,14 @@ impl Game {
         {
             let mut m = if self.view == 0 { model::first_person(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks) }
                 else { model::player_with(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks) };
-            let dark = shadow::factor(&self.world, &self.blocks, self.player.eye(), sky::light((self.world.time % 24000) as f32));
+            let dark = shadow::factor(&self.world, &self.blocks, self.player.eye(), sky::light((self.world.time % 24000) as f32) * self.weather.dim());
             shadow::apply(&mut m, dark);
             if self.player.vit.hurt > 0 { for v in &mut m.vertices { v.rgba = v.rgba & 0xFF00_00FF | (v.rgba >> 1) & 0x007F_7F00 } }
             bs.push(m);
         }
         let corpses = self.corpses();
         if !self.chickens.is_empty() || !corpses.is_empty() {
-            let sun = sky::light((self.world.time % 24000) as f32);
+            let sun = sky::light((self.world.time % 24000) as f32) * self.weather.dim();
             // muitos mobs juntos: só monta malha de quem aparece, e a sombra é calculada 1 vez por bloco
             let on = |c: &&chicken::Chicken| !too_far(c.pos, self.player.pos) && seen(c.pos, 1.5, -0.3, 2.2);
             let cache = std::cell::RefCell::new(std::collections::HashMap::new());
