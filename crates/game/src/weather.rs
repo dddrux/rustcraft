@@ -313,7 +313,7 @@ impl Game {
         if t % 900 < 8 && crate::sky::light((self.world.time % 24000) as f32) < 0.3 { s.lament(t / 900) }
         // só o meteoro mais próximo assobia (evita somar vários tons)
         let near = w.meteors.iter().map(|(m, _)| ((m[0] - p[0]).hypot(m[2] - p[2]), m[1] - p[1])).min_by(|a, b| a.0.total_cmp(&b.0));
-        if let Some((d, h)) = near { s.whistle(h, (1.0 - d / 80.0).max(0.0) * 0.6) }
+        if let Some((d, _)) = near.filter(|_| t % 24 == 0) { s.meteor_fall((1.0 - d / 90.0).max(0.0)) }
         if let Some((q, ..)) = w.tornado { s.wind((1.0 - (q[0] - p[0]).hypot(q[2] - p[2]) / 60.0).max(0.0) * 0.8, t) }
         if let Some((o, d, run, _)) = w.wave {
             let ahead = (p[0] - o[0]) * d[0] + (p[2] - o[1]) * d[1] - run;
@@ -559,7 +559,7 @@ impl Game {
             self.particle(o, [a.cos() * v, up, a.sin() * v], 50, [0xFFB020FF, 0xE03808FF, 0x302828FF][i % 3], 0.6, 0.05);
         }
         self.sparks(o, true);
-        if let Some(s) = &self.sounds { s.boom((1.4 - d / 90.0).clamp(0.4, 1.0)) }
+        if let Some(s) = &self.sounds { s.meteor_hit((1.4 - d / 90.0).clamp(0.4, 1.0)) }
     }
 
     fn holding_bazooka(&self) -> bool { matches!(self.player.hotbar.held(), BAZOOKA | MEGA_BAZOOKA) }
@@ -731,6 +731,13 @@ impl Game {
             let (storm, snow) = (w.sky == Sky::Storm, self.snowing());
             let n: i32 = if storm { 32 } else { 28 };
             let look = self.player.dir();
+            // chuva e neve pegam a luz da hora: escuras à noite e na tempestade, alaranjadas no entardecer
+            let day = (self.world.time % 24000) as f32 + self.alpha;
+            let lum = if w.flash > 0 { 1.0 } else { (crate::sky::light(day) * (0.4 + 0.6 * w.dim())).max(0.14) };
+            let sky = crate::sky::fog_color(day, self.player.yaw);
+            let peak = sky.iter().fold(0.01f32, |m, &v| m.max(v));
+            let tint: [f32; 3] = std::array::from_fn(|i| lum * (0.6 + 0.4 * sky[i] / peak));
+            let lit = |c: u32| (0..3).fold(c & 255, |o, i| { let sh = 24 - i as u32 * 8; o | (((c >> sh & 255) as f32 * tint[i]) as u32) << sh });
             // inclinação: o vento oscila em rajadas (duas ondas somadas, para não parecer um pêndulo)
             let gust = (t * 0.031).sin() * 0.6 + (t * 0.0127 + 1.7).sin() * 0.4;
             let wind = if storm { 0.32 + gust * 0.14 } else { 0.08 + gust * 0.05 };
@@ -764,15 +771,15 @@ impl Game {
                     px -= (y - e[1]) * wind;
                     if snow {
                         px += (t * 0.08 + (h % 63) as f32 * 0.1).sin() * 0.3;
-                        cube(&mut glass, [px, y, pz], [0.045; 3], 0xF4F8FF00 | (w.wet * 230.0) as u32);
+                        cube(&mut glass, [px, y, pz], [0.045; 3], lit(0xF4F8FF00) | (w.wet * 230.0) as u32);
                     } else if (px - e[0]).hypot(pz - e[2]) > 1.3 {   // rente à câmera o risco vira um borrão
                         // gota voxel, igual ao respingo: cubinho na ponta e, de perto, outro mais claro em cima
                         let close = ((px - e[0]).hypot(pz - e[2]) / 3.0).clamp(0.1, 1.0);
                         let a = (w.wet * near * close * sheet * (120 + (h >> 17 & 127)) as f32) as u32;
-                        drop_cube(&mut glass, e, [px, y, pz], [0.028; 3], 0x3C5A8C00 | a.min(255));
+                        drop_cube(&mut glass, e, [px, y, pz], [0.028; 3], lit(0x3C5A8C00) | a.min(255));
                         if !far {
                             let gap = speed * 0.12; // gota rápida estica mais
-                            drop_cube(&mut glass, e, [px - wind * gap, y + gap, pz], [0.022; 3], 0x5878AA00 | (a / 2).min(255));
+                            drop_cube(&mut glass, e, [px - wind * gap, y + gap, pz], [0.022; 3], lit(0x5878AA00) | (a / 2).min(255));
                         }
                     }
                 }
@@ -786,12 +793,12 @@ impl Game {
                 if age >= 0.6 || far { continue }
                 let k = age / 0.6;
                 let a = (w.wet * (1.0 - k * k) * 235.0) as u32;
-                if k < 0.3 { drop_cube(&mut glass, e, [px, top + 0.015, pz], [0.07, 0.015, 0.07], 0x3C5A8C00 | a) }
+                if k < 0.3 { drop_cube(&mut glass, e, [px, top + 0.015, pz], [0.07, 0.015, 0.07], lit(0x3C5A8C00) | a) }
                 for j in 0..4u32 {
                     let ang = (s >> (j * 5) & 31) as f32 * 0.196 + j as f32 * 1.57;
                     let reach = k * (0.18 + (s >> (j * 3) & 7) as f32 * 0.02);
                     let q = [px + ang.cos() * reach, top + 0.03 + k * (1.0 - k) * 0.7, pz + ang.sin() * reach];
-                    drop_cube(&mut glass, e, q, [0.028; 3], if j & 1 == 0 { 0x3C5A8C00 } else { 0x5878AA00 } | a);
+                    drop_cube(&mut glass, e, q, [0.028; 3], if j & 1 == 0 { lit(0x3C5A8C00) } else { lit(0x5878AA00) } | a);
                 }
             } }
         }

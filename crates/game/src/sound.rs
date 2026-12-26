@@ -160,8 +160,10 @@ impl Sounds {
     pub fn wind(&self, gain: f32, seed: u32) { self.play(&Arc::new(synth::hit(90.0, 0.9, 0.7, seed | 1)), gain) }
     /// Explosão nuclear: estrondo grave longo + estalo.
     pub fn boom(&self, gain: f32) { self.play(&Arc::new(synth::hit(34.0, 0.6, 0.9, 11)), gain); self.play(&Arc::new(synth::hit(110.0, 0.95, 0.3, 23)), gain) }
-    /// Assobio de meteoro caindo; `height` = blocos acima do jogador (mais baixo = mais grave).
-    pub fn whistle(&self, height: f32, gain: f32) { self.play(&Arc::new(whistle_wave(height)), gain) }
+    /// Meteoro rasgando o céu (gravação real; créditos em assets/sounds/explosion/CREDITOS.txt).
+    pub fn meteor_fall(&self, gain: f32) { if let Some(v) = pcm(include_bytes!("../../../assets/sounds/explosion/meteoro_queda.wav")) { self.play(&Arc::new(v), gain) } }
+    /// Impacto do meteoro (gravação real de explosão).
+    pub fn meteor_hit(&self, gain: f32) { if let Some(v) = pcm(include_bytes!("../../../assets/sounds/explosion/meteoro_impacto.wav")) { self.play(&Arc::new(v), gain) } }
     /// Lamento longe no escuro: duas notas graves desafinadas que sobem e morrem devagar.
     pub fn lament(&self, seed: u32) {
         const N: usize = 77175;   // 3,5 s
@@ -178,29 +180,4 @@ impl Sounds {
     /// Lua se partindo: gravação real de explosão (créditos em assets/sounds/explosion/CREDITOS.txt).
     pub fn moon_break(&self) { if let Some(v) = pcm(include_bytes!("../../../assets/sounds/explosion/lua.wav")) { self.play(&Arc::new(v), 1.0) } }
     pub fn click(&self) { self.play(&self.click, 0.5) }
-}
-
-/// Trecho de 8 ticks (0,4 s) do assobio: o tom desce junto com o meteoro, com pontas suaves.
-fn whistle_wave(height: f32) -> Vec<i16> {
-    const N: usize = 8820;
-    let hz = |h: f32| 300.0 + h.clamp(0.0, 72.0) * 12.0;
-    let (from, to) = (hz(height), hz(height - 7.2));
-    let mut phase = 0.0f32;
-    (0..N).map(|i| {
-        phase += (from + (to - from) * i as f32 / N as f32) / 22050.0;
-        let edge = (i.min(N - 1 - i) as f32 / 220.0).min(1.0);
-        ((phase.fract() * std::f32::consts::TAU).sin() * edge * 9000.0) as i16
-    }).collect()
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn whistle_fades_and_falls() {
-        let (high, low) = (super::whistle_wave(72.0), super::whistle_wave(7.2));
-        let crossings = |v: &[i16]| v.windows(2).filter(|w| w[0] < 0 && w[1] >= 0).count();
-        assert_eq!(high.len(), 8820);
-        assert_eq!((high[0], high[8819]), (0, 0));
-        assert!(crossings(&high) > crossings(&low));
-    }
 }

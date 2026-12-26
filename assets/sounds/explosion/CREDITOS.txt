@@ -1,3 +1,6 @@
 lua.wav - montagem (mono 22050 Hz: invertida, desacelerada e em camadas) de gravações CC0 1.0 (domínio público)
 de mods/tnt/sounds (tnt_explode.ogg) do minetest_game: github.com/luanti-org/minetest_game
 Autores listados no license.txt do mod: TumeniNodes, steveygos93, theneedle.tv, frankelmedico
+
+meteoro_impacto - "Explosion2" de steveygos93, CC0, freesound.org/s/80401/ (via Minetest Game, mod tnt); tom abaixado
+meteoro_queda   - "road flare ignite burns" de frankelmedico, CC0, freesound.org/s/348767/ (via Minetest Game, mod tnt); desacelerado, com fade
