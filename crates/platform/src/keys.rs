@@ -20,6 +20,17 @@ pub fn from_keysym(s: u32) -> u32 {
     }
 }
 
+/// Caractere digitado por um AKEYCODE_* (teclado físico no Android; layout US).
+pub fn android_char(c: i32, shift: bool) -> Option<char> {
+    let pick = |a: char, b: char| Some(if shift { b } else { a });
+    match c {
+        29..=54 => { let l = (b'a' + (c - 29) as u8) as char; pick(l, l.to_ascii_uppercase()) }
+        7..=16 => pick((b'0' + (c - 7) as u8) as char, b")!@#$%^&*("[(c - 7) as usize] as char),
+        62 => Some(' '), 55 => pick(',', '<'), 56 => pick('.', '>'), 76 => pick('/', '?'), 69 => pick('-', '_'), 70 => pick('=', '+'), 74 => pick(';', ':'), 75 => pick('\'', '"'),
+        _ => None,
+    }
+}
+
 /// AKEYCODE_* do Android -> código neutro (0 = ignorar).
 pub fn from_android(c: i32) -> u32 {
     match c {

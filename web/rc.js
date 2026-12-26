@@ -153,7 +153,8 @@ const gli = {
 const queue = [];
 const ev = (k, a = 0, b = 0, x = 0, y = 0) => queue.push([k, a, b, x, y]);
 const size = () => { const h = 480, w = Math.round(h * innerWidth / innerHeight) & ~1; cv.width = w; cv.height = h; ev(6, w, h); };
-const pos = e => [e.clientX * cv.width / innerWidth, e.clientY * cv.height / innerHeight];
+let lift = 0;   // quanto o canvas subiu para o teclado virtual não cobrir o texto
+const pos = e => [e.clientX * cv.width / innerWidth, (e.clientY + lift) * cv.height / innerHeight];
 let actx = null;
 const wake = () => { actx ||= new (window.AudioContext || window.webkitAudioContext)(); if (actx.state !== 'running') actx.resume(); };
 const isMouse = e => e.pointerType === 'mouse';
@@ -167,7 +168,7 @@ cv.addEventListener('pointermove', e => { const [x, y] = pos(e);
 for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, e => isMouse(e) ? ev(4, [0, 2, 1][e.button] || 0, 0) : ev(12, e.pointerId & 0xffff, t === 'pointercancel'));
 addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('wheel', e => ev(5, e.deltaY < 0 ? 1 : -1), {passive: true});
-addEventListener('keydown', e => { wake(); ev(2, e.keyCode, 1); if (e.key.length === 1) ev(9, e.key.codePointAt(0)); e.preventDefault(); });
+addEventListener('keydown', e => { wake(); if (e.target.id === 'kb' && ![9, 13, 27, 38, 40].includes(e.keyCode)) return; ev(2, e.keyCode, 1); if (e.key.length === 1) ev(9, e.key.codePointAt(0)); e.preventDefault(); });
 addEventListener('keyup', e => ev(2, e.keyCode, 0));
 addEventListener('resize', size);
 // ---- tela cheia (o navegador só permite a partir de um toque)
@@ -184,6 +185,22 @@ cv.addEventListener('pointerup', e => { if (first && !isMouse(e)) { first = fals
 const onFs = () => { $('f').textContent = fsOn() ? '⛶' : '⛶ TELA CHEIA'; size(); };
 for (const t of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(t, onFs);
 if (standalone) $('f').hidden = true;
+// ---- teclado virtual (celular): o texto entra por um campo escondido
+const kb = $('kb'); let prev = ' ';
+const kbReset = () => { kb.value = prev = ' '; };   // o espaço-sentinela faz o apagar funcionar com o campo vazio
+const tap = c => { ev(2, c, 1); ev(2, c, 0); };
+kb.addEventListener('input', () => { const a = [...prev], b = [...kb.value]; let i = 0; while (i < a.length && a[i] === b[i]) i++;
+  for (let n = i; n < a.length; n++) tap(8); for (const ch of b.slice(i)) ev(9, ch.codePointAt(0)); prev = kb.value; if (!prev) kbReset(); });
+kb.addEventListener('keydown', e => { if (e.key === 'Enter') kbReset(); });
+$('k').addEventListener('pointerdown', e => e.preventDefault());
+$('k').onclick = () => { if (!ex) return; if (document.activeElement === kb) return kb.blur();
+  if (ex.web_typing() === 0) ev(9, 116);   // 't' abre o chat
+  kbReset(); kb.focus(); };
+const vv = window.visualViewport;
+const place = () => { const h = vv && document.activeElement === kb ? innerHeight - vv.height : 0; lift = h > 80 ? h : 0; cv.style.transform = lift ? `translateY(${-lift}px)` : ''; };
+vv?.addEventListener('resize', place); kb.addEventListener('blur', place);
+let typed = -1;
+const keyboard = () => { const t = ex.web_typing(); $('k').hidden = !(navigator.maxTouchPoints > 0) || t < 0; if (t < 0 || (typed === 1 && t === 0)) kb.blur(); typed = t; };
 // ---- modo de jogo
 $('g').onclick = () => ex?.web_toggle_mode();
 $('v').onclick = () => { ev(2, 70, 1); ev(2, 70, 0); };
@@ -256,7 +273,7 @@ async function main() {
   ex = instance.exports; mem = ex.memory;
   size(); ex._initialize?.(); ex.web_init();
   msg.style.display = 'none';
-  const loop = () => { try { if (ex.web_frame()) { bar(); requestAnimationFrame(loop); } else location.reload(); } catch (e) { ex = null; fail(e); } };
+  const loop = () => { try { if (ex.web_frame()) { bar(); keyboard(); requestAnimationFrame(loop); } else location.reload(); } catch (e) { ex = null; fail(e); } };
   requestAnimationFrame(loop);
 }
 main().catch(fail);

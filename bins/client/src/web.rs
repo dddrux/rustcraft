@@ -66,6 +66,8 @@ pub extern "C" fn web_frame() -> i32 {
 #[no_mangle]
 pub extern "C" fn web_mode() -> i32 { APP.with(|a| a.borrow().as_ref().map_or(-1, |a| a.game.mode())) }
 #[no_mangle]
+pub extern "C" fn web_typing() -> i32 { APP.with(|a| a.borrow().as_ref().map_or(-1, |a| a.game.typing())) }
+#[no_mangle]
 pub extern "C" fn web_toggle_mode() { APP.with(|a| if let Some(a) = a.borrow_mut().as_mut() { a.game.toggle_mode() }) }
 #[no_mangle]
 pub extern "C" fn web_save() { APP.with(|a| if let Some(a) = a.borrow_mut().as_mut() { a.game.save() }) }

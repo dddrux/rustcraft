@@ -280,6 +280,16 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         for i in 0..3 { arm[i] += (t[i] - arm[i]) * cw }
     }
     if s.zed { for (arm, side) in [(&mut ra, 1.0f32), (&mut la, -1.0)] { *arm = [-1.5 + (s.age * 0.12 + side).sin() * 0.08, 0.0, side * 0.05] } }
+    // armas e ferramentas: guarda à frente e golpe próprio; trocar de item leva o braço para trás
+    let item = held.map_or(0, |h| h.0);
+    let free_arm = (1.0 - w_e) * (1.0 - cw) * (1.0 - swim);
+    if rc_world::block::is_sword(item) {   // corte na diagonal, atravessando o corpo
+        let cut = (sp * PI).sin();
+        ra[0] -= (0.35 + 0.5 * cut) * free_arm; ra[1] -= 0.9 * cut * free_arm; ra[2] += 0.25 * cut * free_arm;
+    } else if (ITEM0..CHICKEN_EGG).contains(&item) {   // picareta, machado...: ergue e desce com força
+        ra[0] -= (0.2 + 0.8 * (sp * 2.0 * PI).sin()) * free_arm;
+    }
+    ra[0] += (1.0 - s.equip) * 0.9 * free_arm;
     let elbow_e = match k_e { 1 => -0.15, 2 => -0.5, 4 => -1.5, _ => -0.05 };
     // cotovelos: dobram mais quando o braço vai à frente; ~80° correndo
     let elbow = |a: f32| -(0.5 * rise + 0.35 * fall + 0.14 * calm + 0.05 * breath + 0.12 * amt + 1.2 * run + (-a).clamp(0.0, 1.2) * 0.45 * gait);
@@ -376,9 +386,12 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         let disp = if (ITEM0..CHICKEN_EGG).contains(&item) { [tr(0.0, 4.0 / 16.0, 0.5 / 16.0), grot(-90.0, 1), grot(55.0, 2), sc(0.85)] }
             else if is_flat(item) { [tr(0.0, 3.0 / 16.0, 1.0 / 16.0), ID, ID, sc(0.55)] }
             else { [tr(0.0, 2.5 / 16.0, 0.0), grot(75.0, 0), grot(45.0, 1), sc(0.375)] };
-        for t in [grot(-90.0, 0), grot(180.0, 1), tr(1.0 / 16.0, 0.125, -0.625)].into_iter().chain(disp).chain([tr(-0.5, -0.5, -0.5)]) { m = mul(&m, &t) }
-        let piv = [rp[0], rp[1] + 3.2 * ck, rp[2]];
-        let tf = |v: V3| world(&c, piv, ra, ap(&m, v).map(|x| x * 16.0));
+        // o item novo cresce na mão ao ser sacado
+        for t in [grot(-90.0, 0), grot(180.0, 1), tr(1.0 / 16.0, 0.125, -0.625)].into_iter().chain(disp).chain([sc(0.25 + 0.75 * s.equip), tr(-0.5, -0.5, -0.5)]) { m = mul(&m, &t) }
+        // o item vai na mão: mesmo ombro, mesma rotação e mesma dobra de cotovelo do braço direito
+        let e = elbow(ra[0]); let e = e + (elbow_e - e) * w_e;
+        let e = e + (-0.2 - 1.4 * pull - e) * cw;
+        let tf = |v: V3| world(&c, rp, ra, bend(ap(&m, v).map(|x| x * 16.0), 4.0, e));
         block_item(&mut b, &tf, item, bl, &|_, n| { let l = level(n); if l > 0.99 { 0 } else if l > 0.7 { 1 } else if l > 0.6 { 2 } else { 3 } });
     }
     // corpo inteiro: inclina em torno do quadril, sobe/desce no passo e afunda ao pousar

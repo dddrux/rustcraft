@@ -415,6 +415,8 @@ impl Game {
         }
     }
     /// Botões da versão web: -1 fora do jogo (título/menu), 0 sobrevivência, 1 criativo.
+    /// Para o teclado virtual: 1 = há campo de texto aberto, 0 = jogando (dá para abrir o chat), -1 = nem um nem outro.
+    pub fn typing(&self) -> i32 { if self.chat.open || matches!(self.menu, menu::CREATE | menu::DIRECT) { 1 } else if self.menu == 0 && !self.title && !self.inv_open { 0 } else { -1 } }
     pub fn mode(&self) -> i32 { if self.title || self.menu != 0 { -1 } else { self.player.creative as i32 } }
     pub fn toggle_mode(&mut self) { let on = !self.player.creative; if self.mode() >= 0 { self.set_creative(on) } }
     pub fn set_creative(&mut self, on: bool) {
@@ -878,6 +880,8 @@ impl Game {
             }
         }
         self.anim.tick(&self.player, hit);
+        if let Some((at, id)) = self.player.placed.take() { self.place_fx(id, at) }
+        if self.player.dig().is_some_and(|n| n % 4 == 1) { if let Some((at, _)) = self.player.crack() { let id = self.world.get(at); self.chips(id, at) } }
         // passo: toca quando a fase da animação cruza o ponto em que o calcanhar encosta
         let beat = |l: f32| (l * 0.6662 / std::f32::consts::PI).floor() as i32;
         let (now, p) = (beat(self.anim.cur.limb), &self.player);

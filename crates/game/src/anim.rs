@@ -115,7 +115,8 @@ impl Anim {
         c.arm_pitch += (p.pitch.to_degrees() - c.arm_pitch) * 0.5; // pelo caminho mais curto: o yaw dos NPCs salta de +180° para -180° e o corpo tombava de lado
         c.arm_yaw += wrap(p.yaw - c.arm_yaw.to_radians()).to_degrees() * 0.5;
         // o item novo aparece no mesmo tick; só um leve movimento de subida (antes: descia e subia, ~0,3 s)
-        if p.hotbar.held() != self.shown { self.shown = p.hotbar.held(); c.equip = 0.6 } else { c.equip = (c.equip + 0.4).min(1.0) }
+        if p.hotbar.held() != self.shown { c.equip = (c.equip - 0.34).max(0.0); if c.equip <= 0.0 { self.shown = p.hotbar.held() } }
+        else { c.equip = (c.equip + 0.25).min(1.0) }
         self.feet(still);
         self.levels(p);
     }

@@ -25,17 +25,21 @@ fn place(x: i32, y: i32, fb: (u32, u32)) -> (f32, f32) {
 /// Com a câmera solta (menus, inventário) o dedo é o ponteiro.
 #[derive(Clone, Copy, PartialEq)] enum Role { Stick, Btn(Act), Look, Pointer }
 struct Touch { id: usize, role: Role, x: f32, y: f32, t0: f64, dist: f32, hold: bool }
-#[derive(Default)] pub struct Touches { touches: Vec<Touch>, pub out: Vec<Event>, pub grabbed: bool, wasd: [bool; 4], stick: (f32, f32), toggled: bool }
+#[derive(Default)] pub struct Touches { touches: Vec<Touch>, pub out: Vec<Event>, pub grabbed: bool, wasd: [bool; 4], stick: (f32, f32), toggled: bool, center: Option<(f32, f32)>, run: bool }
 impl Touches {
     fn set_wasd(&mut self, want: [bool; 4]) {
         for i in 0..4 { if want[i] != self.wasd[i] { self.out.push(Event::Key { code: WASD[i], down: want[i] }) } }
         self.wasd = want;
     }
+    fn set_run(&mut self, on: bool) {
+        if on != self.run { self.run = on; self.out.push(Event::Key { code: keys::CTRL, down: on }) }
+    }
     fn move_stick(&mut self, x: f32, y: f32, fb: (u32, u32)) {
-        let (cx, cy) = place(STICK.0, STICK.1, fb);
+        let (cx, cy) = self.center.unwrap_or_else(|| place(STICK.0, STICK.1, fb));
         let (mut dx, mut dy, r) = (x - cx, y - cy, STICK.2 as f32);
         let len = (dx * dx + dy * dy).sqrt();
         if len > r { dx *= r / len; dy *= r / len }
+        self.set_run(dy < -r * 0.92 && len > r * 1.25);   // empurrar além da borda, para a frente
         self.stick = (dx, dy);
         let z = r * 0.35;   // zona morta; diagonais ligam duas teclas
         self.set_wasd([dy < -z, dx < -z, dy > z, dx > z]);
@@ -56,7 +60,7 @@ impl Touches {
             self.out.push(Event::MousePos { x, y }); self.out.push(Event::Button { btn: 0, down: true });
             Role::Pointer
         } else if x < fb.0 as f32 * 0.4 && y > fb.1 as f32 * 0.4 && !self.touches.iter().any(|t| t.role == Role::Stick) {
-            self.move_stick(x, y, fb); Role::Stick
+            self.center = Some((x, y)); self.move_stick(x, y, fb); Role::Stick
         } else { Role::Look };
         self.touches.push(Touch { id, role, x, y, t0: now, dist: 0.0, hold: false });
     }
@@ -74,7 +78,7 @@ impl Touches {
         let Some(i) = self.touches.iter().position(|t| t.id == id) else { return };
         let t = self.touches.remove(i);
         match t.role {
-            Role::Stick => { self.set_wasd([false; 4]); self.stick = (0.0, 0.0) }
+            Role::Stick => { self.set_wasd([false; 4]); self.set_run(false); self.stick = (0.0, 0.0); self.center = None }
             Role::Btn(Act::Key(code)) => self.out.push(Event::Key { code, down: false }),
             Role::Btn(Act::Mouse(btn)) => self.out.push(Event::Button { btn, down: false }),
             Role::Btn(_) => {}
@@ -109,7 +113,7 @@ impl Touches {
             c.text(b.0, x, y);
         }
         if self.grabbed {
-            let (x, y) = place(STICK.0, STICK.1, fb);
+            let (x, y) = self.center.unwrap_or_else(|| place(STICK.0, STICK.1, fb));
             c.disc(x, y, STICK.2 as f32, 60);
             c.disc(x + self.stick.0, y + self.stick.1, 28.0, 140);
         }

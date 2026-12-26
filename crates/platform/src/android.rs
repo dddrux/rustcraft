@@ -32,6 +32,7 @@ type P = *mut c_void;
     fn AInputEvent_getType(ev: P) -> i32;
     fn AKeyEvent_getKeyCode(ev: P) -> i32;
     fn AKeyEvent_getAction(ev: P) -> i32;
+    fn AKeyEvent_getMetaState(ev: P) -> i32;
     fn AMotionEvent_getAction(ev: P) -> i32;
     fn AMotionEvent_getX(ev: P, i: usize) -> f32;
     fn AMotionEvent_getY(ev: P, i: usize) -> f32;
@@ -173,9 +174,13 @@ impl Android {
         let (screen, fb) = { let s = sh(); (s.screen, s.fb) };
         unsafe {
             if AInputEvent_getType(ev) == 1 {
-                let code = keys::from_android(AKeyEvent_getKeyCode(ev));
-                if code == 0 { return false }
-                self.ctl.out.push(Event::Key { code, down: AKeyEvent_getAction(ev) == 0 }); return true;
+                let raw = AKeyEvent_getKeyCode(ev);
+                let (code, down) = (keys::from_android(raw), AKeyEvent_getAction(ev) == 0);
+                let ch = keys::android_char(raw, AKeyEvent_getMetaState(ev) & 1 != 0).filter(|_| down);
+                if code == 0 && ch.is_none() { return false }
+                if code != 0 { self.ctl.out.push(Event::Key { code, down }) }
+                if let Some(c) = ch { self.ctl.out.push(Event::Char(c)) }
+                return true;
             }
             let at = |i: usize| (AMotionEvent_getPointerId(ev, i), AMotionEvent_getX(ev, i) * fb.0 as f32 / screen.0, AMotionEvent_getY(ev, i) * fb.1 as f32 / screen.1);
             let action = AMotionEvent_getAction(ev);

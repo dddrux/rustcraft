@@ -786,7 +786,7 @@ impl Game {
                         // o borrão acompanha a velocidade: gota rápida (grande) deixa risco mais longo
                         let len = speed * if far { 1.5 } else { 0.75 };
                         let close = ((px - e[0]).hypot(pz - e[2]) / 3.0).clamp(0.1, 1.0);
-                        let a = (w.wet * near * close * sheet * (80 + (h >> 17 & 127)) as f32) as u32;
+                        let a = (w.wet * near * close * sheet * (120 + (h >> 17 & 127)) as f32) as u32;
                         streak(&mut glass, [px, y, pz], side, len, -wind * len, a);
                     }
                 }
@@ -796,19 +796,16 @@ impl Game {
                 let phase = (t + (h % 97) as f32) / 9.0;
                 let (age, s) = (phase.fract(), h.wrapping_add((phase as u32).wrapping_mul(0x2545_F491)).wrapping_mul(2_654_435_761));
                 let (px, pz) = (x as f32 + 0.15 + (s >> 8 & 15) as f32 / 22.0, z as f32 + 0.15 + (s >> 16 & 15) as f32 / 22.0);
-                let a = (w.wet * (1.0 - age) * 170.0) as u32;
-                let r = 0.03 + age * 0.19;
-                for (dx, dz, sx, sz) in [(-r, 0.0, 0.012, r), (r, 0.0, 0.012, r), (0.0, -r, r, 0.012), (0.0, r, r, 0.012)] {
-                    flat(&mut glass, [px + dx, top + 0.02, pz + dz], sx, sz, 0xC8DCF800 | a);
-                }
-                // gotículas que saltam do impacto
-                if age < 0.6 && !far {
-                    let k = age / 0.6;
-                    for j in 0..3 {
-                        let ang = (s >> (j * 5) & 31) as f32 * 0.196 + j as f32 * 2.1;
-                        let q = [px + ang.cos() * k * 0.22, top + 0.02 + k * (1.0 - k) * 0.5, pz + ang.sin() * k * 0.22];
-                        streak(&mut glass, q, side, 0.05, 0.0, (w.wet * (1.0 - k) * 210.0) as u32);
-                    }
+                // respingo voxel: um bloquinho achatado no impacto e cubinhos que saltam em arco
+                if age >= 0.6 || far { continue }
+                let k = age / 0.6;
+                let a = (w.wet * (1.0 - k * k) * 235.0) as u32;
+                if k < 0.3 { cube(&mut glass, [px, top + 0.015, pz], [0.07, 0.015, 0.07], 0x3C5A8C00 | a) }
+                for j in 0..4u32 {
+                    let ang = (s >> (j * 5) & 31) as f32 * 0.196 + j as f32 * 1.57;
+                    let reach = k * (0.18 + (s >> (j * 3) & 7) as f32 * 0.02);
+                    let q = [px + ang.cos() * reach, top + 0.03 + k * (1.0 - k) * 0.7, pz + ang.sin() * reach];
+                    cube(&mut glass, q, [0.028; 3], if j & 1 == 0 { 0x3C5A8C00 } else { 0x5878AA00 } | a);
                 }
             } }
         }
@@ -869,14 +866,8 @@ fn streak(b: &mut Batch, p: [f32; 3], side: [f32; 2], len: f32, lean: f32, alpha
     let w = 0.004 + len.min(1.6) * 0.004;
     let (q, dx, dz) = (b.vertices.len() as u32, side[0] * w, side[1] * w);
     for (s, up, a) in [(-1.0, 0.0, alpha), (1.0, 0.0, alpha), (0.25, 1.0, 0), (-0.25, 1.0, 0)] {
-        b.vertices.push(rc_gfx::Vertex { pos: [p[0] + dx * s + lean * up, p[1] + len * up, p[2] + dz * s], uv: [0, 0], rgba: 0xB4CAEA00 | a.min(255), tile: 0 });
+        b.vertices.push(rc_gfx::Vertex { pos: [p[0] + dx * s + lean * up, p[1] + len * up, p[2] + dz * s], uv: [0, 0], rgba: 0x4A689C00 | a.min(255), tile: 0 });
     }
-    b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3]);
-}
-/// Retângulo deitado (respingo).
-fn flat(b: &mut Batch, p: [f32; 3], sx: f32, sz: f32, rgba: u32) {
-    let q = b.vertices.len() as u32;
-    for (x, z) in [(-sx, -sz), (-sx, sz), (sx, sz), (sx, -sz)] { b.vertices.push(rc_gfx::Vertex { pos: [p[0] + x, p[1], p[2] + z], uv: [0, 0], rgba, tile: 0 }) }
     b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3]);
 }
 #[cfg(test)]

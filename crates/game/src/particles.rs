@@ -47,7 +47,43 @@ impl Game {
         (c >> 24 != 0).then(|| shade(c << 8 | 255, 0.8 + noise(n, 7) * 0.35))
     }
     /// 4x4x4 pedacinhos de tamanhos variados que saltam a partir do centro do bloco.
+    /// Bloco colocado: um contorno de cubinhos estala nas 12 arestas e some.
+    pub(crate) fn place_fx(&mut self, id: u16, p: BlockPos) {
+        for i in 0..48u32 {
+            let n = i.wrapping_add((self.ticks as u32).wrapping_mul(31));
+            let Some(color) = self.texel(id, n) else { continue };
+            let (axis, edge, t) = ((i / 16) as usize, i / 4 % 4, (i % 4) as f32 / 3.0);
+            let mut o = [t; 3];
+            o[(axis + 1) % 3] = (edge & 1) as f32; o[(axis + 2) % 3] = (edge >> 1) as f32;
+            let v = o.map(|k| (k - 0.5) * 0.07);
+            self.particle([p.x as f32 + o[0], p.y as f32 + o[1], p.z as f32 + o[2]], v, 5 + (noise(n, 5) * 4.0) as u32, shade(color, 1.35), 0.035, 0.0);
+        }
+    }
+    /// Lascas que saltam da face enquanto se minera.
+    pub(crate) fn chips(&mut self, id: u16, p: BlockPos) {
+        let c = [p.x as f32 + 0.5, p.y as f32 + 0.5, p.z as f32 + 0.5];
+        let eye = [self.player.pos[0], self.player.pos[1] + 1.6, self.player.pos[2]];
+        let d: [f32; 3] = std::array::from_fn(|k| eye[k] - c[k]);
+        let big = (0..3).max_by(|&a, &b| d[a].abs().total_cmp(&d[b].abs())).unwrap_or(1);
+        for i in 0..4u32 {
+            let n = i.wrapping_add((self.ticks as u32).wrapping_mul(71));
+            let Some(color) = self.texel(id, n) else { continue };
+            let mut at: [f32; 3] = std::array::from_fn(|k| c[k] + noise(n, k as u32 + 1) - 0.5);
+            at[big] = c[big] + 0.53 * d[big].signum();
+            let mut v: [f32; 3] = std::array::from_fn(|k| (noise(n, k as u32 + 4) - 0.5) * 0.08);
+            v[big] = 0.07 * d[big].signum(); v[1] += 0.06;
+            self.particle(at, v, 8 + (noise(n, 7) * 8.0) as u32, color, 0.03 + noise(n, 8) * 0.025, 0.035);
+        }
+    }
     pub(crate) fn burst(&mut self, id: u16, p: BlockPos) {
+        // alguns pedaços grandes, que caem devagar, junto das lascas miúdas
+        for i in 0..10u32 {
+            let n = i.wrapping_add((self.ticks as u32).wrapping_mul(131));
+            let Some(color) = self.texel(id, n) else { continue };
+            let o: [f32; 3] = std::array::from_fn(|k| 0.15 + noise(n, k as u32 + 1) * 0.7);
+            let v = [(o[0] - 0.5) * 0.16, 0.08 + noise(n, 4) * 0.14, (o[2] - 0.5) * 0.16];
+            self.particle([p.x as f32 + o[0], p.y as f32 + o[1], p.z as f32 + o[2]], v, 24 + (noise(n, 5) * 14.0) as u32, color, 0.075 + noise(n, 6) * 0.045, 0.04);
+        }
         for i in 0..64u32 {
             let n = i.wrapping_add((self.ticks as u32).wrapping_mul(97));
             let Some(color) = self.texel(id, n) else { continue };
