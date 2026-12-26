@@ -24,7 +24,7 @@ macro_rules! gl_fns { ($($f:ident = $n:literal ($($t:ty),*) $(-> $r:ty)?;)*) => 
         unsafe { std::mem::transmute::<*const c_void, unsafe extern "system" fn($($t),*) $(-> $r)?>(p) } }),* }) } }
 } }
 gl_fns! {
-    get_string = "glGetString"(u32) -> *const u8; viewport = "glViewport"(i32, i32, i32, i32); clear_color = "glClearColor"(f32, f32, f32, f32); clear = "glClear"(u32);
+    get_error = "glGetError"() -> u32; get_string = "glGetString"(u32) -> *const u8; viewport = "glViewport"(i32, i32, i32, i32); clear_color = "glClearColor"(f32, f32, f32, f32); clear = "glClear"(u32);
     enable = "glEnable"(u32); disable = "glDisable"(u32); depth_mask = "glDepthMask"(u8); depth_func = "glDepthFunc"(u32); cull_face = "glCullFace"(u32);
     front_face = "glFrontFace"(u32); blend_func = "glBlendFunc"(u32, u32); create_shader = "glCreateShader"(u32) -> u32;
     shader_source = "glShaderSource"(u32, i32, *const *const c_char, *const i32); compile_shader = "glCompileShader"(u32);
@@ -77,6 +77,26 @@ pub fn reproject(old: &[[f32; 4]; 4], new: &[[f32; 4]; 4]) -> Option<[[f32; 3]; 
         if v[2] <= 0.1 || (v[0] / v[2]).abs() > 1.5 || (v[1] / v[2]).abs() > 1.5 { return None }   // giro brusco
     }
     Some(h)
+}
+
+/// `old * inversa(new)`: leva um ponto (x, y, z, 1) do NDC atual ao clip do quadro anterior (giro + deslocamento). f64 por causa das coordenadas grandes.
+pub fn between(old: &[[f32; 4]; 4], new: &[[f32; 4]; 4]) -> Option<[[f32; 4]; 4]> {
+    let mut a: [[f64; 8]; 4] = std::array::from_fn(|r| std::array::from_fn(|c| if c < 4 { new[r][c] as f64 } else { (c - 4 == r) as u8 as f64 }));
+    for c in 0..4 {   // Gauss-Jordan com pivô
+        let p = (c..4).max_by(|&i, &j| a[i][c].abs().total_cmp(&a[j][c].abs()))?;
+        if a[p][c].abs() < 1e-12 { return None }
+        a.swap(c, p);
+        let d = a[c][c]; for v in &mut a[c] { *v /= d }
+        let row = a[c];
+        for r in (0..4).filter(|&r| r != c) { let k = a[r][c]; for j in 0..8 { a[r][j] -= k * row[j] } }
+    }
+    Some(std::array::from_fn(|r| std::array::from_fn(|c| (0..4).map(|k| old[r][k] as f64 * a[k][c + 4]).sum::<f64>() as f32)))
+}
+
+/// Reprojeção por pixel: chuta a profundidade no mesmo ponto e refina 3 vezes (o movimento entre dois quadros é pequeno).
+fn warp_depth_src() -> (String, String) {
+    let (v, _) = warp_src(false);
+    (v, "#version 120\nvarying vec2 q; uniform sampler2D scr; uniform sampler2D dep; uniform vec4 g0; uniform vec4 g1; uniform vec4 g3;\nvoid main(){ vec2 uv = q * 0.5 + 0.5; for (int i = 0; i < 3; i++) { vec4 p = vec4(q, texture2D(dep, uv).r * 2.0 - 1.0, 1.0); uv = vec2(dot(g0, p), dot(g1, p)) / dot(g3, p) * 0.5 + 0.5; } gl_FragColor = texture2D(scr, uv); }\n".into())
 }
 
 fn warp_src(es: bool) -> (String, String) {
@@ -451,6 +471,8 @@ struct Prog { id: u32, ps: i32, org: i32, m: i32, vp: i32, tx: i32, cut: i32, mi
 
 pub struct Gl { /// gerador de quadros: programa de reprojeção, linhas da homografia, textura, câmera e tamanho do último quadro real
     warp: Option<(Prog, [i32; 3])>, fg_tex: u32, fg_size: (u32, u32), fg_vp: Option<[[f32; 4]; 4]>, fg_gen: bool,
+    /// variante com profundidade (só OpenGL de desktop): acompanha também o andar, não só o giro
+    warp_d: Option<(Prog, [i32; 4])>, fg_dtex: u32, fg_depth: bool,
     /// programas do shader (opaco, recorte, água); vazio = GPU não suporta
     shadow: Option<[Prog; 3]>, flare: Option<Prog>, /// cópia da tela (reflexo, refração e raios) e o tamanho dela
     scr: u32, scr_size: (u32, u32), /// mapa de sombra dos mobs: programa, textura, lado e se vale neste quadro
@@ -469,7 +491,7 @@ impl Gl {
         let major: u32 = ver.trim_start_matches("OpenGL ES ").chars().next().and_then(|c| c.to_digit(10)).unwrap_or(0);
         if major < 2 { return Err(format!("OpenGL {ver}: precisa de 2.0+ / ES 2.0+")) }
         let (aw, ah, img) = crate::atlas::grid_mips();
-        let mut gl = Gl { warp: None, fg_tex: 0, fg_size: (0, 0), fg_vp: None, fg_gen: false, w, h, world: Prog::default(), cutout: Prog::default(), ui: Prog::default(), shadow: None, flare: None, scr: 0, scr_size: (0, 0), caster: None, vox: 0, mob_tex: 0, mob_size: 0, mobs_on: false, hm: 0, maxh: 0.0,
+        let mut gl = Gl { warp: None, fg_tex: 0, fg_size: (0, 0), fg_vp: None, fg_gen: false, warp_d: None, fg_dtex: 0, fg_depth: false, w, h, world: Prog::default(), cutout: Prog::default(), ui: Prog::default(), shadow: None, flare: None, scr: 0, scr_size: (0, 0), caster: None, vox: 0, mob_tex: 0, mob_size: 0, mobs_on: false, hm: 0, maxh: 0.0,
             vbo: 0, ibo: 0, tex: 0, u32_idx: !es || ext.contains("GL_OES_element_index_uint"), idx: vec![], cache: Default::default(), frame: 0,
             multi: { let p = load("glMultiDrawElements"); (!p.is_null() && !es).then(|| unsafe { std::mem::transmute::<*const c_void, Multi>(p) }) },
             pages: vec![], slots: Default::default(), arena: true, draws: 0, info: format!("{} | {}", s(0x1F01), ver), f };
@@ -518,6 +540,20 @@ impl Gl {
             }
             (g.gen_textures)(1, &mut gl.fg_tex); (g.active_texture)(0x84C5); (g.bind_texture)(0x0DE1, gl.fg_tex);
             for (k, v) in [(0x2800, 0x2601), (0x2801, 0x2601), (0x2802, 0x812F), (0x2803, 0x812F)] { (g.tex_param)(0x0DE1, k, v) }
+            if !es {
+                match gl.program(warp_depth_src()) {
+                    Ok(p) => {
+                        let g = &gl.f;
+                        let u = |n: &str| { let c = CString::new(n).unwrap(); (g.uniform_loc)(p.id, c.as_ptr()) };
+                        let r = [u("g0"), u("g1"), u("g2"), u("g3")];
+                        (g.use_program)(p.id); (g.uniform_1i)(u("scr"), 5); (g.uniform_1i)(u("dep"), 6); gl.warp_d = Some((p, r)); gl.fg_depth = true;
+                    }
+                    Err(e) => eprintln!("gerador com profundidade indisponível: {e}"),
+                }
+            }
+            let g = &gl.f;
+            (g.gen_textures)(1, &mut gl.fg_dtex); (g.active_texture)(0x84C6); (g.bind_texture)(0x0DE1, gl.fg_dtex);
+            for (k, v) in [(0x2800, 0x2600), (0x2801, 0x2600), (0x2802, 0x812F), (0x2803, 0x812F)] { (g.tex_param)(0x0DE1, k, v) }
             (g.active_texture)(0x84C0);
             (g.enable)(0x809D);   // GL_MULTISAMPLE (vale só se o visual do GLX tem amostras)
             (g.gen_buffers)(1, &mut gl.vbo); (g.gen_buffers)(1, &mut gl.ibo); (g.gen_textures)(1, &mut gl.tex);
@@ -579,7 +615,7 @@ impl Gl {
             (g.uniform_1f)(p.nbox, nb as f32);
             for (k, b) in lm.bodies.iter().take(nb).enumerate() { (g.uniform_4f)(p.body[k], b[0], b[1], b[2], b[3]); (g.uniform_3f)(p.kind[k], b[4], b[5], b[6]) }
             (g.uniform_1f)(p.ent, matches!(pipe, Pipeline::Entity | Pipeline::Hand) as u8 as f32);
-            (g.uniform_1f)(p.steps, match rc_core::settings::perf() { 0 | 1 => 24.0, 2 | 3 => 12.0, _ => 0.0 });   // governador alivia a sombra
+            (g.uniform_1f)(p.steps, match rc_core::settings::perf() { 0 => 24.0, 1 => 16.0, 2 | 3 => 12.0, _ => 0.0 });   // governador alivia a sombra
         }
         let m = colmajor(if pipe == Pipeline::Hand { &l.hand_proj } else { &l.view_proj });
         (g.uniform_m4)(p.m, 1, 0, m.as_ptr());
@@ -612,8 +648,16 @@ impl Gl {
     /// Guarda o mundo recém-desenhado (antes da mão e do HUD) para o próximo quadro gerado.
     unsafe fn keep(&mut self, l: &DrawList) {
         let g = &self.f;
+        let resized = self.fg_size != (self.w, self.h);
+        if self.fg_depth {
+            (g.active_texture)(0x84C6);
+            for _ in 0..8 { if (g.get_error)() == 0 { break } }
+            if resized { (g.tex_image)(0x0DE1, 0, 0x81A6, self.w as i32, self.h as i32, 0, 0x1902, 0x1405, std::ptr::null()) }
+            (g.copy_sub)(0x0DE1, 0, 0, 0, 0, 0, self.w as i32, self.h as i32);
+            if (g.get_error)() != 0 { self.fg_depth = false; eprintln!("gerador de quadros: driver não copia a profundidade; usando só o giro") }
+        }
         (g.active_texture)(0x84C5);
-        if self.fg_size != (self.w, self.h) {
+        if resized {
             self.fg_size = (self.w, self.h);
             (g.tex_image)(0x0DE1, 0, 0x1907, self.w as i32, self.h as i32, 0, 0x1907, 0x1401, std::ptr::null());
         }
@@ -623,10 +667,12 @@ impl Gl {
     }
 
     /// Quadro gerado: redesenha o último mundo, reprojetado para a câmera atual (um triângulo de tela cheia).
-    unsafe fn warp(&mut self, h: [[f32; 3]; 3]) {
-        let (g, (p, u)) = (&self.f, self.warp.as_ref().unwrap());
-        (g.use_program)(p.id);
-        for k in 0..3 { (g.uniform_3f)(u[k], h[k][0], h[k][1], h[k][2]) }
+    unsafe fn warp(&mut self, h: [[f32; 3]; 3], full: Option<[[f32; 4]; 4]>) {
+        let g = &self.f;
+        match (full.filter(|_| self.fg_depth), self.warp_d.as_ref()) {
+            (Some(m), Some((p, u))) => { (g.use_program)(p.id); for k in 0..4 { (g.uniform_4f)(u[k], m[k][0], m[k][1], m[k][2], m[k][3]) } }
+            _ => { let (p, u) = self.warp.as_ref().unwrap(); (g.use_program)(p.id); for k in 0..3 { (g.uniform_3f)(u[k], h[k][0], h[k][1], h[k][2]) } }
+        }
         for cap in [0x0B71, 0x0B44, 0x0BE2] { (g.disable)(cap) }
         (g.depth_mask)(0);
         let tri: [f32; 9] = [-1.0, -1.0, 0.0, 3.0, -1.0, 0.0, -1.0, 3.0, 0.0];
@@ -813,7 +859,7 @@ impl Backend for Gl {
         let has_world = l.batches.iter().any(|b| !matches!(b.pipeline, Pipeline::Hand | Pipeline::Ui));
         // alterna: real, gerado, real... (só se houver um quadro anterior compatível)
         let gen = self.fg_vp.filter(|_| st.framegen && has_world && !self.fg_gen && self.warp.is_some() && self.fg_size == (self.w, self.h))
-            .and_then(|old| reproject(&old, &l.view_proj));
+            .and_then(|old| reproject(&old, &l.view_proj).map(|h| (h, between(&old, &l.view_proj))));
         self.fg_gen = gen.is_some();
         if !st.framegen || !has_world { self.fg_vp = None }
         unsafe {
@@ -822,7 +868,7 @@ impl Backend for Gl {
             (g.viewport)(0, 0, self.w as i32, self.h as i32);
             if st.aa > 0 && perf < 4 { (g.enable)(0x809D) } else { (g.disable)(0x809D) }   // MSAA liga/desliga na hora (mais amostras só após reiniciar)
             (g.depth_mask)(1); (g.clear)(0x4100);   // COLOR | DEPTH
-            if let Some(h) = gen { self.warp(h) }
+            if let Some((h, m)) = gen { self.warp(h, m) }
             let g = &self.f;
             (g.bind_buffer)(0x8892, self.vbo); (g.bind_buffer)(0x8893, self.ibo); (g.bind_texture)(0x0DE1, self.tex);
             for a in 0..4 { (g.enable_attrib)(a) }
@@ -894,6 +940,14 @@ impl Backend for Gl {
 
 #[cfg(test)]
 mod framegen_test {
+    #[test]
+    fn andar_de_lado_desloca_o_que_esta_perto() {
+        let old = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, -1.0, -0.2], [0.0, 0.0, -1.0, 0.0]];
+        let mut new = old; new[0][3] = -0.5;   // câmera 0,5 para a direita
+        let m = super::between(&old, &new).unwrap();
+        let x = |z: f32| { let v = |r: usize| m[r][2] * z + m[r][3]; v(0) / v(3) };
+        assert!(x(0.0) > x(0.9) && x(0.9) > 0.0 && x(1.0).abs() < 1e-5);   // perto desloca mais; no infinito, nada
+    }
     #[test]
     fn camera_parada_da_identidade() {
         let m = [[1.2, 0.0, 0.0, 3.0], [0.0, 1.7, 0.0, -2.0], [0.0, 0.0, -1.0, -0.2], [0.0, 0.0, -1.0, 5.0]];

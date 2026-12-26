@@ -113,6 +113,7 @@ const px = (p, w, h, f) => p ? u8().subarray(p, p + w * h * bpp(f)) : null;
 const log = (s, max, len, out) => { const b = te.encode(s || '').subarray(0, Math.max(0, max - 1)); u8().set(b, out); u8()[out + b.length] = 0; if (len) dv().setInt32(len, b.length, true); };
 const gen = (n, p, make) => { for (let i = 0; i < n; i++) dv().setUint32(p + i * 4, put(make()), true); };
 const gli = {
+  glGetError: () => gl.getError(),
   glViewport: (...a) => gl.viewport(...a), glClearColor: (...a) => gl.clearColor(...a), glClear: a => gl.clear(a),
   glEnable: a => a === 0x809D || gl.enable(a), glDisable: a => a === 0x809D || gl.disable(a), glDepthMask: a => gl.depthMask(!!a), glDepthFunc: a => gl.depthFunc(a),
   glCullFace: a => gl.cullFace(a), glFrontFace: a => gl.frontFace(a), glBlendFunc: (a, b) => gl.blendFunc(a, b),

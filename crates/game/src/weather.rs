@@ -746,8 +746,9 @@ impl Game {
             let (storm, snow) = (w.sky == Sky::Storm, self.snowing());
             let n: i32 = if storm { 32 } else { 28 };
             let look = self.player.dir();
-            // inclinação: o vento da tempestade oscila em rajadas
-            let wind = if storm { 0.32 + (t * 0.03).sin() * 0.08 } else { 0.07 };
+            // inclinação: o vento oscila em rajadas (duas ondas somadas, para não parecer um pêndulo)
+            let gust = (t * 0.031).sin() * 0.6 + (t * 0.0127 + 1.7).sin() * 0.4;
+            let wind = if storm { 0.32 + gust * 0.14 } else { 0.08 + gust * 0.05 };
             for x in cx - n..=cx + n { for z in cz - n..=cz + n {
                 let h = (x.wrapping_mul(73_856_093) ^ z.wrapping_mul(19_349_663)) as u32;
                 let near = (1.25 - (x as f32 + 0.5 - e[0]).hypot(z as f32 + 0.5 - e[2]) / n as f32).clamp(0.0, 1.0);
@@ -767,10 +768,12 @@ impl Game {
                     slot.set((x, z, self.ticks as u32, y));
                 }
                 let top = (y >= 0).then(|| y as f32 + 1.0);
-                let drops = if snow || far { 1 } else if storm { 4 } else { 3 };
+                let drops = if snow || far { 1 } else if storm { 6 } else { 4 };
+                // cortinas de chuva: faixas mais densas que atravessam o terreno com o vento
+                let sheet = 0.62 + 0.38 * (x as f32 * 0.19 + z as f32 * 0.11 - t * if storm { 0.11 } else { 0.05 }).sin() * (z as f32 * 0.07 - t * 0.023).cos();
                 for k in 0..drops {
                     let h = h.wrapping_add(k * 0x9E37_79B9).wrapping_mul(2_654_435_761);
-                    let speed = if snow { 0.12 } else { (if storm { 1.45 } else { 1.05 }) * (0.75 + (h % 51) as f32 * 0.01) };
+                    let speed = if snow { 0.12 } else { (if storm { 1.45 } else { 1.05 }) * (0.7 + (h >> 24 & 31) as f32 * 0.02) };
                     let y = e[1] + 12.0 - (t * speed + (h % 2000) as f32 * 0.01) % 20.0;
                     // debaixo de teto não chove
                     if top.is_some_and(|top| y < top) { continue }
@@ -780,9 +783,10 @@ impl Game {
                         px += (t * 0.08 + (h % 63) as f32 * 0.1).sin() * 0.3;
                         cube(&mut glass, [px, y, pz], [0.045; 3], 0xF4F8FF00 | (w.wet * 230.0) as u32);
                     } else if (px - e[0]).hypot(pz - e[2]) > 1.3 {   // rente à câmera o risco vira um borrão
-                        let len = if far { 1.8 } else { 1.0 } * if storm { 1.25 } else { 0.8 } * (0.55 + (h >> 16 & 7) as f32 * 0.12);
+                        // o borrão acompanha a velocidade: gota rápida (grande) deixa risco mais longo
+                        let len = speed * if far { 1.5 } else { 0.75 };
                         let close = ((px - e[0]).hypot(pz - e[2]) / 3.0).clamp(0.1, 1.0);
-                        let a = (w.wet * near * close * (70 + (h >> 20 & 127)) as f32) as u32;
+                        let a = (w.wet * near * close * sheet * (80 + (h >> 17 & 127)) as f32) as u32;
                         streak(&mut glass, [px, y, pz], side, len, -wind * len, a);
                     }
                 }
@@ -861,9 +865,10 @@ impl Game {
 
 /// Risco de chuva: uma lâmina virada para a câmera (`side`), transparente em cima.
 fn streak(b: &mut Batch, p: [f32; 3], side: [f32; 2], len: f32, lean: f32, alpha: u32) {
-    const W: f32 = 0.008;
-    let (q, dx, dz) = (b.vertices.len() as u32, side[0] * W, side[1] * W);
-    for (s, up, a) in [(-1.0, 0.0, alpha), (1.0, 0.0, alpha), (1.0, 1.0, 0), (-1.0, 1.0, 0)] {
+    // gota em forma de agulha: cabeça mais larga e opaca, cauda fina e transparente
+    let w = 0.004 + len.min(1.6) * 0.004;
+    let (q, dx, dz) = (b.vertices.len() as u32, side[0] * w, side[1] * w);
+    for (s, up, a) in [(-1.0, 0.0, alpha), (1.0, 0.0, alpha), (0.25, 1.0, 0), (-0.25, 1.0, 0)] {
         b.vertices.push(rc_gfx::Vertex { pos: [p[0] + dx * s + lean * up, p[1] + len * up, p[2] + dz * s], uv: [0, 0], rgba: 0xB4CAEA00 | a.min(255), tile: 0 });
     }
     b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3]);
