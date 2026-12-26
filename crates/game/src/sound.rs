@@ -175,6 +175,8 @@ impl Sounds {
         }).collect();
         self.play(&Arc::new(v), 0.35)
     }
+    /// Lua se partindo: gravação real de explosão (créditos em assets/sounds/explosion/CREDITOS.txt).
+    pub fn moon_break(&self) { if let Some(v) = pcm(include_bytes!("../../../assets/sounds/explosion/lua.wav")) { self.play(&Arc::new(v), 1.0) } }
     pub fn click(&self) { self.play(&self.click, 0.5) }
 }
 

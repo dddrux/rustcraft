@@ -1,11 +1,14 @@
-//! Fundo dos menus: galáxia espiral + lua. No menu ela está inteira (só trincada);
-//! ao entrar num mundo ela se parte (mesma pose da lua do céu, `sky::moon`). Só quads coloridos, ~1,2 mil por quadro.
+//! Fundo dos menus: galáxia espiral + lua 3D (esfera com crateras, projetada na CPU). No menu ela está inteira
+//! (só trincada); ao entrar num mundo ela explode. Só triângulos coloridos, sem textura.
 use crate::hud::quad;
 use rc_gfx::{Batch, Pipeline, Vertex};
 use std::f32::consts::TAU;
+use std::sync::OnceLock;
 
 /// Duração da quebra ao entrar no jogo (segundos).
-pub const BREAK: f32 = 2.6;
+pub const BREAK: f32 = 4.2;
+/// Instante do estouro (casado com `assets/sounds/explosion/lua.wav`).
+const BLAST: f32 = 1.85;
 
 pub fn batch() -> Batch { Batch { pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0, secs: vec![], hide: 0, skip: 0, links: vec![] } }
 fn rnd(i: u32, k: u32) -> f32 {
@@ -60,78 +63,215 @@ fn galaxy(b: &mut Batch, w: f32, h: f32, s: f32, t: f32) {
     }
 }
 
-const CUT: [u32; 16] = [8, 8, 7, 7, 8, 9, 9, 8, 7, 7, 8, 8, 9, 8, 8, 7];
-const HOLES: [(i32, i32, i32); 6] = [(3, 3, 2), (12, 4, 1), (4, 11, 1), (11, 11, 2), (2, 7, 0), (13, 14, 0)];
-/// Lua 16×16 centrada em (cx, cy), meio-lado `r`. `open`: 0 = inteira, 1 = partida; `crack`: brilho da trinca.
+type V = [f32; 3];
+fn add(a: V, b: V) -> V { [a[0] + b[0], a[1] + b[1], a[2] + b[2]] }
+fn sub(a: V, b: V) -> V { [a[0] - b[0], a[1] - b[1], a[2] - b[2]] }
+fn mul(a: V, k: f32) -> V { [a[0] * k, a[1] * k, a[2] * k] }
+fn dt(a: V, b: V) -> f32 { a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
+fn cross(a: V, b: V) -> V { [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] }
+fn norm(a: V) -> V { mul(a, 1.0 / dt(a, a).sqrt().max(1e-6)) }
+/// Gira `p` em torno do eixo unitário `k` (Rodrigues).
+fn rot(p: V, k: V, ang: f32) -> V { let (s, c) = ang.sin_cos(); add(add(mul(p, c), mul(cross(k, p), s)), mul(k, dt(k, p) * (1.0 - c))) }
+fn dir(i: u32, k: u32) -> V { let (z, a) = (rnd(i, k) * 2.0 - 1.0, rnd(i, k + 1) * TAU); let r = (1.0 - z * z).sqrt(); [a.cos() * r, a.sin() * r, z] }
+fn rgba(c: V, al: f32) -> u32 { let q = |v: f32| v.clamp(0.0, 255.0) as u32; q(c[0]) << 24 | q(c[1]) << 16 | q(c[2]) << 8 | q(al * 255.0) }
+fn mix(a: V, b: V, k: f32) -> V { add(a, mul(sub(b, a), k.clamp(0.0, 1.0))) }
+/// Ruído de valor 3D suave, 0..1.
+fn noise(p: V) -> f32 {
+    let i = p.map(|v| v.floor());
+    let f: V = std::array::from_fn(|k| { let t = p[k] - i[k]; t * t * (3.0 - 2.0 * t) });
+    let h = |x: f32, y: f32, z: f32| rnd(((i[0] + x) as i32 as u32).wrapping_add(((i[1] + y) as i32 as u32).wrapping_mul(157)), (i[2] + z) as i32 as u32);
+    let l = |a: f32, b: f32, t: f32| a + (b - a) * t;
+    l(l(l(h(0.0, 0.0, 0.0), h(1.0, 0.0, 0.0), f[0]), l(h(0.0, 1.0, 0.0), h(1.0, 1.0, 0.0), f[0]), f[1]), l(l(h(0.0, 0.0, 1.0), h(1.0, 0.0, 1.0), f[0]), l(h(0.0, 1.0, 1.0), h(1.0, 1.0, 1.0), f[0]), f[1]), f[2])
+}
+
+const CHUNKS: usize = 18;
+struct Face { v: [usize; 3], chunk: usize, /// aresta i (v[i]→v[i+1]) faz fronteira com outro pedaço
+    rim: [bool; 3] }
+struct Mesh { pos: Vec<V>, nor: Vec<V>, alb: Vec<f32>, edge: Vec<bool>, faces: Vec<Face>, center: [V; CHUNKS] }
+/// Icosfera com relevo, crateras e partida em pedaços irregulares; montada uma vez.
+fn build(level: u32) -> Mesh {
+    let g = 1.618_034;
+    let mut p: Vec<V> = [[-1.0, g, 0.0], [1.0, g, 0.0], [-1.0, -g, 0.0], [1.0, -g, 0.0], [0.0, -1.0, g], [0.0, 1.0, g], [0.0, -1.0, -g], [0.0, 1.0, -g], [g, 0.0, -1.0], [g, 0.0, 1.0], [-g, 0.0, -1.0], [-g, 0.0, 1.0]].map(norm).to_vec();
+    let mut f: Vec<[usize; 3]> = vec![[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
+    for _ in 0..level {
+        let mut seen = std::collections::HashMap::new();
+        let mut mid = |a: usize, b: usize, p: &mut Vec<V>| *seen.entry((a.min(b), a.max(b))).or_insert_with(|| { p.push(norm(add(p[a], p[b]))); p.len() - 1 });
+        f = f.iter().flat_map(|&[a, b, c]| { let (x, y, z) = (mid(a, b, &mut p), mid(b, c, &mut p), mid(c, a, &mut p)); [[a, x, z], [b, y, x], [c, z, y], [x, y, z]] }).collect();
+    }
+    let (mut pos, mut alb) = (vec![], vec![]);
+    for &d in &p {
+        let fbm = noise(mul(d, 2.3)) * 0.55 + noise(mul(d, 5.7)) * 0.3 + noise(mul(d, 13.0)) * 0.15;
+        let (mut h, mut a) = ((fbm - 0.5) * 0.09, 0.2 + fbm * 1.1 + (noise(mul(d, 29.0)) - 0.5) * 0.3);
+        if noise(add(mul(d, 1.5), [7.0; 3])) > 0.56 { a *= 0.72 }   // "mares" escuros
+        for i in 0..38u32 {   // crateras: fundo afundado, borda alta e clara
+            let size = 0.07 + rnd(i, 33).powi(3) * 0.36;
+            let k = dt(sub(d, dir(i, 31)), sub(d, dir(i, 31))).sqrt() / size;
+            if k < 0.8 { h -= size * 0.11 * (1.0 - (k / 0.8).powi(2)); a *= 0.86 } else if k < 1.15 { let e = 1.0 - (k - 0.97).abs() / 0.18; h += size * 0.07 * e; a += 0.16 * e }
+        }
+        pos.push(mul(d, 1.0 + h)); alb.push(a.clamp(0.25, 1.15));
+    }
+    let seeds: [V; CHUNKS] = std::array::from_fn(|i| dir(i as u32, 51));
+    let chunk = |d: V| { let w = add(d, [noise(mul(d, 3.5)) - 0.5, noise(add(mul(d, 3.5), [9.0; 3])) - 0.5, noise(add(mul(d, 3.5), [19.0; 3])) - 0.5]); (0..CHUNKS).max_by(|&a, &b| dt(w, seeds[a]).total_cmp(&dt(w, seeds[b]))).unwrap_or(0) };
+    let mut nor = vec![[0.0; 3]; pos.len()];
+    let ids: Vec<usize> = f.iter().map(|&[a, b, c]| {
+        let n = cross(sub(pos[b], pos[a]), sub(pos[c], pos[a]));
+        for v in [a, b, c] { nor[v] = add(nor[v], n) }
+        chunk(norm(add(add(p[a], p[b]), p[c])))
+    }).collect();
+    let mut owner = std::collections::HashMap::new();
+    for (i, v) in f.iter().enumerate() { for k in 0..3 { owner.insert((v[k], v[(k + 1) % 3]), ids[i]); } }
+    let mut edge = vec![false; pos.len()];
+    let mut center = [[0.0; 3]; CHUNKS];
+    let faces = f.iter().zip(&ids).map(|(&v, &c)| {
+        center[c] = add(center[c], p[v[0]]);
+        let rim = std::array::from_fn(|k| owner.get(&(v[(k + 1) % 3], v[k])).is_some_and(|&o| o != c));
+        for k in 0..3 { if rim[k] { edge[v[k]] = true; edge[v[(k + 1) % 3]] = true } }
+        Face { v, chunk: c, rim }
+    }).collect();
+    Mesh { nor: nor.into_iter().map(norm).collect(), pos, alb, edge, faces, center: center.map(norm) }
+}
+fn mesh(big: bool) -> &'static Mesh { static M: [OnceLock<Mesh>; 2] = [OnceLock::new(), OnceLock::new()]; M[big as usize].get_or_init(|| build(if big { 4 } else { 2 })) }
+
+/// Câmera: (x, y) da lua em unidades de raio, z para o observador, a 5 raios.
+fn project(p: V, cx: f32, cy: f32, r: f32) -> Option<(f32, f32, f32)> {
+    let k = 5.0 / (5.0 - p[2]);
+    (p[2] < 4.2).then(|| (cx + p[0] * r * k, cy - p[1] * r * k, k))
+}
+fn tri(b: &mut Batch, p: [(f32, f32, u32); 3]) {
+    let n = b.vertices.len() as u32;
+    for (x, y, rgba) in p { b.vertices.push(Vertex { pos: [x, y, 0.0], uv: [0, 0], rgba, tile: 0 }) }
+    b.indices.extend([n, n + 1, n + 2]);
+}
+const IMPACT: V = [-0.35, 0.3, 0.89];
+/// Lua de raio `r` px em (cx, cy). `open`: 0 = inteira, 1 = estilhaçada; `crack`: avanço/brilho das trincas.
 pub fn moon(b: &mut Batch, cx: f32, cy: f32, r: f32, open: f32, crack: f32, dim: f32, t: f32) {
-    let (p, u) = (r / 8.0, r / 7.0);
-    glow(b, cx, cy, r * 2.3, r * 2.3, a(0xB9C8FF48, dim));
-    let half = |right: bool| -> (f32, f32, f32, f32, f32) {   // (ângulo, pivô x, dx, dy, balanço)
-        let bob = (t * 0.9 + if right { 1.7 } else { 0.0 }).sin() * u * 0.25 * open;
-        if right { (0.42 * open, cx + r * 0.5, 3.0 * u * open, 1.4 * u * open, bob) } else { (-0.05 * open, cx - r * 0.5, -1.5 * u * open, -0.3 * u * open, bob) }
+    let m = mesh(r > 30.0);
+    if open < 0.05 { glow(b, cx, cy, r * 1.9, r * 1.9, a(0xAFC0FF50, dim)) }
+    let (sun, yaw, tilt) = (norm([-0.75, 0.45, 0.5]), t * 0.11, norm([1.0, 0.0, 0.25]));
+    let turn = |p: V| rot(rot(p, [0.0, 1.0, 0.0], yaw), tilt, 0.22);
+    // movimento de cada pedaço: para fora, girando em torno do próprio centro
+    let motion: [(V, V, V, f32); CHUNKS] = std::array::from_fn(|i| {
+        let c = m.center[i];
+        let away = open * (0.35 + rnd(i as u32, 61) * 0.9);
+        let spin = open * (rnd(i as u32, 62) - 0.5) * 2.6 + open * (t * 0.35 + i as f32).sin() * 0.12;
+        (mul(c, 0.82), mul(c, away), dir(i as u32, 63), spin)
+    });
+    let impact = norm(IMPACT);
+    let lit = |v: usize, n: V, q: V| -> u32 {
+        let d = dt(n, sun);
+        let day = (d * 0.85 + 0.15).max(0.0);
+        let rim = (1.0 - n[2].max(0.0)).powi(3);
+        let mut c = add(mul([215.0, 210.0, 202.0], m.alb[v] * (0.09 + day)), [30.0 * rim, 45.0 * rim, 90.0 * rim]);
+        if open > 0.0 { let k = open * (1.0 - open * 0.75) * (-dt(n, norm(q))).max(0.15); c = add(c, mul([255.0, 130.0, 40.0], k)) }
+        if m.edge[v] && crack > 0.0 {   // trinca: avança a partir do ponto de impacto
+            let dist = (1.0 - dt(m.pos[v], impact)) * 0.5;
+            let k = ((crack * 1.35 - dist) * 5.0).clamp(0.0, 1.0) * (0.4 + 0.6 * crack);
+            c = mix(c, mix([255.0, 90.0, 20.0], [255.0, 235.0, 180.0], crack * 1.4 - dist), k);
+        }
+        rgba(mul(c, dim), 1.0)
     };
-    let h = [half(false), half(true)];
-    let mut px = |x: f32, y: f32, w: f32, right: bool, c: u32| {
-        let (ang, ox, dx, dy, bob) = h[right as usize];
-        let (sn, cs) = ang.sin_cos();
-        let q = |x: f32, y: f32| { let (ix, iy) = (x - ox, y - cy); (ox + dx + ix * cs - iy * sn, cy + dy + bob + ix * sn + iy * cs, c) };
-        poly(b, [q(x, y), q(x + w, y), q(x + w, y + w), q(x, y + w)]);
-    };
-    for j in 0..16u32 {
-        for i in 0..16u32 {
-            let cut = CUT[j as usize];
-            let mut l = 188.0 + (rnd(i + j * 16, 70) * 4.0).floor() * 13.0;
-            for &(hx, hy, hr) in &HOLES {
-                let k = (i as i32 - hx).abs().max((j as i32 - hy).abs());
-                if k <= hr { l -= if k == hr && hr > 0 { 40.0 } else { 62.0 } }
+    let mut out: Vec<(f32, [(f32, f32, u32); 3])> = Vec::with_capacity(m.faces.len() * 2);
+    for face in &m.faces {
+        let (pivot, away, axis, spin) = motion[face.chunk];
+        let place = |p: V| turn(add(add(rot(sub(p, pivot), axis, spin), pivot), away));
+        let w = face.v.map(|v| place(m.pos[v]));
+        let mut push = |q: [V; 3], c: [u32; 3]| {
+            let s = q.map(|p| project(p, cx, cy, r));
+            let (Some(x), Some(y), Some(z)) = (s[0], s[1], s[2]) else { return };
+            out.push(((q[0][2] + q[1][2] + q[2][2]) / 3.0, [(x.0, x.1, c[0]), (y.0, y.1, c[1]), (z.0, z.1, c[2])]));
+        };
+        if dt(cross(sub(w[1], w[0]), sub(w[2], w[0])), sub([0.0, 0.0, 5.0], w[0])) > 0.0 {
+            push(w, std::array::from_fn(|k| { let v = face.v[k]; lit(v, turn(rot(m.nor[v], axis, spin)), w[k]) }));
+        } else if open > 0.01 {   // avesso da casca: pedaço maciço, rocha escura ainda quente
+            push(w, face.v.map(|v| rgba(mul(mix([38.0, 32.0, 34.0], [150.0, 62.0, 28.0], (1.0 - open * 0.6) * (m.alb[v] - 0.3)), dim), 1.0)));
+        }
+        if open > 0.01 {   // paredes da fratura: rocha em brasa por dentro, esfriando
+            for k in 0..3 {
+                if !face.rim[k] { continue }
+                let (i, j) = (face.v[k], face.v[(k + 1) % 3]);
+                let (p, q, ip, iq) = (w[k], w[(k + 1) % 3], place(mul(m.pos[i], 0.38)), place(mul(m.pos[j], 0.38)));
+                let heat = (1.0 - open * 0.55) * (0.85 + 0.15 * (t * 6.0 + i as f32).sin());
+                let hot = rgba(mul(mix([120.0, 45.0, 25.0], [255.0, 190.0, 80.0], heat), dim), 1.0);
+                let out_c = rgba(mul(mix([62.0, 55.0, 54.0], [125.0, 58.0, 34.0], heat), dim), 1.0);
+                push([p, q, iq], [out_c, out_c, hot]);
+                push([p, iq, ip], [out_c, hot, hot]);
             }
-            l -= (i as f32 + j as f32) * 2.2;   // sombreado diagonal
-            let mut c = [l, l, l + 14.0].map(|v| (v.clamp(60.0, 245.0) * dim) as u32);
-            if (i == cut || i + 1 == cut) && crack > 0.0 {   // magma azul na trinca
-                for (v, g) in c.iter_mut().zip([120.0, 220.0, 255.0]) { *v = (*v as f32 + (g * dim - *v as f32) * crack) as u32 }
-            }
-            px(cx - r + i as f32 * p, cy - r + j as f32 * p, p + 0.5, i >= cut, c[0] << 24 | c[1] << 16 | c[2] << 8 | 255);
         }
     }
+    out.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    for (_, p) in out { tri(b, p) }
 }
-/// Cacos em órbita; com `open` > 0 eles saltam da fenda.
-fn shards(b: &mut Batch, cx: f32, cy: f32, r: f32, open: f32, dim: f32, t: f32) {
-    for i in 0..44u32 {
-        let l = (100.0 + rnd(i, 93) * 120.0) * dim;
-        let c = (l as u32) << 24 | (l as u32) << 16 | (l as u32 + 10) << 8 | 255;
-        let w = r * if i < 8 { 0.09 } else { 0.035 };
-        // órbita (anel inclinado) → nuvem na fenda
-        let ang = i as f32 / 44.0 * TAU + t * (0.12 + rnd(i, 94) * 0.1);
-        let ring = (cx + ang.cos() * r * (1.7 + rnd(i, 95) * 0.3), cy + ang.sin() * r * 0.42 + ang.cos() * r * 0.3);
-        if open == 0.0 {
-            if i % 2 == 0 || ang.sin() > 0.0 { dot(b, ring.0, ring.1, w * if i < 8 { 0.8 } else { 1.3 }, c) }
-        } else {
-            let gap = (cx + (rnd(i, 91) - 0.5) * r * 0.8 + (t * 0.5 + i as f32).sin() * r * 0.04, cy + (rnd(i, 90) - 0.5) * r * 2.3 + (t * 0.4 + i as f32 * 2.0).cos() * r * 0.05);
-            let burst = (open * (1.0 - open)) * r * 7.0;
-            let dir = rnd(i, 96) * TAU;
-            dot(b, gap.0 + dir.cos() * burst, gap.1 + dir.sin() * burst * 0.6, w, c);
-        }
+/// Poeira e pedrinhas em órbita.
+fn dust(b: &mut Batch, cx: f32, cy: f32, r: f32, dim: f32, t: f32, front: bool) {
+    for i in 0..90u32 {
+        let ang = i as f32 / 90.0 * TAU + t * (0.1 + rnd(i, 94) * 0.08) + rnd(i, 92);
+        let d = 1.55 + rnd(i, 95) * 0.6;
+        let p = rot([ang.cos() * d, (rnd(i, 96) - 0.5) * 0.12, ang.sin() * d], norm([1.0, 0.0, 0.35]), 0.32);
+        if (p[2] > 0.0) != front { continue }
+        let Some((x, y, k)) = project(p, cx, cy, r) else { continue };
+        dot(b, x, y, r * k * (0.012 + rnd(i, 97).powi(4) * 0.05), rgba(mul([190.0, 185.0, 180.0], dim * (0.55 + 0.3 * p[2])), 0.95));
     }
 }
-/// Onde fica a lua: (cx, cy, meio-lado). `main` = menu inicial (grande, no alto).
+/// Onde fica a lua: (cx, cy, raio). `main` = menu inicial (grande, no alto).
 fn place(w: f32, h: f32, s: f32, main: bool) -> (f32, f32, f32) {
     let oy = (h - 240.0 * s) / 2.0;
-    if main { (w / 2.0, oy + 54.0 * s, 34.0 * s) } else { (w - 40.0 * s, 34.0 * s, 17.0 * s) }
+    if main { (w / 2.0, oy + 52.0 * s, 40.0 * s) } else { (w - 40.0 * s, 36.0 * s, 19.0 * s) }
 }
 /// Fundo dos menus.
 pub fn background(b: &mut Batch, w: f32, h: f32, s: f32, t: f32, main: bool) {
     galaxy(b, w, h, s, t);
     let (x, y, r) = place(w, h, s, main);
-    let (y, dim) = (y + (t * 0.7).sin() * 2.0 * s, if main { 1.0 } else { 0.6 });
-    moon(b, x, y, r, 0.0, 0.25 + 0.25 * (t * 1.8).sin(), dim, t);
-    shards(b, x, y, r, 0.0, dim, t);
+    let (y, dim) = (y + (t * 0.7).sin() * 2.0 * s, if main { 1.0 } else { 0.65 });
+    dust(b, x, y, r, dim, t, false);
+    moon(b, x, y, r, 0.0, 0.16 + 0.05 * (t * 1.8).sin(), dim, t);
+    dust(b, x, y, r, dim, t, true);
 }
-/// Fundo com a lua já partida (tela de carregamento).
+/// Fundo com a lua já estilhaçada (tela de carregamento).
 pub fn broken(b: &mut Batch, w: f32, h: f32, s: f32, t: f32) {
     galaxy(b, w, h, s, t);
     let (x, y, r) = place(w, h, s, true);
-    moon(b, x, y, r, 1.0, 0.5, 1.0, t);
-    shards(b, x, y, r, 1.0, 1.0, t);
+    moon(b, x, y, r * 0.85, 0.8, 0.6, 1.0, t);
+}
+/// Bolas de fogo que esfriam em fumaça, em 3D (`q` = segundos após o estouro).
+fn fire(b: &mut Batch, cx: f32, cy: f32, r: f32, q: f32) {
+    for i in 0..46u32 {
+        let age = q - rnd(i, 70) * 0.25;
+        if age <= 0.0 { continue }
+        let p = mul(dir(i, 71), (0.25 + rnd(i, 73) * 1.3) * (1.0 - (-age * 3.0).exp()));
+        let Some((x, y, k)) = project(p, cx, cy, r) else { continue };
+        let size = r * k * (0.22 + rnd(i, 74) * 0.35) * (0.5 + age.min(1.6));
+        let heat = 1.0 - age * (0.8 + rnd(i, 75) * 0.5);
+        let c = if heat > 0.55 { mix([255.0, 150.0, 40.0], [255.0, 245.0, 215.0], (heat - 0.55) * 2.2) } else if heat > 0.0 { mix([80.0, 30.0, 28.0], [255.0, 150.0, 40.0], heat * 1.8) } else { [42.0, 30.0, 40.0] };
+        glow(b, x, y, size, size, rgba(c, (1.0 - age / 2.2) * if heat > 0.0 { 0.8 } else { 0.55 }));
+    }
+}
+/// Faíscas e estilhaços incandescentes com rastro.
+fn sparks(b: &mut Batch, cx: f32, cy: f32, r: f32, q: f32) {
+    for i in 0..320u32 {
+        let (d, sp, drag) = (dir(i, 81), 2.0 + rnd(i, 83).powi(2) * 7.0, 1.1 + rnd(i, 84));
+        let at = |q: f32| project(mul(d, sp * (1.0 - (-q.max(0.0) * drag).exp()) / drag), cx, cy, r);
+        let life = 1.0 - q / (0.8 + rnd(i, 85) * 2.0);
+        if life <= 0.0 { continue }
+        let (Some(h), Some(tail)) = (at(q), at(q - 0.07)) else { continue };
+        let (dx, dy) = (h.0 - tail.0, h.1 - tail.1);
+        let l = (dx * dx + dy * dy).sqrt().max(0.01);
+        let wd = r * h.2 * (0.008 + rnd(i, 86) * 0.016);
+        let (nx, ny) = (-dy / l * wd, dx / l * wd);
+        let c = mix([255.0, 80.0, 20.0], [255.0, 240.0, 200.0], life * 1.4 - 0.3);
+        poly(b, [(h.0 + nx, h.1 + ny, rgba(c, life)), (h.0 - nx, h.1 - ny, rgba(c, life)), (tail.0, tail.1, rgba(c, 0.0)), (tail.0, tail.1, rgba(c, 0.0))]);
+    }
+}
+/// Onda de choque: anel 3D inclinado, borda forte e rastro suave.
+fn shockwave(b: &mut Batch, cx: f32, cy: f32, r: f32, q: f32) {
+    let k = (q / 1.3).min(1.0);
+    if k >= 1.0 { return }
+    let d = 0.8 + (1.0 - (1.0 - k).powi(3)) * 6.5;
+    let at = |i: u32, d: f32| { let (s, c) = (i as f32 / 96.0 * TAU).sin_cos(); project(rot([c * d, 0.0, s * d], norm([1.0, 0.0, -0.3]), 0.34), cx, cy, r) };
+    for i in 0..96 {
+        let (Some(a0), Some(a1), Some(b1), Some(b0)) = (at(i, d), at(i + 1, d), at(i + 1, d * 0.8), at(i, d * 0.8)) else { continue };
+        let (hot, cold) = (rgba([255.0, 225.0, 190.0], (1.0 - k) * 0.85), rgba([120.0, 150.0, 255.0], 0.0));
+        poly(b, [(a0.0, a0.1, hot), (a1.0, a1.1, hot), (b1.0, b1.1, cold), (b0.0, b0.1, cold)]);
+    }
 }
 /// Quadro da quebra; `k` = segundos desde o clique (0..BREAK).
 pub fn breaking(w: u32, h: u32, t: f32, k: f32) -> Batch {
@@ -139,24 +279,34 @@ pub fn breaking(w: u32, h: u32, t: f32, k: f32) -> Batch {
     let (fw, fh, s) = (w as f32, h as f32, rc_core::settings::gui_scale(h));
     galaxy(&mut b, fw, fh, s, t);
     let (x, y, r) = place(fw, fh, s, true);
-    let charge = (k / 0.8).min(1.0);                       // 0–0,8 s: trinca acende e treme
-    let open = ((k - 0.8) / 1.3).clamp(0.0, 1.0);          // 0,8–2,1 s: parte
-    let open = 1.0 - (1.0 - open).powi(3);
-    let grow = 1.0 + 0.25 * charge * charge * (3.0 - 2.0 * charge);
-    let (y, r) = (y + (fh * 0.46 - y) * charge * (2.0 - charge), r * grow);   // câmera se aproxima
-    let shake = if k < 0.8 { charge * charge * 2.5 * s } else { (1.0 - open) * 4.0 * s };
-    let (x, y) = (x + (k * 71.0).sin() * shake, y + (k * 93.0).cos() * shake);
-    moon(&mut b, x, y, r, open, charge.max(0.5), 1.0, t);
-    shards(&mut b, x, y, r, open, 1.0, t);
-    if k >= 0.8 {   // onda de choque e clarão
-        let q = ((k - 0.8) / 0.9).min(1.0);
-        for i in 0..64 {
-            let (sn, cs) = (i as f32 / 64.0 * TAU).sin_cos();
-            let d = r * (1.0 + q * 4.5);
-            dot(&mut b, x + cs * d, y + sn * d * 0.45, 2.0 * s, a(0xBFE4FFFF, 1.0 - q));
+    let charge = (k / 1.6).min(1.0);                        // 0–1,6 s: trincas se espalham e a lua treme
+    let near = 1.0 - (1.0 - (k / 1.7).min(1.0)).powi(3);    // câmera se aproxima
+    let hold = ((k - 1.6) / (BLAST - 1.6)).clamp(0.0, 1.0); // 1,6–1,85 s: silêncio, a lua se contrai
+    let q = (k - BLAST).max(0.0);
+    let boom = k >= BLAST;
+    let y = y + (fh * 0.47 - y) * near;
+    let r = r * (1.0 + 0.35 * near) * (1.0 - 0.1 * hold * if boom { 0.0 } else { 1.0 });
+    let shake = if boom { 9.0 * s * (-q * 3.5).exp() } else { charge * charge * 2.2 * s * (1.0 - hold) };
+    let (x, y) = (x + (k * 71.0).sin() * shake, y + (k * 97.0).cos() * shake);
+    quad(&mut b, 0.0, 0.0, fw, fh, a(0x000000FF, 0.45 * charge * (1.0 - q)));   // o céu escurece antes
+    if !boom {
+        glow(&mut b, x, y, r * 2.4, r * 2.4, a(0xFF7A2870, charge * charge));
+        moon(&mut b, x, y, r, 0.0, charge, 1.0 + hold * 0.25, t);
+        for i in 0..70u32 {   // poeira sugada para o centro
+            let f = (rnd(i, 98) - k * 1.1).rem_euclid(1.0);
+            let d = dir(i, 99);
+            dot(&mut b, x + d[0] * r * (1.1 + f * 2.5), y + d[1] * r * (1.1 + f * 2.5), s, a(0xFFC890FF, charge * (1.0 - f)));
         }
-        glow(&mut b, x, y, r * 3.0, r * 3.0, a(0xDDF2FFF0, 1.0 - q * 1.6));
+    } else {
+        let open = 1.0 - (-q * 1.7).exp();   // estouro rápido, depois câmera lenta
+        glow(&mut b, x, y, r * (2.0 + q * 2.0), r * (2.0 + q * 2.0), a(0xFF8030B0, 1.0 - q / 2.0));
+        shockwave(&mut b, x, y, r, q);
+        fire(&mut b, x, y, r, q);
+        moon(&mut b, x, y, r, open * 1.25, 1.0 - q * 0.3, 1.0, t);
+        sparks(&mut b, x, y, r, q);
+        glow(&mut b, x, y, fw * 0.6, r * 0.09, a(0xFFF0E0E0, 1.0 - q * 1.5));   // risco de lente
+        quad(&mut b, 0.0, 0.0, fw, fh, a(0xFFF6E8FF, 1.0 - q / 0.3));             // clarão
     }
-    quad(&mut b, 0.0, 0.0, fw, fh, a(0x000000FF, (k - (BREAK - 0.4)) / 0.4));
+    quad(&mut b, 0.0, 0.0, fw, fh, a(0x000000FF, (k - (BREAK - 0.5)) / 0.5));
     b
 }

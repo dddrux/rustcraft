@@ -1411,7 +1411,10 @@ impl Game {
             while acc >= TICK_SECS { if self.menu == 0 { self.tick() } else if !self.title { self.stream() } self.music_tick(); acc -= TICK_SECS }   // menu pausa o jogo, não o carregamento
             let dt = (raw as f32).min(0.05);   // engasgo ao criar o mundo não pula a animação
             self.clock += dt;
-            if self.loading { self.intro += dt }
+            if self.loading {
+                if self.intro == 0.0 { if let Some(s) = &self.sounds { s.moon_break() } }   // som junto do 1º quadro
+                self.intro += dt
+            }
             self.net_tick();
             if self.menu == 0 { self.alpha = (acc / TICK_SECS) as f32 }   // pausado: interpolação congelada (senão o boneco treme)
             if p.surface_changed() { gfx.new_surface(&mut |i, g| p.vk_surface(i, g)) }

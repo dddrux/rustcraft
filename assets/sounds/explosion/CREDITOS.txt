@@ -1,0 +1,3 @@
+lua.wav - montagem (mono 22050 Hz: invertida, desacelerada e em camadas) de gravações CC0 1.0 (domínio público)
+de mods/tnt/sounds (tnt_explode.ogg) do minetest_game: github.com/luanti-org/minetest_game
+Autores listados no license.txt do mod: TumeniNodes, steveygos93, theneedle.tv, frankelmedico
