@@ -129,6 +129,7 @@ const gli = {
   glGetUniformLocation: (p, n) => { const l = gl.getUniformLocation(ids[p], cstr(n)); return l ? put(l) : -1; },
   glUniform1i: (l, a) => gl.uniform1i(ids[l] || null, a), glUniform1f: (l, a) => gl.uniform1f(ids[l] || null, a),
   glUniform2f: (l, a, b) => gl.uniform2f(ids[l] || null, a, b), glUniform3f: (l, a, b, c) => gl.uniform3f(ids[l] || null, a, b, c),
+  glUniform4f: (l, a, b, c, d) => gl.uniform4f(ids[l] || null, a, b, c, d),
   glUniformMatrix4fv: (l, n, t, p) => gl.uniformMatrix4fv(ids[l] || null, !!t, new Float32Array(mem.buffer, p, n * 16)),
   glGenBuffers: (n, p) => gen(n, p, () => gl.createBuffer()),
   glDeleteBuffers(n, p) { for (let i = 0; i < n; i++) { const k = dv().getUint32(p + i * 4, true); gl.deleteBuffer(ids[k]); ids[k] = null; } },

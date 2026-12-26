@@ -62,6 +62,30 @@ fn eye_height(m: &[[f32; 4]; 4]) -> [f32; 4] {
     [a[0].0, a[1].0, a[2].0, -a.iter().map(|(y, t)| y * t).sum::<f32>()]
 }
 
+/// Homografia NDC atual -> NDC do quadro anterior (só a rotação da câmera). `None` = salto grande demais: desenhar de verdade.
+pub fn reproject(old: &[[f32; 4]; 4], new: &[[f32; 4]; 4]) -> Option<[[f32; 3]; 3]> {
+    let a3 = |m: &[[f32; 4]; 4]| [0, 1, 3].map(|r| [m[r][0], m[r][1], m[r][2]]);
+    let (a, b) = (a3(old), a3(new));
+    let c = |i: usize, j: usize| b[(j + 1) % 3][(i + 1) % 3] * b[(j + 2) % 3][(i + 2) % 3] - b[(j + 1) % 3][(i + 2) % 3] * b[(j + 2) % 3][(i + 1) % 3];
+    let det: f32 = (0..3).map(|k| b[0][k] * c(k, 0)).sum();
+    if det.abs() < 1e-6 { return None }
+    let h: [[f32; 3]; 3] = std::array::from_fn(|r| std::array::from_fn(|j| (0..3).map(|k| a[r][k] * c(k, j)).sum::<f32>() / det));
+    let (p, q) = (camera(old), camera(new));
+    if (0..3).map(|i| (p[i] - q[i]).powi(2)).sum::<f32>() > 4.0 { return None }   // teleporte/renascer
+    for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        let v = h.map(|r| r[0] * x + r[1] * y + r[2]);
+        if v[2] <= 0.1 || (v[0] / v[2]).abs() > 1.5 || (v[1] / v[2]).abs() > 1.5 { return None }   // giro brusco
+    }
+    Some(h)
+}
+
+fn warp_src(es: bool) -> (String, String) {
+    let head = if es { "" } else { "#version 120\n#define highp\n#define mediump\n" };
+    let prec = if es { "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n" } else { "" };
+    (format!("{head}attribute vec3 p; varying vec2 q;\nvoid main(){{ q = p.xy; gl_Position = vec4(p.xy, 0.0, 1.0); }}\n"),
+     format!("{head}{prec}varying vec2 q; uniform sampler2D scr; uniform vec3 h0; uniform vec3 h1; uniform vec3 h2;\nvoid main(){{ vec3 v = vec3(q, 1.0); float w = dot(h2, v); gl_FragColor = texture2D(scr, vec2(dot(h0, v), dot(h1, v)) / w * 0.5 + 0.5); }}\n"))
+}
+
 /// Fonte GLSL gerada em Rust (regra RUST_ONLY: nada de shader escrito à mão em arquivo). `es` = GLSL ES 1.00; senão GLSL 1.20 (GL 2.1).
 /// `ui`: posição em pixels (y p/ baixo) em vez de matriz. Retorna (vértice, fragmento).
 pub fn sources(es: bool, ui: bool, atlas: (usize, usize)) -> (String, String) {
@@ -425,7 +449,9 @@ const DISCARD: &str = "if (cut > 0.5 && S(0.0, i).a < 0.5) discard;";
 #[derive(Default)]
 struct Prog { id: u32, ps: i32, org: i32, m: i32, vp: i32, tx: i32, cut: i32, mip: i32, fog: i32, fogc: i32, eye: i32, day: i32, sun: i32, maxh: i32, sunc: i32, ambc: i32, cam: i32, ent: i32, steps: i32, time: i32, mv: i32, res: i32, sunuv: i32, mobs_on: i32, vorg: i32, nlamps: i32, nbox: i32, lamps: [i32; 6], body: [i32; 6], kind: [i32; 6], rain: i32, flash: i32 }
 
-pub struct Gl { /// programas do shader (opaco, recorte, água); vazio = GPU não suporta
+pub struct Gl { /// gerador de quadros: programa de reprojeção, linhas da homografia, textura, câmera e tamanho do último quadro real
+    warp: Option<(Prog, [i32; 3])>, fg_tex: u32, fg_size: (u32, u32), fg_vp: Option<[[f32; 4]; 4]>, fg_gen: bool,
+    /// programas do shader (opaco, recorte, água); vazio = GPU não suporta
     shadow: Option<[Prog; 3]>, flare: Option<Prog>, /// cópia da tela (reflexo, refração e raios) e o tamanho dela
     scr: u32, scr_size: (u32, u32), /// mapa de sombra dos mobs: programa, textura, lado e se vale neste quadro
     caster: Option<Prog>, vox: u32, mob_tex: u32, mob_size: u32, mobs_on: bool, hm: u32, maxh: f32, f: F, w: u32, h: u32, world: Prog, cutout: Prog, ui: Prog, vbo: u32, ibo: u32, tex: u32, u32_idx: bool, idx: Vec<u16>, cache: std::collections::HashMap<u64, (u32, u32, u64, i32, bool)>, frame: u64, pub info: String,
@@ -443,7 +469,7 @@ impl Gl {
         let major: u32 = ver.trim_start_matches("OpenGL ES ").chars().next().and_then(|c| c.to_digit(10)).unwrap_or(0);
         if major < 2 { return Err(format!("OpenGL {ver}: precisa de 2.0+ / ES 2.0+")) }
         let (aw, ah, img) = crate::atlas::grid_mips();
-        let mut gl = Gl { w, h, world: Prog::default(), cutout: Prog::default(), ui: Prog::default(), shadow: None, flare: None, scr: 0, scr_size: (0, 0), caster: None, vox: 0, mob_tex: 0, mob_size: 0, mobs_on: false, hm: 0, maxh: 0.0,
+        let mut gl = Gl { warp: None, fg_tex: 0, fg_size: (0, 0), fg_vp: None, fg_gen: false, w, h, world: Prog::default(), cutout: Prog::default(), ui: Prog::default(), shadow: None, flare: None, scr: 0, scr_size: (0, 0), caster: None, vox: 0, mob_tex: 0, mob_size: 0, mobs_on: false, hm: 0, maxh: 0.0,
             vbo: 0, ibo: 0, tex: 0, u32_idx: !es || ext.contains("GL_OES_element_index_uint"), idx: vec![], cache: Default::default(), frame: 0,
             multi: { let p = load("glMultiDrawElements"); (!p.is_null() && !es).then(|| unsafe { std::mem::transmute::<*const c_void, Multi>(p) }) },
             pages: vec![], slots: Default::default(), arena: true, draws: 0, info: format!("{} | {}", s(0x1F01), ver), f };
@@ -482,6 +508,16 @@ impl Gl {
             for (k, v) in [(0x2800, 0x2600), (0x2801, 0x2600), (0x2802, 0x2901), (0x2803, 0x2901)] { (g.tex_param)(0x0DE1, k, v) }   // NEAREST, REPEAT (mapa em toro)
             (g.tex_image)(0x0DE1, 0, 0x1908, 256, 256, 0, 0x1908, 0x1401, vec![0u8; 256 * 256 * 4].as_ptr() as *const c_void);
             for p in gl.shadow.iter().flatten() { (g.use_program)(p.id); let c = CString::new("hm").unwrap(); (g.uniform_1i)((g.uniform_loc)(p.id, c.as_ptr()), 1) }
+            match gl.program(warp_src(es)) {
+                Ok(p) => {
+                    let u = |n: &str| { let c = CString::new(n).unwrap(); (g.uniform_loc)(p.id, c.as_ptr()) };
+                    let h = [u("h0"), u("h1"), u("h2")];
+                    (g.use_program)(p.id); (g.uniform_1i)(u("scr"), 5); gl.warp = Some((p, h));
+                }
+                Err(e) => eprintln!("gerador de quadros indisponível: {e}"),
+            }
+            (g.gen_textures)(1, &mut gl.fg_tex); (g.active_texture)(0x84C5); (g.bind_texture)(0x0DE1, gl.fg_tex);
+            for (k, v) in [(0x2800, 0x2601), (0x2801, 0x2601), (0x2802, 0x812F), (0x2803, 0x812F)] { (g.tex_param)(0x0DE1, k, v) }
             (g.active_texture)(0x84C0);
             (g.enable)(0x809D);   // GL_MULTISAMPLE (vale só se o visual do GLX tem amostras)
             (g.gen_buffers)(1, &mut gl.vbo); (g.gen_buffers)(1, &mut gl.ibo); (g.gen_textures)(1, &mut gl.tex);
@@ -571,6 +607,37 @@ impl Gl {
         }
         (g.copy_sub)(0x0DE1, 0, 0, 0, 0, 0, self.w as i32, self.h as i32);
         (g.active_texture)(0x84C0);
+    }
+
+    /// Guarda o mundo recém-desenhado (antes da mão e do HUD) para o próximo quadro gerado.
+    unsafe fn keep(&mut self, l: &DrawList) {
+        let g = &self.f;
+        (g.active_texture)(0x84C5);
+        if self.fg_size != (self.w, self.h) {
+            self.fg_size = (self.w, self.h);
+            (g.tex_image)(0x0DE1, 0, 0x1907, self.w as i32, self.h as i32, 0, 0x1907, 0x1401, std::ptr::null());
+        }
+        (g.copy_sub)(0x0DE1, 0, 0, 0, 0, 0, self.w as i32, self.h as i32);
+        (g.active_texture)(0x84C0);
+        self.fg_vp = Some(l.view_proj);
+    }
+
+    /// Quadro gerado: redesenha o último mundo, reprojetado para a câmera atual (um triângulo de tela cheia).
+    unsafe fn warp(&mut self, h: [[f32; 3]; 3]) {
+        let (g, (p, u)) = (&self.f, self.warp.as_ref().unwrap());
+        (g.use_program)(p.id);
+        for k in 0..3 { (g.uniform_3f)(u[k], h[k][0], h[k][1], h[k][2]) }
+        for cap in [0x0B71, 0x0B44, 0x0BE2] { (g.disable)(cap) }
+        (g.depth_mask)(0);
+        let tri: [f32; 9] = [-1.0, -1.0, 0.0, 3.0, -1.0, 0.0, -1.0, 3.0, 0.0];
+        let ids: [u16; 3] = [0, 1, 2];
+        for a in 1..4 { (g.disable_attrib)(a) }
+        (g.bind_buffer)(0x8892, self.vbo); (g.buffer_data)(0x8892, 36, tri.as_ptr() as *const c_void, 0x88E0);
+        (g.bind_buffer)(0x8893, self.ibo); (g.buffer_data)(0x8893, 6, ids.as_ptr() as *const c_void, 0x88E0);
+        (g.attrib_ptr)(0, 3, 0x1406, 0, 12, std::ptr::null());
+        (g.draw_elements)(4, 3, 0x1403, std::ptr::null());
+        for a in 1..4 { (g.enable_attrib)(a) }
+        (g.depth_mask)(1); (g.blend_func)(0x0302, 0x0303);
     }
 
     /// Desenha os mobs vistos do sol num canto da tela e copia para a textura 3 (antes de limpar o quadro; sem FBO).
@@ -743,19 +810,29 @@ impl Backend for Gl {
         self.frame += 1;
         let (mut tris, st, perf) = (0, rc_core::settings::get(), rc_core::settings::perf());
         let mipv = (st.mips && perf < 3) as u8 as f32;   // governador: nível 3 tira o mipmap, 4 tira o MSAA
+        let has_world = l.batches.iter().any(|b| !matches!(b.pipeline, Pipeline::Hand | Pipeline::Ui));
+        // alterna: real, gerado, real... (só se houver um quadro anterior compatível)
+        let gen = self.fg_vp.filter(|_| st.framegen && has_world && !self.fg_gen && self.warp.is_some() && self.fg_size == (self.w, self.h))
+            .and_then(|old| reproject(&old, &l.view_proj));
+        self.fg_gen = gen.is_some();
+        if !st.framegen || !has_world { self.fg_vp = None }
         unsafe {
-            self.cast(l);
+            if gen.is_none() { self.cast(l) }
             let g = &self.f;
             (g.viewport)(0, 0, self.w as i32, self.h as i32);
             if st.aa > 0 && perf < 4 { (g.enable)(0x809D) } else { (g.disable)(0x809D) }   // MSAA liga/desliga na hora (mais amostras só após reiniciar)
             (g.depth_mask)(1); (g.clear)(0x4100);   // COLOR | DEPTH
+            if let Some(h) = gen { self.warp(h) }
+            let g = &self.f;
             (g.bind_buffer)(0x8892, self.vbo); (g.bind_buffer)(0x8893, self.ibo); (g.bind_texture)(0x0DE1, self.tex);
             for a in 0..4 { (g.enable_attrib)(a) }
             let mut last: Option<Pipeline> = None;
             let mut runs: Vec<Run> = vec![];
             self.draws = 0;
-            let (mut grabbed, mut flared) = (l.fx <= 0.0 || self.shadow.is_none(), false);
+            let (mut grabbed, mut flared) = (l.fx <= 0.0 || self.shadow.is_none(), gen.is_some());
+            let mut kept = gen.is_some() || !st.framegen || !has_world;
             for b in &l.batches {
+                if gen.is_some() && !matches!(b.pipeline, Pipeline::Hand | Pipeline::Ui) { continue }
                 // malhas de chunk (têm seções) vão para a arena
                 if self.arena && self.u32_idx && !b.secs.is_empty() && matches!(b.pipeline, Pipeline::Opaque | Pipeline::Cutout) {
                     let slot = match self.slots.get(&b.id) {
@@ -770,6 +847,7 @@ impl Backend for Gl {
                 if !runs.is_empty() { self.flush(&mut runs, l, mipv); last = None }
                 if !grabbed && b.pipeline == Pipeline::Water { grabbed = true; self.grab() }
                 if !flared && matches!(b.pipeline, Pipeline::Hand | Pipeline::Ui) { flared = true; self.flare(l); last = None }
+                if !kept && matches!(b.pipeline, Pipeline::Hand | Pipeline::Ui) { kept = true; self.keep(l) }
                 let g = &self.f;
                 let hit = b.id != 0 && self.cache.contains_key(&b.id);
                 if !hit && (b.vertices.is_empty() || b.indices.len() < 3) { continue }
@@ -808,7 +886,18 @@ impl Backend for Gl {
             }
             self.flush(&mut runs, l, mipv);
             if !flared { self.flare(l) }
+            if !kept { self.keep(l) }
         }
         tris
+    }
+}
+
+#[cfg(test)]
+mod framegen_test {
+    #[test]
+    fn camera_parada_da_identidade() {
+        let m = [[1.2, 0.0, 0.0, 3.0], [0.0, 1.7, 0.0, -2.0], [0.0, 0.0, -1.0, -0.2], [0.0, 0.0, -1.0, 5.0]];
+        let h = super::reproject(&m, &m).unwrap();
+        for r in 0..3 { for c in 0..3 { assert!((h[r][c] - (r == c) as u8 as f32).abs() < 1e-5) } }
     }
 }
