@@ -3,7 +3,7 @@ use rc_audio::{output::{material, Material, Output}, synth};
 use rc_world::block::*;
 use std::sync::Arc;
 
-pub struct Sounds { out: Output, mats: Vec<Vec<Arc<Vec<i16>>>>, turn: std::cell::Cell<u32>, last: std::cell::Cell<u32>, click: Arc<Vec<i16>>, hen: [Vec<Arc<Vec<i16>>>; 2], herd: [[Vec<Arc<Vec<i16>>>; 2]; 2], rain: [Arc<Vec<i16>>; 2], thunder: [Arc<Vec<i16>>; 3] }
+pub struct Sounds { out: Output, mats: Vec<Vec<Arc<Vec<i16>>>>, turn: std::cell::Cell<u32>, last: std::cell::Cell<u32>, click: Arc<Vec<i16>>, hen: [Vec<Arc<Vec<i16>>>; 2], herd: [[Vec<Arc<Vec<i16>>>; 2]; 2], rain: [Arc<Vec<i16>>; 3], drips: [Arc<Vec<i16>>; 3], thunder: [Arc<Vec<i16>>; 3] }
 
 /// Gravações reais embutidas no executável (créditos em assets/sounds/weather/CREDITOS.txt).
 macro_rules! rec { ($n:literal) => { Arc::new(pcm(include_bytes!(concat!("../../../assets/sounds/weather/", $n, ".wav"))).unwrap_or_default()) } }
@@ -52,9 +52,10 @@ impl Sounds {
         // galinha: gravações reais (cacarejo, grito)
         let hen = ["say", "hurt"].map(|k| load(format!("../mobs/chicken_{k}")));
         let herd = ["cow", "pig"].map(|a| ["say", "hurt"].map(|k| load(format!("../mobs/{a}_{k}"))));
-        let rain = [rec!("chuva_leve"), rec!("chuva_forte")];
+        let rain = [rec!("chuva_leve"), rec!("chuva_forte"), rec!("vento")];
+        let drips = [rec!("pingo1"), rec!("pingo2"), rec!("pingo3")];
         let thunder = [rec!("trovao1"), rec!("trovao2"), rec!("trovao3")];
-        Some(Self { rain, thunder, herd, hen, out: Output::open()?, mats, turn: Default::default(), last: Default::default(), click })
+        Some(Self { rain, drips, thunder, herd, hen, out: Output::open()?, mats, turn: Default::default(), last: Default::default(), click })
     }
     /// `from` = (centro do bloco, olhos do jogador, yaw); `None` = som do próprio jogador (passos), no centro.
     pub fn block(&self, id: u16, kind: Kind, from: Option<([f32; 3], [f32; 3], f32)>) { self.mix(id, kind, from, 1.0, 0.0) }
@@ -122,8 +123,8 @@ impl Sounds {
     fn play(&self, s: &Arc<Vec<i16>>, gain: f32) { self.out.play(s, gain * Self::vol()) }
     pub fn splash(&self) { self.play(&Arc::new(synth::hit(500.0, 0.95, 0.12, 9)), 0.6) }
     /// Chuva gravada em laço (leve + temporal). Chamar a cada poucos ticks; `cut` < 1 abafa.
-    pub fn rain(&self, light: f32, heavy: f32, cut: f32) {
-        for (i, g) in [light, heavy].into_iter().enumerate() {
+    pub fn rain(&self, light: f32, heavy: f32, wind: f32, cut: f32) {
+        for (i, g) in [light, heavy, wind].into_iter().enumerate() {
             let g = g * Self::vol();
             #[cfg(not(target_arch = "wasm32"))] self.out.ambient(i, &self.rain[i], g, cut);
             // navegador: sem mixer próprio, toca trechos de 1,2 s com as pontas cruzadas
@@ -136,6 +137,14 @@ impl Sounds {
                 if g > 0.0 { self.out.play(&Arc::new(v), g) }
             }
         }
+    }
+    /// Pingo gravado isolado, com tom e lado sorteados por `seed`.
+    pub fn drip(&self, gain: f32, seed: u32) {
+        let src = &self.drips[(seed >> 8) as usize % 3];
+        let rate = 0.8 + (seed >> 16 & 255) as f32 / 255.0 * 0.6;
+        let v: Arc<Vec<i16>> = Arc::new((0..(src.len() as f32 / rate) as usize).filter_map(|i| src.get((i as f32 * rate) as usize).copied()).collect());
+        let (g, pan) = (gain * Self::vol(), (seed >> 24) as f32 / 255.0 * 1.6 - 0.8);
+        self.out.play_lr(&v, g * (1.0 - pan.max(0.0)), g * (1.0 + pan.min(0.0)));
     }
     /// Trovão gravado: longe chega mais baixo e grave; `pan` -1..1 = lado do raio; `muffle` = debaixo de teto.
     pub fn thunder(&self, dist: f32, pan: f32, muffle: bool, seed: u32) {

@@ -279,8 +279,14 @@ impl Game {
             let (cut, k) = match self.roof() { None => (1.0, 1.0), Some(h) if h < 8.0 => (0.14, 0.7), Some(_) => (0.06, 0.25) };
             let wet = if self.snowing() { 0.0 } else { w.wet * k };
             let (light, heavy) = if w.sky == Sky::Storm { (0.35, 0.9) } else { (0.75, 0.12) };
-            #[cfg(target_arch = "wasm32")] if t % 21 != 0 { return }
-            s.rain(wet * light, wet * heavy, cut);
+            let gale = if w.sky == Sky::Storm { w.wet * k * 0.55 } else { 0.0 };
+            if !cfg!(target_arch = "wasm32") || t % 21 == 0 { s.rain(wet * light, wet * heavy, gale, cut) }
+        }
+        // pingos soltos por perto: muitos a céu aberto, poucos sob um teto baixo, nenhum no fundo
+        if w.wet > 0.2 && !self.snowing() {
+            let gap = match self.roof() { None if w.sky == Sky::Storm => 2, None => 3, Some(h) if h < 8.0 => 9, _ => 0 };
+            let r = (t.wrapping_mul(2_654_435_761) ^ t >> 3).wrapping_mul(0x9E37_79B9);
+            if gap != 0 && t % gap == 0 { s.drip(w.wet * (0.12 + (r & 255) as f32 / 255.0 * 0.3), r) }
         }
         // trovoada distante, sem raio à vista
         if w.sky == Sky::Storm && t % 440 == 220 { s.thunder(75.0, ((t / 440 % 5) as f32 - 2.0) * 0.3, self.roof().is_some(), t / 440) }
@@ -290,7 +296,6 @@ impl Game {
         // só o meteoro mais próximo assobia (evita somar vários tons)
         let near = w.meteors.iter().map(|(m, _)| ((m[0] - p[0]).hypot(m[2] - p[2]), m[1] - p[1])).min_by(|a, b| a.0.total_cmp(&b.0));
         if let Some((d, h)) = near { s.whistle(h, (1.0 - d / 80.0).max(0.0) * 0.6) }
-        if w.sky == Sky::Storm { s.wind(0.35 * w.wet, t) }
         if let Some((q, ..)) = w.tornado { s.wind((1.0 - (q[0] - p[0]).hypot(q[2] - p[2]) / 60.0).max(0.0) * 0.8, t) }
         if let Some((o, d, run, _)) = w.wave {
             let ahead = (p[0] - o[0]) * d[0] + (p[2] - o[1]) * d[1] - run;
