@@ -18,5 +18,5 @@ bob:true
 invert:false
 sfx:100
 gui:0
-shadows:false
+shadows:true
 show_fps:false
