@@ -49,7 +49,8 @@ impl Batch {
 pub struct DrawList { pub view_proj: [[f32; 4]; 4], pub hand_proj: [[f32; 4]; 4], pub batches: Vec<Batch>, pub fog: [f32; 2], pub fog_rgb: [f32; 3], pub day: f32,
     /// Sol do shader: [x, y] da direção (z = 0) e força 0..1 (0 = sem sol direto).
     pub sun: [f32; 3], /// > 0 = shader ligado; é o relógio (segundos) que anima a água. 0 = desligado.
-    pub fx: f32 }
+    pub fx: f32, /// malhas que só fazem sombra (corpo inteiro do jogador em 1ª pessoa); as `Entity` de `batches` já fazem
+    pub casters: Vec<Batch> }
 
 pub trait Backend {
     fn name(&self) -> &'static str;

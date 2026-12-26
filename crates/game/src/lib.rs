@@ -1071,7 +1071,7 @@ impl Game {
             let (done, total) = self.load_progress();
             if done < total {
                 let ui = loading::draw(self.size.0, self.size.1, done, total);
-                gfx.render(&DrawList { view_proj: Default::default(), hand_proj: Default::default(), batches: vec![ui], fog: [0.0; 2], fog_rgb: [0.0; 3], day: 1.0, sun: [0.0; 3], fx: 0.0 });
+                gfx.render(&DrawList { view_proj: Default::default(), hand_proj: Default::default(), batches: vec![ui], fog: [0.0; 2], fog_rgb: [0.0; 3], day: 1.0, sun: [0.0; 3], fx: 0.0, casters: vec![] });
                 if !self.dead.is_empty() { gfx.forget(&self.dead); self.dead.clear() }
                 return;
             }
@@ -1206,7 +1206,9 @@ impl Game {
             // o rumo do olhar só muda o tom no nascer/pôr; a névoa usa o da câmera
             bs.push(clouds::mist(e, self.ticks as f32 + self.alpha, (sky::gloom(now) + self.weather.wet * 0.45).min(1.0), self.weather.tint(sky::fog_color(now, self.player.yaw)), ground));
         }
-        // em 1ª pessoa é o mesmo corpo da 3ª, sem a cabeça (sem mão flutuante)
+        // em 1ª pessoa é o mesmo corpo da 3ª, sem a cabeça (sem mão flutuante); a sombra usa o corpo inteiro
+        let mut casters = Vec::new();
+        if self.view == 0 && rc_core::settings::get().shadows && gfx.wants_heights() { casters.push(model::player_with(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks)) }
         {
             let mut m = if self.view == 0 { model::first_person(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks) }
                 else { model::player_with(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks) };
@@ -1296,7 +1298,7 @@ impl Game {
             fx = ((self.world.time % 1_256_637) as f32 + self.alpha) / 20.0 % (20.0 * std::f32::consts::PI) + 0.001;
             self.send_heights(gfx, e)
         } else { self.hsent.clear() }
-        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog, fog_rgb: if under { [0.05, 0.1, 0.3] } else { self.weather.tint(sky::fog_color(time, yaw)) }, day: sky::light(time) * dim, sun, fx };
+        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog, fog_rgb: if under { [0.05, 0.1, 0.3] } else { self.weather.tint(sky::fog_color(time, yaw)) }, day: sky::light(time) * dim, sun, fx, casters };
         if !self.overlay.is_empty() {   // controles de toque: só neste quadro (não entram no cache do HUD)
             let mut b = rc_gfx::Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: rc_gfx::Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
             for &([x0, y0, x1, y1], c) in &self.overlay { hud::quad(&mut b, x0, y0, x1, y1, c) }

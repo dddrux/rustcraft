@@ -185,7 +185,7 @@ use std::path::Path;
     let v = |x: f32, y: f32, u: u16, w: u16| Vertex { pos: [x, y, 0.5], uv: [u, w], rgba: 0xFFFF_FFFF, tile: t };
     for idx in [[0, 1, 2, 0, 2, 3], [0, 2, 1, 0, 3, 2]] {   // um dos dois enrolamentos é a face da frente
         let mut g = create(16, 16, None);
-        let mut l = DrawList { view_proj: [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]], hand_proj: Default::default(), batches: vec![], fog: [0.0, 0.0], fog_rgb: [0.0; 3], day: 1.0, sun: [0.0; 3], fx: 0.0 };
+        let mut l = DrawList { view_proj: [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]], hand_proj: Default::default(), batches: vec![], fog: [0.0, 0.0], fog_rgb: [0.0; 3], day: 1.0, sun: [0.0; 3], fx: 0.0, casters: vec![] };
         l.batches.push(Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Opaque, vertices: vec![v(-1., -1., 0, 256), v(1., -1., 256, 256), v(1., 1., 256, 0), v(-1., 1., 0, 0)], indices: idx.to_vec(), id: 0 });
         g.render(&l);
         let fb = g.framebuffer().unwrap().2;
@@ -259,7 +259,7 @@ use std::path::Path;
     // câmera na origem olhando +z, projeção simples: x/y/w = z, z_ndc = (z - 0.05) / z
     let vp = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., -0.05], [0., 0., 1., 0.]];
     let mut g = create(16, 16, None);
-    let mut l = DrawList { view_proj: vp, hand_proj: rc_game::hand::hand_proj(&vp), batches: vec![], fog: [0.0, 0.0], fog_rgb: [0.0; 3], day: 1.0, sun: [0.0; 3], fx: 0.0 };
+    let mut l = DrawList { view_proj: vp, hand_proj: rc_game::hand::hand_proj(&vp), batches: vec![], fog: [0.0, 0.0], fog_rgb: [0.0; 3], day: 1.0, sun: [0.0; 3], fx: 0.0, casters: vec![] };
     for (p, z, c) in [(Pipeline::Opaque, 0.2, 0xFF0000FFu32), (Pipeline::Hand, 0.5, 0x00FF00FF)] { l.batches.push(quad(p, z, c)) }
     for pass in 0..2 {   // a ordem dos lotes não importa
         if pass == 1 { l.batches.reverse() }
@@ -1156,7 +1156,13 @@ fn pessoa_sai_quando_fica_presa_e_acena() {
 #[test] fn gfx_gl_shadow_source() {
     let (v, f) = rc_gfx::gl::shadowed(rc_gfx::gl::sources(false, false, (256, 256)));
     assert!(v.contains("wp = p*ps+org") && v.contains("vk = vec2") && f.contains("float sunlit") && f.contains("direct *= mix") && f.contains("fogc + sunc"));
-    assert!(rc_gfx::gl::watery((v, f)).1.contains("reflect(-V, wn)"));
+    let w = rc_gfx::gl::watery((v, f)).1;
+    assert!(w.contains("reflect(-V, wn)") && w.contains("vec3 mirrored") && rc_gfx::gl::sunfx(false).1.contains("rays"));
+    // sol à frente cai no centro; atrás, não aparece
+    let front = [[0., 0., 1., 0.], [0., 1., 0., 0.], [0., 0., 0., 0.], [1., 0., 0., 0.]];
+    assert_eq!(rc_gfx::gl::sun_screen(&front, [1.0, 0.0, 1.0]), Some([0.5, 0.5]));
+    assert!(rc_gfx::gl::sun_screen(&front, [-1.0, 0.0, 1.0]).is_none());
+    assert!(rc_gfx::gl::caster(true).0.contains("along") && rc_gfx::gl::shadowed(rc_gfx::gl::sources(false, false, (256, 256))).1.contains("mobshade(n)"));
     // a câmera sai da própria matriz (usada no reflexo e na neblina)
     let c = rc_gfx::gl::camera(&[[1., 0., 0., -3.], [0., 1., 0., -70.], [0., 0., 1., 0.], [0., 0., 1., -9.]]);
     assert!((c[0] - 3.0).abs() < 1e-4 && (c[1] - 70.0).abs() < 1e-4 && (c[2] - 9.0).abs() < 1e-4);

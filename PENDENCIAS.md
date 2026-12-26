@@ -36,7 +36,7 @@
 - [ ] iOS: rodar o workflow `ios` e testar o .ipa em aparelho
 - [ ] iOS: OpenGL ES e som — patch 211
 - [ ] Vulkan: vértice compacto, multidraw e MSAA (sombras no item abaixo)
-- [ ] Shaders 16x: levar ao Vulkan/soft; entidades projetarem sombra; vãos sob pontes; penumbra nas laterais; medir FPS em GPU fraca (VIS)
+- [ ] Shaders 16x: levar ao Vulkan/soft; vãos sob pontes; penumbra nas laterais; medir FPS em GPU fraca (VIS)
 - [ ] Soft: paridade com o GL (`./scripts/glcheck.sh`)
 - [ ] Mais otimizações inspiradas em mods (há corte de entidades distantes)
 

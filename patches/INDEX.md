@@ -180,3 +180,4 @@
 | 188 | game | patch-225.zip: chuva em riscos com vento e respingos; névoa em 2 camadas, mais fechada e cinza na chuva | 183 passam; VIS, medir FPS |
 | 226 | game/gfx | patch-226.zip: limite de animais e fim do tremor ao longe; nuvens em volume; névoa por altura (GL); céu mais vivo | testes passam; VIS, medir FPS |
 | 227 | game/gfx/core | patch-227.zip: Shaders 16x (GL): sombra suave, luz de sol/céu por horário, tocha quente, neblina do sol, água com reflexo | 185 passam; VIS, medir FPS |
+| 228 | game/gfx/web | patch-228.zip: água com refração e reflexo do terreno/céu, raios/brilho do sol, sombra de mobs e do jogador | 185 passam; VIS, medir FPS |
