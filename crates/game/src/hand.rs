@@ -63,6 +63,10 @@ pub fn hand(p: &Player, eye: V3, s: &Snap, item: u16, bl: &Blocks) -> Batch {
         paint(&mut b, [-8.0, 0.0, -2.0], [-4.0, 12.0, 2.0], &tf, &light, &skin_px(&ARM_R, false, -6.0, 0.0));
         let sleeve = |q: V3| tf([-6.0 + (q[0] + 6.0) * 1.12, q[1], q[2] * 1.12]);
         paint(&mut b, [-8.0, 0.0, -2.0], [-4.0, 12.0, 2.0], &sleeve, &light, &skin_px(&ARM_R, true, -6.0, 0.0));
+        if let Some(m) = crate::armor::worn(p, 1) {
+            let plate = |q: V3| tf([-6.0 + (q[0] + 6.0) * 1.22, q[1], q[2] * 1.22]);
+            crate::armor::plate(&mut b, m, [-8.0, 0.0, -2.0], [-4.0, 8.0, 2.0], &plate, &light, &|_| false);
+        }
     }
     if item != 0 {
         // renderItemInFirstPerson (bloco) + transformação "firstperson_righthand" do modelo de bloco: rotY 45, escala 0.4

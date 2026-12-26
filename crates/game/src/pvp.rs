@@ -1,6 +1,6 @@
 //! PvP em rede: quem ataca pede, o anfitrião confere alcance e intervalo, quem apanha aplica.
-use crate::{chicken, net::Net, Game};
-use rc_world::block::{is_sword, ITEM0};
+use crate::{chicken, inv::{Stack, ARMOR}, net::Net, Game};
+use rc_world::block::{is_armor, is_sword, ITEM0};
 use std::collections::HashMap;
 
 const COOLDOWN: u8 = 9;   // ticks entre golpes (igual à animação da espada)
@@ -53,6 +53,16 @@ impl Game {
                 self.pvp.hurt.insert(id, 8);
                 if net.is_host() { net.send(&format!("HT {id}"), Some(from)) }
             },
+            ["AR", id, a, b, c, d] => if let Ok(id) = id.parse::<u32>() {
+                let id = if net.is_host() { from } else { id };
+                if let Some((p, _)) = self.peers.get_mut(&id) {
+                    for (k, v) in [a, b, c, d].iter().enumerate() {
+                        let v = v.parse::<u16>().unwrap_or(0);
+                        p.hotbar.inv.s[ARMOR + k] = if is_armor(v) { Stack { id: v, n: 1 } } else { Stack::default() };
+                    }
+                }
+                if net.is_host() { net.send(&format!("AR {id} {a} {b} {c} {d}"), Some(from)) }
+            },
             ["PV", target, damage, x, z] => if let (Ok(target), Ok(damage), Ok(x), Ok(z)) = (target.parse::<u32>(), damage.parse::<i32>(), x.parse::<f32>(), z.parse::<f32>()) {
                 if !x.is_finite() || !z.is_finite() { return }
                 let damage = damage.clamp(1, 14);
@@ -87,6 +97,12 @@ impl Game {
 
     pub(crate) fn tick_pvp(&mut self) {
         self.pvp.cd = self.pvp.cd.saturating_sub(1);
+        // avisa o que está vestido (1x por segundo: quem entra depois também vê)
+        if self.ticks % 20 == 0 {
+            let s = &self.player.hotbar.inv.s;
+            let line = format!("AR 0 {} {} {} {}", s[ARMOR].id, s[ARMOR + 1].id, s[ARMOR + 2].id, s[ARMOR + 3].id);
+            if let Some(n) = &mut self.net { n.send(&line, None) }
+        }
         self.pvp.hurt.retain(|_, t| { *t -= 1; *t > 0 });
     }
 }
