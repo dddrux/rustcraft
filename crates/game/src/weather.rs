@@ -38,7 +38,7 @@ impl Default for State {
 }
 /// Altura do chão por coluna, guardada por alguns ticks (poupa a varredura a cada quadro).
 struct Tops(Vec<std::cell::Cell<(i32, i32, u32, i16)>>);
-impl Default for Tops { fn default() -> Self { Self(vec![std::cell::Cell::new((i32::MAX, 0, 0, 0)); 1024]) } }
+impl Default for Tops { fn default() -> Self { Self(vec![std::cell::Cell::new((i32::MAX, 0, 0, 0)); 4096]) } }
 impl State {
     fn rand(&mut self) -> f32 { self.rng ^= self.rng << 13; self.rng ^= self.rng >> 17; self.rng ^= self.rng << 5; (self.rng & 0xFFFF) as f32 / 65536.0 }
     /// Multiplicador de luz do céu (1 = limpo).
@@ -726,7 +726,7 @@ impl Game {
         if w.wet > 0.05 {
             let (cx, cz) = (e[0].floor() as i32, e[2].floor() as i32);
             let (storm, snow) = (w.sky == Sky::Storm, self.snowing());
-            let n: i32 = if storm { 14 } else { 11 };
+            let n: i32 = if storm { 32 } else { 28 };
             let look = self.player.dir();
             // inclinação: o vento da tempestade oscila em rajadas
             let wind = if storm { 0.32 + (t * 0.03).sin() * 0.08 } else { 0.07 };
@@ -738,15 +738,18 @@ impl Game {
                 // em primeira pessoa, pula o que está atrás da câmera
                 if self.view == 0 && ox * look[0] + oz * look[2] < -3.0 { continue }
                 let away = ox.hypot(oz).max(0.01);
-                let side = [-oz / away, ox / away];
-                let slot = &w.tops.0[((x & 31) << 5 | (z & 31)) as usize];
+                let far = away > 12.0;
+                if (snow && away > 14.0) || (away > 18.0 && (x + z) & 1 != 0) { continue }
+                let k = (away / 8.0).max(1.0);
+                let side = [-oz / away * k, ox / away * k];
+                let slot = &w.tops.0[((x & 63) << 6 | (z & 63)) as usize];
                 let (tx, tz, at, mut y) = slot.get();
                 if (tx, tz) != (x, z) || (self.ticks as u32).wrapping_sub(at) > 5 {
                     y = (1..=(e[1] as i32 + 16).min(255)).rev().find(|&y| { let id = self.world.get(BlockPos::new(x, y, z)); id != AIR && !is_plant(id) }).map_or(-1, |y| y as i16);
                     slot.set((x, z, self.ticks as u32, y));
                 }
                 let top = (y >= 0).then(|| y as f32 + 1.0);
-                let drops = if snow { 1 } else if storm { 4 } else { 3 };
+                let drops = if snow || far { 1 } else if storm { 4 } else { 3 };
                 for k in 0..drops {
                     let h = h.wrapping_add(k * 0x9E37_79B9).wrapping_mul(2_654_435_761);
                     let speed = if snow { 0.12 } else { (if storm { 1.45 } else { 1.05 }) * (0.75 + (h % 51) as f32 * 0.01) };
@@ -759,14 +762,14 @@ impl Game {
                         px += (t * 0.08 + (h % 63) as f32 * 0.1).sin() * 0.3;
                         cube(&mut glass, [px, y, pz], [0.045; 3], 0xF4F8FF00 | (w.wet * 230.0) as u32);
                     } else if (px - e[0]).hypot(pz - e[2]) > 1.3 {   // rente à câmera o risco vira um borrão
-                        let len = if storm { 1.25 } else { 0.8 } * (0.55 + (h >> 16 & 7) as f32 * 0.12);
+                        let len = if far { 1.8 } else { 1.0 } * if storm { 1.25 } else { 0.8 } * (0.55 + (h >> 16 & 7) as f32 * 0.12);
                         let close = ((px - e[0]).hypot(pz - e[2]) / 3.0).clamp(0.1, 1.0);
                         let a = (w.wet * near * close * (70 + (h >> 20 & 127)) as f32) as u32;
                         streak(&mut glass, [px, y, pz], side, len, -wind * len, a);
                     }
                 }
                 // respingo: anel que abre e some onde a gota bate
-                if snow || near < 0.35 { continue }
+                if snow || away > 20.0 { continue }
                 let Some(top) = top.filter(|&y| y < e[1] + 8.0) else { continue };
                 let phase = (t + (h % 97) as f32) / 9.0;
                 let (age, s) = (phase.fract(), h.wrapping_add((phase as u32).wrapping_mul(0x2545_F491)).wrapping_mul(2_654_435_761));
@@ -777,7 +780,7 @@ impl Game {
                     flat(&mut glass, [px + dx, top + 0.02, pz + dz], sx, sz, 0xC8DCF800 | a);
                 }
                 // gotículas que saltam do impacto
-                if age < 0.6 {
+                if age < 0.6 && !far {
                     let k = age / 0.6;
                     for j in 0..3 {
                         let ang = (s >> (j * 5) & 31) as f32 * 0.196 + j as f32 * 2.1;
