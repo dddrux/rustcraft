@@ -59,30 +59,40 @@ fn layer(b: &mut Batch, eye: [f32; 3], off: f32, cell: f32, y: f32, f: impl Fn(f
     } }
 }
 
-/// Névoa rasteira que se arrasta sobre o chão em volta do jogador. `ground(x, z)` = topo do terreno.
+/// Névoa rasteira em duas camadas que se arrastam sobre o chão em volta do jogador. `ground(x, z)` = topo do terreno.
 pub fn mist(eye: [f32; 3], ticks: f32, strength: f32, rgb: [f32; 3], ground: impl Fn(i32, i32) -> Option<f32>) -> Batch {
-    const S: i32 = 3;   // lado da célula
-    const M: i32 = 10;  // raio em células
+    const S: i32 = 2;   // lado da célula
+    const M: i32 = 14;  // raio em células
     let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Translucent, vertices: vec![], indices: vec![], id: 0 };
     let (cx, cz) = ((eye[0] / S as f32).floor() as i32, (eye[2] / S as f32).floor() as i32);
     let col = rgb.iter().fold(0u32, |o, &c| o << 8 | ((c * 0.85 + 0.07) * 255.0).clamp(0.0, 255.0) as u32);
-    let mut ok = vec![];
-    for dz in -M..=M { for dx in -M..=M {
-        let (x, z) = ((cx + dx) * S, (cz + dz) * S);
-        let top = ground(x, z);
-        let patch = ((noise(x as f32 + ticks * 0.02, z as f32 + ticks * 0.007, 14.0) - 0.35) * 2.2).clamp(0.0, 1.0);
-        let fade = ((1.0 - (x as f32 - eye[0]).hypot(z as f32 - eye[2]) / (M * S) as f32) * 2.5).clamp(0.0, 1.0);
-        let a = (patch * fade * strength * 120.0) as u32;
-        ok.push(top.is_some() && a > 0);
-        b.vertices.push(Vertex { pos: [x as f32, top.unwrap_or(0.0) + 0.55, z as f32], uv: [0, 0], rgba: col << 8 | a, tile: 0 });
-    } }
+    let at = |k: i32| (-M..=M).map(move |d| (k + d) * S);
+    let tops: Vec<Option<f32>> = at(cz).flat_map(|z| at(cx).map(move |x| (x, z))).map(|(x, z)| ground(x, z)).collect();
     let n = (2 * M + 1) as u32;
-    for z in 0..n - 1 { for x in 0..n - 1 {
-        let q = z * n + x;
-        let c = [q, q + 1, q + n + 1, q + n];
-        // só liga cantos com chão e de altura parecida (sem cortinas em barrancos)
-        let y = c.map(|v| b.vertices[v as usize].pos[1]);
-        if c.iter().any(|&v| ok[v as usize]) && y.iter().all(|h| (h - y[0]).abs() <= 1.0) { b.indices.extend([c[0], c[1], c[2], c[0], c[2], c[3]]) }
-    } }
+    // (altura sobre o chão, força, escala do ruído, velocidade)
+    for (lift, power, scale, speed) in [(0.35, 95.0, 13.0, 0.022), (1.3, 55.0, 21.0, -0.014)] {
+        let first = b.vertices.len() as u32;
+        let mut k = 0;
+        for z in at(cz) { for x in at(cx) {
+            let (fx, fz) = (x as f32 + ticks * speed, z as f32 + ticks * speed * 0.35);
+            // duas oitavas: tufos com bordas desfiadas, sem manchas quadradas
+            let d = noise(fx, fz, scale) * 0.7 + noise(fx, fz, scale * 0.37) * 0.3;
+            let patch = ((d - 0.3) * 2.0).clamp(0.0, 1.0);
+            let dist = (x as f32 - eye[0]).hypot(z as f32 - eye[2]);
+            // some na beirada e bem perto da câmera (sem parede na cara)
+            let fade = ((1.0 - dist / (M * S) as f32) * 2.0).clamp(0.0, 1.0) * ((dist - 1.0) / 5.0).clamp(0.0, 1.0);
+            let a = (patch * fade * strength * power) as u32;
+            b.vertices.push(Vertex { pos: [x as f32, tops[k].unwrap_or(0.0) + lift, z as f32], uv: [0, 0], rgba: col << 8 | a, tile: 0 });
+            k += 1;
+        } }
+        for z in 0..n - 1 { for x in 0..n - 1 {
+            let i = (z * n + x) as usize;
+            let c = [i, i + 1, i + n as usize + 1, i + n as usize];
+            // só liga cantos com chão e de altura parecida (sem cortinas em barrancos)
+            let Some(y) = tops[c[0]] else { continue };
+            if c.iter().any(|&v| tops[v].is_none_or(|h| (h - y).abs() > 1.0)) || c.iter().all(|&v| b.vertices[first as usize + v].rgba & 255 == 0) { continue }
+            b.indices.extend([c[0], c[1], c[2], c[0], c[2], c[3]].map(|v| first + v as u32));
+        } }
+    }
     b
 }

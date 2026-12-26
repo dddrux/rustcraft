@@ -177,3 +177,4 @@
 | 185 | game | patch-222.zip: ajustes de ambiente | testes passam |
 | 186 | game | patch-223.zip: zumbis saem do chão | testes passam; VIS |
 | 187 | world/game/gfx | patch-224.zip: baú com tela e receita, funil, cana-de-açúcar, pistão (botão direito; sem redstone) | 182 passam; VIS |
+| 188 | game | patch-225.zip: chuva em riscos com vento e respingos; névoa em 2 camadas, mais fechada e cinza na chuva | 183 passam; VIS, medir FPS |

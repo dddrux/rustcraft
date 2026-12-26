@@ -41,7 +41,18 @@ impl State {
     /// Multiplicador de luz do céu (1 = limpo).
     pub fn dim(&self) -> f32 { 1.0 - self.wet * if self.sky == Sky::Storm { 0.75 } else { 0.3 } }
     /// Fração da distância de visão que sobra (a tempestade fecha o horizonte).
-    pub(crate) fn sight(&self) -> f32 { if self.sky == Sky::Storm { 1.0 - 0.5 * self.wet } else { 1.0 } }
+    /// Quanto a névoa de distância fecha (1 = tempo limpo).
+    pub(crate) fn sight(&self) -> f32 { 1.0 - self.wet * if self.sky == Sky::Storm { 0.55 } else { 0.35 } }
+    /// Céu e névoa em tempo fechado: puxa para o cinza-azulado e escurece (mesma conta nos dois, sem emenda no horizonte).
+    pub(crate) fn tint(&self, c: [f32; 3]) -> [f32; 3] {
+        let (k, dim) = (self.wet * if self.sky == Sky::Storm { 0.85 } else { 0.7 }, self.dim());
+        let g = c[0] * 0.30 + c[1] * 0.59 + c[2] * 0.11;
+        [0.95, 1.0, 1.08].map(|m| g * m).iter().zip(c).map(|(&g, c)| ((c + (g - c) * k) * dim).min(1.0)).collect::<Vec<_>>().try_into().unwrap_or(c)
+    }
+    pub(crate) fn tint_rgba(&self, v: u32) -> u32 {
+        let c = self.tint([v >> 24, v >> 16, v >> 8].map(|x| (x & 255) as f32 / 255.0));
+        c.iter().fold(0, |o, &x| o << 8 | (x * 255.0) as u32) << 8 | v & 255
+    }
     pub(crate) fn shake(&self) -> f32 { self.mega.map_or(0.0, |(_, a)| (1.0 - a as f32 / 160.0).max(0.0) * 0.9) + (if self.quake > 0 { (self.quake as f32 / 40.0).min(1.0) * 0.55 } else { 0.0 }) + self.jolt as f32 * 0.025 }
 }
 pub(crate) fn darken(c: u32, k: f32) -> u32 { [24, 16, 8].iter().fold(c & 255, |o, &s| o | (((c >> s & 255) as f32 * k) as u32) << s) }
@@ -688,19 +699,45 @@ impl Game {
         let (mut glass, mut solid) = (batch(Pipeline::Translucent), batch(Pipeline::Cutout));
         if w.wet > 0.05 {
             let (cx, cz) = (e[0].floor() as i32, e[2].floor() as i32);
-            let storm = w.sky == Sky::Storm;
-            let n = if storm { 12 } else { 7 };
-            let snow = self.snowing();
-            let (speed, size, rgb) = if snow { (0.12, [0.045; 3], 0xF4F8FF00) } else { (if w.sky == Sky::Storm { 1.4 } else { 0.9 }, [0.014, if w.sky == Sky::Storm { 0.65 } else { 0.35 }, 0.014], 0x9AB8E800) };
+            let (storm, snow) = (w.sky == Sky::Storm, self.snowing());
+            let n: i32 = if storm { 14 } else { 11 };
+            // inclinação: o vento da tempestade oscila em rajadas
+            let wind = if storm { 0.32 + (t * 0.03).sin() * 0.08 } else { 0.07 };
             for x in cx - n..=cx + n { for z in cz - n..=cz + n {
                 let h = (x.wrapping_mul(73_856_093) ^ z.wrapping_mul(19_349_663)) as u32;
-                let y = e[1] + 12.0 - (t * speed + (h % 240) as f32 * 0.1) % 20.0;
-                // debaixo de teto não chove
-                if self.surface(x, z, e[1] as i32 + 16).is_some_and(|top| y < top as f32 + 1.4) { continue }
-                let sway = if snow { (t * 0.08 + (h % 63) as f32 * 0.1).sin() * 0.3 } else { 0.0 };
-                let slant = if storm { (y - e[1]) * -0.35 } else { 0.0 };
-                let p = [x as f32 + (h >> 8 & 15) as f32 / 16.0 + sway + slant, y, z as f32 + (h >> 12 & 15) as f32 / 16.0];
-                cube(&mut glass, p, size, rgb | (w.wet * if snow { 230.0 } else { 150.0 }) as u32);
+                let near = (1.25 - (x as f32 + 0.5 - e[0]).hypot(z as f32 + 0.5 - e[2]) / n as f32).clamp(0.0, 1.0);
+                if near <= 0.0 { continue }
+                let top = self.surface(x, z, e[1] as i32 + 16).map(|y| y as f32 + 1.0);
+                let drops = if snow { 1 } else if storm { 3 } else { 2 };
+                for k in 0..drops {
+                    let h = h.wrapping_add(k * 0x9E37_79B9).wrapping_mul(2_654_435_761);
+                    let speed = if snow { 0.12 } else { (if storm { 1.3 } else { 0.9 }) * (0.85 + (h % 31) as f32 * 0.01) };
+                    let y = e[1] + 12.0 - (t * speed + (h % 2000) as f32 * 0.01) % 20.0;
+                    // debaixo de teto não chove
+                    if top.is_some_and(|top| y < top) { continue }
+                    let (mut px, pz) = (x as f32 + (h >> 8 & 15) as f32 / 16.0, z as f32 + (h >> 12 & 15) as f32 / 16.0);
+                    px -= (y - e[1]) * wind;
+                    if snow {
+                        px += (t * 0.08 + (h % 63) as f32 * 0.1).sin() * 0.3;
+                        cube(&mut glass, [px, y, pz], [0.045; 3], 0xF4F8FF00 | (w.wet * 230.0) as u32);
+                    } else if (px - e[0]).hypot(pz - e[2]) > 1.3 {   // rente à câmera o risco vira um borrão
+                        let len = if storm { 1.1 } else { 0.7 } * (0.7 + (h >> 16 & 7) as f32 * 0.09);
+                        let close = ((px - e[0]).hypot(pz - e[2]) / 3.0).clamp(0.1, 1.0);
+                        let a = (w.wet * near * close * (110 + (h >> 20 & 63)) as f32) as u32;
+                        streak(&mut glass, [px, y, pz], len, -wind * len, a);
+                    }
+                }
+                // respingo: anel que abre e some onde a gota bate
+                if snow || near < 0.35 { continue }
+                let Some(top) = top.filter(|&y| y < e[1] + 8.0) else { continue };
+                let phase = (t + (h % 97) as f32) / 9.0;
+                let (age, s) = (phase.fract(), h.wrapping_add((phase as u32).wrapping_mul(0x2545_F491)).wrapping_mul(2_654_435_761));
+                let (px, pz) = (x as f32 + 0.15 + (s >> 8 & 15) as f32 / 22.0, z as f32 + 0.15 + (s >> 16 & 15) as f32 / 22.0);
+                let a = (w.wet * (1.0 - age) * 170.0) as u32;
+                let r = 0.04 + age * 0.16;
+                for (dx, dz, sx, sz) in [(-r, 0.0, 0.015, r), (r, 0.0, 0.015, r), (0.0, -r, r, 0.015), (0.0, r, r, 0.015)] {
+                    cube(&mut glass, [px + dx, top + 0.02, pz + dz], [sx, 0.008, sz], 0xC8DCF800 | a);
+                }
             } }
         }
         if let Some((p, _)) = w.bolt {
@@ -754,6 +791,17 @@ impl Game {
     }
 }
 
+/// Risco de chuva: duas lâminas cruzadas, transparentes em cima e fortes na ponta de baixo.
+fn streak(b: &mut Batch, p: [f32; 3], len: f32, lean: f32, alpha: u32) {
+    const W: f32 = 0.011;
+    for (dx, dz) in [(W, 0.0), (0.0, W)] {
+        let q = b.vertices.len() as u32;
+        for (side, up, a) in [(-1.0, 0.0, alpha), (1.0, 0.0, alpha), (1.0, 1.0, 0), (-1.0, 1.0, 0)] {
+            b.vertices.push(rc_gfx::Vertex { pos: [p[0] + dx * side + lean * up, p[1] + len * up, p[2] + dz * side], uv: [0, 0], rgba: 0xA8C4EC00 | a.min(255), tile: 0 });
+        }
+        b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3]);
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -761,5 +809,18 @@ mod tests {
     #[test] fn protected_blocks_survive() {
         for id in [AIR, BEDROCK, CHEST, FURNACE] { assert!(!breakable(id) && !loose(id)) }
         assert!(breakable(STONE) && loose(LOG) && !loose(STONE));
+    }
+}
+
+#[cfg(test)]
+mod fog_tests {
+    use super::*;
+    #[test] fn rain_thickens_and_grays_fog() {
+        let mut w = State::default();
+        assert_eq!(w.sight(), 1.0);
+        (w.sky, w.wet) = (Sky::Rain, 1.0);
+        assert!(w.sight() < 0.7);
+        let c = w.tint([0.2, 0.4, 0.9]);
+        assert!(c[2] - c[0] < 0.3, "{c:?}");
     }
 }

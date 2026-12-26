@@ -1190,7 +1190,7 @@ impl Game {
                 (from - 20..=from).rev().find(|&y| { let id = self.world.get(rc_core::BlockPos::new(x, y, z)); id != 0 && self.blocks.get(id).opaque }).map(|y| y as f32 + 1.0)
             };
             // o rumo do olhar só muda o tom no nascer/pôr; a névoa usa o da câmera
-            bs.push(clouds::mist(e, self.ticks as f32 + self.alpha, sky::gloom(now), sky::fog_color(now, self.player.yaw).map(|x| x * self.weather.dim()), ground));
+            bs.push(clouds::mist(e, self.ticks as f32 + self.alpha, (sky::gloom(now) + self.weather.wet * 0.45).min(1.0), self.weather.tint(sky::fog_color(now, self.player.yaw)), ground));
         }
         // em 1ª pessoa é o mesmo corpo da 3ª, sem a cabeça (sem mão flutuante)
         {
@@ -1268,14 +1268,14 @@ impl Game {
         } else if st.show_fps && !self.title {
             bs.push(hud::debug(self.size.1, &[format!("FPS: {:.0}", self.fps)]));
         }
-        let fog = if under { [2.0, 32.0] } else if st.fog { let g = sky::gloom((self.world.time % 24000) as f32); [fend * (0.55 - 0.47 * g) * self.weather.sight(), fend * (1.0 - 0.45 * g) * self.weather.sight()] } else { [0.0, 0.0] };
+        let fog = if under { [2.0, 32.0] } else if st.fog { let g = sky::gloom((self.world.time % 24000) as f32); [fend * (0.55 - 0.47 * g) * self.weather.sight() * (1.0 - 0.6 * self.weather.wet), fend * (1.0 - 0.45 * g) * self.weather.sight()] } else { [0.0, 0.0] };
         let time = (self.world.time % 24000) as f32 + self.alpha;
         let (dim, mut dome) = (self.weather.dim(), sky::mesh(e, time));
-        for v in &mut dome.vertices { v.rgba = weather::darken(v.rgba, dim) }
+        for v in &mut dome.vertices { v.rgba = self.weather.tint_rgba(v.rgba) }
         bs.insert(0, dome);   // o céu vem primeiro
         let mut sun = [0.0; 3];
         if st.shadows && !under && gfx.wants_heights() { sun = sky::sun(time); self.send_heights(gfx, e) } else { self.hsent.clear() }
-        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog, fog_rgb: if under { [0.05, 0.1, 0.3] } else { sky::fog_color(time, yaw).map(|x| x * dim) }, day: sky::light(time) * dim, sun };
+        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog, fog_rgb: if under { [0.05, 0.1, 0.3] } else { self.weather.tint(sky::fog_color(time, yaw)) }, day: sky::light(time) * dim, sun };
         if !self.overlay.is_empty() {   // controles de toque: só neste quadro (não entram no cache do HUD)
             let mut b = rc_gfx::Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: rc_gfx::Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
             for &([x0, y0, x1, y1], c) in &self.overlay { hud::quad(&mut b, x0, y0, x1, y1, c) }

@@ -54,3 +54,6 @@
 - [ ] Pistão: redstone/alavanca, pistão grudento, animação (VIS)
 - [ ] Cana: papel e açúcar; nasce só em praias de mundo novo (VIS)
 - [ ] Baú/funil: conteúdo não vai pela rede; baú duplo
+
+## Névoa e chuva
+- [ ] Névoa de distância no Soft/web; poças; medir FPS na tempestade (VIS)
