@@ -188,3 +188,4 @@
 | 233 | gfx | patch-233.zip: brilho (bloom) e vinheta na passada final do Shaders 16x | testes passam; VIS, medir FPS |
 | 234 | game/gfx | patch-234.zip: cáusticas no fundo da água, luar mais claro e azulado | testes passam; VIS, medir FPS |
 | 235 | game/gfx | patch-235.zip: cores por horário (nascer rosado, meio-dia neutro, tarde dourada, pôr do sol, hora azul) | testes passam; VIS |
+| 236 | game/ui | patch-236.zip: menus novos no estilo do HUD, fundo de galáxia animado, lua que se parte ao entrar no mundo | VIS, medir FPS |

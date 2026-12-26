@@ -1,7 +1,7 @@
 //! Telas de mundos e multiplayer no estilo vanilla: lista, criar, excluir, servidores, conexão direta.
 use crate::menu::{self, Btn};
 use crate::net::{self, Finder, Net, UI};
-use crate::{hud::put_text, hud::quad, Game, SEED};
+use crate::{hud::put_text, hud::quad, hud::ring, hud::SELECTED, hud::SLOT, Game, SEED};
 use rc_gfx::Batch;
 use std::net::ToSocketAddrs;
 use std::path::{Path, PathBuf};
@@ -55,15 +55,17 @@ pub(crate) fn buttons(m: u8, b: &dyn Fn(usize, f32, f32, f32, String) -> Btn) ->
 }
 /// Botões que só valem com um item selecionado aparecem apagados.
 pub(crate) fn disabled(id: usize) -> bool { matches!(id, menu::PLAY | menu::DELETE_ASK | menu::JOIN) && UI.lock().unwrap().sel.is_none() }
-/// Item de lista: nome e detalhe; o selecionado ganha moldura branca.
-pub(crate) fn row(b: &mut Batch, k: &Btn, s: f32) {
+/// Item de lista: "slot" da hotbar com uma luazinha + nome e detalhe; o selecionado ganha a borda clara.
+pub(crate) fn row(b: &mut Batch, k: &Btn, hov: bool, s: f32) {
     let sel = UI.lock().unwrap().sel == Some(k.id - menu::WORLD);
     let (x1, y1) = (k.x + k.w, k.y + 27.0 * s);
-    quad(b, k.x, k.y, x1, y1, if sel { 0xC0C0C0FF } else { 0x00000080 });
-    if sel { quad(b, k.x + s, k.y + s, x1 - s, y1 - s, 0x000000FF) }
+    quad(b, k.x, k.y, x1, y1, if sel { 0xFFFFFF20 } else if hov { 0xFFFFFF10 } else { SLOT });
+    if sel || hov { ring(b, k.x, k.y, k.w, 27.0 * s, s, if sel { SELECTED } else { 0xFFFFFF50 }) }
+    quad(b, k.x + 3.0 * s, k.y + 3.0 * s, k.x + 24.0 * s, k.y + 24.0 * s, SLOT);
+    crate::title::moon(b, k.x + 13.5 * s, k.y + 13.5 * s, 6.0 * s, if sel { 0.45 } else { 0.0 }, if sel { 0.8 } else { 0.0 }, 1.0, 0.0);
     let (name, sub) = k.label.split_once('\n').unwrap_or((&k.label, ""));
-    put_text(b, k.x + 5.0 * s, k.y + 4.0 * s, s, name, 0xFFFFFFFF);
-    put_text(b, k.x + 5.0 * s, k.y + 16.0 * s, s, sub, 0x909090FF);
+    put_text(b, k.x + 29.0 * s, k.y + 4.0 * s, s, name, 0xFFFFFFFF);
+    put_text(b, k.x + 29.0 * s, k.y + 16.0 * s, s, sub, 0x9C9CB0FF);
 }
 /// Textos soltos (rótulos de campo e avisos): (y lógico, texto).
 pub(crate) fn texts(m: u8) -> Vec<(f32, String)> {
@@ -177,6 +179,7 @@ impl Game {
     }
     /// Sai do menu para um mundo novo em folha (`dir` = None: convidado, nunca grava).
     fn start_world(&mut self, dir: Option<PathBuf>, seed: u32) {
+        self.intro = if self.title { 0.0 } else { crate::title::BREAK };
         self.loading = self.title;   // só na janela: sem quadros (testes, sem tela) abre direto
         self.reset_world(seed);
         if let Some(d) = dir { self.open_save(d) }

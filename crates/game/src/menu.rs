@@ -1,7 +1,7 @@
 //! Menus no estilo vanilla 1.12: pausa (ESC), Options, Video (gráficos) e Controls. Só há botões do que existe no jogo;
 //! o resto do layout vanilla (Advancements, Statistics, Skin, Music…) fica como espaço vazio.
 //! Botão esq/dir altera a opção; sliders arrastam; tudo grava em `options.txt`.
-use crate::hud::{put_text, quad};
+use crate::hud::{put_text, quad, ring, SELECTED, SLOT};
 use rc_core::settings::{Gfx, Settings};
 use rc_gfx::{Batch, Pipeline};
 
@@ -60,7 +60,7 @@ pub fn buttons(menu: u8, st: &Settings, w: u32, h: u32) -> Vec<Btn> {
     let (l, r, done) = (5.0, 165.0, b(DONE, 60.0, 198.0, 200.0));   // colunas largas (150) e "Concluído"
     match menu {
         DEAD => vec![b(RESPAWN, 60.0, 120.0, 200.0)],
-        MAIN => vec![b(SINGLE, 60.0, 90.0, 200.0), b(MULTI, 60.0, 114.0, 200.0), b(OPTS, 60.0, 150.0, 98.0), b(QUIT, 162.0, 150.0, 98.0)],
+        MAIN => vec![b(SINGLE, 60.0, 138.0, 200.0), b(MULTI, 60.0, 162.0, 200.0), b(OPTS, 60.0, 192.0, 98.0), b(QUIT, 162.0, 192.0, 98.0)],
         WORLDS | MULTIPLAYER | CREATE | DIRECT | DELETE => crate::screens::buttons(menu, &|id, x, y, bw, l| Btn { id, x: ox + x * s, y: oy + y * s, w: bw * s, h: if id >= WORLD { 27.0 * s } else { 20.0 * s }, label: l, frac: None }),
         PAUSE => vec![b(0, 60.0, 72.0, 200.0).named("Voltar ao jogo"), b(1, 60.0, 144.0, 98.0).named("Opções..."), b(LAN, 162.0, 144.0, 98.0), b(3, 60.0, 168.0, 200.0).named("Sair do jogo")].into_iter().filter(|k| k.id != LAN || !crate::net::UI.lock().unwrap().lan).collect(),
         OPTIONS => vec![b(1, l, 36.0, 150.0), b(15, r, 36.0, 150.0), b(16, l, 60.0, 150.0), b(17, r, 60.0, 150.0), b(18, l, 84.0, 150.0), b(19, r, 84.0, 150.0), b(GFX, l, 108.0, 150.0), b(CTRL, r, 108.0, 150.0), b(23, l, 132.0, 150.0), done],
@@ -74,51 +74,45 @@ pub fn hit(menu: u8, st: &Settings, w: u32, h: u32, x: f32, y: f32) -> Option<us
     buttons(menu, st, w, h).iter().find(|b| x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h).map(|b| b.id)
 }
 fn center(b: &mut Batch, w: f32, y: f32, s: f32, t: &str, c: u32) { put_text(b, ((w - crate::font::width(t) * s) / 2.0).round(), y, s, t, c) }
-/// Fundo de terra escurecida: textura `dirt` do atlas repetida (a UI não amostra textura, então 1 quad por texel).
-fn dirt(b: &mut Batch, w: f32, h: f32, s: f32) {
-    let (base, px, t) = ((rc_gfx::atlas::tile("dirt", 0) as usize - 1) * rc_gfx::atlas::STRIDE, rc_gfx::atlas::pixels(), 2.0 * s);
-    for j in 0..(h / t).ceil() as usize { for i in 0..(w / t).ceil() as usize {
-        let c = px[base + (j % 16) * 16 + i % 16];
-        let k = |n: u32| ((c >> n) & 255) / 4;
-        let (x, y) = (i as f32 * t, j as f32 * t);
-        quad(b, x, y, (x + t).min(w), (y + t).min(h), k(16) << 24 | k(8) << 16 | k(0) << 8 | 255);
-    } }
-}
+/// Botão no estilo do HUD: quadrado translúcido como a hotbar; o apontado ganha a borda clara fina.
 fn button(b: &mut Batch, k: &Btn, hov: bool, s: f32) {
     let (x1, y1) = (k.x + k.w, k.y + k.h);
-    quad(b, k.x, k.y, x1, y1, 0x000000FF);
-    if let Some(f) = k.frac {   // slider: trilho escuro + cursor em forma de botão
-        quad(b, k.x + s, k.y + s, x1 - s, y1 - s, 0x3A3A3AFF);
-        crate::hud::grain(b, k.x + s, k.y + s, x1 - s, y1 - s, s, 0x1C);
-        let hx = k.x + s + f * (k.w - 10.0 * s);
-        let hc = if hov { 0x7D8BC9FF } else { 0x8B8B8BFF };
-        quad(b, hx, k.y + s, hx + 8.0 * s, y1 - s, 0x000000FF); quad(b, hx + s, k.y + 2.0 * s, hx + 7.0 * s, y1 - 2.0 * s, hc);
-        quad(b, hx + s, k.y + 2.0 * s, hx + 7.0 * s, k.y + 3.0 * s, 0xC0C0C0FF);
-    } else {   // botão: preenchimento cinza, luz em cima/esquerda, sombra embaixo/direita
-        quad(b, k.x + s, k.y + s, x1 - s, y1 - s, if hov { 0x7D8BC9FF } else { 0x747474FF });
-        crate::hud::grain(b, k.x + s, k.y + s, x1 - s, y1 - s, s, 0x22);
-        quad(b, k.x + s, k.y + s, x1 - s, k.y + 2.0 * s, 0xFFFFFF60); quad(b, k.x + s, k.y + s, k.x + 2.0 * s, y1 - s, 0xFFFFFF40);
-        quad(b, k.x + s, y1 - 3.0 * s, x1 - s, y1 - s, 0x00000050); quad(b, x1 - 2.0 * s, k.y + s, x1 - s, y1 - s, 0x00000040);
+    quad(b, k.x, k.y, x1, y1, SLOT);
+    if let Some(f) = k.frac {   // slider: preenchimento + cursor claro
+        let hx = k.x + s + f * (k.w - 8.0 * s);
+        quad(b, k.x + s, k.y + s, hx, y1 - s, 0x6F8CFF40);
+        quad(b, hx, k.y + s, hx + 6.0 * s, y1 - s, if hov { 0xFFFFFFFF } else { SELECTED });
     }
-    if hov { for (a, c, d, e) in [(k.x, k.y, x1, k.y + s), (k.x, y1 - s, x1, y1), (k.x, k.y, k.x + s, y1), (x1 - s, k.y, x1, y1)] { quad(b, a, c, d, e, 0xFFFFFFFF) } }
-    let col = if hov { 0xFFFFA0FF } else { 0xFFFFFFFF };
-    put_text(b, (k.x + (k.w - crate::font::width(&k.label) * s) / 2.0).round(), (k.y + 6.0 * s).round(), s, &k.label, col);
+    if hov { quad(b, k.x, k.y, x1, y1, 0xFFFFFF18) }
+    ring(b, k.x, k.y, k.w, k.h, s, if hov { SELECTED } else { 0xFFFFFF28 });
+    put_text(b, (k.x + (k.w - crate::font::width(&k.label) * s) / 2.0).round(), (k.y + 6.0 * s).round(), s, &k.label, if hov { 0xFFFFFFFF } else { 0xD8D8E0FF });
 }
-pub fn draw(menu: u8, title: bool, st: &Settings, w: u32, h: u32, cur: (f32, f32)) -> Batch {
+pub fn draw(menu: u8, title: bool, st: &Settings, w: u32, h: u32, cur: (f32, f32)) -> Batch { draw_at(menu, title, st, w, h, cur, 0.0) }
+/// `t` = segundos, para a animação do fundo.
+pub fn draw_at(menu: u8, title: bool, st: &Settings, w: u32, h: u32, cur: (f32, f32), t: f32) -> Batch {
     let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let s = scale(h);
-    // antes do mundo: terra como no vanilla; no jogo: fundo translúcido (o mundo aparece atrás)
+    // antes do mundo: galáxia e lua; no jogo: fundo translúcido (o mundo aparece atrás)
     if menu == DEAD { quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x60000090) }
-    else if title || menu >= MAIN { dirt(&mut b, w as f32, h as f32, s) }
+    else if title || menu >= MAIN { crate::title::background(&mut b, w as f32, h as f32, s, t, menu == MAIN) }
     else { quad(&mut b, 0.0, 0.0, w as f32, h as f32, if menu == PAUSE { 0x101010A0 } else { 0x10101050 }) }
     let hov = hit(menu, st, w, h, cur.0, cur.1);
-    for k in buttons(menu, st, w, h) {
-        if k.id >= WORLD { crate::screens::row(&mut b, &k, s) } else if crate::screens::disabled(k.id) { button(&mut b, &k, false, s); quad(&mut b, k.x, k.y, k.x + k.w, k.y + k.h, 0x00000090) } else { button(&mut b, &k, hov == Some(k.id), s) }
-    }
     let oy = (h as f32 - 240.0 * s) / 2.0;
+    if menu == WORLDS || menu == MULTIPLAYER {   // painel da lista
+        let (x0, x1) = (w as f32 / 2.0 - 136.0 * s, w as f32 / 2.0 + 136.0 * s);
+        quad(&mut b, x0, oy + 22.0 * s, x1, oy + 171.0 * s, 0x00000060);
+        ring(&mut b, x0, oy + 22.0 * s, x1 - x0, 149.0 * s, s, 0xFFFFFF20);
+    }
+    if menu == MAIN {
+        let k = 3.0 * s;
+        put_text(&mut b, ((w as f32 - crate::font::width("RUSTCRAFT") * k) / 2.0).round(), (oy + 100.0 * s).round(), k, "RUSTCRAFT", 0xFFFFFFFF);
+    }
+    for k in buttons(menu, st, w, h) {
+        if k.id >= WORLD { crate::screens::row(&mut b, &k, hov == Some(k.id), s) } else if crate::screens::disabled(k.id) { button(&mut b, &k, false, s); quad(&mut b, k.x, k.y, k.x + k.w, k.y + k.h, 0x00000090) } else { button(&mut b, &k, hov == Some(k.id), s) }
+    }
     if menu >= MAIN && menu != MAIN && menu != DEAD { for (y, t) in crate::screens::texts(menu) { center(&mut b, w as f32, oy + y * s, s, &t, 0xA0A0A0FF) } }
     if menu == PAUSE { let u = crate::net::UI.lock().unwrap(); if u.lan { center(&mut b, w as f32, oy + 192.0 * s, s, &u.msg, 0xA0A0A0FF) } }
-    let (t, y) = match menu { MAIN | WORLDS | CREATE | DIRECT | DELETE => ("", 0.0), MULTIPLAYER => ("Multijogador", 12.0), PAUSE => ("Jogo pausado", 40.0), DEAD => ("Você morreu!", 60.0), OPTIONS => ("Opções", 15.0), GRAPHICS => ("Opções de vídeo", 15.0), _ => ("Controles", 15.0) };
+    let (t, y) = match menu { MAIN | DIRECT | DELETE => ("", 0.0), WORLDS => ("Selecionar mundo", 9.0), CREATE => ("Criar novo mundo", 20.0), MULTIPLAYER => ("Multijogador", 12.0), PAUSE => ("Jogo pausado", 40.0), DEAD => ("Você morreu!", 60.0), OPTIONS => ("Opções", 15.0), GRAPHICS => ("Opções de vídeo", 15.0), _ => ("Controles", 15.0) };
     center(&mut b, w as f32, oy + y * s, s, t, 0xFFFFFFFF);
     if menu == GRAPHICS { center(&mut b, w as f32, oy + 203.0 * s, s, "* vale após reiniciar", 0xA0A0A0FF) }
     b
