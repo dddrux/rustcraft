@@ -1178,7 +1178,7 @@ impl Game {
         let day = ((sky::light((self.world.time % 24000) as f32) - 0.10) / 0.90).clamp(0.0, 1.0);
         for v in &mut cl.vertices {
             let a = ((v.rgba & 255) as f32 * (0.65 + 0.35 * day)) as u32;
-            v.rgba = weather::darken(v.rgba, self.weather.dim());
+            v.rgba = weather::darken(v.rgba, self.weather.cloud_light());
             v.rgba = (((v.rgba >> 24) as f32 * (0.11 + 0.89 * day)) as u32) << 24
                 | ((((v.rgba >> 16) & 255) as f32 * (0.12 + 0.88 * day)) as u32) << 16 | ((((v.rgba >> 8) & 255) as f32 * (0.17 + 0.83 * day)) as u32) << 8 | a;
         }
@@ -1272,6 +1272,7 @@ impl Game {
         let time = (self.world.time % 24000) as f32 + self.alpha;
         let (dim, mut dome) = (self.weather.dim(), sky::mesh(e, time));
         for v in &mut dome.vertices { v.rgba = self.weather.tint_rgba(v.rgba) }
+        self.weather.overcast(&mut dome, e, time);
         bs.insert(0, dome);   // o céu vem primeiro
         let mut sun = [0.0; 3];
         if st.shadows && !under && gfx.wants_heights() { sun = sky::sun(time); self.send_heights(gfx, e) } else { self.hsent.clear() }

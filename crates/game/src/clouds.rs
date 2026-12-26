@@ -1,9 +1,9 @@
 //! Nuvens suaves: uma camada em y=128 com ruído fractal (opacidade por vértice, sem blocos), andando para oeste.
 use rc_gfx::{Batch, Pipeline, Vertex};
 
-const CELL: f32 = 9.0;
+const CELL: f32 = 8.0;
 const Y: f32 = 128.0;
-const R: i32 = 34; // raio em células
+const R: i32 = 38; // raio em células
 
 fn rnd(x: i32, z: i32) -> f32 {
     let mut h = (x as u32).wrapping_mul(374761393) ^ (z as u32).wrapping_mul(668265263);
@@ -20,39 +20,76 @@ fn noise(x: f32, z: f32, p: f32) -> f32 {
     let b = g(i, k + 1) + (g(i + 1, k + 1) - g(i, k + 1)) * fx;
     a + (b - a) * fz
 }
+/// Densidade dos cúmulos: o ruído entorta as coordenadas (bordas enroladas).
+fn density(x: f32, z: f32) -> f32 {
+    let (wx, wz) = (x + (noise(x, z, 37.0) - 0.5) * 34.0, z + (noise(z, x, 37.0) - 0.5) * 34.0);
+    noise(wx, wz, 96.0) * 0.48 + noise(wx, wz, 43.0) * 0.27 + noise(wx, wz, 21.0) * 0.16 + noise(wx, wz, 11.0) * 0.09
+}
+fn mix(a: [f32; 3], b: [f32; 3], k: f32) -> [f32; 3] { std::array::from_fn(|i| a[i] + (b[i] - a[i]) * k) }
+fn unit(x: f32) -> f32 { x.clamp(0.0, 1.0) }
 
-/// `wet` (0..1) fecha o céu em tempo de chuva. Duas camadas: cúmulos fofos e véus finos lá no alto.
+/// `wet` (0..1) fecha o céu. Véus altos, cúmulos com volume (topo e base) e, na chuva, farrapos baixos e rápidos.
 pub fn mesh(eye: [f32; 3], ticks: f32, wet: f32) -> Batch {
     let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Translucent, vertices: vec![], indices: vec![], id: 0 };
-    layer(&mut b, eye, ticks * 0.012, CELL * 2.0, Y + 62.0, |x, z| {
-        // véus esticados no sentido do vento, levemente rosados
+    layer(&mut b, 0, eye, ticks * 0.012, 18.0, Y + 62.0, wet, |x, z| {
         let d = noise(x * 0.3, z, 34.0) * 0.6 + noise(x * 0.4, z, 13.0) * 0.4;
-        let c = ((d - 0.56) * 4.0).clamp(0.0, 1.0) * (noise(x, z, 210.0) * 1.6 - 0.3).clamp(0.0, 1.0);
-        ([255.0, 240.0, 246.0], c * 0.45)
+        let c = unit((d - 0.56) * 4.0) * unit(noise(x, z, 210.0) * 1.6 - 0.3);
+        ([255.0, 240.0, 246.0], c * 0.45 * (1.0 - wet))
     });
-    layer(&mut b, eye, ticks * 0.03, CELL, Y, |x, z| {
-        // o ruído entorta as coordenadas: bordas enroladas em vez de manchas redondas
-        let (wx, wz) = (x + (noise(x, z, 37.0) - 0.5) * 30.0, z + (noise(z, x, 37.0) - 0.5) * 30.0);
-        let d = noise(wx, wz, 96.0) * 0.52 + noise(wx, wz, 41.0) * 0.28 + noise(wx, wz, 17.0) * 0.20;
-        let cover = ((d - 0.47 + 0.22 * wet) * 6.5).clamp(0.0, 1.0);
-        // miolo grosso sombreado em lilás, beirada branca e brilhante
-        let core = ((d - 0.56 + 0.22 * wet) * 6.0).clamp(0.0, 1.0);
-        ([255.0 - 58.0 * core, 254.0 - 50.0 * core, 255.0 - 24.0 * core], cover * 0.92)
+    // topo: só os miolos mais grossos sobem, claros de sol
+    layer(&mut b, 1, eye, ticks * 0.03, CELL, Y + 7.0, wet, |x, z| {
+        let d = density(x, z);
+        (mix([255.0, 253.0, 250.0], [140.0, 146.0, 160.0], wet), unit((d - 0.56 + 0.2 * wet) * 6.0) * 0.75)
     });
+    // base: borda voltada para o sol brilha, miolo fica em sombra; fechado vira chumbo com relevo
+    layer(&mut b, 2, eye, ticks * 0.03, CELL, Y, wet, |x, z| {
+        let d = density(x, z);
+        let lit = unit(0.5 + (d - density(x + 14.0, z + 6.0)) * 6.0);
+        let core = unit((d - 0.53) * 7.0);
+        let fair = mix(mix([186.0, 196.0, 220.0], [255.0, 252.0, 248.0], lit), [170.0, 180.0, 206.0], core * 0.65);
+        let heavy = unit(0.5 + (d - 0.5) * 7.0 + (noise(x, z, 160.0) - 0.5) * 1.3 + (noise(x, z, 29.0) - 0.5) * 0.9);
+        let gray = mix([214.0, 220.0, 232.0], [64.0, 70.0, 88.0], heavy);
+        let cover = unit((d - 0.47 + 0.2 * wet) * 6.5) * 0.93;
+        (mix(fair, gray, wet), cover.max(wet * (0.8 + 0.17 * heavy)))
+    });
+    if wet > 0.05 {
+        layer(&mut b, 3, eye, ticks * 0.11, 12.0, Y - 26.0, wet, |x, z| {
+            let d = noise(x * 0.6, z, 47.0) * 0.6 + noise(x, z, 19.0) * 0.4;
+            ([104.0, 111.0, 128.0], unit((d - 0.52) * 4.5) * 0.7 * wet)
+        });
+    }
     b
 }
 
-fn layer(b: &mut Batch, eye: [f32; 3], off: f32, cell: f32, y: f32, f: impl Fn(f32, f32) -> ([f32; 3], f32)) {
+/// (célula x, célula z, umidade) e a cor de cada vértice.
+type Cache = ((i32, i32, i32), Vec<u32>);
+
+fn layer(b: &mut Batch, id: usize, eye: [f32; 3], off: f32, cell: f32, y: f32, wet: f32, f: impl Fn(f32, f32) -> ([f32; 3], f32)) {
+    thread_local!(static CACHE: std::cell::RefCell<[Cache; 4]> = Default::default());
     let r = (R as f32 * CELL / cell) as i32;
     let (cx, cz) = (((eye[0] + off) / cell).floor() as i32, (eye[2] / cell).floor() as i32);
     let (n, first) = ((2 * r + 1) as u32, b.vertices.len() as u32);
-    for dz in -r..=r { for dx in -r..=r {
-        let (wx, wz) = ((cx + dx) as f32 * cell, (cz + dz) as f32 * cell);
-        let pos = [wx - off, y, wz];
-        let fade = ((r as f32 * cell - (pos[0] - eye[0]).hypot(pos[2] - eye[2])) / 64.0).clamp(0.0, 1.0);   // some aos poucos na beirada
-        let (c, a) = f(wx, wz);
-        b.vertices.push(Vertex { pos, uv: [0, 0], rgba: (c[0] as u32) << 24 | (c[1] as u32) << 16 | (c[2] as u32) << 8 | (a * fade * 255.0) as u32, tile: 0 });
-    } }
+    CACHE.with(|c| {
+        let c = &mut c.borrow_mut()[id];
+        let key = (cx, cz, (wet * 50.0) as i32);
+        // o ruído só é recalculado quando a grade anda ou o tempo muda
+        if c.0 != key || c.1.len() != (n * n) as usize {
+            c.0 = key;
+            c.1.clear();
+            for dz in -r..=r { for dx in -r..=r {
+                let (rgb, a) = f((cx + dx) as f32 * cell, (cz + dz) as f32 * cell);
+                c.1.push((rgb[0] as u32) << 24 | (rgb[1] as u32) << 16 | (rgb[2] as u32) << 8 | (unit(a) * 255.0) as u32);
+            } }
+        }
+        let mut k = 0;
+        for dz in -r..=r { for dx in -r..=r {
+            let pos = [(cx + dx) as f32 * cell - off, y, (cz + dz) as f32 * cell];
+            let fade = unit((r as f32 * cell - (pos[0] - eye[0]).hypot(pos[2] - eye[2])) / 90.0);   // some aos poucos na beirada
+            let v = c.1[k];
+            k += 1;
+            b.vertices.push(Vertex { pos, uv: [0, 0], rgba: v & !255 | ((v & 255) as f32 * fade) as u32, tile: 0 });
+        } }
+    });
     for z in 0..n - 1 { for x in 0..n - 1 {
         let q = first + z * n + x;
         if [q, q + 1, q + n, q + n + 1].iter().any(|&v| b.vertices[v as usize].rgba & 255 > 0) { b.indices.extend([q, q + 1, q + n + 1, q, q + n + 1, q + n]) }

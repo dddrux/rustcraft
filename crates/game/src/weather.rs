@@ -57,6 +57,23 @@ impl State {
         c.iter().fold(0, |o, &x| o << 8 | (x * 255.0) as u32) << 8 | v & 255
     }
     pub(crate) fn shake(&self) -> f32 { self.mega.map_or(0.0, |(_, a)| (1.0 - a as f32 / 160.0).max(0.0) * 0.9) + (if self.quake > 0 { (self.quake as f32 / 40.0).min(1.0) * 0.55 } else { 0.0 }) + self.jolt as f32 * 0.025 }
+    /// Luz das nuvens: o relâmpago as acende por dentro.
+    pub(crate) fn cloud_light(&self) -> f32 { (self.dim().max(0.62) + self.flash as f32 * 0.07).min(1.0) }
+    /// Teto encoberto: repinta os anéis do céu por cima, escondendo sol, lua e estrelas.
+    pub(crate) fn overcast(&self, sky: &mut Batch, e: [f32; 3], t: f32) {
+        const RINGS: usize = 6 * 16 * 4;
+        if self.wet < 0.01 || sky.vertices.len() < RINGS { return }
+        let first = sky.vertices.len() as u32;
+        for i in 0..RINGS {
+            let mut v = sky.vertices[i];
+            let p: [f32; 3] = std::array::from_fn(|k| v.pos[k] - e[k]);
+            // manchas largas e lentas, que somem no horizonte (sem emenda com a névoa)
+            let m = 1.0 - (p[1] / 40.0).clamp(0.0, 1.0) * (0.14 + 0.14 * (p[0] * 0.045 + t * 0.002).sin() * (p[2] * 0.06 + p[1] * 0.05).sin());
+            v.rgba = darken(v.rgba, m) & !255 | (self.wet * 245.0) as u32;
+            sky.vertices.push(v);
+        }
+        for q in (0..RINGS as u32 / 4).map(|q| first + q * 4) { sky.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3]) }
+    }
 }
 pub(crate) fn darken(c: u32, k: f32) -> u32 { [24, 16, 8].iter().fold(c & 255, |o, &s| o | (((c >> s & 255) as f32 * k) as u32) << s) }
 /// Frio o bastante para nevar no lugar de chover.
