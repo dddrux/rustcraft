@@ -190,3 +190,4 @@
 | 235 | game/gfx | patch-235.zip: cores por horário (nascer rosado, meio-dia neutro, tarde dourada, pôr do sol, hora azul) | testes passam; VIS |
 | 236 | game/ui | patch-236.zip: menus novos no estilo do HUD, fundo de galáxia animado, lua que se parte ao entrar no mundo | VIS, medir FPS |
 | 237 | game/ui/som | patch-237.zip: lua 3D que explode, faíscas, fogo, onda de choque, som gravado CC0 | compila; testes NÃO rodados; VIS, medir FPS |
+| 238 | game/ui/céu | patch-238.zip: menu com a lua quadrada do jogo (sky::moon_texel), partida ao meio, efeitos novos e mais leves | VIS, medir FPS |

@@ -348,6 +348,19 @@ fn planet(b: &mut Batch, e: D, t: f32, day: f32) {
     }
 }
 
+/// Textura da lua (16×16): cor do pixel e se ele é da metade direita. Usada no céu e nos menus.
+pub(crate) fn moon_texel(i: u32, j: u32) -> (u32, bool) {
+    const CUT: [u32; 16] = [8, 8, 7, 7, 8, 9, 9, 8, 7, 7, 8, 8, 9, 8, 8, 7];   // coluna onde cada linha se parte
+    const HOLES: [(i32, i32, i32); 6] = [(3, 3, 2), (12, 4, 1), (4, 11, 1), (11, 11, 2), (2, 7, 0), (13, 14, 0)];   // crateras: (coluna, linha, raio)
+    let mut l = 188.0 + (rnd(i + j * 16, 70) * 4.0).floor() * 13.0;   // grão em 4 tons
+    for &(cx, cy, r) in &HOLES {
+        let k = (i as i32 - cx).abs().max((j as i32 - cy).abs());
+        if k <= r { l -= if k == r && r > 0 { 40.0 } else { 62.0 } }
+    }
+    let l = l.clamp(90.0, 236.0) as u32;
+    (l << 24 | l << 16 | (l + 6) << 8 | 255, i >= CUT[j as usize])
+}
+
 /// Lua quadrada 16×16 em pixels, partida ao meio, com fragmentos soltos.
 fn moon(b: &mut Batch, e: D, t: f32, d: D) {
     const R: f32 = 7.0;          // meio-lado
@@ -368,22 +381,11 @@ fn moon(b: &mut Batch, e: D, t: f32, d: D) {
         let p = |x: f32, y: f32| { let (dx, dy) = (x - o.0, y - o.1); (at(o.0 + m.0 + dx * cs - dy * sn, o.1 + m.1 + dx * sn + dy * cs), col) };
         q.push([p(x, y), p(x + w, y), p(x + w, y + w), p(x, y + w)]);
     };
-    // coluna onde cada linha se parte (serrilhado)
-    const CUT: [u32; 16] = [8, 8, 7, 7, 8, 9, 9, 8, 7, 7, 8, 8, 9, 8, 8, 7];
-    // crateras: (coluna, linha, raio) em pixels
-    const HOLES: [(i32, i32, i32); 6] = [(3, 3, 2), (12, 4, 1), (4, 11, 1), (11, 11, 2), (2, 7, 0), (13, 14, 0)];
     for j in 0..16u32 {
         for i in 0..16u32 {
-            let cut = CUT[j as usize];
-            let mut l = 188.0 + (rnd(i + j * 16, 70) * 4.0).floor() * 13.0;   // grão em 4 tons
-            for &(cx, cy, r) in &HOLES {
-                let k = (i as i32 - cx).abs().max((j as i32 - cy).abs());
-                if k <= r { l -= if k == r && r > 0 { 40.0 } else { 62.0 } }
-            }
-            let l = l.clamp(90.0, 236.0) as u32;
-            let col = l << 24 | l << 16 | (l + 6) << 8 | 255;
+            let (col, right) = moon_texel(i, j);
             // a metade esquerda fica em pé; a direita tomba e se afasta
-            let (ang, o, m) = if i < cut { (0.0, (-R * 0.5, 0.0), (-1.8, 0.3)) } else { (-0.42, (R * 0.5, 0.0), (3.6, -1.6)) };
+            let (ang, o, m) = if !right { (0.0, (-R * 0.5, 0.0), (-1.8, 0.3)) } else { (-0.42, (R * 0.5, 0.0), (3.6, -1.6)) };
             px(-R + i as f32 * P, -R + j as f32 * P, P, col, ang, o, m);
         }
     }
