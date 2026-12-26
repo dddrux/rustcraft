@@ -51,6 +51,7 @@ impl Game {
             self.debris(id, q, [v[0], v[1].abs() + 0.3, v[2]]);
         }
         self.kaboom(o, r);
+        self.scatter_fire(c, r, (r * 2.0) as usize);
         let dist = |q: [f32; 3]| (0..3).map(|i| (q[i] - o[i]).powi(2)).sum::<f32>().sqrt();
         let hit = r + 2.0;
         self.zombies.retain(|z| dist(z.body.pos) > hit);

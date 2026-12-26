@@ -193,3 +193,4 @@
 | 238 | game/ui/céu | patch-238.zip: menu com a lua quadrada do jogo (sky::moon_texel), partida ao meio, efeitos novos e mais leves | VIS, medir FPS |
 | 239 | game/ui | patch-239.zip: menu e quebra da lua em 2D com VFX por ruído (nebulosa, raios, onda de choque, plasma, poeira, pedras, lente) | VIS, medir FPS |
 | 240 | game/ui | patch-240.zip: logo do jogo no menu (assets/logo.bin), estrelas cadentes novas, explosão em pixels com rasgo no céu | VIS, medir FPS |
+| 241 | world/game | patch-241.zip: fogo (luz, dano, alastra, apaga com água), Pedra Luminosa e Lanterna do Mar, fogo nas explosões e no isqueiro | VIS, medir FPS |

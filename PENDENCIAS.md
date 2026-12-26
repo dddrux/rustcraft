@@ -24,7 +24,8 @@
 - [ ] Chuva/vento com áudio em loop de verdade (hoje são rajadas sintetizadas) (VIS)
 - [ ] Poças no Soft/Vulkan; neve acumulada em camadas (hoje a grama vira bloco de neve); neve coberta derrete só na mesma sessão; neve/chuva seguem o bioma do jogador, não de cada coluna (VIS)
 - [ ] Tsunami: o mar recuar antes da onda; a água seguir o relevo (hoje faixas retas); autosave pode guardar a água se fechar à força; medir FPS (VIS)
-- [ ] Raio e meteoro causarem fogo (não há fogo no jogo)
+- [ ] Raio causar fogo (o fogo já existe: `game/src/fire.rs`)
+- [ ] Fogo: dano em mobs; chuva apagar; focos do save voltarem a queimar; textura animada; luz por pixel (Shaders 16x); fumaça e som (VIS)
 
 ## Bazuca
 - [ ] Bazuca Nuclear: desativada no multijogador; só destrói chunks carregados; medir travada na explosão (VIS)

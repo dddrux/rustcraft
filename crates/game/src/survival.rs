@@ -110,6 +110,9 @@ impl Player {
         // magma: queima quem pisa sem agachar
         let under = rc_core::BlockPos::new(self.pos[0].floor() as i32, (self.pos[1] - 0.1).floor() as i32, self.pos[2].floor() as i32);
         if self.ground && !self.sneak && self.vit.regen % 20 == 0 && w.get(under) == rc_world::block::MAGMA { self.damage(1) }
+        // fogo: 1 de dano a cada meio segundo encostado (pés ou cabeça)
+        let [x, y, z] = self.pos.map(|v| v.floor() as i32);
+        if self.vit.regen % 10 == 0 && (0..2).any(|k| w.get(rc_core::BlockPos::new(x, y + k, z)) == rc_world::block::FIRE) { self.damage(1) }
         self.vit.regen += 1;
         if self.vit.regen % 40 == 0 { self.vit.mana = (self.vit.mana + 1).min(20) }
         if self.vit.regen >= 80 {

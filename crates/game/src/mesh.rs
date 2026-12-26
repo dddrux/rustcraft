@@ -64,7 +64,7 @@ fn torchlight(w: &World, bl: &Blocks, cp: ChunkPos, h: usize) -> Vec<u8> {
         let (i, id) = ((y * 48 + z) * 48 + x, near.get(cp.x * 16 + x as i32 - 16, y as i32 - 1, cp.z * 16 + z as i32 - 16));
         cut[i] = cut_of(id);
         solid[i] = y == 0 || (id != 0 && !rc_world::block::is_leaves(id) && bl.get(id).opaque);
-        if is_torch(id) { l[i] = 14; q.push_back((x, y, z)) }
+        let e = rc_world::block::emits(id); if e > 0 { l[i] = e; q.push_back((x, y, z)) }
     } } }
     spread(&mut l, &solid, &cut, q, h);
     l
@@ -159,7 +159,7 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                 let mut p = [0usize; 3];
                 p[a] = l + 1; p[u] = i + 1; p[v] = j + 1; let mut n = p; n[a] = (l as i32 + 1 + s) as usize;
                 if id != WATER && !is_plant(id) && !is_torch(id) && !is_shaped(id) { let t = if id == GRASS || rc_world::block::is_leaves(id) { tints[(p[2] - 1) * 16 + p[0] - 1] } else { 0 };
-                    mask[j * nu + i] = (id | (t as u16) << 10, corners(n, u, v)); if rc_world::block::is_leaves(id) { b.pipeline = Pipeline::Cutout } }
+                    mask[j * nu + i] = (id | (t as u16) << 10, if rc_world::block::emits(id) > 0 { [0xFFFF; 4] } else { corners(n, u, v) }); if rc_world::block::is_leaves(id) { b.pipeline = Pipeline::Cutout } }
             } }
             for j in 0..nv { let mut i = 0; while i < nu {
                 let key = mask[j * nu + i]; let (id, li) = (key.0 & 1023, key.1); let t = (key.0 >> 10) as usize;
@@ -245,7 +245,7 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
         for (a, c) in [(0.15, 0.85), (0.85, 0.15)] {
             let q = b.vertices.len() as u32;
             for (px, py, pz, u, v) in [(0.15, 0.0, a, 4, 252), (0.85, 0.0, c, 252, 252), (0.85, 1.0, c, 252, 4), (0.15, 1.0, a, 4, 4)] {
-                b.vertices.push(Vertex { pos: [ox + px, oy + py, oz + pz], uv: [u, v], rgba: lit((bright(light([x, y, z])) * 255.0).round() as u8, if torch([x, y, z]) > 0.0 { (bright(torch([x, y, z])) * 255.0).round() as u8 } else { 0 }), tile });
+                b.vertices.push(Vertex { pos: [ox + px, oy + py, oz + pz], uv: [u, v], rgba: if id == rc_world::block::FIRE { lit(255, 255) } else { lit((bright(light([x, y, z])) * 255.0).round() as u8, if torch([x, y, z]) > 0.0 { (bright(torch([x, y, z])) * 255.0).round() as u8 } else { 0 }) }, tile });
             }
             b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2]);
             tags.push((((y - 1) / 16 * 7 + 6) as u8, 12));

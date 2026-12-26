@@ -49,6 +49,7 @@ impl Game {
         }
         let id = self.world.get(h.pos);
         if is_bomb(id) && !self.guest() { self.arm(h.pos, id, 0) }
+        else if id != AIR && !self.guest() && self.world.get(h.prev) == AIR { self.light_fire(h.prev) }
         self.sparks([h.prev.x as f32 + 0.5, h.prev.y as f32 + 0.2, h.prev.z as f32 + 0.5], true);
     }
 
@@ -120,6 +121,7 @@ impl Game {
                 else if id == GRASS && hash(p.x, p.y, p.z) % 3 != 0 { Some(DIRT) }
                 else { None }
             });
+            self.scatter_fire(c, 24.0, 60);
         }
     }
 

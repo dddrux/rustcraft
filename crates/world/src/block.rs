@@ -317,7 +317,7 @@ pub fn mine_speed(held: u16, id: u16) -> f32 {
     if !fits { 1.0 } else if t == 0 { 1.5 } else { MATERIALS[m].2 }
 }
 /// Plantas: desenhadas em X, sem colisão, precisam de grama/terra embaixo.
-pub fn is_plant(id: u16) -> bool { (TALL_GRASS..=POPPY).contains(&id) || is_crop(id) || id == CANE }
+pub fn is_plant(id: u16) -> bool { (TALL_GRASS..=POPPY).contains(&id) || is_crop(id) || id == CANE || id == FIRE }
 
 /// Blocos vanilla básicos (ordem = constantes acima). Expandir por patch.
 pub fn vanilla() -> Blocks {
@@ -371,10 +371,19 @@ pub fn vanilla() -> Blocks {
         r.register(Box::leak(n.into_boxed_str()), Block { opaque: false, light: 0, hardness: h, tex });
     }
     for t in ["bomb_0", "bomb_1", "bomb_2", "bomb_3", "bomb_4"] { r.register(t, Block { opaque: true, light: 0, hardness: 0.3, tex: t }); }
+    for (n, o, h, t) in [("fire", false, 0.0, "fire"), ("glowstone", true, 0.3, "glowstone"), ("sea_lantern", true, 0.3, "sea_lantern")] { r.register(n, Block { opaque: o, light: 15, hardness: h, tex: t }); }
     r
 }
 
 /// Explosivos (depois de todos os ids antigos): dinamite, fragmentação, perfuradora, túnel, buraco negro.
 pub const BOMB0: u16 = HEAD_END;
 pub const BOMB_END: u16 = BOMB0 + 5;
+/// Fogo e blocos de luz (no fim p/ não mudar ids salvos).
+pub const FIRE: u16 = BOMB_END;
+pub const GLOWSTONE: u16 = FIRE + 1;
+pub const LANTERN: u16 = FIRE + 2;
+/// Nível de luz que o bloco emite (0 = nenhum).
+pub fn emits(id: u16) -> u8 { match id { FIRE | GLOWSTONE | LANTERN => 15, FURNACE_LIT => 13, MAGMA => 10, i if is_torch(i) => 14, _ => 0 } }
+/// O que o fogo consome: folhas, madeira e derivados, mato, flores e cana.
+pub fn flammable(id: u16) -> bool { matches!(like(id), LEAVES | LOG | PLANKS) && !is_piston(id) && !is_head(id) || (TALL_GRASS..=POPPY).contains(&id) || id == CANE }
 pub fn is_bomb(id: u16) -> bool { (BOMB0..BOMB_END).contains(&id) }

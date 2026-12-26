@@ -22,6 +22,9 @@ fn vanilla_of(id: u16) -> (u8, u8) {
     if let Some(&v) = BASE.get(id as usize) { return v }
     // galhos: uma cerca do 1.12.2 por espécie; o data guarda eixo e grossura
     if id == MAGMA { return (213, 0) }
+    if id == crate::block::FIRE { return (51, 0) }
+    if id == crate::block::GLOWSTONE { return (89, 0) }
+    if id == crate::block::LANTERN { return (169, 0) }
     if id == crate::block::FARMLAND { return (60, 7) }
     if (BEET0..=BEET_RIPE).contains(&id) { return (207, [0, 1, 3][(id - BEET0) as usize]) }
     if id == CHEST { return (54, 3) }
@@ -58,6 +61,9 @@ fn from_vanilla(id: u16, data: u8) -> u16 {
     if id == 254 && data < 8 { return crate::block::CHAIR0 + data as u16 }
     if id == 207 { return crate::block::BEET0 + if data >= 3 { 2 } else if data >= 1 { 1 } else { 0 } }
     if id == 54 { return crate::block::CHEST }
+    if id == 51 { return crate::block::FIRE }
+    if id == 89 { return crate::block::GLOWSTONE }
+    if id == 169 { return crate::block::LANTERN }
     if id == 83 { return crate::block::CANE }
     if id == 154 { return crate::block::HOPPER0 + [0u16, 0, 4, 3, 2, 1][(data as usize).min(5)] }
     if id == 33 { return crate::block::PISTON0 + (data as u16 & 7).min(5) + 6 * (data as u16 >> 3 & 1) }

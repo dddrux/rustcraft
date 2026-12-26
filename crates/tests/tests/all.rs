@@ -62,7 +62,7 @@ use std::path::Path;
 /// mods + game: mod registra bloco; loop headless termina e roda ticks.
 #[test] fn game_and_mods() {
     let mut g = rc_game::Game::new(&[Box::new(rc_modapi::Example)]);
-    assert_eq!(g.block_count(), rc_world::block::BOMB_END as usize + 1);   // +1 do mod de exemplo
+    assert_eq!(g.block_count(), rc_world::block::LANTERN as usize + 2);   // +1 do mod de exemplo
     let mut gfx = rc_gfx::create(16, 16, None);
     g.run(&mut rc_platform::headless::Headless::new(5), gfx.as_mut());
 }
@@ -532,7 +532,7 @@ fn folhas_transparentes() {
     use rc_gfx::atlas::{pixels, NAMES, STRIDE};
     for (i, p) in pixels().chunks(STRIDE).enumerate() {
         let n = NAMES[i / 4];
-        assert_eq!(p[..256].iter().any(|&c| c >> 24 == 0), n.starts_with("leaves_") || n.starts_with("tallgrass") || n.starts_with("wheat_") || n.starts_with("beet_") || n.starts_with("carrot_") || n.starts_with("potato_") || n == "reeds" || (17..21).contains(&(i / 4)), "alfa em {n}");
+        assert_eq!(p[..256].iter().any(|&c| c >> 24 == 0), n == "fire" || n.starts_with("leaves_") || n.starts_with("tallgrass") || n.starts_with("wheat_") || n.starts_with("beet_") || n.starts_with("carrot_") || n.starts_with("potato_") || n == "reeds" || (17..21).contains(&(i / 4)), "alfa em {n}");
     }
 }
 
@@ -613,7 +613,7 @@ fn folhas_transparentes() {
 #[test] fn madeiras_lajes_escadas() {
     use rc_world::block::*;
     let bl = vanilla();
-    assert_eq!(bl.len() as u16, rc_world::block::BOMB_END);
+    assert_eq!(bl.len() as u16, rc_world::block::LANTERN + 1);
     assert_eq!(bl.id("spruce_log"), Some(WOOD0));
     assert_eq!(bl.id("oak_slab"), Some(SLAB0));
     assert_eq!(bl.id("oak_stairs_0"), Some(STAIR0));
@@ -1889,4 +1889,23 @@ fn orbe_de_xp_voa_ate_o_jogador() {
     assert!(z.sunk() > 1.8);
     for _ in 0..RISE { assert!(!z.tick(&w, &bl, [1.0, 4.0, 0.5]) && z.body.pos == [0.5, 4.0, 0.5]) }
     assert_eq!((z.rise, z.sunk()), (0, 0.0));
+}
+
+#[test] fn fogo_e_blocos_de_luz() {
+    use rc_world::block::*;
+    let b = vanilla();
+    for id in [FIRE, GLOWSTONE, LANTERN] { assert_eq!(b.get(id).light, 15); assert_eq!(emits(id), 15) }
+    assert!(!b.get(FIRE).opaque && is_plant(FIRE));
+    assert!(flammable(PLANKS) && flammable(LEAVES) && flammable(LOG) && !flammable(STONE) && !flammable(COBBLE));
+    assert_eq!(rc_game::inv::drop_of(FIRE), None);
+}
+
+#[test] fn fogo_queima_quem_encosta() {
+    let mut w = rc_world::World::default();
+    w.set(rc_core::BlockPos::new(0, 10, 0), rc_world::block::FIRE);
+    let mut p = rc_game::player::Player::default();
+    p.pos = [0.5, 10.0, 0.5]; p.creative = false;
+    let h = p.vit.health;
+    for _ in 0..20 { p.tick_vitals(&w) }
+    assert!(p.vit.health < h);
 }

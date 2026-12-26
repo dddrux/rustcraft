@@ -95,7 +95,7 @@ impl World {
         let c = p.chunk();
         let old = self.get(p);
         Arc::make_mut(self.chunks.entry(c).or_default()).set(p, id);
-        if crate::block::is_torch(old) || crate::block::is_torch(id) {   // a luz alcança os vizinhos
+        if crate::block::emits(old) > 0 || crate::block::emits(id) > 0 {   // a luz alcança os vizinhos
             for dx in -1..=1 { for dz in -1..=1 { self.dirty.insert(ChunkPos { x: c.x + dx, z: c.z + dz }); } }
         }   // Arc: snapshot é barato, cópia só se alguém ainda lê
         self.dirty.insert(c); self.edited.insert(c); self.saveq.insert(c); self.unsaved = true;
@@ -106,7 +106,7 @@ impl World {
         if z == 15 { self.dirty.insert(ChunkPos { x: c.x, z: c.z + 1 }); }
     }
     /// Cópia dos 3x3 chunks ao redor de `cp` (tudo que o mesher lê): permite malhar em outra thread sem travar o mundo.
-    pub fn has_torch(&self, c: ChunkPos) -> bool { self.chunks.get(&c).is_some_and(|c| c.sections.iter().flatten().any(|s| s.iter().any(|&b| crate::block::is_torch(b)))) }
+    pub fn has_torch(&self, c: ChunkPos) -> bool { self.chunks.get(&c).is_some_and(|c| c.sections.iter().flatten().any(|s| s.iter().any(|&b| crate::block::emits(b) > 0))) }
     pub fn loaded(&self, p: BlockPos) -> bool { self.chunks.contains_key(&ChunkPos { x: p.x >> 4, z: p.z >> 4 }) }
     pub fn snapshot(&self, cp: ChunkPos) -> World {
         let mut s = World::default();

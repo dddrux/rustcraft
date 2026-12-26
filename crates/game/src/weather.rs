@@ -598,6 +598,7 @@ impl Game {
     fn explode(&mut self, o: [f32; 3]) {
         let c = BlockPos::new(o[0].floor() as i32, o[1].floor() as i32, o[2].floor() as i32);
         self.world.blast(c, 0.0, 3.2, |_, id, _| breakable(id).then_some(AIR));
+        self.scatter_fire(c, 3.2, 3);
         let dist = |a: [f32; 3]| (0..3).map(|i| (a[i] - o[i]).powi(2)).sum::<f32>().sqrt();
         let d = dist(self.player.pos);
         if d < 4.0 { self.player.damage(((4.0 - d) * 2.0) as i32) }
