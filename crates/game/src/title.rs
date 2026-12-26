@@ -1,4 +1,4 @@
-//! Menus e entrada no mundo, em 2D: céu (nebulosa + galáxia), a lua quadrada do jogo (`sky::moon_texel`) e os
+//! Menus e entrada no mundo, em 2D: o mesmo céu noturno do jogo (`sky::menu_mesh`), a lua quadrada do jogo (`sky::moon_texel`) e os
 //! efeitos. Luz, plasma e poeira são "shaders" na CPU: grades com ruído por vértice, somando luz de verdade
 //! e pintando a tela uma vez só (barato até no Soft).
 use crate::hud::quad;
@@ -42,13 +42,6 @@ fn tri(b: &mut Batch, p: [(f32, f32, u32); 3]) {
     for (x, y, c) in p { vert(b, x, y, c) }
     b.indices.extend([i, i + 1, i + 2]);
 }
-/// Brilho elíptico que some na borda.
-fn glow(b: &mut Batch, x: f32, y: f32, rx: f32, ry: f32, c: u32) {
-    for i in 0..16 {
-        let p = |k: i32| { let (s, co) = (k as f32 / 16.0 * TAU).sin_cos(); (x + co * rx, y + s * ry, c & !255) };
-        tri(b, [(x, y, c), p(i), p(i + 1)]);
-    }
-}
 /// Grade `nx`×`ny` sobre o retângulo, com a cor calculada por vértice.
 fn field(b: &mut Batch, [x0, y0, x1, y1]: [f32; 4], nx: u32, ny: u32, f: impl Fn(f32, f32) -> u32) {
     let base = b.vertices.len() as u32;
@@ -56,26 +49,44 @@ fn field(b: &mut Batch, [x0, y0, x1, y1]: [f32; 4], nx: u32, ny: u32, f: impl Fn
     for j in 0..ny { for i in 0..nx { let k = base + j * (nx + 1) + i; b.indices.extend([k, k + 1, k + nx + 2, k, k + nx + 2, k + nx + 1]) } }
 }
 
+/// O céu noturno do jogo visto por uma câmera parada (olhando para o planeta, 25° acima do horizonte).
+fn sky(b: &mut Batch, w: f32, h: f32, t: f32) {
+    let m = crate::sky::menu_mesh(t * 20.0);   // 20 ticks por segundo, como no mundo
+    let (sn, cs) = 25f32.to_radians().sin_cos();
+    let f = h / 2.0 / 35f32.to_radians().tan();
+    const NEAR: f32 = 10.0;   // tudo está a 90+; perto demais estoura as coordenadas no Soft
+    let ch = |c: u32, sh: u32| (c >> sh & 255) as f32;
+    quad(b, 0.0, 0.0, w, h, 0x0405_0CFF);   // tom do horizonte: tapa frestas entre os triângulos
+    let (mut cam, mut cut) = (Vec::with_capacity(5), Vec::with_capacity(5));
+    for q in m.vertices.chunks_exact(4) {
+        cam.clear();
+        cam.extend(q.iter().map(|v| { let [x, y, z] = v.pos; ([-x, y * cs - z * sn, y * sn + z * cs], v.rgba) }));
+        // corta o que passa atrás da câmera
+        cut.clear();
+        for i in 0..4 {
+            let ((p, c), (q, d)) = (cam[i], cam[(i + 1) % 4]);
+            if p[2] >= NEAR { cut.push((p, c)) }
+            if (p[2] >= NEAR) != (q[2] >= NEAR) {
+                let k = (NEAR - p[2]) / (q[2] - p[2]);
+                let mix = |sh| ((ch(c, sh) + (ch(d, sh) - ch(c, sh)) * k) as u32) << sh;
+                cut.push((std::array::from_fn(|n| p[n] + (q[n] - p[n]) * k), mix(24) | mix(16) | mix(8) | mix(0)));
+            }
+        }
+        if cut.len() < 3 { continue }
+        let at = |&(p, c): &([f32; 3], u32)| (w / 2.0 + f * p[0] / p[2], h / 2.0 - f * p[1] / p[2], c);
+        let s: [(f32, f32, u32); 5] = std::array::from_fn(|n| at(&cut[n.min(cut.len() - 1)]));
+        if s.iter().all(|v| v.0 < 0.0) || s.iter().all(|v| v.0 > w) || s.iter().all(|v| v.1 < 0.0) || s.iter().all(|v| v.1 > h) { continue }
+        poly(b, [s[0], s[1], s[2], s[3]]);
+        if cut.len() == 5 { tri(b, [s[0], s[3], s[4]]) }
+    }
+}
 /// Luz da cena sobre o céu: centro e tamanho da lua, halo, raios, anel de choque (raio em `r`) e escurecimento.
 #[derive(Clone, Copy, Default)]
-struct Light { x: f32, y: f32, r: f32, halo: f32, rays: f32, ring: f32, amp: f32, dark: f32, split: f32 }
-fn space(b: &mut Batch, w: f32, h: f32, s: f32, t: f32, l: Light) {
-    let (gs, gc) = (-0.3f32).sin_cos();
+struct Light { x: f32, y: f32, r: f32, halo: f32, rays: f32, ring: f32, amp: f32, dark: f32 }
+fn space(b: &mut Batch, w: f32, h: f32, t: f32, l: Light) {
+    sky(b, w, h, t);
+    if l.dark > 0.0 { quad(b, 0.0, 0.0, w, h, col([0.0; 3], l.dark)) }
     field(b, [0.0, 0.0, w, h], 96, 54, |x, y| {
-        let (u, v) = (x / h, (y + if x < l.x { l.split } else { -l.split }) / h);
-        // nebulosa: ruído distorcido por ruído (filamentos) e faixas escuras de poeira
-        let warp = fbm(u * 2.2 + t * 0.012, v * 2.2);
-        let n = fbm(u * 3.0 + warp * 2.4, v * 3.0 + warp * 1.6 - t * 0.008);
-        let cloud = smooth((n - 0.38) * 2.6);
-        let hue = smooth((noise(u * 1.3 + 4.0, v * 1.3) - 0.3) * 2.2);
-        let mut c = [0.014 + cloud * (0.20 - 0.14 * hue), 0.014 + cloud * (0.05 + 0.13 * hue), 0.045 + cloud * (0.27 - 0.02 * hue)];
-        // galáxia espiral inclinada em volta da lua
-        let (dx, dy) = ((x - l.x) / h, (y - l.y) / h);
-        let (gx, gy) = (dx * gc - dy * gs, (dx * gs + dy * gc) / 0.34);
-        let d = (gx * gx + gy * gy).sqrt();
-        let arm = (0.5 + 0.5 * (2.0 * gy.atan2(gx) - d * 11.0 + t * 0.15).cos()).powi(3);
-        let g = (-d * 3.2).exp() * (0.15 + arm) * (0.35 + n * 1.2);
-        for (c, k) in c.iter_mut().zip([0.55, 0.45, 0.75]) { *c += g * k }
         // luz da lua/estouro: halo, raios volumétricos e onda de choque
         let (px, py) = ((x - l.x) / l.r.max(1.0), (y - l.y) / l.r.max(1.0));
         let dist = (px * px + py * py).sqrt();
@@ -90,21 +101,10 @@ fn space(b: &mut Batch, w: f32, h: f32, s: f32, t: f32, l: Light) {
             let k = (rd - l.ring) / (0.25 + l.ring * 0.07);
             e += l.amp * ((-k * k).exp() + if k < 0.0 { 0.25 * (k * 0.45).exp() } else { 0.0 });
         }
-        for (c, k) in c.iter_mut().zip([0.45, 0.68, 1.0]) { *c = *c * (1.0 - l.dark) + e * k + (e - 0.7).max(0.0) * 0.6 }
-        col(c, 1.0)
+        let c = [0.45, 0.68, 1.0].map(|k: f32| e * k + (e - 0.7).max(0.0) * 0.6);
+        let al = c[2].clamp(1.5 / 255.0, 1.0);   // nunca 0: o Soft estoura o alfa na borda
+        col(c.map(|v| v / al), al)
     });
-    for i in 0..190u32 {   // estrelas em 3 profundidades; as maiores ganham cruz de difração
-        let z = 1.0 + (i % 3) as f32;
-        let (x, y) = ((rnd(i, 2) * w + t * z * 0.9 * s).rem_euclid(w), rnd(i, 3) * h);
-        let tw = (0.6 + 0.4 * (t * (1.0 + rnd(i, 4) * 2.5) + i as f32).sin()) * (1.0 - l.dark * 0.6);
-        let c = a([0xBCD0FFFF, 0xFFFFFFFF, 0xFFE2C0FF][(i % 3) as usize], tw);
-        let d = s * 0.3 * z;
-        quad(b, x, y, x + d, y + d, c);
-        if i % 23 == 0 {
-            let (e, m) = (5.0 * s * tw, d / 2.0);
-            for (ex, ey) in [(e, 0.0), (-e, 0.0), (0.0, e), (0.0, -e)] { tri(b, [(x + m - ey.signum() * m * (ex == 0.0) as u8 as f32, y + m - m * (ey == 0.0) as u8 as f32, c), (x + m + ex, y + m + ey, c & !255), (x + m + m * (ex == 0.0) as u8 as f32, y + m + m * (ey == 0.0) as u8 as f32, c)]) }
-        }
-    }
 }
 
 /// Lua quadrada de meio-lado `r` px. `open`: 0 = inteira, 1 = partida (pose do céu); `crack`: calor da fenda.
@@ -188,43 +188,6 @@ pub fn logo(b: &mut Batch, cx: f32, y: f32, width: f32) {
         quad(b, x + n(i) * k, y + n(i + 2) * k, x + (n(i) + n(i + 4)) * k, y + (n(i + 2) + n(i + 6)) * k, u32::from_be_bytes([d[i + 8], d[i + 9], d[i + 10], d[i + 11]]));
     }
 }
-/// Estrelas cadentes: 3 camadas em tempos próprios; rastro curvo que afina, cabeça com halo e brasas soltas.
-fn meteors(b: &mut Batch, w: f32, h: f32, s: f32, t: f32, dim: f32) {
-    for (lane, period) in [2.9f32, 4.3, 7.7].into_iter().enumerate() {
-        let tt = t + lane as f32 * 1.7;
-        let (n, age) = ((tt / period) as u32 * 3 + lane as u32, tt % period);
-        let life = 0.9 + rnd(n, 12) * 0.6;
-        if age > life { continue }
-        let big = if lane == 2 { 1.8 } else { 0.7 + rnd(n, 13) * 0.5 };
-        let (x0, y0) = (w * (0.25 + rnd(n, 8) * 0.9), h * (rnd(n, 9) * 0.45 - 0.05));
-        let (vx, vy) = (-w * (0.28 + rnd(n, 10) * 0.25), h * (0.18 + rnd(n, 11) * 0.3));
-        let at = |a: f32| (x0 + vx * a, y0 + vy * a + h * 0.05 * a * a);
-        let fade = dim * smooth(age * 6.0) * smooth((life - age) * 2.5);
-        let tint = if lane == 2 { [1.0, 0.62, 0.3] } else { [0.45, 0.68, 1.0] };
-        let mut prev = at(age);
-        for i in 1..=14 {
-            let k = 1.0 - i as f32 / 14.0;
-            let p = at((age - i as f32 * 0.022).max(0.0));
-            let (dx, dy) = (prev.0 - p.0, prev.1 - p.1);
-            let l = (dx * dx + dy * dy).sqrt().max(0.01);
-            let edge = |k: f32| (-dy / l * s * big * 1.3 * k, dx / l * s * big * 1.3 * k);
-            let (a0, a1) = (edge(k + 1.0 / 14.0), edge(k));
-            let color = |k: f32| col(std::array::from_fn(|c| tint[c] + (1.0 - tint[c]) * k * k * k), k * k * fade);
-            poly(b, [(prev.0 + a0.0, prev.1 + a0.1, color(k + 1.0 / 14.0)), (p.0 + a1.0, p.1 + a1.1, color(k)), (p.0 - a1.0, p.1 - a1.1, color(k)), (prev.0 - a0.0, prev.1 - a0.1, color(k + 1.0 / 14.0))]);
-            prev = p;
-        }
-        for i in 0..10u32 {   // brasas que ficam para trás
-            let born = age - rnd(i, n) * 0.5;
-            if born <= 0.0 { continue }
-            let (p, old) = (at(born), age - born);
-            let (x, y) = (p.0 + (rnd(i, n + 1) - 0.5) * 30.0 * s * old, p.1 + (rnd(i, n + 2) - 0.3) * 30.0 * s * old);
-            quad(b, x, y, x + s * big, y + s * big, col(tint, (1.0 - old * 2.0) * fade));
-        }
-        let head = at(age);
-        glow(b, head.0, head.1, 7.0 * s * big, 7.0 * s * big, col(tint, 0.8 * fade));
-        glow(b, head.0, head.1, 2.2 * s * big, 2.2 * s * big, col([1.0; 3], fade));
-    }
-}
 /// O rasgo no céu: a mesma linha serrilhada da fenda da lua, prolongada até as bordas da tela.
 fn tear(b: &mut Batch, x: f32, y: f32, r: f32, h: f32, reach: f32, al: f32, t: f32) {
     if al <= 0.01 { return }
@@ -281,15 +244,13 @@ pub fn background(b: &mut Batch, w: f32, h: f32, s: f32, t: f32, main: bool) {
     let (x, y, r) = place(w, h, s, main);
     let y = y + (t * 0.7).sin() * 2.0 * s;
     let pulse = 0.5 + 0.5 * (t * 1.8).sin();
-    space(b, w, h, s, t, Light { x, y, r, halo: 0.22 + 0.08 * pulse, rays: 0.05, ..Default::default() });
+    space(b, w, h, t, Light { x, y, r, halo: 0.22 + 0.08 * pulse, rays: 0.05, ..Default::default() });
     moon(b, x, y, r, 0.0, 0.25 + 0.3 * pulse, if main { 1.0 } else { 0.7 }, t);
-    meteors(b, w, h, s, t, 1.0);
 }
 /// Fundo com a lua já partida (tela de carregamento).
 pub fn broken(b: &mut Batch, w: f32, h: f32, s: f32, t: f32) {
     let (x, y, r) = place(w, h, s, true);
-    space(b, w, h, s, t, Light { x, y, r, halo: 0.3, rays: 0.12, ..Default::default() });
-    meteors(b, w, h, s, t, 0.8);
+    space(b, w, h, t, Light { x, y, r, halo: 0.3, rays: 0.12, ..Default::default() });
     moon(b, x, y, r, 1.0, 0.5, 1.0, t);
     voxel_fire(b, x, y, r, 0.35, 9.0, t);
 }
@@ -310,9 +271,9 @@ pub fn breaking(w: u32, h: u32, t: f32, k: f32) -> Batch {
     let fade = (-q * 1.7).exp();
     let open = if boom { 1.0 - (-q * 3.6).exp() * (q * 5.0).cos() } else { 0.0 };   // salta e assenta
     let c3 = charge * charge * charge;
-    let light = if boom { Light { x, y, r, halo: 0.25 + fade * 1.1, rays: fade * 0.15, split: h as f32 * 0.07 * (-q * 2.2).exp(), ..Default::default() } }
+    let light = if boom { Light { x, y, r, halo: 0.25 + fade * 1.1, rays: fade * 0.15, ..Default::default() } }
         else { Light { x, y, r, halo: 0.25 + c3 * 0.55, rays: c3 * 0.5, dark: 0.55 * charge + 0.3 * hold, ..Default::default() } };
-    space(&mut b, fw, fh, s, t, light);
+    space(&mut b, fw, fh, t, light);
     if !boom {
         for i in 0..60u32 {   // detritos de luz sugados para a fenda
             let f = (rnd(i, 98) - k * (0.7 + charge)).rem_euclid(1.0);

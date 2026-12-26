@@ -68,10 +68,10 @@ fn tone(t: f32, k: f32, az: f32) -> [f32; 3] {
 /// Cor da névoa: o horizonte na direção do olhar (0..1).
 pub fn fog_color(t: f32, yaw: f32) -> [f32; 3] { tone(t, 0.0, yaw.cos().atan2(-yaw.sin())).map(|x| x / 255.0) }
 
-pub fn mesh(e: [f32; 3], ticks: f32) -> Batch {
-    let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Translucent, vertices: vec![], indices: vec![], id: 0 };
-    let (s, c) = angle(ticks).sin_cos();
-    let day = daylight(ticks);
+fn empty() -> Batch { Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Translucent, vertices: vec![], indices: vec![], id: 0 } }
+
+/// Degradê do céu em volta de `e`.
+fn dome(b: &mut Batch, e: D, ticks: f32) {
     // anéis (elevação em graus, quanto de azul)
     let rings: [(f32, f32); 7] = [(-90.0, 0.0), (0.0, 0.0), (5.0, 0.25), (12.0, 0.6), (22.0, 0.85), (35.0, 1.0), (90.0, 1.0)];
     let at = |el: f32, i: u32| { let (el, az) = (el.to_radians(), i as f32 / 16.0 * std::f32::consts::TAU); [100.0 * el.cos() * az.cos(), 100.0 * el.sin(), 100.0 * el.cos() * az.sin()] };
@@ -81,8 +81,25 @@ pub fn mesh(e: [f32; 3], ticks: f32) -> Batch {
     };
     for w in rings.windows(2) { for i in 0..16 {
         let ((a, ka), (d, kd)) = (w[0], w[1]);
-        quad(&mut b, e, [(at(a, i), color(ka, i)), (at(a, i + 1), color(ka, i + 1)), (at(d, i + 1), color(kd, i + 1)), (at(d, i), color(kd, i))]);
+        quad(b, e, [(at(a, i), color(ka, i)), (at(a, i + 1), color(ka, i + 1)), (at(d, i + 1), color(kd, i + 1)), (at(d, i), color(kd, i))]);
     } }
+}
+
+/// Céu da meia-noite do jogo (sem a lua, que os menus desenham à parte). `t` em ticks anima cintilação e estrelas cadentes.
+pub(crate) fn menu_mesh(t: f32) -> Batch {
+    const MIDNIGHT: f32 = 18000.0;
+    let mut b = empty();
+    dome(&mut b, [0.0; 3], MIDNIGHT);
+    night(&mut b, [0.0; 3], t, angle(MIDNIGHT).sin_cos(), 1.0);
+    planet(&mut b, [0.0; 3], MIDNIGHT, 0.0, t);
+    b
+}
+
+pub fn mesh(e: [f32; 3], ticks: f32) -> Batch {
+    let mut b = empty();
+    let (s, c) = angle(ticks).sin_cos();
+    let day = daylight(ticks);
+    dome(&mut b, e, ticks);
     night(&mut b, e, ticks, (s, c), (1.0 - day * 1.5).max(0.0));
     // brilho suave em volta do sol
     let halo = |a: f32, r: f32| { let (u, z) = (a.cos() * r, a.sin() * r); [-92.0 * s - c * u, 92.0 * c - s * u, z] };
@@ -100,7 +117,7 @@ pub fn mesh(e: [f32; 3], ticks: f32) -> Batch {
     square(1.0, 90.0, 0.0, 0.0, 11.0, 0xFFF4_B060);
     square(1.0, 90.0, 0.0, 0.0, 7.0, 0xFFFF_E8FF);
     moon(&mut b, e, ticks, [s, -c, 0.0]);
-    planet(&mut b, e, ticks, day);
+    planet(&mut b, e, ticks, day, ticks);
     b
 }
 
@@ -261,7 +278,7 @@ fn night(b: &mut Batch, e: D, t: f32, (s, c): (f32, f32), vis: f32) {
 /// Planeta gigante quadrado com anéis quadrados, parado no rumo +z (fora do caminho do sol e da lua).
 /// De dia fica alto, visto através do ar (some no azul, esquenta no pôr do sol).
 /// À noite desce, mostra só o alto em um crescente frio, com anéis de poeira de estrelas como as galáxias.
-fn planet(b: &mut Batch, e: D, t: f32, day: f32) {
+fn planet(b: &mut Batch, e: D, t: f32, day: f32, anim: f32) {
     const H: f32 = 22.0;   // meio-lado
     let lift = day * day * (3.0 - 2.0 * day);
     let (sn, cs) = (-4.0 + 33.0 * lift).to_radians().sin_cos();
@@ -306,7 +323,7 @@ fn planet(b: &mut Batch, e: D, t: f32, day: f32) {
             let p = side_of(i % 4, rnd(i, 220) * 2.0 - 1.0);
             if (p.1 < 0.0) != front { continue }
             let r = 1.28 + rnd(i, 221) * 0.86;
-            let tw = 0.75 + 0.25 * (t * 0.06 + i as f32).sin();
+            let tw = 0.75 + 0.25 * (anim * 0.06 + i as f32).sin();
             let col = [0xFFFFFF, 0xB8CCFF, 0xFFE9C0, 0xC592F0][(i % 7).min(3) as usize];
             point(&mut dust, tilt(p.0 * r, p.1 * r * 0.3), 0.06 + rnd(i, 222).powi(4) * 0.14, rgba(col, night * tw * (0.35 + 0.6 * rnd(i, 223))));
         }
@@ -324,7 +341,7 @@ fn planet(b: &mut Batch, e: D, t: f32, day: f32) {
     for j in 0..N { for i in 0..N {
         let p = |i: u32, j: u32| (i as f32 / N as f32 * 2.0 - 1.0, j as f32 / N as f32 * 2.0 - 1.0);
         let ((x0, y0), (x1, y1)) = (p(i, j), p(i + 1, j + 1));
-        let wave = (j as f32 + (i as f32 * 0.3 + t * 0.002).sin() * 1.6 + (i as f32 * 0.11).sin() * 2.0) / 4.5;
+        let wave = (j as f32 + (i as f32 * 0.3 + anim * 0.002).sin() * 1.6 + (i as f32 * 0.11).sin() * 2.0) / 4.5;
         let (k, f) = (wave.floor() as i32, wave - wave.floor());
         let (c0, c1) = (BANDS[k.rem_euclid(6) as usize], BANDS[(k + 1).rem_euclid(6) as usize]);
         let f = ((f - 0.6) / 0.4).max(0.0);
@@ -340,7 +357,7 @@ fn planet(b: &mut Batch, e: D, t: f32, day: f32) {
     } }
     rings(b, true);
     for (x, y, h, col) in [(-2.05, 0.95, 0.15, [185.0, 225.0, 230.0]), (1.75, 1.35, 0.09, [235.0, 200.0, 215.0])] {
-        let y = y + (t * 0.004 + x).sin() * 0.06;
+        let y = y + (anim * 0.004 + x).sin() * 0.06;
         for (dx, dy, lit) in [(-1.0, -1.0, 0.55), (0.0, -1.0, 0.35), (-1.0, 0.0, 1.0), (0.0, 0.0, 0.75)] {
             let (x, y) = (x + dx * h, y + dy * h);
             put(b, [(x, y), (x + h, y), (x + h, y + h), (x, y + h)].map(|(x, y)| { let w = at(x, y); (w, paint(w, col, lit, 1.0)) }));
