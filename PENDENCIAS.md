@@ -22,7 +22,7 @@
 ## Clima e desastres (`game/src/weather.rs`)
 - [ ] Multijogador: testar em 2 PCs; convidado não vê os destroços do tornado; `/weather` e `/desastre` só no anfitrião (VIS)
 - [ ] Chuva/vento com áudio em loop de verdade (hoje são rajadas sintetizadas) (VIS)
-- [ ] Poças; neve acumulada em camadas (hoje a grama vira bloco de neve); neve coberta derrete só na mesma sessão; neve/chuva seguem o bioma do jogador, não de cada coluna (VIS)
+- [ ] Poças no Soft/Vulkan; neve acumulada em camadas (hoje a grama vira bloco de neve); neve coberta derrete só na mesma sessão; neve/chuva seguem o bioma do jogador, não de cada coluna (VIS)
 - [ ] Tsunami: o mar recuar antes da onda; a água seguir o relevo (hoje faixas retas); autosave pode guardar a água se fechar à força; medir FPS (VIS)
 - [ ] Raio e meteoro causarem fogo (não há fogo no jogo)
 
@@ -33,10 +33,11 @@
 ## Interface
 
 ## Gráficos, plataforma e desempenho
+- [ ] Android: gerar APK (`./build.sh android-arm64`) precisa de SDK/NDK do Google; testar em aparelho
 - [ ] iOS: rodar o workflow `ios` e testar o .ipa em aparelho
 - [ ] iOS: OpenGL ES e som — patch 211
 - [ ] Vulkan: vértice compacto, multidraw e MSAA (sombras no item abaixo)
-- [ ] Shaders 16x: levar ao Vulkan/soft; vãos sob pontes; penumbra nas laterais; medir FPS em GPU fraca (VIS)
+- [ ] Shaders 16x: levar ao Vulkan/soft; sob pontes só vale perto (grade 64×32×64); medir FPS em GPU fraca (VIS)
 - [ ] Soft: paridade com o GL (`./scripts/glcheck.sh`)
 - [ ] Mais otimizações inspiradas em mods (há corte de entidades distantes)
 
@@ -52,8 +53,8 @@
 
 ## Baú, funil, cana, pistão
 - [ ] Pistão: redstone/alavanca, pistão grudento, animação (VIS)
-- [ ] Cana: papel e açúcar; nasce só em praias de mundo novo (VIS)
+- [ ] Cana: nasce só em praias de mundo novo (VIS)
 - [ ] Baú/funil: conteúdo não vai pela rede; baú duplo
 
 ## Névoa e chuva
-- [ ] Névoa de distância no Soft/web; poças; medir FPS na tempestade (VIS)
+- [ ] Névoa de distância no Soft/web; medir FPS na tempestade (VIS)

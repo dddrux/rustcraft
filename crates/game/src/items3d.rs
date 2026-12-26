@@ -42,6 +42,8 @@ fn extras(id: u16) -> Option<(Vec<P>, bool)> {
         }
         IRON_INGOT => (ingot(0xFFFFFFFF, 0xD8D8D8FF, 0x9A9A9AFF), false),
         GOLD_INGOT => (ingot(0xFFF6B0FF, 0xFCD23BFF, 0xC88A12FF), false),
+        PAPER => (vec![(-5.0, 2.0, 5.0, 14.0, 0.3, 0xF6F6F0FF), (-3.0, 11.0, 3.0, 11.8, 0.4, 0xC8C8C0FF), (-3.0, 8.0, 3.0, 8.8, 0.4, 0xC8C8C0FF)], false),
+        SUGAR => (lump(0xFFFFFFFF, 0xF0F4F8FF, 0xC8D0D8FF), false),
         BRICK_ITEM => (ingot(0xD08A70FF, 0xB05A44FF, 0x7E3A2CFF), false),
         COAL => (lump(0x5A5A5AFF, 0x2E2E2EFF, 0x181818FF), false),
         CHARCOAL => (lump(0x6B5848FF, 0x3A2E26FF, 0x1E1814FF), false),

@@ -86,7 +86,7 @@ pub fn sources(es: bool, ui: bool, atlas: (usize, usize)) -> (String, String) {
 pub fn shadowed((v, f): (String, String)) -> (String, String) {
     let v = v.replace("void main(){", "uniform float ent; varying highp vec3 wp; varying vec2 vk;\nvoid main(){ wp = p*ps+org;")
         // vk.x = quanto o ponto vê o céu (caverna não muda) · vk.y = quanto da luz dele é de tocha
-        .replace("vt = t; ", "vt = t; { float r = c.a*day; vk = vec2(mix(smoothstep(0.12, 0.4, c.a), 1.0, ent), (t > 0.5 && abs(c.a - c.b) > 0.001) ? c.b / max(max(r, c.b), 0.001) : 0.0); } ");
+        .replace("vt = t; ", "vt = t; { float r = c.a*day; vk = vec2(mix(smoothstep(0.12, 0.4, c.a), 1.0, ent), (t > 0.5 && abs(c.a - c.b) > 0.001) ? clamp((c.b - r*0.6) / max(c.b, 0.001), 0.0, 1.0) : 0.0); } ");
     let code = "uniform sampler2D hm; uniform vec3 sun; uniform vec3 sunc; uniform vec3 ambc; uniform vec3 cam; uniform float maxh; uniform float steps; uniform float time; varying highp vec3 wp; varying vec2 vk;
 #if defined(GL_OES_standard_derivatives) || !defined(GL_ES)
 vec3 normal(){ return normalize(cross(dFdx(wp), dFdy(wp))); }
@@ -106,7 +106,7 @@ float mobshade(vec3 n){
   float r = (1.0 + min(max(g, 0.0)*96.0, 3.0)) / 512.0;
   return 1.0 - (2.0*hit + step(0.0012, mob(u + vec2(r, 0.0), mine)) + step(0.0012, mob(u - vec2(r, 0.0), mine)) + step(0.0012, mob(u + vec2(0.0, r), mine)) + step(0.0012, mob(u - vec2(0.0, r), mine))) / 6.0;
 }
-uniform sampler2D vox; uniform vec3 vorg; uniform vec3 lamps[6]; uniform float nlamps; uniform vec4 body[6]; uniform float kind[6]; uniform float nbox;
+uniform float rain; uniform float flash; uniform sampler2D vox; uniform vec3 vorg; uniform vec3 lamps[6]; uniform float nlamps; uniform vec4 body[6]; uniform vec3 kind[6]; uniform float nbox;
 bool box(vec3 o, vec3 iv, float far, vec3 lo, vec3 hi){
   vec3 a = (lo - o)*iv; vec3 b = (hi - o)*iv; vec3 n = min(a, b); vec3 m = max(a, b);
   float t0 = max(max(n.x, n.y), n.z); float t1 = min(min(m.x, m.y), m.z);
@@ -118,16 +118,19 @@ float ray(highp vec3 p, vec3 d, float len){
   vec3 inv = 1.0/d;
   for (int i = 0; i < 6; i++) {
     if (float(i) >= nbox) break;
-    float k = abs(kind[i]); vec3 rel = p - body[i].xyz;
+    float k = kind[i].x; vec3 rel = p - body[i].xyz;
     vec3 mid = vec3(0.0, k, 0.0) - rel; float tm = dot(mid, d);
     if (tm < -k || tm > len + k || dot(mid, mid) - tm*tm > 1.3*k*k) continue;
     float cs = cos(body[i].w); float sn = sin(body[i].w);
     vec3 o = vec3(rel.x*cs + rel.z*sn, rel.y, rel.z*cs - rel.x*sn) / k;
     vec3 v = vec3(d.x*cs + d.z*sn, d.y, d.z*cs - d.x*sn);
     vec3 iv = 1.0/(v + step(abs(v), vec3(0.0001))*0.0002);
-    float far = (len - 0.3)/k; bool hit;
-    if (kind[i] > 0.0) hit = box(o, iv, far, vec3(-0.25, 1.40, -0.25), vec3(0.25, 1.90, 0.25)) || box(o, iv, far, vec3(-0.50, 0.70, -0.13), vec3(0.50, 1.40, 0.13))
-      || box(o, iv, far, vec3(-0.25, 0.0, -0.13), vec3(-0.03, 0.70, 0.13)) || box(o, iv, far, vec3(0.03, 0.0, -0.13), vec3(0.25, 0.70, 0.13));
+    float far = (len - 0.3)/k; bool hit; float sw = kind[i].z;
+    if (kind[i].y < 0.5) hit = box(o, iv, far, vec3(-0.25, 1.40, -0.25), vec3(0.25, 1.90, 0.25)) || box(o, iv, far, vec3(-0.50, 0.70, -0.13), vec3(0.50, 1.40, 0.13))
+      || box(o, iv, far, vec3(-0.25, 0.0, -0.13 + sw), vec3(-0.03, 0.70, 0.13 + sw)) || box(o, iv, far, vec3(0.03, 0.0, -0.13 - sw), vec3(0.25, 0.70, 0.13 - sw));
+    else if (kind[i].y > 1.5) hit = box(o, iv, far, vec3(-0.35, 0.45, -0.55), vec3(0.35, 1.10, 0.50)) || box(o, iv, far, vec3(-0.22, 0.75, 0.45), vec3(0.22, 1.25, 0.85))
+      || box(o, iv, far, vec3(-0.30, 0.0, -0.50), vec3(-0.10, 0.45, -0.30)) || box(o, iv, far, vec3(0.10, 0.0, -0.50), vec3(0.30, 0.45, -0.30))
+      || box(o, iv, far, vec3(-0.30, 0.0, 0.25), vec3(-0.10, 0.45, 0.45)) || box(o, iv, far, vec3(0.10, 0.0, 0.25), vec3(0.30, 0.45, 0.45));
     else hit = box(o, iv, far, vec3(-0.22, 0.22, -0.28), vec3(0.22, 0.62, 0.25)) || box(o, iv, far, vec3(-0.13, 0.55, 0.15), vec3(0.13, 0.90, 0.42))
       || box(o, iv, far, vec3(-0.13, 0.0, -0.06), vec3(-0.05, 0.22, 0.04)) || box(o, iv, far, vec3(0.05, 0.0, -0.06), vec3(0.13, 0.22, 0.04));
     if (hit) return 0.0;
@@ -145,6 +148,46 @@ float ray(highp vec3 p, vec3 d, float len){
   }
   return 1.0;
 }
+float march(vec3 q){
+  float d = sun.x >= 0.0 ? 1.0 : -1.0; float k = sun.y / max(abs(sun.x), 0.001);
+  float cell = floor(q.x); float z = (floor(q.z) + 0.5) / 256.0; float t = 0.0; float lit = 1.0;
+  for (int i = 0; i < 24; i++) {
+    float y = q.y + t*k; if (y >= maxh || float(i) >= steps) break;
+    vec2 h = texture2D(hm, vec2((cell + 0.5) / 256.0, z)).rg;
+    float gap = y - floor(h.r*255.0 + 0.5) - step(0.25, h.g)*0.5;
+    if (gap < 0.0) {
+      float pen = 0.03 + t*0.16; float sh = clamp(-gap/pen, 0.0, 1.0);
+      float fz = fract(q.z); float side = min(fz, 1.0 - fz);   // borda lateral: a coluna vizinha em z deixa passar um pouco
+      if (side < pen) {
+        vec2 h2 = texture2D(hm, vec2((cell + 0.5) / 256.0, z + (fz < 0.5 ? -1.0 : 1.0) / 256.0)).rg;
+        if (y >= floor(h2.r*255.0 + 0.5) + step(0.25, h2.g)*0.5) sh *= 0.5 + 0.5*side/pen;
+      }
+      lit = min(lit, 1.0 - sh); if (lit <= 0.0) return 0.0; }
+    cell += d; t = d > 0.0 ? cell - q.x : q.x - cell - 1.0;
+  }
+  return lit;
+}
+/* o mapa de alturas diz que há sombra; a grade de blocos confere se há um vão (ponte, beiral) por onde o sol passa */
+float sunlit(vec3 n){
+  if (dot(n.xy, sun.xy) < -0.05) return 0.0;
+  vec3 p = (floor((wp + n*0.01)*16.0) + 0.5) / 16.0;
+  float lit = march(p);
+  if (lit > 0.5 || steps < 20.0) return lit;
+  vec3 q = p - vorg; vec3 cell = floor(q);
+  if (cell.x < 0.0 || cell.y < 0.0 || cell.z < 0.0 || cell.x > 63.5 || cell.y > 31.5 || cell.z > 63.5) return lit;
+  vec3 d = vec3(sun.x, sun.y, 0.0) + vec3(0.0001, 0.0001, 0.0); vec3 s = sign(d);
+  vec3 next = (cell + max(s, 0.0) - q)/d; vec2 delta = abs(1.0/d.xy);
+  for (int i = 0; i < 20; i++) {
+    float t;
+    if (next.x < next.y) { t = next.x; next.x += delta.x; cell.x += s.x; }
+    else { t = next.y; next.y += delta.y; cell.y += s.y; }
+    if (p.y + d.y*t >= maxh) return 1.0;
+    if (cell.x < 0.0 || cell.y < 0.0 || cell.x > 63.5 || cell.y > 31.5) return max(lit, march(p + d*t));
+    vec2 at = vec2(cell.x + mod(cell.y, 8.0)*64.0 + 0.5, cell.z + floor(cell.y/8.0)*64.0 + 0.5) / vec2(512.0, 256.0);
+    if (texture2D(vox, at).a > 0.1) return lit;
+  }
+  return lit;
+}
 /* quanto da luz de tocha chega: média das tochas próximas, pesada pela força de cada uma aqui */
 float torchlit(vec3 n){
   vec3 p = (floor((wp + n*0.02)*16.0) + 0.5) / 16.0;
@@ -156,38 +199,75 @@ float torchlit(vec3 n){
     w *= w; sum += w;
     if (dot(n, d) <= 0.0) continue;
     if (steps < 20.0) { got += w*ray(p, d/len, len); continue; }
-    vec3 side = normalize(vec3(-d.z, 0.35*length(d.xz) + 0.001, d.x))*0.22;
+    vec3 side = normalize(vec3(-d.z, 0.35*length(d.xz) + 0.001, d.x))*0.27;
     vec3 a = d + side; vec3 b = d - side; float la = length(a); float lb = length(b);
-    got += 0.5*w*(ray(p, a/la, la) + ray(p, b/lb, lb));
+    got += 0.3333*w*(ray(p, d/len, len) + ray(p, a/la, la) + ray(p, b/lb, lb));
   }
   return sum > 0.0 ? got/sum : 1.0;
 }
-float sunlit(vec3 n){
-  if (dot(n.xy, sun.xy) < -0.05) return 0.0;
-  vec3 q = (floor((wp + n*0.01)*16.0) + 0.5) / 16.0;
-  float d = sun.x >= 0.0 ? 1.0 : -1.0; float k = sun.y / max(abs(sun.x), 0.001);
-  float cell = floor(q.x); float z = (floor(q.z) + 0.5) / 256.0; float t = 0.0; float lit = 1.0;
-  for (int i = 0; i < 24; i++) {
-    float y = q.y + t*k; if (y >= maxh || float(i) >= steps) break;
-    vec2 h = texture2D(hm, vec2((cell + 0.5) / 256.0, z)).rg;
-    float gap = y - floor(h.r*255.0 + 0.5) - step(0.25, h.g)*0.5;
-    if (gap < 0.0) { lit = min(lit, 1.0 + gap / (0.03 + t*0.16)); if (lit <= 0.0) return 0.0; }
-    cell += d; t = d > 0.0 ? cell - q.x : q.x - cell - 1.0;
+float hash(vec2 p){ p = mod(p, 251.0); return fract(sin(dot(p, vec2(12.9898, 78.233)))*43758.5453); }
+float noise(vec2 p){ vec2 i = floor(p); vec2 f = fract(p); f = f*f*(3.0 - 2.0*f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y); }
+/* anel de um pingo por célula: (direção do centro, força) */
+vec3 drop(vec2 f){ float ph = fract(time*1.5 + hash(floor(f))); vec2 d = fract(f) - 0.5; float r = length(d);
+  return vec3(d/max(r, 0.02), (1.0 - smoothstep(0.03, 0.10, abs(r - ph*0.48)))*(1.0 - ph)); }
+/* chão na chuva: escurece, espelha o céu, junta poças com respingos e brilha perto das tochas. Só onde não há teto. */
+vec3 wetted(vec3 col, vec3 n, float w, float tl){
+  vec2 c = floor(wp.xz + n.xz*0.5); vec2 h = texture2D(hm, (c + 0.5) / 256.0).rg;
+  w *= step(floor(h.r*255.0 + 0.5) + step(0.25, h.g)*0.5 - 0.05, wp.y + max(n.y, 0.0)*0.05);
+  if (w <= 0.0) return col;
+  col *= 1.0 - 0.30*w;
+  if (n.y < 0.5) return col;
+  vec3 p = (floor(wp*16.0) + 0.5) / 16.0;
+  float pool = smoothstep(0.50, 0.66, noise(p.xz*0.33))*w;
+  vec3 V = normalize(cam - p); vec3 R = reflect(-V, n); float m = 1.0 - clamp(dot(n, V), 0.0, 1.0); float fr = m*m*m*m;
+  vec3 sky = mix(fogc, fogc*vec3(0.55, 0.70, 1.0), clamp(R.y, 0.0, 1.0));
+  col = mix(col, sky, clamp(w*(0.05 + 0.45*fr) + pool*(0.25 + 0.55*fr), 0.0, 0.85)) + drop(p.xz*2.0).z*pool*0.16;
+  for (int i = 0; i < 6; i++) {
+    if (float(i) >= nlamps) break;
+    vec3 d = lamps[i] - p; float len = length(d); float s = max(dot(R, d/len), 0.0);
+    s *= s; s *= s; s *= s; s *= s; s *= s;
+    col += vec3(1.0, 0.68, 0.36) * s * max(1.0 - len/12.0, 0.0) * (0.22*w + 0.9*pool) * tl;
   }
-  return lit;
+  return col;
 }
 void main(){";
     let light = "  { float dist = length(vv); vec3 n = normal();
     float direct = sqrt(max(dot(n, normalize(vec3(sun.xy, 0.35))), 0.0)) * sun.z * step(0.001, vk.x);
     float a = 1.0 - smoothstep(64.0, 96.0, dist); if (direct > 0.0 && a > 0.0 && steps > 0.0) direct *= mix(1.0, min(sunlit(n), mobshade(n)), a);
+    float cl = sin(wp.x*0.045 + time*0.1) + sin(wp.z*0.061 - time*0.2) + sin((wp.x + wp.z)*0.029 + time*0.1);   // sombra das nuvens passando
+    direct *= 1.0 - 0.5*smoothstep(0.5, 1.7, cl);
     vec3 li = ambc * (0.92 + 0.08*n.y) + vec3(0.04, 0.02, 0.0) * (1.0 - abs(n.y)) + sunc * direct;
     float tl = 1.0; if (vk.y > 0.01 && vk.x > 0.0 && nlamps > 0.0 && dist < 48.0) tl = torchlit(n);
     vec3 warm = mix(vec3(1.14, 0.84, 0.62), vec3(1.20, 1.03, 0.82), smoothstep(0.25, 0.90, vc.r)) * (1.0 + 0.018*sin(time*7.3) + 0.012*sin(time*12.7));
     li = mix(li, warm * mix(vec3(0.46, 0.45, 0.52), vec3(1.0), smoothstep(0.0, 1.0, tl)), smoothstep(0.0, 1.0, vk.y));
+    li += vec3(0.70, 0.76, 1.0)*flash;
     o.rgb *= mix(vec3(1.0), li, vk.x);
+    if (dist < 48.0) {   // fundo da água: azulado, com a luz do sol ondulando em riscos
+      vec3 c = floor(wp + n*0.5) - vorg;
+      if (c.x >= 0.0 && c.y >= 0.0 && c.z >= 0.0 && c.x < 63.5 && c.y < 31.5 && c.z < 63.5) {
+        float a = texture2D(vox, vec2(c.x + mod(c.y, 8.0)*64.0 + 0.5, c.z + floor(c.y/8.0)*64.0 + 0.5) / vec2(512.0, 256.0)).a;
+        if (a > 0.04 && a < 0.09) {
+          vec3 p = (floor(wp*16.0) + 0.5) / 16.0; float u = p.x + p.y*0.6; float v = p.z + p.y*0.4;
+          float w1 = sin(u*2.6 + time*1.4 + sin(v*2.1 + time)); float w2 = sin(v*2.4 - time*1.2 + sin(u*1.9 - time*0.9));
+          float k = max(1.0 - abs(w1 + w2), 0.0); k *= k;
+          o.rgb *= vec3(0.78, 0.94, 1.08); o.rgb += sunc * (k*0.85*sun.z*vk.x) * (1.0 - smoothstep(32.0, 48.0, dist));
+        }
+      }
+    }
+    if (rain*vk.x > 0.01 && dist < 72.0) o.rgb = wetted(o.rgb, n, rain*vk.x, tl);
     o.rgb = mix(vec3(dot(o.rgb, vec3(0.3, 0.59, 0.11))), o.rgb, 1.12);
     o.rgb = min(o.rgb, 0.82) + 0.18 * (1.0 - exp(-max(o.rgb - 0.82, 0.0) * 5.5));
     o.rgb = mix(o.rgb, o.rgb*o.rgb*(3.0 - 2.0*o.rgb), 0.22 * vk.x * (1.0 - 0.8*vk.y)); }
+  if (nlamps > 0.0) {   // halo da chama: brilho no ar em volta de cada tocha; bloco na frente esconde
+    vec3 ray_ = wp - cam; float far_ = length(ray_); vec3 dir_ = ray_/far_; float glow = 0.0;
+    for (int i = 0; i < 6; i++) {
+      if (float(i) >= nlamps) break;
+      vec3 to = lamps[i] - cam; float t = dot(to, dir_);
+      if (t > 0.3 && t < far_ + 0.25) { float d2 = max(dot(to, to) - t*t, 0.0); glow += exp(-d2*14.0)*0.6 + exp(-d2*2.5)*0.22; }
+    }
+    o.rgb += vec3(1.0, 0.56, 0.20) * glow * 0.42 * (1.0 - 0.75*dot(fogc, vec3(0.3, 0.59, 0.11)));
+  }
   if (fog.y > 0.0)";
     let f = f.replacen("void main(){", code, 1).replace("  if (fog.y > 0.0)", light)
         .replace("o.rgb = mix(o.rgb, fogc, far); }", "float g = max(dot(normalize(wp - cam).xy, sun.xy), 0.0); g *= g; g *= g*g; o.rgb = mix(o.rgb, fogc + sunc*(g*sun.z*0.6), far); }");
@@ -210,6 +290,7 @@ void main(){";
     float a = wp.x*1.3 + wp.z*0.4 + time*1.6; float b = wp.x*2.1 + wp.z*2.3 - time*2.3; float c = wp.z*1.7 - wp.x*0.5 + time*1.3;
     float e = wp.x*4.1 - wp.z*3.3 + time*2.9; float h = wp.x*1.9 + wp.z*6.3 - time*3.4;
     vec2 g = (vec2(1.3, 0.4)*cos(a)*0.030 + vec2(2.1, 2.3)*cos(b)*0.012 + vec2(-0.5, 1.7)*cos(c)*0.022 + vec2(4.1, -3.3)*cos(e)*0.005 + vec2(1.9, 6.3)*cos(h)*0.003) * (0.15 + 0.85*fade);
+    if (rain > 0.01 && dist < 40.0) { vec3 r1 = drop(wp.xz*1.7); vec3 r2 = drop(wp.xz*2.3 + 7.3); g += (r1.xy*r1.z + r2.xy*r2.z)*rain*0.16; }
     vec3 wn = normalize(vec3(-g.x, 1.0, -g.y));
     vec3 V = normalize(cam - wp); float nv = clamp(dot(wn, V), 0.0, 1.0); float m = 1.0 - nv; float fr = 0.03 + 0.97*m*m*m*m;
     vec3 R = reflect(-V, wn); R.y = max(R.y, 0.02);
@@ -235,7 +316,16 @@ void main(){";
     float s = max(dot(R, vec3(sun.xy, 0.0)), 0.0); float s2 = s*s; s2 *= s2; s2 *= s2;
     vec3 spark = sunc * (pow(s, 600.0)*7.0 + s2*s2*s2*0.22) * sun.z * vk.x;
     if (hit) spark *= 0.0;
-    o = vec4(mix(body, refl, fr*(0.25 + 0.75*vk.x)) + spark, 1.0); } }
+    vec3 col = mix(body, refl, fr*(0.25 + 0.75*vk.x)) + spark;
+    vec3 px = (floor(wp*16.0) + 0.5) / 16.0; float shore = 0.0;   // espuma onde há margem a até 1/4 de bloco
+    for (int i = 0; i < 4; i++) {
+      vec2 of = i == 0 ? vec2(0.25, 0.0) : i == 1 ? vec2(-0.25, 0.0) : i == 2 ? vec2(0.0, 0.25) : vec2(0.0, -0.25);
+      vec2 hh = texture2D(hm, (floor(px.xz + of) + 0.5) / 256.0).rg; float top = floor(hh.r*255.0 + 0.5) + step(0.25, hh.g)*0.5;
+      shore += step(wp.y + 0.05, top) * step(top, wp.y + 1.5) * 0.5;
+    }
+    float foam = min(shore, 1.0) * smoothstep(0.35, 0.75, noise(px.xz*5.0 + vec2(sin(time*1.3), cos(time*1.1))*1.5)) * fade;
+    col = mix(col, vec3(1.05, 1.08, 1.12)*dot(fogc, vec3(0.3, 0.59, 0.11)), foam*0.65);
+    o = vec4(col, 1.0); } }
   if (fog.y > 0.0)";
     (v, f.replacen("void main(){", decl, 1).replacen("  if (fog.y > 0.0)", water, 1))
 }
@@ -249,7 +339,7 @@ pub fn caster(es: bool) -> (String, String) {
     (v, f)
 }
 
-/// Passada do sol (somada por cima, antes da mão e do HUD): raios que o cenário recorta, clarão e reflexos de lente.
+/// Passada final do quadro (antes da mão e do HUD): brilho, vinheta e, com o sol na tela, raios que o cenário recorta, clarão e reflexos de lente.
 /// A visibilidade sai do próprio pixel do sol na cópia da tela: atrás de bloco, nuvem ou chuva tudo some.
 pub fn sunfx(es: bool) -> (String, String) {
     let head = if es { "" } else { "#version 120\n" };
@@ -258,9 +348,20 @@ pub fn sunfx(es: bool) -> (String, String) {
     let f = format!("{head}{prec}{}", "uniform sampler2D scr; uniform vec2 sunuv; uniform vec2 res; uniform vec3 sunc; varying vec2 uv;
 float lum(vec2 u){ return dot(texture2D(scr, u).rgb, vec3(0.3, 0.59, 0.11)); }
 float disc(vec2 at, float r, vec2 asp){ return 1.0 - smoothstep(r*0.6, r, length((uv - at)*asp)); }
+/* acabamento de cinema: brilho ao redor do que é muito claro (tocha, céu, reflexo) e bordas um pouco escuras */
+vec3 finish(vec3 base){
+  vec2 px = vec2(res.y/res.x, 1.0)*0.008; vec3 sum = vec3(0.0);
+  for (int i = 0; i < 8; i++) {
+    float a = float(i)*0.7854 + 0.4; float r = mod(float(i), 2.0) < 0.5 ? 1.0 : 2.3;
+    sum += max(texture2D(scr, uv + vec2(cos(a), sin(a))*px*r).rgb - 0.80, 0.0);
+  }
+  vec3 col = base + sum*0.28*(1.0 - base*0.6);
+  return col * (1.0 - 0.24*smoothstep(0.42, 0.78, length(uv - 0.5)));
+}
 void main(){
-  float vis = smoothstep(0.88, 0.97, lum(sunuv));
-  if (vis <= 0.0) discard;
+  vec3 col = finish(texture2D(scr, uv).rgb);
+  float vis = sunc.r > 0.0 ? smoothstep(0.88, 0.97, lum(sunuv)) : 0.0;
+  if (vis <= 0.0) { gl_FragColor = vec4(col, 1.0); return; }
   vec2 asp = vec2(res.x/res.y, 1.0); vec2 d = (uv - sunuv)*asp; float r = length(d);
   float rays = 0.0;
   if (r < 0.75) {
@@ -276,20 +377,28 @@ void main(){
   vec2 opp = vec2(1.0) - sunuv;
   vec3 ghost = vec3(0.05, 0.09, 0.05)*disc(mix(sunuv, opp, 0.65), 0.045, asp) + vec3(0.04, 0.05, 0.10)*disc(mix(sunuv, opp, 1.05), 0.085, asp) + vec3(0.09, 0.05, 0.03)*disc(mix(sunuv, opp, 1.40), 0.030, asp);
   vec3 tint = sunc / max(sunc.r, 0.001);
-  gl_FragColor = vec4((tint*(rays*0.55 + glow + streak) + ghost) * vis, 1.0);
+  gl_FragColor = vec4(col + (tint*(rays*0.55 + glow + streak) + ghost) * vis, 1.0);
 }
 ");
     (v, f)
 }
 
-/// Cor do sol (somada) e do céu (multiplica) a partir da altura do sol (`y`) e do brilho do dia.
-pub fn sky_light(y: f32, day: f32) -> ([f32; 3], [f32; 3]) {
+/// Cor do sol (somada) e do céu (multiplica) por horário: `sun` = direção [x, y] (x > 0 de manhã), `day` = brilho 0..1.
+/// Manhã rosada e suave, meio-dia neutro, tarde dourada, pôr do sol laranja com sombra roxa, hora azul e luar.
+pub fn sky_light(sun: [f32; 3], day: f32) -> ([f32; 3], [f32; 3]) {
     let mix = |a: [f32; 3], b: [f32; 3], t: f32| -> [f32; 3] { std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t) };
-    let noon = ((y - 0.08) / 0.62).clamp(0.0, 1.0);
+    let morning = (sun[0] * 3.0 + 0.5).clamp(0.0, 1.0);
+    let both = |am: [f32; 3], pm: [f32; 3]| mix(pm, am, morning);
+    // altura do sol: horizonte → meio do caminho → alto
+    let mid = ((sun[1] - 0.05) / 0.40).clamp(0.0, 1.0);
+    let high = ((sun[1] - 0.45) / 0.45).clamp(0.0, 1.0);
+    let color = mix(mix(both([1.02, 0.50, 0.36], [1.30, 0.42, 0.02]), both([0.82, 0.62, 0.28], [0.98, 0.54, 0.12]), mid), [0.62, 0.55, 0.40], high);
+    let amb = mix(mix(both([0.74, 0.66, 0.84], [0.90, 0.60, 0.60]), both([0.64, 0.68, 0.84], [0.70, 0.62, 0.76]), mid), [0.61, 0.70, 0.90], high);
+    // noite → crepúsculo (rosado ao nascer, azul-violeta ao anoitecer) → dia
     let light = ((day - 0.1) / 0.9).clamp(0.0, 1.0);
-    let sun = mix([1.05, 0.52, 0.10], [0.66, 0.52, 0.30], noon);
-    let amb = mix([1.00, 1.18, 1.70], mix([0.66, 0.60, 0.74], [0.60, 0.69, 0.90], noon), light);
-    (sun, amb)
+    let night = [1.90, 2.30, 3.30];
+    let dusk = both([1.40, 1.05, 1.55], [1.30, 0.98, 1.70]);
+    (color, if light < 0.35 { mix(night, dusk, light / 0.35) } else { mix(dusk, amb, (light - 0.35) / 0.65) })
 }
 
 /// Onde o sol (direção no infinito) cai na tela, em 0..1 (y para cima); `None` = atrás ou longe da borda.
@@ -314,7 +423,7 @@ pub fn camera(m: &[[f32; 4]; 4]) -> [f32; 3] {
 const DISCARD: &str = "if (cut > 0.5 && S(0.0, i).a < 0.5) discard;";
 
 #[derive(Default)]
-struct Prog { id: u32, ps: i32, org: i32, m: i32, vp: i32, tx: i32, cut: i32, mip: i32, fog: i32, fogc: i32, eye: i32, day: i32, sun: i32, maxh: i32, sunc: i32, ambc: i32, cam: i32, ent: i32, steps: i32, time: i32, mv: i32, res: i32, sunuv: i32, mobs_on: i32, vorg: i32, nlamps: i32, nbox: i32, lamps: [i32; 6], body: [i32; 6], kind: [i32; 6] }
+struct Prog { id: u32, ps: i32, org: i32, m: i32, vp: i32, tx: i32, cut: i32, mip: i32, fog: i32, fogc: i32, eye: i32, day: i32, sun: i32, maxh: i32, sunc: i32, ambc: i32, cam: i32, ent: i32, steps: i32, time: i32, mv: i32, res: i32, sunuv: i32, mobs_on: i32, vorg: i32, nlamps: i32, nbox: i32, lamps: [i32; 6], body: [i32; 6], kind: [i32; 6], rain: i32, flash: i32 }
 
 pub struct Gl { /// programas do shader (opaco, recorte, água); vazio = GPU não suporta
     shadow: Option<[Prog; 3]>, flare: Option<Prog>, /// cópia da tela (reflexo, refração e raios) e o tamanho dela
@@ -402,7 +511,7 @@ impl Gl {
         if ok == 0 { let mut b = vec![0 as c_char; 1024]; (g.program_log)(id, 1024, std::ptr::null_mut(), b.as_mut_ptr()); return Err(format!("link: {}", std::ffi::CStr::from_ptr(b.as_ptr()).to_string_lossy())) }
         let u = |n: &str| { let c = CString::new(n).unwrap(); (g.uniform_loc)(id, c.as_ptr()) };
         Ok(Prog { id, ps: u("ps"), org: u("org"), m: u("m"), vp: u("vp"), tx: u("tx"), cut: u("cut"), mip: u("mip"), fog: u("fog"), eye: u("eye"), fogc: u("fogc"), day: u("day"), sun: u("sun"), maxh: u("maxh"), sunc: u("sunc"), ambc: u("ambc"), cam: u("cam"), ent: u("ent"), steps: u("steps"), time: u("time"), mv: u("mv"), res: u("res"), sunuv: u("sunuv"), mobs_on: u("mobsOn"), vorg: u("vorg"), nlamps: u("nlamps"), nbox: u("nbox"),
-            lamps: std::array::from_fn(|i| u(&format!("lamps[{i}]"))), body: std::array::from_fn(|i| u(&format!("body[{i}]"))), kind: std::array::from_fn(|i| u(&format!("kind[{i}]"))) })
+            lamps: std::array::from_fn(|i| u(&format!("lamps[{i}]"))), body: std::array::from_fn(|i| u(&format!("body[{i}]"))), kind: std::array::from_fn(|i| u(&format!("kind[{i}]"))), rain: u("rain"), flash: u("flash") })
     }
 
     /// Programa, estados e uniforms de um pipeline (iguais ao soft): Opaque/Cutout/Hand = z-test+z-write+cull · Translucent = z-test, sem z-write, blend · Ui = só blend.
@@ -417,7 +526,11 @@ impl Gl {
         (g.depth_mask)((!blend || (pipe == Pipeline::Water && rt.is_some())) as u8);
         if ui { (g.uniform_2f)(p.vp, self.w as f32, self.h as f32); (g.uniform_1f)(p.tx, 0.0); (g.uniform_1f)(p.cut, 0.0); return p }
         if rt.is_some() {
-            let (sc, ac) = sky_light(l.sun[1], l.day);
+            let (sc, mut ac) = sky_light(l.sun, l.day);
+            let [rain, flash] = l.weather;
+            let gray = (ac[0] + ac[1] + ac[2]) / 3.0;   // céu fechado: luz sem cor
+            for v in &mut ac { *v += (gray * 0.96 - *v) * rain * 0.7 }
+            (g.uniform_1f)(p.rain, if matches!(pipe, Pipeline::Entity | Pipeline::Hand) { 0.0 } else { rain }); (g.uniform_1f)(p.flash, flash);
             let c = camera(&l.view_proj);
             (g.uniform_3f)(p.sun, l.sun[0], l.sun[1], l.sun[2]); (g.uniform_3f)(p.sunc, sc[0], sc[1], sc[2]); (g.uniform_3f)(p.ambc, ac[0], ac[1], ac[2]);
             (g.uniform_3f)(p.cam, c[0], c[1], c[2]); (g.uniform_1f)(p.maxh, self.maxh); (g.uniform_1f)(p.time, l.fx);
@@ -428,7 +541,7 @@ impl Gl {
             for (k, v) in lm.list.iter().take(n).enumerate() { (g.uniform_3f)(p.lamps[k], v[0], v[1], v[2]) }
             let nb = if matches!(pipe, Pipeline::Entity | Pipeline::Hand) { 0 } else { lm.bodies.len().min(6) };
             (g.uniform_1f)(p.nbox, nb as f32);
-            for (k, b) in lm.bodies.iter().take(nb).enumerate() { (g.uniform_4f)(p.body[k], b[0], b[1], b[2], b[3]); (g.uniform_1f)(p.kind[k], b[4]) }
+            for (k, b) in lm.bodies.iter().take(nb).enumerate() { (g.uniform_4f)(p.body[k], b[0], b[1], b[2], b[3]); (g.uniform_3f)(p.kind[k], b[4], b[5], b[6]) }
             (g.uniform_1f)(p.ent, matches!(pipe, Pipeline::Entity | Pipeline::Hand) as u8 as f32);
             (g.uniform_1f)(p.steps, match rc_core::settings::perf() { 0 | 1 => 24.0, 2 | 3 => 12.0, _ => 0.0 });   // governador alivia a sombra
         }
@@ -502,17 +615,17 @@ impl Gl {
     /// Raios e clarão do sol, se ele estiver na tela. Desligado quando o governador aperta.
     unsafe fn flare(&mut self, l: &DrawList) {
         if l.fx <= 0.0 || self.flare.is_none() || rc_core::settings::perf() >= 2 { return }
-        let Some(uv) = sun_screen(&l.view_proj, l.sun) else { return };
-        let high = ((l.sun[1] + 0.02) * 10.0).clamp(0.0, 1.0) * ((l.day - 0.3) * 2.0).clamp(0.0, 1.0);
-        if high <= 0.0 { return }
+        let seen = sun_screen(&l.view_proj, l.sun);
+        let high = if seen.is_some() { ((l.sun[1] + 0.02) * 10.0).clamp(0.0, 1.0) * ((l.day - 0.3) * 2.0).clamp(0.0, 1.0) } else { 0.0 };
+        let uv = seen.unwrap_or([0.5, 0.5]);
         self.grab();
         let (g, p) = (&self.f, self.flare.as_ref().unwrap());
         (g.use_program)(p.id);
-        let c = sky_light(l.sun[1], l.day).0;
+        let c = sky_light(l.sun, l.day).0;
         (g.uniform_3f)(p.sunc, c[0] * high, c[1] * high, c[2] * high);
         (g.uniform_2f)(p.sunuv, uv[0], uv[1]); (g.uniform_2f)(p.res, self.w as f32, self.h as f32);
         for cap in [0x0B71, 0x0B44] { (g.disable)(cap) }
-        (g.enable)(0x0BE2); (g.blend_func)(1, 1); (g.depth_mask)(0);
+        (g.disable)(0x0BE2); (g.depth_mask)(0);
         let tri: [f32; 9] = [-1.0, -1.0, 0.0, 3.0, -1.0, 0.0, -1.0, 3.0, 0.0];
         let ids: [u16; 3] = [0, 1, 2];
         for a in 1..4 { (g.disable_attrib)(a) }

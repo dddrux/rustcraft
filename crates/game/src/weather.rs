@@ -42,6 +42,7 @@ impl Default for Tops { fn default() -> Self { Self(vec![std::cell::Cell::new((i
 impl State {
     fn rand(&mut self) -> f32 { self.rng ^= self.rng << 13; self.rng ^= self.rng >> 17; self.rng ^= self.rng << 5; (self.rng & 0xFFFF) as f32 / 65536.0 }
     /// Multiplicador de luz do céu (1 = limpo).
+    pub(crate) fn flash(&self) -> u8 { self.flash }
     pub fn dim(&self) -> f32 { 1.0 - self.wet * if self.sky == Sky::Storm { 0.75 } else { 0.3 } }
     /// Fração da distância de visão que sobra (a tempestade fecha o horizonte).
     /// Quanto a névoa de distância fecha (1 = tempo limpo).
@@ -271,7 +272,7 @@ impl Game {
         self.tick_meteors();
     }
 
-    fn snowing(&self) -> bool {
+    pub(crate) fn snowing(&self) -> bool {
         let p = self.player.pos;
         cold(World::biome(self.seed, p[0].floor() as i32, p[2].floor() as i32), p[1])
     }

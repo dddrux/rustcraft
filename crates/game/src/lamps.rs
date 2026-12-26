@@ -26,7 +26,9 @@ impl Grid {
                     let id = w.get(BlockPos::new(x, y, z));
                     if id == 0 { continue }
                     if is_torch(id) { self.torches[s].push([x as f32 + 0.5, y as f32 + 0.6, z as f32 + 0.5]) }
-                    else if !is_shaped(id) && (bl.get(id).opaque || is_leaves(id)) { p.fill(255) }
+                    else if id == rc_world::block::WATER { p[3] = 16 }   // marca para as cáusticas; nenhum raio para nela
+                    else if is_shaped(id) { p[3] = 64 }   // laje/escada: a tocha passa, o sol confia no mapa de alturas
+                    else if bl.get(id).opaque || is_leaves(id) { p.fill(255) }
                 }
             }
             gfx.shadow_voxels(s, &px);

@@ -183,3 +183,8 @@
 | 228 | game/gfx/web | patch-228.zip: água com refração e reflexo do terreno/céu, raios/brilho do sol, sombra de mobs e do jogador | 185 passam; VIS, medir FPS |
 | 229 | game/gfx | patch-229.zip: luz de tocha com sombra (blocos e mobs); corrige água com imagem congelada | 185 passam; VIS, medir FPS |
 | 230 | game/gfx | patch-230.zip: sombra de mobs/jogador em 16x; sombra de tocha com formato do corpo; luz de tocha mais suave | 185 passam; VIS, medir FPS |
+| 231 | game/gfx | patch-231.zip: chuva no shader (chão molhado, poças, respingos, raio), sombra de nuvens, sombra de tocha melhor | 185 passam; VIS, medir FPS |
+| 232 | game/gfx/world | patch-232.zip: sol passa sob pontes, borda lateral suave, halo nas tochas, espuma na água; cana vira papel e açúcar | testes passam; VIS, medir FPS |
+| 233 | gfx | patch-233.zip: brilho (bloom) e vinheta na passada final do Shaders 16x | testes passam; VIS, medir FPS |
+| 234 | game/gfx | patch-234.zip: cáusticas no fundo da água, luar mais claro e azulado | testes passam; VIS, medir FPS |
+| 235 | game/gfx | patch-235.zip: cores por horário (nascer rosado, meio-dia neutro, tarde dourada, pôr do sol, hora azul) | testes passam; VIS |

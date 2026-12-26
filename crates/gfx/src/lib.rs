@@ -51,11 +51,12 @@ pub struct DrawList { pub view_proj: [[f32; 4]; 4], pub hand_proj: [[f32; 4]; 4]
     pub sun: [f32; 3], /// > 0 = shader ligado; é o relógio (segundos) que anima a água. 0 = desligado.
     pub fx: f32, /// malhas que só fazem sombra (corpo inteiro do jogador em 1ª pessoa); as `Entity` de `batches` já fazem
     pub casters: Vec<Batch>, /// tochas e mobs para a sombra da luz de tocha
-    pub lamps: Lamps }
+    pub lamps: Lamps, /// [chuva 0..1 (neve = 0), clarão do raio 0..1]
+    pub weather: [f32; 2] }
 
-/// `org` = canto da grade de `shadow_voxels`; `list` = tochas; `bodies` = [x, y, z (pés), giro, escala (< 0 = galinha)] de cada mob (máx. 6 de cada).
+/// `org` = canto da grade de `shadow_voxels`; `list` = tochas; `bodies` = [x, y, z (pés), giro, escala, tipo (0 gente, 1 ave, 2 quadrúpede), passo das pernas] de cada mob (máx. 6 de cada).
 #[derive(Default)]
-pub struct Lamps { pub org: [f32; 3], pub list: Vec<[f32; 3]>, pub bodies: Vec<[f32; 5]> }
+pub struct Lamps { pub org: [f32; 3], pub list: Vec<[f32; 3]>, pub bodies: Vec<[f32; 7]> }
 
 pub trait Backend {
     fn name(&self) -> &'static str;

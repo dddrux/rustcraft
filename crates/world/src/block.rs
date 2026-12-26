@@ -289,7 +289,10 @@ pub const FLINT_STEEL: u16 = FLINT + 1;
 /// Lança-mini-meteoros.
 pub const BAZOOKA: u16 = FLINT_STEEL + 1;
 pub const MEGA_BAZOOKA: u16 = BAZOOKA + 1;
-pub const ITEM_END: u16 = MEGA_BAZOOKA + 1;
+/// Da cana: 3 canas = 3 papéis; 1 cana = 1 açúcar.
+pub const PAPER: u16 = MEGA_BAZOOKA + 1;
+pub const SUGAR: u16 = PAPER + 1;
+pub const ITEM_END: u16 = SUGAR + 1;
 pub fn is_armor(id: u16) -> bool { (ARMOR0..ARMOR_END).contains(&id) }
 pub fn is_corpse(id: u16) -> bool { (DEAD_HEN..=ROTTEN).contains(&id) }
 pub fn is_sword(id: u16) -> bool { (ITEM0..CHICKEN_EGG).contains(&id) && (id - ITEM0) % 5 == 0 }

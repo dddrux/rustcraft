@@ -1072,7 +1072,7 @@ impl Game {
             let (done, total) = self.load_progress();
             if done < total {
                 let ui = loading::draw(self.size.0, self.size.1, done, total);
-                gfx.render(&DrawList { view_proj: Default::default(), hand_proj: Default::default(), batches: vec![ui], fog: [0.0; 2], fog_rgb: [0.0; 3], day: 1.0, sun: [0.0; 3], fx: 0.0, casters: vec![], lamps: Default::default() });
+                gfx.render(&DrawList { view_proj: Default::default(), hand_proj: Default::default(), batches: vec![ui], fog: [0.0; 2], fog_rgb: [0.0; 3], day: 1.0, sun: [0.0; 3], fx: 0.0, casters: vec![], lamps: Default::default(), weather: [0.0; 2] });
                 if !self.dead.is_empty() { gfx.forget(&self.dead); self.dead.clear() }
                 return;
             }
@@ -1303,16 +1303,20 @@ impl Game {
         if fx > 0.0 {
             lamps = self.grid.update(&self.world, &self.blocks, gfx, e);
             if !lamps.list.is_empty() {   // mobs e jogador barram a luz da tocha
-                let body = |p: [f32; 3], yaw: f32, k: f32| [p[0], p[1], p[2], yaw, k];
-                let mut bodies = vec![body(self.player.pos, self.player.yaw, 1.0)];
-                bodies.extend(self.zombies.iter().map(|z| body(z.body.pos, z.body.yaw, 1.0)));
-                bodies.extend(self.people.iter().map(|h| body(h.body.pos, h.body.yaw, h.scale())));
-                bodies.extend(self.chickens.iter().map(|c| body(c.pos, c.yaw(), -1.0)));
+                // passo das pernas: balança só quando anda
+                let t = self.ticks as f32 + self.alpha;
+                let step = |p: &Player| (t * 0.6).sin() * ((p.pos[0] - p.prev[0]).hypot(p.pos[2] - p.prev[2]) * 8.0).min(1.0) * 0.22;
+                let body = |p: [f32; 3], yaw: f32, k: f32, kind: f32, sw: f32| [p[0], p[1], p[2], yaw, k, kind, sw];
+                let mut bodies = vec![body(self.player.pos, self.player.yaw, 1.0, 0.0, step(&self.player))];
+                bodies.extend(self.zombies.iter().map(|z| body(z.body.pos, z.body.yaw, 1.0, 0.0, step(&z.body))));
+                bodies.extend(self.people.iter().map(|h| body(h.body.pos, h.body.yaw, h.scale(), 0.0, step(&h.body))));
+                bodies.extend(self.chickens.iter().map(|c| if (3..=5).contains(&c.kind) { body(c.pos, c.yaw(), c.radius().1 / 1.2, 2.0, 0.0) } else { body(c.pos, c.yaw(), 1.0, 1.0, 0.0) }));
                 lamps::nearest(&mut bodies, e, |b| [b[0], b[1], b[2]]);
                 lamps.bodies = bodies;
             }
         }
-        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog, fog_rgb: if under { [0.05, 0.1, 0.3] } else { self.weather.tint(sky::fog_color(time, yaw)) }, day: sky::light(time) * dim, sun, fx, casters, lamps };
+        let weather = [if self.snowing() { 0.0 } else { self.weather.wet }, (self.weather.flash() as f32 / 12.0).min(1.0)];
+        let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog, fog_rgb: if under { [0.05, 0.1, 0.3] } else { self.weather.tint(sky::fog_color(time, yaw)) }, day: sky::light(time) * dim, sun, fx, casters, lamps, weather };
         if !self.overlay.is_empty() {   // controles de toque: só neste quadro (não entram no cache do HUD)
             let mut b = rc_gfx::Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: rc_gfx::Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
             for &([x0, y0, x1, y1], c) in &self.overlay { hud::quad(&mut b, x0, y0, x1, y1, c) }

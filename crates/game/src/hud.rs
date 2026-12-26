@@ -243,6 +243,8 @@ pub fn item_name(id: u16) -> &'static str {
     if id == WHEAT { return "Trigo" }
     if id == BREAD { return "Pão" }
     if id == FLINT { return "Pederneira" }
+    if id == PAPER { return "Papel" }
+    if id == SUGAR { return "Açúcar" }
     if id == FLINT_STEEL { return "Isqueiro" }
     if id == rc_world::block::BAZOOKA { return "Bazuca" }
     if id == rc_world::block::MEGA_BAZOOKA { return "Bazuca Nuclear" }
@@ -407,6 +409,12 @@ fn meat(id: u16) -> [u32; 256] {
 }
 pub fn sprite(id: u16) -> [u32; 256] {
     use rc_world::block::*;
+    if id == PAPER { return std::array::from_fn(|k| {   // folha com o canto dobrado
+        let (x, y) = ((k % 16) as i32, (k / 16) as i32);
+        if !(3..=12).contains(&x) || !(2..=13).contains(&y) || x - y > 7 { 0 } else if x - y == 7 || x == 3 || y == 13 || x == 12 { 0xB8B8B0FF } else if y % 3 == 0 && (5..=10).contains(&x) { 0xD4D4CCFF } else { 0xF6F6F0FF } }) }
+    if id == SUGAR { return std::array::from_fn(|k| {   // montinho branco
+        let (x, y) = ((k % 16) as i32, (k / 16) as i32);
+        if !(5..=13).contains(&y) || (2 * x - 15).abs() > (y - 4) * 2 { 0 } else if (x * 5 + y * 3) % 7 == 0 { 0xC8D0D8FF } else { 0xFAFCFFFF } }) }
     if id == FLINT { return std::array::from_fn(|k| {
         let (x, y) = ((k % 16) as i32 - 8, (k / 16) as i32 - 8);
         let d = x.abs() * 3 + y.abs() * 2 + (x * y).signum();
