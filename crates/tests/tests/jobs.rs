@@ -1,3 +1,4 @@
+use rc_game::inv::Stack;
 use rc_core::BlockPos;
 use rc_game::{people::{Person, HOUSE}, Game};
 use rc_world::block::*;
@@ -77,7 +78,7 @@ fn minerador_guarda_no_bau_e_o_jogador_retira() {
     run(&mut g, 6000, 1000);
     let q = Person::chest(c);
     assert_eq!(g.world.get(q), CHEST, "sem baú, pos {:?}", g.people[0].body.pos);
-    let stored: u32 = g.chests[&(q.x, q.y, q.z)].iter().map(|s| s.1).sum();
+    let stored: u32 = g.chests[&(q.x, q.y, q.z)].iter().map(|s| s.n as u32).sum();
     assert!(stored >= 3, "guardou {stored}");
     assert!(g.take_chest(q), "não retirou");
     assert!(g.player.hotbar.inv.s.iter().any(|s| !s.is_empty() && s.id == COBBLE));
@@ -102,12 +103,14 @@ fn bau_e_beterraba_sobrevivem_ao_salvar() {
     g.open_save(dir.clone());
     g.world.set(q, CHEST);
     g.world.set(b, BEET_RIPE);
-    g.chests.insert((q.x, q.y, q.z), vec![(COBBLE, 70)]);
+    let mut c = [Stack::default(); 27];
+    (c[0], c[5]) = (Stack { id: COBBLE, n: 64 }, Stack { id: COBBLE, n: 6 });
+    g.chests.insert((q.x, q.y, q.z), c);
     g.save();
     let mut h = Game::new(&[]);
     h.open_save(dir.clone());
     assert_eq!((h.world.get(q), h.world.get(b)), (CHEST, BEET_RIPE));
-    assert_eq!(h.chests[&(q.x, q.y, q.z)], vec![(COBBLE, 70)]);
+    assert_eq!(h.chests[&(q.x, q.y, q.z)], c);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -388,6 +388,14 @@ impl World {
             else if n > 1.0 - grass { c.set(above, TALL_GRASS) }
         } }
 
+        // cana na beira da água (1 a 3 de altura)
+        for x in bx..bx + 16 { for z in bz..bz + 16 {
+            let (h, top, _) = Self::column(seed, x, z);
+            if h != SEA || (top != GRASS && top != SAND) || c.get(BlockPos::new(x, h, z)) != top || c.get(BlockPos::new(x, h + 1, z)) != AIR { continue }
+            if Self::noise(seed ^ 0xCA4E, x, z) > 0.2 || ![(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|&(dx, dz)| Self::column(seed, x + dx, z + dz).0 < SEA) { continue }
+            for y in 1..=1 + (Self::noise(seed ^ 0xCA4F, x, z) * 3.0) as i32 { c.set(BlockPos::new(x, h + y, z), CANE) }
+        } }
+
         for x in bx..bx + 16 { for z in bz..bz + 16 { Self::ruins(seed, &mut c, x, z) } }
         c
     }

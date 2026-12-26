@@ -149,7 +149,7 @@ impl Game {
         }
         self.people[i].items = seen;
     }
-    fn remove_drop(&mut self, i: usize) {
+    pub(crate) fn remove_drop(&mut self, i: usize) {
         let d = self.drops.remove(i);
         self.fly(d);
         if let Some(n) = &mut self.net { n.send(&format!("R {}", d.id), None) }
@@ -207,6 +207,7 @@ impl Game {
             if item == rc_world::block::BEETROOT { self.pop(rc_world::block::SEEDS[3], b) }
             if let Some(x) = self.player.bonus.take() { self.pop(x, b) }
             self.ore_xp(item, b) }
+        if let Some((b, n)) = self.player.cane_extra.take() { for _ in 0..n { self.pop(rc_world::block::CANE, b) } }
         self.tick_felled();
         for f in &mut self.flying { f.t += 1 }
         self.flying.retain(|f| f.t < FLY);

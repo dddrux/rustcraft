@@ -47,7 +47,7 @@ pub const STAIR_MATS: [u16; 8] = [PLANKS, 29, 33, 37, 41, 45, COBBLE, BRICK];
 pub fn is_planks(id: u16) -> bool { id == PLANKS || (WOOD0..SLAB0).contains(&id) && (id - WOOD0) % 4 == 3 }
 pub fn is_slab(id: u16) -> bool { (SLAB0..STAIR0).contains(&id) }
 pub fn is_stair(id: u16) -> bool { (STAIR0..BLOCKS_END).contains(&id) }
-pub fn is_shaped(id: u16) -> bool { is_slab(id) || is_stair(id) || is_branch(id) || is_furniture(id) }
+pub fn is_shaped(id: u16) -> bool { is_slab(id) || is_stair(id) || is_branch(id) || is_furniture(id) || is_machine(id) }
 /// Galhos (troncos finos das árvores): id = BRANCH0 + espécie*6 + eixo*2 + grossura (0 fino, 1 grosso). Soltam o tronco comum.
 pub const BRANCH0: u16 = STONE_BRICK + 1;
 pub const BRANCH_END: u16 = BRANCH0 + 36;
@@ -78,6 +78,48 @@ pub const DOOR0: u16 = SOFA0 + 4;
 /// Alçapão: id = TRAP0 + lado da dobradiça + 4*aberto + 8*no alto da célula.
 pub const TRAP0: u16 = DOOR0 + 16;
 pub const FURN_END: u16 = TRAP0 + 16;
+/// Cana-de-açúcar, funil (0: baixo, 1:+x 2:-x 3:+z 4:-z) e pistão: id = PISTON0 + face + 6*estendido; `HEAD0 + face` é a cabeça.
+pub const CANE: u16 = FURN_END;
+pub const HOPPER0: u16 = CANE + 1;
+pub const PISTON0: u16 = HOPPER0 + 5;
+pub const HEAD0: u16 = PISTON0 + 12;
+pub const HEAD_END: u16 = HEAD0 + 6;
+/// Item do pistão (face para cima).
+pub const PISTON: u16 = PISTON0 + 1;
+/// Faces como no vanilla: baixo, cima, -z, +z, -x, +x.
+pub const DIRS: [[i32; 3]; 6] = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
+pub const HOPPER_DIRS: [[i32; 3]; 5] = [[0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
+pub fn is_hopper(id: u16) -> bool { (HOPPER0..PISTON0).contains(&id) }
+pub fn is_piston(id: u16) -> bool { (PISTON0..HEAD0).contains(&id) }
+pub fn is_extended(id: u16) -> bool { (PISTON0 + 6..HEAD0).contains(&id) }
+pub fn is_head(id: u16) -> bool { (HEAD0..HEAD_END).contains(&id) }
+pub fn is_machine(id: u16) -> bool { (HOPPER0..HEAD_END).contains(&id) }
+pub fn piston_dir(id: u16) -> usize { if is_head(id) { (id - HEAD0) as usize } else { ((id - PISTON0) % 6) as usize } }
+fn machine_boxes(id: u16) -> ([[f32; 6]; 6], usize) {
+    const P: f32 = 1.0 / 16.0;
+    let mut b = [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]; 6];
+    if is_hopper(id) {
+        b[0] = [0.0, 10.0 * P, 0.0, 1.0, 1.0, 1.0];
+        b[1] = [4.0 * P, 4.0 * P, 4.0 * P, 12.0 * P, 10.0 * P, 12.0 * P];
+        b[2] = [6.0 * P, 0.0, 6.0 * P, 10.0 * P, 4.0 * P, 10.0 * P];
+        let d = HOPPER_DIRS[(id - HOPPER0) as usize];
+        if d[1] == 0 {   // bico de lado
+            b[2] = [6.0 * P, 4.0 * P, 6.0 * P, 10.0 * P, 8.0 * P, 10.0 * P];
+            for a in [0, 2] { if d[a] > 0 { b[2][a] = 12.0 * P; b[2][a + 3] = 1.0 } else if d[a] < 0 { b[2][a] = 0.0; b[2][a + 3] = 4.0 * P } }
+        }
+        return (b, 3)
+    }
+    if !is_extended(id) && !is_head(id) { return (b, 1) }
+    let d = DIRS[piston_dir(id)];
+    let a = (0..3).find(|&a| d[a] != 0).unwrap_or(1);
+    // fatia [u0, u1] medida ao longo da direção do pistão
+    let cut = |b: &mut [f32; 6], u0: f32, u1: f32| if d[a] > 0 { b[a] = u0; b[a + 3] = u1 } else { b[a] = 1.0 - u1; b[a + 3] = 1.0 - u0 };
+    if is_extended(id) { cut(&mut b[0], 0.0, 12.0 * P); return (b, 1) }
+    cut(&mut b[0], 12.0 * P, 1.0);
+    for k in 0..3 { if k != a { b[1][k] = 6.0 * P; b[1][k + 3] = 10.0 * P } }
+    cut(&mut b[1], -4.0 * P, 12.0 * P);
+    (b, 2)
+}
 pub fn is_trapdoor(id: u16) -> bool { (TRAP0..FURN_END).contains(&id) }
 pub fn is_furniture(id: u16) -> bool { (TABLE..FURN_END).contains(&id) }
 pub fn is_door(id: u16) -> bool { (DOOR0..TRAP0).contains(&id) }
@@ -149,10 +191,11 @@ pub fn log_base(id: u16) -> u16 { match id { i if is_branch(i) => match (i - BRA
 pub fn log_axis(id: u16) -> usize { match id { i if is_branch(i) => ((i - BRANCH0) % 6 / 2) as usize, LOG_X => 0, LOG_Z => 2, i if (WOOD0..SLAB0).contains(&i) && (i - WOOD0) % 4 == 1 => 0, i if (WOOD0..SLAB0).contains(&i) && (i - WOOD0) % 4 == 2 => 2, _ => 1 } }
 pub fn log_on_axis(id: u16, axis: usize) -> u16 { let b = log_base(id); match (b == LOG, axis) { (true, 0) => LOG_X, (true, 2) => LOG_Z, (false, 0) => b + 1, (false, 2) => b + 2, _ => b } }
 /// Bloco "parente" (cor e ferramenta): madeiras novas -> carvalho.
-pub fn like(id: u16) -> u16 { let f = full_of(id); if is_leaves(f) { LEAVES } else if is_log(f) { LOG } else if is_planks(f) || is_furniture(f) { PLANKS } else { f } }
+pub fn like(id: u16) -> u16 { let f = full_of(id); if is_leaves(f) { LEAVES } else if is_log(f) { LOG } else if is_planks(f) || is_furniture(f) || is_piston(f) || is_head(f) { PLANKS } else if is_hopper(f) { COBBLE } else { f } }
 /// Caixas [x0,y0,z0,x1,y1,z1] dentro da célula e quantas valem. Escada: [0] metade cheia, [1] degrau.
 pub fn boxes(id: u16) -> ([[f32; 6]; 6], usize) {
     if is_furniture(id) { return furniture_boxes(id) }
+    if is_machine(id) { return machine_boxes(id) }
     let mut b = [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]; 6];
     if is_branch(id) {
         let (axis, half) = (log_axis(id), if (id - BRANCH0) % 2 == 1 { 5.0 / 16.0 } else { 3.0 / 16.0 });
@@ -266,7 +309,7 @@ pub fn mine_speed(held: u16, id: u16) -> f32 {
     if !fits { 1.0 } else if t == 0 { 1.5 } else { MATERIALS[m].2 }
 }
 /// Plantas: desenhadas em X, sem colisão, precisam de grama/terra embaixo.
-pub fn is_plant(id: u16) -> bool { (TALL_GRASS..=POPPY).contains(&id) || is_crop(id) }
+pub fn is_plant(id: u16) -> bool { (TALL_GRASS..=POPPY).contains(&id) || is_crop(id) || id == CANE }
 
 /// Blocos vanilla básicos (ordem = constantes acima). Expandir por patch.
 pub fn vanilla() -> Blocks {
@@ -313,6 +356,11 @@ pub fn vanilla() -> Blocks {
         let n = if i == TABLE { "table".into() } else if i < SOFA0 { format!("chair_{}", i - CHAIR0) } else if i < DOOR0 { format!("sofa_{}", i - SOFA0) } else if i < TRAP0 { format!("door_{}", i - DOOR0) } else { format!("trapdoor_{}", i - TRAP0) };
         let tex = if (SOFA0..DOOR0).contains(&i) { "planks_acacia" } else { "planks_oak" };
         r.register(Box::leak(n.into_boxed_str()), Block { opaque: false, light: 0, hardness: 2.0, tex });
+    }
+    r.register("sugar_cane", Block { opaque: false, light: 0, hardness: 0.0, tex: "reeds" });
+    for i in HOPPER0..HEAD_END {
+        let (n, h, tex) = if is_hopper(i) { (format!("hopper_{}", i - HOPPER0), 3.0, "hopper") } else if is_piston(i) { (format!("piston_{}", i - PISTON0), 1.5, "piston_side") } else { (format!("piston_head_{}", i - HEAD0), 1.5, "piston_top") };
+        r.register(Box::leak(n.into_boxed_str()), Block { opaque: false, light: 0, hardness: h, tex });
     }
     r
 }

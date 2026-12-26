@@ -62,7 +62,7 @@ use std::path::Path;
 /// mods + game: mod registra bloco; loop headless termina e roda ticks.
 #[test] fn game_and_mods() {
     let mut g = rc_game::Game::new(&[Box::new(rc_modapi::Example)]);
-    assert_eq!(g.block_count(), rc_world::block::FURN_END as usize + 1);   // +1 do mod de exemplo
+    assert_eq!(g.block_count(), rc_world::block::HEAD_END as usize + 1);   // +1 do mod de exemplo
     let mut gfx = rc_gfx::create(16, 16, None);
     g.run(&mut rc_platform::headless::Headless::new(5), gfx.as_mut());
 }
@@ -532,7 +532,7 @@ fn folhas_transparentes() {
     use rc_gfx::atlas::{pixels, NAMES, STRIDE};
     for (i, p) in pixels().chunks(STRIDE).enumerate() {
         let n = NAMES[i / 4];
-        assert_eq!(p[..256].iter().any(|&c| c >> 24 == 0), n.starts_with("leaves_") || n.starts_with("tallgrass") || n.starts_with("wheat_") || n.starts_with("beet_") || n.starts_with("carrot_") || n.starts_with("potato_") || (17..21).contains(&(i / 4)), "alfa em {n}");
+        assert_eq!(p[..256].iter().any(|&c| c >> 24 == 0), n.starts_with("leaves_") || n.starts_with("tallgrass") || n.starts_with("wheat_") || n.starts_with("beet_") || n.starts_with("carrot_") || n.starts_with("potato_") || n == "reeds" || (17..21).contains(&(i / 4)), "alfa em {n}");
     }
 }
 
@@ -591,6 +591,7 @@ fn folhas_transparentes() {
     let mut seen = [0u32; 3];
     for x in -96..96 { for z in -96..96 { for y in 40..130 {
         let id = w.get(BlockPos::new(x, y, z));
+        if id == CANE { let u = w.get(BlockPos::new(x, y - 1, z)); assert!([GRASS, SAND, CANE].contains(&u)); continue }
         if is_plant(id) { assert_eq!(w.get(BlockPos::new(x, y - 1, z)), GRASS); seen[(id - TALL_GRASS) as usize] += 1 }
     } } }
     assert!(seen[0] > 100 && seen[1] + seen[2] > 0, "{seen:?}");
@@ -612,7 +613,7 @@ fn folhas_transparentes() {
 #[test] fn madeiras_lajes_escadas() {
     use rc_world::block::*;
     let bl = vanilla();
-    assert_eq!(bl.len() as u16, rc_world::block::FURN_END);
+    assert_eq!(bl.len() as u16, rc_world::block::HEAD_END);
     assert_eq!(bl.id("spruce_log"), Some(WOOD0));
     assert_eq!(bl.id("oak_slab"), Some(SLAB0));
     assert_eq!(bl.id("oak_stairs_0"), Some(STAIR0));

@@ -305,3 +305,9 @@ pub fn nuke_top() -> Tex { each(|x, y| {
        else if (x == 2 || x == 13) && (y == 2 || y == 13) { 0xC8CCC0 }
        else if x == 0 || y == 0 { 0x8A9470 } else if x == 15 || y == 15 { 0x2C331F } else { 0x56633C })
 }) }
+/// Cana: três hastes com nós, fundo vazado.
+pub fn reeds() -> Tex { std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); match x { 2 | 3 | 7 | 8 | 12 | 13 => if (y + x / 5 * 3) % 5 == 0 { 0xFF4E8C34 } else if x == 2 || x == 7 || x == 12 { 0xFF9BD46A } else { 0xFF74B84C }, _ => 0 } }) }
+pub fn hopper() -> Tex { std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); if x == 0 || x == 15 || y == 0 || y == 6 { 0xFF6A6A6E } else if (x * 7 + y * 3) % 11 == 0 { 0xFF38383C } else { 0xFF48484C } }) }
+pub fn piston_top() -> Tex { std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); if x == 0 || x == 15 || y == 0 || y == 15 { 0xFF6E5430 } else if y % 4 == 0 { 0xFF8C6C3E } else { 0xFFB89458 } }) }
+pub fn piston_side() -> Tex { std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); if y < 4 { if y == 3 { 0xFF6E5430 } else { 0xFFB89458 } } else if (x + y * 5) % 9 == 0 || y == 4 { 0xFF585858 } else { 0xFF7C7C7C } }) }
+pub fn piston_bottom() -> Tex { std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); if x % 15 == 0 || y % 15 == 0 { 0xFF4E4E4E } else if x == y { 0xFF5C5C5C } else { 0xFF707070 } }) }

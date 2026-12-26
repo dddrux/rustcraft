@@ -257,6 +257,9 @@ pub fn item_name(id: u16) -> &'static str {
     if (CARROT0..=CARROT_RIPE).contains(&id) { return "Plantação de Cenoura" }
     if (POTATO0..=POTATO_RIPE).contains(&id) { return "Plantação de Batata" }
     if id == CHEST { return "Baú" }
+    if id == CANE { return "Cana-de-açúcar" }
+    if is_hopper(id) { return "Funil" }
+    if is_piston(id) || is_head(id) { return "Pistão" }
     if (BEET0..=BEET_RIPE).contains(&id) { return "Plantação de Beterraba" }
     if is_crop(id) { return "Plantação de Trigo" }
     if id == WATER { return "Água" }

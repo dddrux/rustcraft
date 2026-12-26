@@ -124,6 +124,7 @@ impl Game {
     /// Morreu: solta tudo onde caiu e abre a tela de morte.
     pub(crate) fn check_death(&mut self) {
         if self.player.vit.health > 0 || self.menu == menu::DEAD { return }
+        self.close_furnace(); self.close_chest();   // o que está no baú/fornalha fica lá
         self.menu = menu::DEAD; self.inv_open = false; self.chat.open = false; self.attack = false;
         let p = self.player.pos;
         let mut inv = std::mem::take(&mut self.player.hotbar.inv);

@@ -4,6 +4,7 @@ pub mod binds;
 pub mod fell;
 pub mod furnace;
 mod chest;
+mod machine;
 pub mod chicken;
 pub mod gov;
 pub mod lod;
@@ -60,7 +61,7 @@ pub struct Game { /// roda de emotes aberta: cursor virtual em relação ao cent
     pub weather: weather::State, nuke: nuke::State, pub zombies: Vec<zombie::Zombie>, pub people: Vec<people::Person>, pub dialog: Option<dialog::Dialog>, emote: Option<[f32; 2]>, emote_cam: bool, /// gesto em andamento: (índice do emote, ticks restantes)
     gesture: (usize, u32), tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, guest_ready: bool, binds: Option<binds::Binds>, overlay: Vec<([f32; 4], u32)>, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16, f32, bool)>, sent_at: u64, pub drops: Vec<drops::Item>, pub chickens: Vec<chicken::Chicken>, next_drop: u32, peers: std::collections::HashMap<u32, (Player, Anim)>, flying: Vec<drops::Fly>, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, /// botão direito segurado depois de colocar um bloco: ticks até o próximo
     placing: Option<u8>, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>, occ: Option<std::collections::HashMap<ChunkPos, u16>>, occ_key: Option<([i32; 3], i32)>, pub occlusion: bool, frames: gov::Frames,
-    save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub table: u8, pub chests: std::collections::HashMap<(i32, i32, i32), Vec<(u16, u32)>>, pub furnaces: std::collections::HashMap<(i32, i32, i32), furnace::Furnace>, furnace: Option<rc_core::BlockPos>, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, pub loading: bool, slash: u8, slash_side: f32, paint: Option<(bool, inv::Inventory, Vec<usize>)>, fs: bool,
+    save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub table: u8, pub chests: std::collections::HashMap<(i32, i32, i32), chest::Slots>, pub(crate) chest: Option<rc_core::BlockPos>, pub furnaces: std::collections::HashMap<(i32, i32, i32), furnace::Furnace>, furnace: Option<rc_core::BlockPos>, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, pub loading: bool, slash: u8, slash_side: f32, paint: Option<(bool, inv::Inventory, Vec<usize>)>, fs: bool,
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
     named: (usize, u16, u64),
     drag: Option<usize>, gen: rc_world::Gen, mesher: mesher::Mesher, inflight: std::collections::HashSet<ChunkPos>, water: std::collections::HashMap<ChunkPos, Batch>, parts: Vec<particles::Particle>, redo: std::collections::HashSet<ChunkPos>, /// chunk já enviado a cada casa 16x16 do mapa de sombras (bool = estava carregado)
@@ -76,6 +77,8 @@ fn wheel_pick([x, y]: [f32; 2]) -> Option<usize> {
 fn hud_scale(h: u32) -> f32 { rc_core::settings::gui_scale(h) }
 
 const DOOR_LAST: u16 = rc_world::block::FURN_END - 1;
+const HOPPER_LAST: u16 = rc_world::block::PISTON0 - 1;
+const PISTON_LAST: u16 = rc_world::block::HEAD0 - 1;
 
 impl Game {
     /// Entrada: 9x9 chunks na carga inicial; o resto é gerado sob demanda em `tick` (raio = Options → Render Dist).
@@ -89,7 +92,7 @@ impl Game {
         player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
-        Self { weather: Default::default(), nuke: Default::default(), zombies: Vec::new(), dialog: None, people: Vec::new(), table: 0, chests: Default::default(), furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, gesture: (0, 0), tab: 0, music: None, sounds: None, chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, placing: None, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, slash: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
+        Self { weather: Default::default(), nuke: Default::default(), zombies: Vec::new(), dialog: None, people: Vec::new(), table: 0, chests: Default::default(), chest: None, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, gesture: (0, 0), tab: 0, music: None, sounds: None, chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, placing: None, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, slash: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
             save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), water: Default::default(), redo: Default::default(), hsent: Default::default(), parts: Vec::new() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
@@ -288,7 +291,9 @@ impl Game {
                 let held = self.player.hotbar.held();
                 let aim = self.player.target(&self.world).map(|h| (h.pos, self.world.get(h.pos))).filter(|_| !self.sneaking());
                 if let Some((p, rc_world::block::FURNACE | rc_world::block::FURNACE_LIT)) = aim { self.open_furnace(p) }
-                else if let Some((p, rc_world::block::CHEST)) = aim { if self.take_chest(p) { self.anim.punch() } }
+                else if let Some((p, rc_world::block::CHEST)) = aim { self.open_chest(p) }
+                else if let Some((p, rc_world::block::HOPPER0..=HOPPER_LAST)) = aim { self.open_chest(p) }
+                else if let Some((p, rc_world::block::PISTON0..=PISTON_LAST)) = aim { if self.toggle_piston(p) { self.anim.punch() } }
                 else if let Some((p, rc_world::block::DOOR0..=DOOR_LAST)) = aim { player::toggle_door(&mut self.world, p); self.anim.punch(); let from = self.heard(); if let Some(s) = &self.sounds { s.block(rc_world::block::DOOR0, sound::Kind::Place, from) } }
                 else if !self.sneaking() && self.player.target(&self.world).is_some_and(|h| self.world.get(h.pos) == rc_world::block::CRAFT_TABLE) { self.set_inv(true); self.player.hotbar.inv.wide = true; self.table = 1 }
                 else if self.sneaking() && held == rc_world::block::STICK && self.player.heal_spell() { self.anim.punch() }
@@ -399,7 +404,7 @@ impl Game {
     pub fn set_inv(&mut self, on: bool) {
         self.paint = None;
         if on == self.inv_open { return }
-        if !on { self.close_furnace() }
+        if !on { self.close_furnace(); self.close_chest() }
         self.inv_open = on; self.table = 0; self.player.hotbar.inv.wide = false; self.attack = false; self.cur = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0);
         if !on {
             if self.player.creative { self.player.hotbar.inv.cursor = Default::default() }
@@ -1414,6 +1419,7 @@ pub fn grow_crops(w: &mut World, at: [f32; 3], tick: u64) {
         r ^= r << 13; r ^= r >> 7; r ^= r << 17;
         let p = rc_core::BlockPos::new(x * 16 + (r & 15) as i32, s * 16 + (r >> 4 & 15) as i32, z * 16 + (r >> 8 & 15) as i32);
         let id = w.get(p);
+        if id == rc_world::block::CANE { machine::grow_cane(w, p) }
         // irrigada cresce sempre que sorteada; seca, só metade das vezes
         if is_crop(id) && !is_ripe(id) && (r >> 40 & 1 == 0 || irrigated(w, p) || w.get(rc_core::BlockPos::new(p.x, p.y - 1, p.z)) == rc_world::block::FARMLAND) { w.set(p, id + 1) }
     } } } }

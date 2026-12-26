@@ -176,3 +176,4 @@
 | 184 | game | patch-221.zip: neblina, névoa rasteira, céu cinzento e lamento noturno | testes passam; VIS, medir FPS |
 | 185 | game | patch-222.zip: ajustes de ambiente | testes passam |
 | 186 | game | patch-223.zip: zumbis saem do chão | testes passam; VIS |
+| 187 | world/game/gfx | patch-224.zip: baú com tela e receita, funil, cana-de-açúcar, pistão (botão direito; sem redstone) | 182 passam; VIS |

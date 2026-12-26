@@ -215,7 +215,12 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                     from = q;
                 } else if bi > 0 && a == 1 && rc_world::block::is_stair(id) { continue }   // junção do degrau com a metade cheia
                 let lvl = if rc_world::block::is_branch(id) { (a != log_axis(id)) as usize } else { match (a, s) { (1, 1) => 0, (0, _) => 1, (1, _) => 3, _ => 2 } };
-                let tile = atlas::tile(bl.get(id).tex, lvl);
+                let mut tex = bl.get(id).tex;
+                if rc_world::block::is_piston(id) {   // face de madeira na frente, base atrás
+                    let d = rc_world::block::DIRS[rc_world::block::piston_dir(id)][a];
+                    if d == s { tex = "piston_top" } else if d == -s { tex = "piston_bottom" }
+                }
+                let tile = atlas::tile(tex, lvl);
                 let sky_v = (bright(light(from)) * 255.0).round() as u8;
                 let torch_v = if torch(from) > 0.0 { (bright(torch(from)) * 255.0).round() as u8 } else { 0 };
                 let q = b.vertices.len() as u32;

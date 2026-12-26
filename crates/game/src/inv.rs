@@ -5,7 +5,7 @@ use rc_world::block::*;
 pub const MAX: u8 = 64;
 /// Pilha máxima do item (ferramentas não empilham).
 pub fn max_of(id: u16) -> u8 { if id == rc_world::block::FLINT_STEEL || id == rc_world::block::BAZOOKA || id == rc_world::block::MEGA_BAZOOKA || is_item(id) && id < CHICKEN_EGG || rc_world::block::is_armor(id) { 1 } else { MAX } }
-pub const ARMOR: usize = 36; pub const OFF: usize = 40; pub const CRAFT: usize = 41; pub const OUT: usize = 50; pub const FIN: usize = 51; pub const FFUEL: usize = 52; pub const FOUT: usize = 53; pub const N: usize = 54;   // grade: 9 slots (o inventário usa 4)
+pub const ARMOR: usize = 36; pub const OFF: usize = 40; pub const CRAFT: usize = 41; pub const OUT: usize = 50; pub const FIN: usize = 51; pub const FFUEL: usize = 52; pub const FOUT: usize = 53; pub const CH: usize = 54; pub const CHN: usize = 27; pub const N: usize = CH + CHN;   // grade: 9 slots (o inventário usa 4)
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct Stack { pub id: u16, pub n: u8 }
@@ -19,6 +19,15 @@ fn shaped(c: &[u16], w: usize) -> Stack {
     let mut g = [[0u16; 3]; 3];
     for (x, y, id) in used { g[y - y0][x - x0] = id }
     let m = g[0].iter().copied().find(|&i| i != 0).unwrap_or(0); // material: sempre na linha de cima
+    // baú (anel de 8 tábuas), funil e pistão (sem redstone: pedregulho no lugar)
+    if w == 3 {
+        use rc_world::block::{CHEST, HOPPER0, PISTON};
+        let at = |k: usize| c[k];
+        let p = |k: usize| is_planks(at(k));
+        if at(4) == 0 && [0, 1, 2, 3, 5, 6, 7, 8].iter().all(|&k| p(k)) { return Stack { id: CHEST, n: 1 } }
+        if at(4) == CHEST && [0, 2, 3, 5, 7].iter().all(|&k| at(k) == IRON_INGOT) && [1, 6, 8].iter().all(|&k| at(k) == 0) { return Stack { id: HOPPER0, n: 1 } }
+        if (0..3).all(p) && at(4) == IRON_INGOT && [3, 5, 6, 7, 8].iter().all(|&k| at(k) == COBBLE) { return Stack { id: PISTON, n: 1 } }
+    }
     // bancada: 3 iguais em linha → 6 lajes; formato de escada (e espelhado) → 4 escadas
     if w == 3 && c.iter().all(|&i| i == 0 || i == m) {
         let rows: [u8; 3] = std::array::from_fn(|y| (0..3).fold(0, |a, x| a << 1 | (g[y][x] == m) as u8));
@@ -76,15 +85,16 @@ fn smelt_xp(id: u16) -> u32 {
     match id { GOLD_INGOT => 10, IRON_INGOT => 7, STONE => 1, CHARCOAL => 2, i if crate::survival::food_value(i).is_some() => 3, _ => 0 }
 }
 /// O que quebrar um bloco entrega (None = nada).
-pub fn drop_of(id: u16) -> Option<u16> { match id { AIR | BEDROCK | rc_world::block::CHEST => None, i if rc_world::block::is_leaves(i) => None, STONE => Some(COBBLE), rc_world::block::COAL_ORE => Some(rc_world::block::COAL), rc_world::block::DIAMOND_ORE => Some(rc_world::block::DIAMOND), rc_world::block::SNOW => Some(rc_world::block::SNOWBALL), GRASS => Some(DIRT), rc_world::block::FARMLAND => Some(DIRT), i if is_log(i) => Some(log_base(i)), i if is_slab(i) => Some(i - (i - SLAB0) % 2), i if is_stair(i) => Some(i - (i - STAIR0) % 8 + 2), i if is_torch(i) => Some(TORCH), i if rc_world::block::is_furniture(i) => Some(rc_world::block::furniture_base(i)), FURNACE_LIT => Some(FURNACE), i => Some(i) } }
+pub fn drop_of(id: u16) -> Option<u16> { match id { AIR | BEDROCK => None, i if rc_world::block::is_leaves(i) => None, STONE => Some(COBBLE), rc_world::block::COAL_ORE => Some(rc_world::block::COAL), rc_world::block::DIAMOND_ORE => Some(rc_world::block::DIAMOND), rc_world::block::SNOW => Some(rc_world::block::SNOWBALL), GRASS => Some(DIRT), rc_world::block::FARMLAND => Some(DIRT), i if is_log(i) => Some(log_base(i)), i if is_slab(i) => Some(i - (i - SLAB0) % 2), i if is_stair(i) => Some(i - (i - STAIR0) % 8 + 2), i if is_torch(i) => Some(TORCH), i if rc_world::block::is_furniture(i) => Some(rc_world::block::furniture_base(i)), FURNACE_LIT => Some(FURNACE), i if rc_world::block::is_hopper(i) => Some(rc_world::block::HOPPER0), i if rc_world::block::is_piston(i) => Some(rc_world::block::PISTON), i if rc_world::block::is_head(i) => None, i => Some(i) } }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Inventory { pub s: [Stack; N], pub cursor: Stack, pub furnace: bool, pub wide: bool, /// XP da fornalha ainda não entregue, em décimos de ponto
-    pub xp_tenths: u32 }
+    pub xp_tenths: u32, /// slots abertos em `CH..` (0 = nenhum baú/funil)
+    pub open: usize }
 
 impl Default for Inventory {
     /// Sobrevivência começa sem nada (como no vanilla).
-    fn default() -> Self { Self { s: [Stack::default(); N], cursor: Stack::default(), furnace: false, wide: false, xp_tenths: 0 } }
+    fn default() -> Self { Self { s: [Stack::default(); N], cursor: Stack::default(), furnace: false, wide: false, xp_tenths: 0, open: 0 } }
 }
 
 impl Inventory {
@@ -157,6 +167,10 @@ impl Inventory {
     fn quick(&mut self, i: usize) {
         let st = self.s[i];
         if st.is_empty() { return }
+        if self.open > 0 {   // baú/funil: shift passa de um lado para o outro
+            let order: Vec<usize> = if i < 36 { (CH..CH + self.open).collect() } else { (0..36).collect() };
+            self.s[i] = self.merge(st, &order); return
+        }
         // fornalha aberta: shift manda para a entrada ou o combustível
         if self.furnace && i < 36 {
             let to = if crate::furnace::result(st.id).is_some() { Some(FIN) } else if crate::furnace::fuel(st.id) > 0 { Some(FFUEL) } else { None };
@@ -218,7 +232,7 @@ impl Inventory {
     /// Duplo clique: reúne no cursor todas as pilhas do mesmo item.
     pub fn collect(&mut self) {
         if self.cursor.is_empty() { return }
-        for k in (0..36).chain(CRAFT..OUT) {
+        for k in (0..36).chain(CRAFT..OUT).chain(CH..CH + self.open) {
             if self.s[k].id == self.cursor.id { let m = max_of(self.cursor.id).saturating_sub(self.cursor.n).min(self.s[k].n); self.s[k].n -= m; self.cursor.n += m }
         }
         self.refresh();
@@ -242,7 +256,7 @@ use crate::hud::{put_text, quad};
 use rc_gfx::{Batch, Pipeline};
 
 /// Canto (x, y) da caixa 18x18 de cada slot no painel de 176x166 (o item vanilla fica 1 px dentro).
-/// `table`: 0 inventário, 1 bancada, 2 fornalha.
+/// `table`: 0 inventário, 1 bancada, 2 fornalha, 3 baú, 4 funil.
 pub fn slot_xy(i: usize, table: u8) -> Option<(i32, i32)> {
     let k = i.wrapping_sub(CRAFT) as i32;
     Some(match i {
@@ -257,6 +271,8 @@ pub fn slot_xy(i: usize, table: u8) -> Option<(i32, i32)> {
         FIN if table == 2 => (50, 14),
         FFUEL if table == 2 => (50, 58),
         FOUT if table == 2 => (118, 36),
+        CH.. if table == 3 && i < N => (-2 + 20 * ((i - CH) % 9) as i32, 14 + 20 * ((i - CH) / 9) as i32),
+        CH.. if table == 4 && i < CH + 5 => (38 + 20 * (i - CH) as i32, 36),
         _ => return None,
     })
 }
@@ -288,8 +304,10 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
     if table == 0 {
     r(&mut b, 20.0, 0.0, 73.0, 78.0, SLOT);   // prévia do jogador
     }
+    if table < 3 {
     let (ax, ay) = match table { 0 => (0.0, 0.0), 1 => (-40.0, 4.0), _ => (-55.0, 6.0) };   // seta
     r(&mut b, 141.0 + ax, 37.0 + ay, 148.0 + ax, 41.0 + ay, SEL); for (a, y0, y1) in [(148.0, 33.0, 45.0), (150.0, 35.0, 43.0), (152.0, 37.0, 41.0)] { r(&mut b, a + ax, y0 + ay, a + ax + 2.0, y1 + ay, SEL) }   // seta da receita
+    }
     if table == 2 {
         r(&mut b, 52.0, 36.0, 66.0, 54.0, SLOT); r(&mut b, 54.0, 54.0 - 16.0 * fire, 64.0, 54.0, 0xF28A1BFF);   // chama
         r(&mut b, 86.0, 43.0, 86.0 + 24.0 * cook, 47.0, 0x6FCF7AFF);   // progresso
@@ -306,7 +324,7 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
         if table == 0 && inv.s[ARMOR + k].is_empty() { let Some((x, y)) = slot_xy(ARMOR + k, 0) else { continue }; for &(a, c, d, e) in *art { r(&mut b, (x + 2 + a as i32) as f32, (y + 2 + c as i32) as f32, (x + 2 + d as i32) as f32, (y + 2 + e as i32) as f32, 0xFFFFFF38) } }
     }
     if creative { tabs(&mut b, (ox, oy), s, SURVIVAL, bl) }
-    crate::font::draw_ex(&mut b, ox + match table { 0 => 100.0, 1 => 30.0, _ => 50.0 } * s, oy + if table != 0 { 2.0 } else { 8.0 } * s, s, ["Fabricar", "Bancada", "Fornalha"][table as usize], TEXT, true);
+    crate::font::draw_ex(&mut b, ox + match table { 0 => 100.0, 1 => 30.0, 3 => 0.0, 4 => 38.0, _ => 50.0 } * s, oy + if table != 0 { 2.0 } else { 8.0 } * s, s, ["Fabricar", "Bancada", "Fornalha", "Baú", "Funil"][table as usize], TEXT, true);
     for i in 0..N { let Some((x, y)) = slot_xy(i, table) else { continue }; item(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, inv.s[i], bl) }
     item(&mut b, cur.0 - 9.0 * s, cur.1 - 9.0 * s, s, inv.cursor, bl);
     if inv.cursor.is_empty() { if let Some(i) = slot_at(w, h, cur.0, cur.1, table) { if !inv.s[i].is_empty() { crate::hud::tooltip(&mut b, w as f32, s, cur, crate::hud::item_name(inv.s[i].id)) } } }
@@ -319,7 +337,7 @@ pub const SURVIVAL: usize = 4;
 const TOOL_IDS: [u16; 40] = { let mut a = [rc_world::block::FLINT_STEEL; 40]; let mut i = 0; while i < 37 { a[i] = if i < 25 { ITEM0 + i as u16 } else { rc_world::block::ARMOR0 + (i - 25) as u16 }; i += 1 } a[38] = rc_world::block::BAZOOKA; a[39] = rc_world::block::MEGA_BAZOOKA; a };   // ferramentas e armaduras
 const WOOD_IDS: [u16; 27] = [29, 33, 37, 41, 45, 26, 30, 34, 38, 42, 46, 48, 50, 52, 54, 56, 58, 60, 62, 66, 74, 82, 90, 98, 106, 114, 122];
 const TABS: [(&str, u16, &[u16]); 7] = [
-    ("Blocos", BRICK, &[STONE, GRASS, DIRT, COBBLE, PLANKS, BEDROCK, SAND, GRAVEL, LOG, BRICK, rc_world::block::STONE_BRICK, rc_world::block::SNOW, rc_world::block::WATER, rc_world::block::CRAFT_TABLE, rc_world::block::FURNACE, rc_world::block::NUKE]),
+    ("Blocos", BRICK, &[STONE, GRASS, DIRT, COBBLE, PLANKS, BEDROCK, SAND, GRAVEL, LOG, BRICK, rc_world::block::STONE_BRICK, rc_world::block::SNOW, rc_world::block::WATER, rc_world::block::CRAFT_TABLE, rc_world::block::FURNACE, rc_world::block::NUKE, rc_world::block::CHEST, rc_world::block::HOPPER0, rc_world::block::PISTON, rc_world::block::CANE]),
     ("Ferramentas", ITEM0 + 21, &TOOL_IDS),
     ("Enfeites", POPPY, &[rc_world::block::TABLE, rc_world::block::CHAIR0, rc_world::block::SOFA0, rc_world::block::DOOR0, rc_world::block::TRAP0, TORCH, LEAVES, rc_world::block::LEAF0, rc_world::block::LEAF0 + 1, rc_world::block::LEAF0 + 2, rc_world::block::LEAF0 + 3, rc_world::block::LEAF0 + 4, TALL_GRASS, DANDELION, POPPY]),
     ("Materiais", DIAMOND_ORE, &[COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, rc_world::block::STICK, rc_world::block::WHEAT, rc_world::block::BEETROOT, rc_world::block::CARROT, rc_world::block::POTATO, rc_world::block::BREAD, ITEM0 + 26, ITEM0 + 27, ITEM0 + 28, ITEM0 + 29, ITEM0 + 30, ITEM0 + 31, ITEM0 + 32, ITEM0 + 33, ITEM0 + 34, ITEM0 + 35, ITEM0 + 36, ITEM0 + 37, ITEM0 + 38, ITEM0 + 39, ITEM0 + 40, ITEM0 + 41, ITEM0 + 42, ITEM0 + 43, ITEM0 + 44, ITEM0 + 45, ITEM0 + 46, ITEM0 + 47, ITEM0 + 48, ITEM0 + 49, ITEM0 + 50, ITEM0 + 51, ITEM0 + 52, ITEM0 + 53, ITEM0 + 54, rc_world::block::MUTTON, rc_world::block::COOKED_MUTTON, rc_world::block::CAVY_MEAT, rc_world::block::COOKED_CAVY, rc_world::block::SNOWBALL, rc_world::block::CLAY_BALL, rc_world::block::BRICK_ITEM, rc_world::block::COAL, rc_world::block::DIAMOND, rc_world::block::FLINT]),

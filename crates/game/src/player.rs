@@ -35,7 +35,7 @@ const HANG: f32 = 1.9;
 /// Movimento em TICKS de 50 ms como no vanilla 1.12.2: `vel` em blocos/tick; `prev`/`cam` servem à interpolação de câmera.
 pub struct Player { /// altura de onde saiu o último pulo (None: não pode agarrar)
     jump_y: Option<f32>, /// só o jogador de verdade agarra bordas (NPCs usam a mesma física)
-    pub grabs: bool, pub climb: Option<Climb>, pub vit: crate::survival::Vitals, pub wet: bool, pub dropped: Option<(BlockPos, u16)>, pub bonus: Option<u16>, pub felled: Vec<(u32, BlockPos, u16)>, pub creative: bool, dig_cd: u8, pub dip: f32, pub sens: f32, pub fov_base: f32, pub pos: [f32; 3], pub prev: [f32; 3], pub cam: [f32; 3], pub yaw: f32, pub pitch: f32, pub hotbar: Hotbar, breaking: Option<(BlockPos, u32)>, progress: f32,
+    pub grabs: bool, pub climb: Option<Climb>, pub vit: crate::survival::Vitals, pub wet: bool, pub dropped: Option<(BlockPos, u16)>, pub bonus: Option<u16>, pub cane_extra: Option<(BlockPos, u8)>, pub placed_hoppers: Vec<BlockPos>, pub felled: Vec<(u32, BlockPos, u16)>, pub creative: bool, dig_cd: u8, pub dip: f32, pub sens: f32, pub fov_base: f32, pub pos: [f32; 3], pub prev: [f32; 3], pub cam: [f32; 3], pub yaw: f32, pub pitch: f32, pub hotbar: Hotbar, breaking: Option<(BlockPos, u32)>, progress: f32,
     pub vel: [f32; 3], pub ground: bool, pub flying: bool, pub sprint: bool, pub sneak: bool, /// altura da caixa (1.8 em pé, 1.65 agachado)
     pub h: f32, /// emote: 0 nenhum, 1 sentado, 2 rastejando, 3 deitado, 4 dormindo
     pub pose: u8, jump_cd: u8, hcol: bool, fly_t: u8, spr_t: u8, jump_prev: bool, fwd_prev: bool, sneak_prev: bool, fovm: f32, fovm_prev: f32,
@@ -43,7 +43,7 @@ pub struct Player { /// altura de onde saiu o último pulo (None: não pode agar
     crouch: f32, crouch_prev: f32, alpha: f32,
     /// mouse ainda não aplicado (câmera suave) e o instante do último quadro; `dip_prev` = `dip` do tick anterior
     look_acc: [f32; 2], look_t: Option<std::time::Instant>, dip_prev: f32 }
-impl Default for Player { fn default() -> Self { Self { grabs: false, jump_y: None, climb: None, vit: Default::default(), wet: false, dropped: None, bonus: None, felled: Vec::new(), creative: false, dig_cd: 0, dip: 0.0, sens: 1.0, fov_base: 70.0, pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, progress: 0.0, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, pose: 0, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0, crouch: 0.0, crouch_prev: 0.0, alpha: 1.0, look_acc: [0.0; 2], look_t: None, dip_prev: 0.0 } } }
+impl Default for Player { fn default() -> Self { Self { grabs: false, jump_y: None, climb: None, vit: Default::default(), wet: false, dropped: None, bonus: None, cane_extra: None, placed_hoppers: Vec::new(), felled: Vec::new(), creative: false, dig_cd: 0, dip: 0.0, sens: 1.0, fov_base: 70.0, pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, progress: 0.0, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, pose: 0, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0, crouch: 0.0, crouch_prev: 0.0, alpha: 1.0, look_acc: [0.0; 2], look_t: None, dip_prev: 0.0 } } }
 
 impl Player {
     pub fn look(&mut self, dx: f32, dy: f32) {
@@ -64,7 +64,8 @@ impl Player {
         let Some(h) = self.target(w).filter(|_| attack) else { self.breaking = None; self.dig_cd = 0; return false };
         if self.creative {   // quebra na hora (inclusive rocha-mãe), sem drop; segurando, um a cada 6 ticks
             if self.dig_cd > 0 { self.dig_cd -= 1; return false }
-            self.dig_cd = 5; w.set(h.pos, AIR);
+            self.dig_cd = 5; let id = w.get(h.pos); w.set(h.pos, AIR);
+            crate::machine::piston_broken(w, h.pos, id);
             unsupported(w, h.pos);
             return true
         }
@@ -84,7 +85,9 @@ impl Player {
             let wet = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 0, -1)].iter().any(|&(x, y, z)| w.get(BlockPos { x: h.pos.x + x, y: h.pos.y + y, z: h.pos.z + z }) == rc_world::block::WATER);
             if wet && matches!(id, rc_world::block::DIRT | rc_world::block::SAND) { self.dropped = Some((h.pos, rc_world::block::CLAY_BALL)) }
             self.felled.extend(crate::fell::fell(w, h.pos));
+            self.cane_extra = Some((h.pos, crate::machine::canes_above(w, h.pos)));
             w.set(h.pos, AIR); self.breaking = None;
+            if crate::machine::piston_broken(w, h.pos, id) { self.dropped = Some((h.pos, rc_world::block::PISTON)) }
             unsupported(w, h.pos);
             true }
         else { self.breaking = Some((h.pos, n)); self.progress = n as f32 / (hard * 30.0 * slow / mine_speed(self.hotbar.held(), w.get(h.pos))).round().max(1.0); false }
@@ -98,7 +101,9 @@ impl Player {
         let (Some(h), id) = (self.target(w), self.hotbar.held()) else { return false };
         // mirando na grama alta, o bloco entra no lugar dela; planta só assenta em grama ou terra
         let c = if w.get(h.pos) == TALL_GRASS { h.pos } else { h.prev };
-        if is_plant(id) && !rc_world::block::is_soil(w.get(BlockPos { y: c.y - 1, ..c })) { return false }
+        if id == rc_world::block::CANE {
+            if !crate::machine::cane_fits(w, c) { return false }
+        } else if is_plant(id) && !rc_world::block::is_soil(w.get(BlockPos { y: c.y - 1, ..c })) { return false }
         if rc_world::block::is_hoe(id) {   // ara grama ou terra com o espaço de cima livre
             let up = BlockPos { y: h.pos.y + 1, ..h.pos };
             if !matches!(w.get(h.pos), GRASS | DIRT) || !(w.get(up) == AIR || w.get(up) == TALL_GRASS) { return false }
@@ -137,6 +142,14 @@ impl Player {
                 if w.get(BlockPos { y: c.y + 1, ..c }) != AIR { return false }
                 id += facing ^ 1;
             } else if id == CHAIR0 || id == SOFA0 { id += facing } else { debug_assert_eq!(id, TABLE) }
+        } else if rc_world::block::is_hopper(id) {   // o bico aponta para o bloco clicado
+            let k = rc_world::block::HOPPER_DIRS.iter().position(|d| *d == [-n[0], 0, -n[2]] && n[1] == 0).unwrap_or(0);
+            id = rc_world::block::HOPPER0 + k as u16;
+        } else if rc_world::block::is_piston(id) {   // a face olha para o jogador
+            let f = self.dir();
+            let a = (0..3).max_by(|&a, &b| f[a].abs().total_cmp(&f[b].abs())).unwrap_or(1);
+            let mut d = [0; 3]; d[a] = if f[a] > 0.0 { -1 } else { 1 };
+            id = rc_world::block::PISTON0 + rc_world::block::DIRS.iter().position(|x| *x == d).unwrap_or(1) as u16;
         } else if is_log(id) { id = log_on_axis(id, if n[0] != 0 { 0 } else if n[2] != 0 { 2 } else { 1 }) }
         else if is_torch(id) {
             id = if n[1] > 0 { TORCH } else if let Some(t) = WALL_TORCHES.iter().find(|t| t.1 == n) { t.0 } else { return false };
@@ -157,6 +170,7 @@ impl Player {
             if bx[..count].iter().any(|b| (0..3).all(|a| { let o = if a == 1 { y } else { cell[a] }; hi[a] > o + b[a] + 1e-4 && lo[a] < o + b[a + 3] - 1e-4 })) { return false }
             w.set(top, id + 8);
         }
+        if rc_world::block::is_hopper(id) { self.placed_hoppers.push(c) }
         w.set(c, id); if !self.creative { self.hotbar.inv.take_one(self.hotbar.sel); self.hotbar.sync() } true
     }
 }
@@ -459,5 +473,8 @@ pub(crate) fn unsupported(w: &mut World, p: BlockPos) {
     if is_door(w.get(up)) && (w.get(up) - DOOR0) & 8 != 0 { w.set(up, AIR) }
     if is_door(w.get(down)) && (w.get(down) - DOOR0) & 8 == 0 { w.set(down, AIR) }
     if is_plant(w.get(up)) || w.get(up) == TORCH { w.set(up, AIR) }
+    // cana: o resto da haste cai junto
+    let mut q = BlockPos { y: up.y + 1, ..up };
+    while w.get(q) == rc_world::block::CANE { w.set(q, AIR); q.y += 1 }
     for (id, n) in WALL_TORCHES { let q = BlockPos::new(p.x + n[0], p.y, p.z + n[2]); if w.get(q) == id { w.set(q, AIR) } }
 }

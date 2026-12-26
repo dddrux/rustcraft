@@ -49,3 +49,8 @@
 ## Longo prazo
 - [ ] Mods WASM
 - [ ] Rede protocolo 340 (há status/ping; login só recusa com aviso; falta entrar e jogar)
+
+## Baú, funil, cana, pistão
+- [ ] Pistão: redstone/alavanca, pistão grudento, animação (VIS)
+- [ ] Cana: papel e açúcar; nasce só em praias de mundo novo (VIS)
+- [ ] Baú/funil: conteúdo não vai pela rede; baú duplo
