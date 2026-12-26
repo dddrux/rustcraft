@@ -1,11 +1,41 @@
 //! Rastro do golpe de espada: um arco claro na frente da câmera, que varre e some.
 use rc_gfx::{Batch, Pipeline, Vertex};
 
-pub fn arc(eye: [f32; 3], d: [f32; 3], t: f32, side: f32) -> Batch {
+/// Repouso -> preparo -> corte rápido -> volta, com `t` = progresso do golpe 0..1.
+pub fn key<const N: usize>(rest: [f32; N], wind: [f32; N], end: [f32; N], t: f32) -> [f32; N] {
+    let soft = |k: f32| k * k * (3.0 - 2.0 * k);
+    let (a, b, k) = if t < 0.25 { (rest, wind, soft(t / 0.25)) }
+        else if t < 0.6 { (wind, end, 1.0 - (1.0 - (t - 0.25) / 0.35).powi(3)) }
+        else { (end, rest, soft(((t - 0.6) / 0.4).min(1.0))) };
+    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * k)
+}
+/// 1ª pessoa: [x, y, z, giro x, giro y, giro z] do item.
+pub fn first(combo: u8, t: f32) -> [f32; 6] {
+    let (wind, end) = match combo {
+        1 => ([0.15, 0.15, 0.0, 10.0, -30.0, -35.0], [-0.8, -0.1, -0.15, -70.0, 50.0, 45.0]),
+        2 => ([-0.55, 0.1, -0.1, -20.0, 55.0, 60.0], [0.25, -0.15, -0.1, -60.0, -35.0, -50.0]),
+        _ => ([-0.15, 0.4, 0.05, 45.0, 0.0, 5.0], [-0.3, -0.35, -0.25, -105.0, 10.0, 15.0]),
+    };
+    key([0.0; 6], wind, end, t)
+}
+/// 3ª pessoa: ângulos do braço direito, partindo de `rest`.
+pub fn arm(combo: u8, rest: [f32; 3], t: f32) -> [f32; 3] {
+    let (wind, end) = match combo {
+        1 => ([-1.6, 0.9, 0.3], [-1.1, -1.2, 0.1]),
+        2 => ([-1.5, -1.1, 0.0], [-1.2, 1.0, 0.4]),
+        _ => ([-3.0, 0.0, 0.2], [-0.4, -0.2, 0.0]),
+    };
+    key(rest, wind, end, t)
+}
+
+pub fn arc(eye: [f32; 3], d: [f32; 3], t: f32, combo: u8) -> Batch {
     let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Translucent, vertices: vec![], indices: vec![], id: 0 };
     let n = d[0].hypot(d[2]).max(0.001);
     let r = [-d[2] / n, 0.0, d[0] / n];   // direita da câmera
     let u = [r[1] * d[2] - r[2] * d[1], r[2] * d[0] - r[0] * d[2], r[0] * d[1] - r[1] * d[0]];
+    // golpe 2 volta pelo outro lado; o 3 é vertical
+    let side = if combo == 2 { -1.0 } else { 1.0 };
+    let (r, u) = if combo == 3 { (u, [-r[0], -r[1], -r[2]]) } else { (r, u) };
     let (head, fade) = ((t * 1.8).min(1.0), (1.0 - t).clamp(0.0, 1.0));
     const N: usize = 10;
     for i in 0..=N {

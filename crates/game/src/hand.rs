@@ -68,9 +68,12 @@ pub fn hand(p: &Player, eye: V3, s: &Snap, item: u16, bl: &Blocks) -> Batch {
         // renderItemInFirstPerson (bloco) + transformação "firstperson_righthand" do modelo de bloco: rotY 45, escala 0.4
         let fs = (sp * sp * PI).sin(); let f2 = (f1 * PI).sin();
         let flat = is_flat(item);
-        for t in [tr(-0.4 * f2, 0.2 * (f1 * 2.0 * PI).sin(), -0.2 * (sp * PI).sin()), tr(0.56, -0.52 + eq * -0.6, -0.72),
+        if s.combo > 0 && rc_world::block::is_sword(item) {
+            let q = crate::slash::first(s.combo, sp);
+            for t in [tr(q[0], q[1], q[2]), tr(0.56, -0.52 + eq * -0.6, -0.72), rot(45.0 + q[4], 1), rot(q[5], 2), rot(q[3], 0), rot(-45.0, 1)] { m = mul(&m, &t) }
+        } else { for t in [tr(-0.4 * f2, 0.2 * (f1 * 2.0 * PI).sin(), -0.2 * (sp * PI).sin()), tr(0.56, -0.52 + eq * -0.6, -0.72),
                   rot(45.0 - 20.0 * fs, 1), rot(f2 * -20.0, 2), rot(f2 * -80.0, 0), rot(-45.0, 1),
-                  ] { m = mul(&m, &t) }
+                  ] { m = mul(&m, &t) } }
         // "firstperson_righthand" do vanilla: item plano (generated/handheld) ou bloco
         let disp = if flat { [tr(1.13 / 16.0, 3.2 / 16.0, 1.13 / 16.0), rot(-90.0, 1), rot(25.0, 2), sc(0.68)] } else { [ID, ID, rot(45.0, 1), sc(0.4)] };
         for t in disp.into_iter().chain([tr(-0.5, -0.5, -0.5)]) { m = mul(&m, &t) }

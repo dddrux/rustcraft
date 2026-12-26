@@ -47,6 +47,8 @@ impl Game {
             self.world.set(h.pos, AIR);
             self.nuke.bombs.push((h.pos, FUSE));
         }
+        let id = self.world.get(h.pos);
+        if is_bomb(id) && !self.guest() { self.arm(h.pos, id, 0) }
         self.sparks([h.prev.x as f32 + 0.5, h.prev.y as f32 + 0.2, h.prev.z as f32 + 0.5], true);
     }
 

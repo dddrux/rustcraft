@@ -365,5 +365,11 @@ pub fn vanilla() -> Blocks {
         let (n, h, tex) = if is_hopper(i) { (format!("hopper_{}", i - HOPPER0), 3.0, "hopper") } else if is_piston(i) { (format!("piston_{}", i - PISTON0), 1.5, "piston_side") } else { (format!("piston_head_{}", i - HEAD0), 1.5, "piston_top") };
         r.register(Box::leak(n.into_boxed_str()), Block { opaque: false, light: 0, hardness: h, tex });
     }
+    for t in ["bomb_0", "bomb_1", "bomb_2", "bomb_3", "bomb_4"] { r.register(t, Block { opaque: true, light: 0, hardness: 0.3, tex: t }); }
     r
 }
+
+/// Explosivos (depois de todos os ids antigos): dinamite, fragmentação, perfuradora, túnel, buraco negro.
+pub const BOMB0: u16 = HEAD_END;
+pub const BOMB_END: u16 = BOMB0 + 5;
+pub fn is_bomb(id: u16) -> bool { (BOMB0..BOMB_END).contains(&id) }

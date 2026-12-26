@@ -19,7 +19,7 @@ impl Fx {
 }
 
 /// Caixa texturizada: mostra o trecho `off..off+span` do bloco; `rot` = giro em Y e em X.
-fn cube(b: &mut Batch, name: &str, tint: u8, light: &[u32; 6], c: [f32; 3], size: [f32; 3], rot: [f32; 2], off: [f32; 3], span: [f32; 3]) {
+pub(crate) fn cube(b: &mut Batch, name: &str, tint: u8, light: &[u32; 6], c: [f32; 3], size: [f32; 3], rot: [f32; 2], off: [f32; 3], span: [f32; 3]) {
     let (sy, cy) = rot[0].sin_cos();
     let (sx, cx) = rot[1].sin_cos();
     for a in 0..3usize { for pos in [false, true] {
@@ -71,6 +71,8 @@ impl Game {
         if !self.is_cube(id) { return self.burst(id, p) }
         let tint = self.tint_at(p);
         let light = crate::mesh::face_light(&self.world, &self.blocks, p);
+        // os pedaços giram: todas as faces usam a face mais clara (as encostadas em vizinhos dariam preto)
+        let light = [light.into_iter().max().unwrap_or(0); 6];
         for i in 0..27u32 {
             let h = (i + 1).wrapping_mul(2_654_435_761) ^ (self.ticks as u32).wrapping_mul(1_013_904_223);
             let r = |k: u32| (h.wrapping_mul(k * 2 + 1).wrapping_mul(1_664_525) >> 24) as f32 / 255.0 - 0.5;
@@ -83,6 +85,15 @@ impl Game {
             // um pouco de pó junto
             if let Some(color) = self.texel(id, h) { self.particle(pos, [r(7) * 0.15, r(8) * 0.12 + 0.04, r(9) * 0.15], 9, color, 0.03, 0.02) }
         }
+    }
+    /// Um pedaço solto do bloco voando (destroços de explosão).
+    pub(crate) fn debris(&mut self, id: u16, pos: [f32; 3], vel: [f32; 3]) {
+        if !self.is_cube(id) { return }
+        if self.fx.pieces.len() >= 270 { self.fx.pieces.remove(0); }
+        let n = self.fx.pieces.len() as u32;
+        let cell = [(n % 3) as u8, (n / 3 % 3) as u8, (n / 9 % 3) as u8];
+        let spin = [vel[0] + 0.2, vel[2] + 0.3];
+        self.fx.pieces.push(Piece { pos, prev: pos, vel, rot: [0.0; 2], spin, age: 0, life: 30 + n % 20, id, tint: self.tint_at(BlockPos::new(pos[0] as i32, pos[1] as i32, pos[2] as i32)), light: [u32::MAX; 6], cell });
     }
     pub(crate) fn tick_blockfx(&mut self) {
         let mut redo = vec![];

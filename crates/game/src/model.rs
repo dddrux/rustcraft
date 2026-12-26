@@ -283,7 +283,11 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     // armas e ferramentas: guarda à frente e golpe próprio; trocar de item leva o braço para trás
     let item = held.map_or(0, |h| h.0);
     let free_arm = (1.0 - w_e) * (1.0 - cw) * (1.0 - swim);
-    if rc_world::block::is_sword(item) {   // corte na diagonal, atravessando o corpo
+    if rc_world::block::is_sword(item) && s.combo > 0 {
+        let guard = [ra[0] - 0.35 * free_arm, ra[1], ra[2]];
+        let a = crate::slash::arm(s.combo, guard, sp);
+        for i in 0..3 { ra[i] += (a[i] - ra[i]) * free_arm }
+    } else if rc_world::block::is_sword(item) {   // corte na diagonal, atravessando o corpo
         let cut = (sp * PI).sin();
         ra[0] -= (0.35 + 0.5 * cut) * free_arm; ra[1] -= 0.9 * cut * free_arm; ra[2] += 0.25 * cut * free_arm;
     } else if (ITEM0..CHICKEN_EGG).contains(&item) {   // picareta, machado...: ergue e desce com força

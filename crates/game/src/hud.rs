@@ -238,6 +238,7 @@ pub fn item_name(id: u16) -> &'static str {
     if id == rc_world::block::BAZOOKA { return "Bazuca" }
     if id == rc_world::block::MEGA_BAZOOKA { return "Bazuca Nuclear" }
     if id == NUKE { return "Bomba Nuclear" }
+    if rc_world::block::is_bomb(id) { return ["Dinamite", "Bomba de Fragmentação", "Perfuradora", "Bomba de Túnel", "Buraco Negro"][(id - rc_world::block::BOMB0) as usize] }
     if id == COAL { return "Carvão" }
     if id == DIAMOND { return "Diamante" }
     if id == XP_ORB { return "Orbe de XP" }

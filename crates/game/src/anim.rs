@@ -18,6 +18,7 @@ pub struct Snap {
     pub swing: f32,   // progresso do golpe 0..1
     pub equip: f32,   // 0..1: mão subindo/descendo ao trocar de item
     pub arm_pitch: f32, pub arm_yaw: f32,   // atraso do braço em relação à câmera
+    pub combo: u8,    // golpe de espada em curso (1..3); 0 = nenhum
     pub walk: f32,    // distância andada (fase do balanço da mão)
     pub bob: f32,     // amplitude do balanço
     pub tilt: f32,    // inclinação da câmera ao pular/cair (cameraPitch do vanilla, graus)
@@ -48,27 +49,38 @@ pub struct Snap {
 }
 
 pub struct Anim { pub prev: Snap, pub cur: Snap, swing_t: i32, swinging: bool, turning: bool, body_v: f32, stepping: Option<(usize, f32, f32)>, y0: Option<f32>, was_ground: bool, /// Id do item que a mão está mostrando (troca na hora).
-    pub shown: u16 }
+    pub shown: u16, combo: u8, last: u8, idle: u8 }
 
 impl Anim {
     pub fn new(p: &Player) -> Self {
         let s = Snap { body: p.yaw, equip: 1.0, fy: [p.yaw; 2], up: 1.0, down: 1.0, lead: 1.0, arm_pitch: p.pitch.to_degrees(), arm_yaw: p.yaw.to_degrees(), ..Default::default() };
-        Self { prev: s, cur: s, swing_t: 0, swinging: false, turning: false, body_v: 0.0, stepping: None, y0: None, was_ground: p.ground, shown: p.hotbar.held() }
+        Self { prev: s, cur: s, swing_t: 0, swinging: false, turning: false, body_v: 0.0, stepping: None, y0: None, was_ground: p.ground, shown: p.hotbar.held(), combo: 0, last: 0, idle: 0 }
     }
     /// Começa um golpe (clique esquerdo, quebrar ou colocar bloco); ignorado se o golpe atual ainda está na 1ª metade.
-    pub fn punch(&mut self) { if !self.swinging || self.swing_t >= 3 || self.swing_t < 0 { self.swing_t = -1; self.swinging = true } }
+    /// Próximo golpe do combo (volta ao 1º depois de uma pausa).
+    pub fn next_combo(&self) -> u8 { if self.idle > 14 { 1 } else { self.last % 3 + 1 } }
+    /// Golpe de espada; só encadeia quando o anterior já passou do corte.
+    pub fn slash(&mut self) {
+        if self.swinging && self.combo > 0 && self.swing_t < 6 { return }
+        self.combo = self.next_combo(); self.last = self.combo; self.idle = 0;
+        self.swing_t = -1; self.swinging = true;
+    }
+    pub fn combo(&self) -> u8 { self.combo }
+    pub fn punch(&mut self) { if self.swinging && self.combo > 0 { return } if !self.swinging || self.swing_t >= 3 || self.swing_t < 0 { self.swing_t = -1; self.swinging = true } }
 
     /// 1 tick; chamar depois do movimento do jogador (usa `pos - prev` como velocidade).
     pub fn tick(&mut self, p: &Player, hitting: bool) {
         if hitting { self.punch() }
         self.prev = self.cur;
-        if self.swinging { self.swing_t += 1; if self.swing_t >= 6 { self.swing_t = 0; self.swinging = false } } else { self.swing_t = 0 }
+        let len = if self.combo > 0 { 9 } else { 6 };
+        if self.swinging { self.swing_t += 1; if self.swing_t >= len { self.swing_t = 0; self.swinging = false; self.combo = 0 } } else { self.swing_t = 0; self.idle = self.idle.saturating_add(1) }
         let c = &mut self.cur;
         let (dx, dz) = (p.pos[0] - p.prev[0], p.pos[2] - p.prev[2]);
         let (d2, d) = (dx * dx + dz * dz, (dx * dx + dz * dz).sqrt());
         if p.pose != 0 && p.pose == c.pose { c.pw += (1.0 - c.pw) * 0.22 } else { c.pw *= 0.65; if c.pw < 0.05 { c.pose = p.pose; c.pw = 0.0 } }
         let body = c.body;
-        c.swing = self.swing_t.max(0) as f32 / 6.0;
+        c.swing = self.swing_t.max(0) as f32 / len as f32;
+        c.combo = self.combo;
         c.amt = if p.climb.is_some() { 0.0 } else { c.amt + ((d * 4.0).min(1.0) - c.amt) * 0.3 };
         // de costas (mesmo critério do yaw do corpo): a passada roda ao contrário; parado, mantém o último sentido
         if d2 > 0.0025 { let back = wrap(p.yaw - (-dx).atan2(dz)).abs() > 95f32.to_radians(); c.back += ((back as u8 as f32) - c.back) * 0.3 }
@@ -172,7 +184,7 @@ impl Anim {
         let phase = |a: f32, b: f32| if b < a { b } else { lerp(a, b, t) };   // recomeçou: não volta para trás
         Snap { zed: false, baby: 0.0, fy: std::array::from_fn(|i| a.fy[i] + wrap(b.fy[i] - a.fy[i]) * t), fl: std::array::from_fn(|i| lerp(a.fl[i], b.fl[i], t)), up: phase(a.up, b.up), down: phase(a.down, b.down), lead: b.lead, oy: lerp(a.oy, b.oy, t), limb: lerp(a.limb, b.limb, t), amt: lerp(a.amt, b.amt, t), body: a.body + wrap(b.body - a.body) * t, swing: (a.swing + sw * t).min(1.0),
             equip: lerp(a.equip, b.equip, t), arm_pitch: lerp(a.arm_pitch, b.arm_pitch, t), arm_yaw: lerp(a.arm_yaw, b.arm_yaw, t),
-            walk: lerp(a.walk, b.walk, t), bob: lerp(a.bob, b.bob, t), tilt: lerp(a.tilt, b.tilt, t), age: lerp(a.age, b.age, t), wave: lerp(a.wave, b.wave, t), cheer: lerp(a.cheer, b.cheer, t),
+            walk: lerp(a.walk, b.walk, t), combo: b.combo, bob: lerp(a.bob, b.bob, t), tilt: lerp(a.tilt, b.tilt, t), age: lerp(a.age, b.age, t), wave: lerp(a.wave, b.wave, t), cheer: lerp(a.cheer, b.cheer, t),
             swim: lerp(a.swim, b.swim, t), air: lerp(a.air, b.air, t), land: lerp(a.land, b.land, t), hit: b.hit, pose: b.pose, pw: lerp(a.pw, b.pw, t), run: lerp(a.run, b.run, t), water: lerp(a.water, b.water, t), bank: lerp(a.bank, b.bank, t), vy: lerp(a.vy, b.vy, t), fly: lerp(a.fly, b.fly, t), back: lerp(a.back, b.back, t), climb: lerp(a.climb, b.climb, t), ck: lerp(a.ck, b.ck, t), spd: b.spd, acc: lerp(a.acc, b.acc, t) }
     }
     pub fn swinging(&self) -> bool { self.swinging }

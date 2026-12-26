@@ -299,6 +299,16 @@ pub fn nuke_side() -> Tex { each(|x, y| {
     if r < 4.6 { let blade = (dy.atan2(dx).to_degrees() + 150.0).rem_euclid(120.0) < 60.0; return op(if blade && r > 2.0 { 0x151515 } else { 0xFFD628 }) }
     op(if x == 0 { 0x76845A } else if x == 15 { 0x333B24 } else if rnd(x, y, 91) > 0.8 { 0x4A5533 } else { 0x56633C })
 }) }
+/// Explosivos: corpo colorido, cinta e um símbolo por tipo.
+pub fn bomb<const K: usize>() -> Tex { std::array::from_fn(|i| {
+    let (x, y) = ((i % 16) as i32, (i / 16) as i32);
+    let (dx, dy) = (x as f32 - 7.5, y as f32 - 7.5);
+    let body = [0xFFC8301C, 0xFF3C7A30, 0xFF707880, 0xFFD89018, 0xFF241838][K];
+    let mark = match K { 0 => (6..=9).contains(&y), 1 => (x % 5 == 2) && (y % 5 == 2), 2 => dy > -4.0 && dy < 5.0 && dx.abs() < (5.0 - dy) * 0.6,
+        3 => (dx + dy.abs()).abs() < 1.5 || (dx - 4.0 + dy.abs()).abs() < 1.5, _ => { let r = dx.hypot(dy); (3.0..5.0).contains(&r) } };
+    if mark && (2..=13).contains(&y) { [0xFFF0E8D8, 0xFFF0E060, 0xFF202428, 0xFF202020, 0xFFC060FF][K] }
+    else if y == 0 || y == 15 || x % 4 == 0 { (body >> 1 & 0x007F7F7F) | 0xFF000000 } else { body }
+}) }
 pub fn nuke_top() -> Tex { each(|x, y| {
     let r = (x as f32 - 7.5).hypot(y as f32 - 7.5);
     op(if r < 2.0 { if x + y < 15 { 0xFF6A50 } else { 0xD02818 } } else if r < 3.2 { 0x20241A }
