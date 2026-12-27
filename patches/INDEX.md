@@ -196,3 +196,5 @@
 | 241 | world/game | patch-241.zip: fogo (luz, dano, alastra, apaga com água), Pedra Luminosa e Lanterna do Mar, fogo nas explosões e no isqueiro | VIS, medir FPS |
 | 242 | build/platform/game | patch-242.zip: só exporta Pi 3B 32 bits, perfil mínimo 480p, gamepad, scripts de otimização | compila ARM; testes NÃO rodados; VIS |
 | 243 | game | patch-243.zip (inclui o 242): drops escuros em caverna, martelo na 3ª pessoa, rachadura/pedaços 3x3, câmera de 3ª pessoa sem xray | 187 passam, 2 falhas antigas (anim_vanilla, menu_e_opcoes); VIS |
+| 244 | game | patch-244.zip: chuva apaga fogo, fogo fere bichos e zumbis, raio incendeia, 2 testes antigos atualizados | 193 passam; VIS |
+| 245 | game/ui | patch-245.zip: inventário novo (painéis, livro de receitas, organizar), criativo com busca, rolagem e lixeira | 194 passam; VIS |

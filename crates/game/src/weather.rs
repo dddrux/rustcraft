@@ -146,6 +146,7 @@ impl Game {
         let at = [x.floor() + 0.5, y as f32 + 1.0, z.floor() + 0.5];
         let p = BlockPos::new(x.floor() as i32, y, z.floor() as i32);
         if self.world.get(p) == GRASS { self.world.set(p, DIRT) }
+        self.light_fire(BlockPos::new(p.x, p.y + 1, p.z));   // o raio incendeia onde cai
         self.event('b', at);
         self.bolt_fx(at);
     }

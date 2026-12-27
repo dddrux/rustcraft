@@ -43,6 +43,7 @@ pub mod people;
 pub mod zombie;
 pub mod player;
 mod particles;
+pub mod invui;
 pub mod pad;
 mod blockfx;
 mod bombs;
@@ -224,7 +225,8 @@ impl Game {
             if self.player.creative && self.table == 0 { if let Event::Button { btn: b @ 0..=1, down: true } = e {
                 let inv = &mut self.player.hotbar.inv;
                 match inv::creative_at(self.size.0, self.size.1, self.tab, self.cur.0, self.cur.1) {
-                    inv::Pick::Tab(i) => self.tab = i,
+                    inv::Pick::Tab(i) => { self.tab = i; invui::CAT.lock().unwrap().scroll = 0 }
+                    inv::Pick::Trash => { inv.cursor = Default::default(); if self.keys[16] { for s in &mut inv.s[..9] { *s = Default::default() } } }
                     inv::Pick::Item(id) => inv.pick(id, self.keys[16]),
                     inv::Pick::Slot(i) => inv.click(i, b == 1, self.keys[16]),
                     inv::Pick::Outside => inv.cursor = Default::default(),
@@ -232,6 +234,37 @@ impl Game {
                 }
                 self.player.hotbar.sync();
                 return false;
+            } }
+            // rolagem (catálogo ou receitas) e digitação na busca
+            let catalog = self.player.creative && self.table == 0 && self.tab != inv::SURVIVAL;
+            if let Event::Scroll(d) = e {
+                let mut c = invui::CAT.lock().unwrap();
+                let v = if catalog { &mut c.scroll } else { &mut c.book };
+                *v = if d > 0 { v.saturating_sub(1) } else { *v + 1 };
+                return false;
+            }
+            if catalog && self.tab == inv::SEARCH {
+                let mut c = invui::CAT.lock().unwrap();
+                match e {
+                    Event::Char(ch) if ch.is_alphabetic() || ch == ' ' => { if c.query.len() < 24 { c.query.push(ch) } c.scroll = 0; return false }
+                    Event::Key { code: 8, down: true } => { c.query.pop(); c.scroll = 0; return false }
+                    Event::Key { code: 32 | 65..=90, down: true } => return false,
+                    _ => {}
+                }
+            }
+            // painel lateral: receitas e organizar
+            if !self.player.creative && self.table < 2 { if let Event::Button { btn: 0, down: true } = e {
+                let at = (inv::origin(self.size.0, self.size.1), inv::scale(self.size.1));
+                if let Some(hit) = invui::side_at(at.0, at.1, self.cur) {
+                    let v = &mut self.player.hotbar.inv;
+                    match hit {
+                        invui::Side::Sort => invui::sort(v),
+                        invui::Side::Recipe(i) => if let Some(c) = invui::craftable(v, self.table == 1).get(i) { invui::craft(v, c); },
+                        invui::Side::Panel => {}
+                    }
+                    self.player.hotbar.sync();
+                    return false;
+                }
             } }
             // no catálogo os slots do sobrevivência não existem; 1-9 sobre um item enche a hotbar
             if self.player.creative && self.table == 0 && self.tab != inv::SURVIVAL {

@@ -84,6 +84,13 @@ fn recipe(g: &[u16]) -> Stack {
     }
     Stack::default()
 }
+/// Saída de uma grade 3x3 (livro de receitas usa as mesmas regras da fabricação manual).
+pub(crate) fn recipe_out(c: &[u16; 9]) -> Stack {
+    let out = shaped(c, 3);
+    if !out.is_empty() { return out }
+    let mut g: Vec<u16> = c.iter().copied().filter(|&i| i != 0).collect(); g.sort();
+    recipe(&g)
+}
 /// XP (em décimos) por item retirado da fornalha, como no 1.12.2.
 fn smelt_xp(id: u16) -> u32 {
     use rc_world::block::{CHARCOAL, GOLD_INGOT, IRON_INGOT};
@@ -297,7 +304,9 @@ fn item(b: &mut Batch, x: f32, y: f32, s: f32, st: Stack, bl: &rc_world::Blocks)
 const SLOT: u32 = 0x00000080; const SEL: u32 = 0xC8C8C8FF; const TEXT: u32 = 0xFFFFFFFF;
 /// Slot 18x18; `sel` = moldura clara, como o item escolhido na hotbar.
 fn slot(b: &mut Batch, x: f32, y: f32, s: f32, sel: bool) {
-    quad(b, x, y, x + 18.0 * s, y + 18.0 * s, SLOT);
+    quad(b, x, y, x + 18.0 * s, y + 18.0 * s, 0x05060AFF);
+    quad(b, x + s, y + s, x + 18.0 * s, y + 18.0 * s, 0x6A7496FF);
+    quad(b, x + s, y + s, x + 17.0 * s, y + 17.0 * s, if sel { 0x5A68A0FF } else { 0x2A3044FF });
     if sel { for (a, c, d, e) in [(-1.0, -1.0, 19.0, 0.5), (-1.0, 17.5, 19.0, 19.0), (-1.0, 0.5, 0.5, 17.5), (17.5, 0.5, 19.0, 17.5)] { quad(b, x + a * s, y + c * s, x + d * s, y + e * s, SEL) } }
 }
 /// Tela do inventário: escurece o mundo, painel, slots, itens, destaque e item do cursor.
@@ -306,6 +315,8 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
     let (s, (ox, oy)) = (scale(h), origin(w, h));
     quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x00000090);
     let r = |b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32, c: u32| quad(b, ox + x0 * s, oy + y0 * s, ox + x1 * s, oy + y1 * s, c);
+    crate::invui::panel(&mut b, ox - 8.0 * s, oy - 6.0 * s, 192.0 * s, 178.0 * s, s);
+    quad(&mut b, ox - 2.0 * s, oy + 145.0 * s, ox + 178.0 * s, oy + 146.0 * s, 0x6C7FC0FF);   // separa a barra rápida
     if table == 0 {
     r(&mut b, 20.0, 0.0, 73.0, 78.0, SLOT);   // prévia do jogador
     }
@@ -328,6 +339,7 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
     for (k, art) in ARMOR_ART.iter().enumerate() {
         if table == 0 && inv.s[ARMOR + k].is_empty() { let Some((x, y)) = slot_xy(ARMOR + k, 0) else { continue }; for &(a, c, d, e) in *art { r(&mut b, (x + 2 + a as i32) as f32, (y + 2 + c as i32) as f32, (x + 2 + d as i32) as f32, (y + 2 + e as i32) as f32, 0xFFFFFF38) } }
     }
+    if table < 2 && !creative { crate::invui::side(&mut b, (ox, oy), s, inv, table == 1, cur, w as f32, bl) }
     if creative { tabs(&mut b, (ox, oy), s, SURVIVAL, bl) }
     crate::font::draw_ex(&mut b, ox + match table { 0 => 100.0, 1 => 30.0, 3 => 0.0, 4 => 38.0, _ => 50.0 } * s, oy + if table != 0 { 2.0 } else { 8.0 } * s, s, ["Fabricar", "Bancada", "Fornalha", "Baú", "Funil"][table as usize], TEXT, true);
     for i in 0..N { let Some((x, y)) = slot_xy(i, table) else { continue }; item(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, inv.s[i], bl) }
@@ -351,10 +363,28 @@ const TABS: [(&str, u16, &[u16]); 7] = [
     ("Ovos de spawn", rc_world::block::COW_EGG, &[rc_world::block::CHICKEN_EGG, rc_world::block::COW_EGG, rc_world::block::PIG_EGG, rc_world::block::SHEEP_EGG, rc_world::block::CAVY_EGG]),
 ];
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Pick { Tab(usize), Item(u16), Slot(usize), Panel, Outside }
+pub enum Pick { Tab(usize), Item(u16), Slot(usize), Trash, Panel, Outside }
+/// Aba de busca (todos os itens).
+pub const SEARCH: usize = TABS.len();
+/// Itens da aba (na busca: todos, filtrados pelo texto).
+pub fn tab_items(tab: usize) -> Vec<u16> {
+    if tab != SEARCH { return TABS[tab].2.to_vec() }
+    let q = crate::invui::plain(&crate::invui::CAT.lock().unwrap().query);
+    let mut out: Vec<u16> = Vec::new();
+    for &id in TABS.iter().flat_map(|t| t.2) {
+        if !out.contains(&id) && crate::invui::plain(crate::hud::item_name(id)).contains(&q) { out.push(id) }
+    }
+    out
+}
+/// Itens visíveis (9x5) conforme a rolagem.
+fn page(tab: usize) -> Vec<u16> {
+    let all = tab_items(tab);
+    let row = { let mut c = crate::invui::CAT.lock().unwrap(); c.scroll = c.scroll.min(all.len().div_ceil(9).saturating_sub(5)); c.scroll };
+    all.into_iter().skip(row * 9).take(45).collect()
+}
 
 /// Abas: uma fileira em cima, como uma segunda hotbar (no sobrevivência fica acima do inventário).
-fn tab_xy(i: usize, sel: usize) -> (i32, i32) { let k = if i == SURVIVAL { TABS.len() - 1 } else { i - (i > SURVIVAL) as usize }; (29 + 20 * k as i32 - (sel == SURVIVAL) as i32, if sel == SURVIVAL { -26 } else { 0 }) }
+fn tab_xy(i: usize, sel: usize) -> (i32, i32) { let k = if i == SURVIVAL { TABS.len() } else { i - (i > SURVIVAL && i < TABS.len()) as usize + (i == TABS.len()) as usize * 0 }; let k = if i == SEARCH { TABS.len() - 1 } else { k }; (9 + 20 * k as i32 - (sel == SURVIVAL) as i32, if sel == SURVIVAL { -26 } else { 0 }) }
 fn cell(k: usize) -> (i32, i32) { if k < 45 { (20 * (k % 9) as i32, 32 + 20 * (k / 9) as i32) } else { (20 * (k - 45) as i32, 136) } }
 
 pub fn creative_at(w: u32, h: u32, tab: usize, x: f32, y: f32) -> Pick {
@@ -362,13 +392,14 @@ pub fn creative_at(w: u32, h: u32, tab: usize, x: f32, y: f32) -> Pick {
     let s = scale(h);
     let (px, py) = (((x - (w as f32 - pw as f32 * s) / 2.0) / s).floor() as i32, ((y - (h as f32 - ph as f32 * s) / 2.0) / s).floor() as i32);
     let inside = |(a, b): (i32, i32), cw: i32, ch: i32| px >= a && px < a + cw && py >= b && py < b + ch;
-    if let Some(i) = (0..TABS.len()).find(|&i| inside(tab_xy(i, tab), 18, 18)) { return Pick::Tab(i) }
+    if let Some(i) = (0..=SEARCH).find(|&i| inside(tab_xy(i, tab), 18, 18)) { return Pick::Tab(i) }
     if tab == SURVIVAL { if let Some(i) = slot_at(w, h, x, y, 0) { return Pick::Slot(i) } }   // slots das bordas passam de 176
-    if !inside((0, 0), pw, ph) { return Pick::Outside }
-    if tab == SURVIVAL { return Pick::Panel }
+    if tab == SURVIVAL { return if inside((-8, -6), 192, 178) { Pick::Panel } else { Pick::Outside } }
+    if inside((182, 136), 18, 18) { return Pick::Trash }
+    if !inside((-8, -4), pw + 30, ph + 8) { return Pick::Outside }
     match (0..54).find(|&k| inside(cell(k), 18, 18)) {
         Some(k) if k >= 45 => Pick::Slot(k - 45),
-        Some(k) => TABS[tab].2.get(k).map_or(Pick::Panel, |&id| Pick::Item(id)),
+        Some(k) => page(tab).get(k).map_or(Pick::Panel, |&id| Pick::Item(id)),
         None => Pick::Panel,
     }
 }
@@ -380,7 +411,7 @@ fn tab_button(b: &mut Batch, x: f32, y: f32, s: f32, sel: bool) {
     r(1.0, 1.0, 17.0, 17.0, lo); r(1.0, 1.0, 16.0, 16.0, hi); r(2.0, 2.0, 16.0, 16.0, face);
 }
 fn tabs(b: &mut Batch, (ox, oy): (f32, f32), s: f32, sel: usize, bl: &rc_world::Blocks) {
-    for (i, t) in TABS.iter().enumerate() {
+    for (i, t) in TABS.iter().copied().chain([("Busca", rc_world::block::PAPER, &[] as &[u16])]).enumerate() {
         let (x, y) = tab_xy(i, sel);
         let (x, y) = (ox + x as f32 * s, oy + y as f32 * s);
         tab_button(b, x, y, s, i == sel);
@@ -392,18 +423,31 @@ pub fn creative_gui(w: u32, h: u32, tab: usize, inv: &Inventory, cur: (f32, f32)
     let s = scale(h);
     let (ox, oy) = ((w as f32 - 178.0 * s) / 2.0, (h as f32 - 154.0 * s) / 2.0);
     quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x00000090);
+    crate::invui::panel(&mut b, ox - 8.0 * s, oy - 4.0 * s, 212.0 * s, 164.0 * s, s);
     tabs(&mut b, (ox, oy), s, tab, bl);
-    crate::font::draw_ex(&mut b, ox, oy + 22.0 * s, s, TABS[tab].0, TEXT, true);
+    let items = page(tab);
+    let total = tab_items(tab).len();
+    let title = if tab == SEARCH { format!("Busca: {}_  ({total})", crate::invui::CAT.lock().unwrap().query) } else { format!("{}  ({total})", TABS[tab].0) };
+    crate::font::draw_ex(&mut b, ox, oy + 22.0 * s, s, &title, TEXT, true);
+    // barra de rolagem
+    let rows = total.div_ceil(9).max(5) as f32;
+    let at = crate::invui::CAT.lock().unwrap().scroll as f32;
+    quad(&mut b, ox + 184.0 * s, oy + 32.0 * s, ox + 190.0 * s, oy + 130.0 * s, 0x00000090);
+    quad(&mut b, ox + 184.0 * s, oy + (32.0 + 98.0 * at / rows) * s, ox + 190.0 * s, oy + (32.0 + 98.0 * (at + 5.0) / rows) * s, 0x8FA0E0FF);
+    // lixeira
+    let (tx, ty) = (ox + 182.0 * s, oy + 136.0 * s);
+    slot(&mut b, tx, ty, s, creative_at(w, h, tab, cur.0, cur.1) == Pick::Trash);
+    for (a, c, d, e) in [(5.0, 6.0, 13.0, 15.0), (4.0, 4.0, 14.0, 5.0), (7.0, 3.0, 11.0, 4.0)] { quad(&mut b, tx + a * s, ty + c * s, tx + d * s, ty + e * s, 0xC85050FF) }
     let over = creative_at(w, h, tab, cur.0, cur.1);
-    let hover = match over { Pick::Item(id) => TABS[tab].2.iter().position(|&i| i == id), Pick::Slot(i) => Some(45 + i), _ => None };
+    let hover = match over { Pick::Item(id) => items.iter().position(|&i| i == id), Pick::Slot(i) => Some(45 + i), _ => None };
     for k in 0..54 { let (x, y) = cell(k); slot(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, hover == Some(k)) }
     for k in 0..54 {
-        let st = if k >= 45 { inv.s[k - 45] } else { TABS[tab].2.get(k).map_or(Stack::default(), |&id| Stack { id, n: 1 }) };
+        let st = if k >= 45 { inv.s[k - 45] } else { items.get(k).map_or(Stack::default(), |&id| Stack { id, n: 1 }) };
         let (x, y) = cell(k); item(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, st, bl);
     }
     item(&mut b, cur.0 - 9.0 * s, cur.1 - 9.0 * s, s, inv.cursor, bl);
     if inv.cursor.is_empty() {
-        let name = match over { Pick::Item(id) => Some(crate::hud::item_name(id)), Pick::Slot(i) if !inv.s[i].is_empty() => Some(crate::hud::item_name(inv.s[i].id)), Pick::Tab(i) => Some(TABS[i].0), _ => None };
+        let name = match over { Pick::Item(id) => Some(crate::hud::item_name(id)), Pick::Slot(i) if !inv.s[i].is_empty() => Some(crate::hud::item_name(inv.s[i].id)), Pick::Tab(i) => Some(TABS.get(i).map_or("Busca", |t| t.0)), Pick::Trash => Some("Lixeira (Shift: limpa a barra)"), _ => None };
         if let Some(n) = name { crate::hud::tooltip(&mut b, w as f32, s, cur, n) }
     }
     b

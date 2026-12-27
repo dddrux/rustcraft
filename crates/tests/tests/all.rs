@@ -222,7 +222,7 @@ use std::path::Path;
     assert!(p.pos[2] < 2.75 && p.ground, "não pode atravessar/subir parede de 1 bloco: z={}", p.pos[2]);
 }
 
-/// game/anim: golpe dura 6 ticks e volta a 0; trocar de item mostra o novo na hora; andar gera amplitude de balanço.
+/// game/anim: golpe dura 6 ticks e volta a 0; trocar de item baixa a mão e sobe com o novo; andar gera amplitude de balanço.
 #[test] fn anim_vanilla() {
     use rc_game::{anim::Anim, player::Player};
     let mut p = Player::default(); let mut a = Anim::new(&p);
@@ -231,7 +231,7 @@ use std::path::Path;
     assert!(max > 0.5 && a.cur.swing == 0.0 && !a.swinging(), "golpe: max={max}");
     p.hotbar.inv = rc_game::inv::Inventory::filled(); p.hotbar.sync(); p.hotbar.select(3); let mut baixo = 1f32;
     for _ in 0..12 { a.tick(&p, false); baixo = baixo.min(a.cur.equip) }
-    assert!(baixo > 0.5 && a.cur.equip > 0.99 && a.shown == p.hotbar.held(), "equip: min={baixo} fim={}", a.cur.equip);
+    assert!(baixo < 0.5 && a.cur.equip > 0.99 && a.shown == p.hotbar.held(), "equip: min={baixo} fim={}", a.cur.equip);
     for _ in 0..10 { p.prev = p.pos; p.pos[2] += 0.3; p.ground = true; a.tick(&p, false) }
     assert!(a.cur.amt > 0.9 && a.cur.limb > 3.0, "balanço: amt={}", a.cur.amt);
 }
@@ -423,7 +423,7 @@ use std::path::Path;
     let st = Settings::default();
     for m in [PAUSE, OPTIONS, GRAPHICS, CONTROLS] { for b in buttons(m, &st, 854, 480) { assert_eq!(hit(m, &st, 854, 480, b.x + b.w / 2.0, b.y + b.h / 2.0), Some(b.id), "{m} {}", b.label); } }
     assert!(buttons(PAUSE, &st, 854, 480).iter().all(|b| b.frac.is_none()));
-    assert_eq!((buttons(PAUSE, &st, 854, 480).len(), buttons(OPTIONS, &st, 854, 480).len(), buttons(GRAPHICS, &st, 854, 480).len()), (4, 10, 15));
+    assert_eq!((buttons(PAUSE, &st, 854, 480).len(), buttons(OPTIONS, &st, 854, 480).len(), buttons(GRAPHICS, &st, 854, 480).len()), (4, 11, 17));
     let mut f = Settings::default(); f.step(23, 1); assert_eq!(label(23, &f), "Mostrar FPS: Sim"); assert!(Settings::parse(&f.to_text()).show_fps);
     let mut t = Settings::default(); slide(1, &mut t, 1.0); slide(0, &mut t, 0.0); slide(2, &mut t, 0.5); assert_eq!((t.fov, t.view, t.sens), (110, 2, 125));
     let d = draw(OPTIONS, false, &st, 854, 480, (10.0, 10.0));
@@ -1935,4 +1935,24 @@ fn martelo_e_camera() {
     let k = rc_game::camera_reach(|k| k > 1.23);
     assert!((k - 1.23).abs() < 0.01);
     assert!(rc_game::camera_reach(|_| false) > 3.9 && rc_game::camera_reach(|_| true) < 0.01);
+}
+
+#[test]
+fn inventario_receitas_organizar_busca() {
+    use rc_game::{inv::*, invui::*};
+    use rc_world::block::*;
+    let mut v = Inventory::default();
+    v.s[0] = Stack { id: LOG, n: 2 };
+    let list = craftable(&v, false);
+    let planks = list.iter().find(|c| c.out.id == PLANKS).unwrap();
+    assert!(craft(&mut v, planks));
+    assert_eq!(v.s[..36].iter().filter(|s| s.id == PLANKS).map(|s| s.n).sum::<u8>(), 4);
+    assert!(craftable(&v, false).iter().any(|c| c.out.id == CRAFT_TABLE));
+    v.s[30] = Stack { id: SAND, n: 3 }; v.s[12] = Stack { id: SAND, n: 4 };
+    sort(&mut v);
+    assert!(v.s[9..36].iter().any(|s| *s == Stack { id: SAND, n: 7 }));
+    assert!(tab_items(SEARCH).len() > 45);
+    let pontos = || (0..854).step_by(4).flat_map(|x| (0..480).step_by(4).map(move |y| (x as f32, y as f32)));
+    assert!(pontos().any(|(x, y)| creative_at(854, 480, 0, x, y) == Pick::Tab(SEARCH)));
+    assert!(pontos().any(|(x, y)| creative_at(854, 480, 0, x, y) == Pick::Trash));
 }

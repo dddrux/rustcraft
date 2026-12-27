@@ -41,10 +41,20 @@ impl Game {
         }
     }
 
+    /// Bicho ou zumbi dentro de uma célula com fogo perde 1 de vida.
+    fn burn_mobs(&mut self) {
+        let w = &self.world;
+        let burning = |p: [f32; 3]| w.get(BlockPos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32)) == FIRE;
+        for c in &mut self.chickens { if burning(c.pos) { c.hit([0.0, 0.0], 1); } }
+        self.zombies.retain_mut(|z| !(burning(z.body.pos) && z.hit(z.body.pos)));
+    }
+
     pub(crate) fn tick_fire(&mut self) {
         if self.guest() || self.fire.fires.is_empty() { return }
         self.fire.t += 1;
         let phase = self.fire.t % STEP;
+        if phase == 0 { self.burn_mobs() }
+        let rain = self.weather.wet > 0.5;
         let mut new = vec![];
         let mut bombs = vec![];
         let mut i = 0;
@@ -55,7 +65,9 @@ impl Game {
             self.fire.fires[i].1 = age + 1;
             let wet = DIRS.iter().any(|&d| self.world.get(add(p, d)) == WATER);
             let fed = fuel(&self.world, p);
-            if wet || !fed && (!solid_below(&self.world, p) || age > 6 + self.fire.rand(8)) || age > 30 {
+            // chuva apaga o que está a céu aberto (~2 s em média)
+            let rained = rain && self.fire.rand(4) == 0 && (p.y + 1..256).all(|y| { let id = self.world.get(BlockPos::new(p.x, y, p.z)); id == AIR || id == FIRE });
+            if wet || rained || !fed && (!solid_below(&self.world, p) || age > 6 + self.fire.rand(8)) || age > 30 {
                 self.world.set(p, AIR);
                 self.fire.fires.swap_remove(i);
                 continue;
@@ -72,5 +84,30 @@ impl Game {
         }
         for q in new { self.light_fire(q) }
         for (q, id) in bombs { if self.world.get(q) == id { self.arm(q, id, 0) } }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn game() -> (Game, BlockPos) {
+        let mut g = Game::new(&[]);
+        let p = BlockPos::new(0, 200, 0);
+        for _ in 0..600 { if g.world.loaded(p) { break } g.stream(); std::thread::sleep(std::time::Duration::from_millis(5)); }
+        g.world.set(BlockPos::new(0, 199, 0), STONE);
+        g.light_fire(p);
+        assert_eq!(g.world.get(p), FIRE);
+        (g, p)
+    }
+    #[test] fn chuva_apaga_fogo_a_ceu_aberto() {
+        let (mut g, p) = game();
+        g.weather.wet = 1.0;
+        for _ in 0..600 { g.tick_fire() }
+        assert_eq!(g.world.get(p), AIR);
+    }
+    #[test] fn fogo_fere_zumbi() {
+        let (mut g, _) = game();
+        g.zombies.push(crate::zombie::Zombie::new([0.5, 200.0, 0.5]));
+        for _ in 0..STEP { g.tick_fire() }
+        assert_eq!(g.zombies[0].hp, 4);
     }
 }
