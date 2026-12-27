@@ -198,3 +198,6 @@
 | 243 | game | patch-243.zip (inclui o 242): drops escuros em caverna, martelo na 3ª pessoa, rachadura/pedaços 3x3, câmera de 3ª pessoa sem xray | 187 passam, 2 falhas antigas (anim_vanilla, menu_e_opcoes); VIS |
 | 244 | game | patch-244.zip: chuva apaga fogo, fogo fere bichos e zumbis, raio incendeia, 2 testes antigos atualizados | 193 passam; VIS |
 | 245 | game/ui | patch-245.zip: inventário novo (painéis, livro de receitas, organizar), criativo com busca, rolagem e lixeira | 194 passam; VIS |
+| 246 | world/gfx/game | patch-246.zip: 10 flores novas em manchas por bioma; biomas cerejeiras, prado florido e lavanda; mesas em degraus com terracota e pilares de rocha | 195 passam; VIS (só aparece em chunks novos) |
+| 247 | world/game | patch-247.zip (aplicar após o 246): relevo com distorção de domínio e encostas recortadas, rocha em encostas íngremes, troncos caídos, matacões, mato e flores com posição e altura variadas | 195 passam; VIS (chunks novos) |
+| 248 | world/game | patch-248.zip (após o 247): vilas prontas com 10 casas, ruas, poço, hortas e postes; um morador por casa (salvo); sem limite de NPCs; moitas arredondadas; corrige overflow na chuva | 196 passam; captura soft; VIS |

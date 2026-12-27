@@ -751,11 +751,11 @@ impl Game {
             self.chickens.push(chicken::Chicken::of(kind, [(x + i) as f32 + 0.5, y as f32 + 1.0, z as f32 + 0.5], seed.wrapping_add(i as u32)));
         }
     }
-    /// Pessoas chegam sozinhas: 1 por vez, na grama, a 24–40 blocos, até haver 3 por perto (8 no mundo).
+    /// Pessoas chegam sozinhas: 1 por vez, na grama, a 24–40 blocos, até haver 3 por perto (sem teto no mundo).
     pub fn spawn_people(&mut self, seed: u32) {
         let me = self.player.pos;
         let near = self.people.iter().filter(|p| (p.body.pos[0] - me[0]).hypot(p.body.pos[2] - me[2]) < 96.0).count();
-        if self.guest() || near >= 3 || self.people.len() >= 8 { return }
+        if self.guest() || near >= 3 { return }
         let (sin, cos) = ((seed % 628) as f32 / 100.0).sin_cos();
         let d = 24.0 + ((seed >> 10) % 17) as f32;
         let (x, z) = ((me[0] + cos * d).floor() as i32, (me[2] + sin * d).floor() as i32);
@@ -763,6 +763,27 @@ impl Game {
         let Some(y) = (1..200).rev().find(|&y| at(y) != 0) else { return };
         if at(y) != rc_world::block::GRASS { return }
         self.people.push(people::Person::new([x as f32 + 0.5, y as f32 + 1.0, z as f32 + 0.5], seed >> 20 & 1 == 0, seed));
+    }
+    /// Povoa as vilas prontas perto do jogador: um morador por casa, uma vez só (moradores vão no save).
+    pub fn populate_villages(&mut self) {
+        use rc_world::village::{village_at, CELL, HOUSES};
+        let Some(seed) = self.world.seed else { return };
+        if self.guest() { return }
+        let me = self.player.pos;
+        let (gx, gz) = ((me[0].floor() as i32).div_euclid(CELL), (me[2].floor() as i32).div_euclid(CELL));
+        for (x, z) in (gx - 1..=gx + 1).flat_map(|x| (gz - 1..=gz + 1).map(move |z| (x, z))) {
+            let Some((vx, h, vz)) = village_at(seed, x, z) else { continue };
+            let center = rc_core::BlockPos::new(vx, h + 1, vz);
+            if (vx as f32 - me[0]).hypot(vz as f32 - me[2]) > 80.0 || self.people.iter().any(|p| p.resident && p.village == Some(center)) { continue }
+            if !HOUSES.iter().all(|&(a, b)| self.world.loaded(rc_core::BlockPos::new(vx + a + 2, h, vz + b + 2))) { continue }
+            for (i, (a, b)) in HOUSES.into_iter().enumerate() {
+                let c = rc_core::BlockPos::new(vx + a, h + 1, vz + b);
+                let r = (seed ^ (c.x as u32).wrapping_mul(0x9E37_79B9) ^ (c.z as u32).wrapping_mul(0x85EB_CA6B)).wrapping_add(i as u32);
+                let mut p = people::Person::new([c.x as f32 + 2.5, c.y as f32, c.z as f32 + 2.5], r >> 7 & 1 == 0, r);
+                (p.resident, p.site, p.village, p.age) = (true, Some(c), Some(center), people::ADULT);
+                self.people.push(p);
+            }
+        }
     }
     /// Galinhas perto do jogador (longe, o pedaço pode nem estar carregado).
     fn tick_people(&mut self) {
@@ -888,6 +909,7 @@ impl Game {
         self.tick_furnaces();
         self.tick_chests();
         if self.ticks % 200 == 0 { self.spawn_animals((self.ticks as u32 ^ self.seed).wrapping_mul(2654435761)) }
+        if self.ticks % 40 == 7 { self.populate_villages() }
         if self.ticks % 1200 == 600 { self.spawn_people((self.ticks as u32 ^ self.seed).wrapping_mul(2246822519)) }
         self.tick_chickens();
         self.tick_people();

@@ -25,6 +25,10 @@ fn vanilla_of(id: u16) -> (u8, u8) {
     if id == crate::block::FIRE { return (51, 0) }
     if id == crate::block::GLOWSTONE { return (89, 0) }
     if id == crate::block::LANTERN { return (169, 0) }
+    // flores: red_flower do 1.12.2 (data 1..8; 9 e 10 são livres)
+    if (crate::block::FLOWER0..crate::block::CHERRY_LEAVES).contains(&id) { return (38, (id - crate::block::FLOWER0) as u8 + 1) }
+    if id == crate::block::CHERRY_LEAVES { return (161, 2) }
+    if id == crate::block::TERRACOTTA { return (172, 0) }
     if id == crate::block::FARMLAND { return (60, 7) }
     if (BEET0..=BEET_RIPE).contains(&id) { return (207, [0, 1, 3][(id - BEET0) as usize]) }
     if id == CHEST { return (54, 3) }
@@ -64,6 +68,9 @@ fn from_vanilla(id: u16, data: u8) -> u16 {
     if id == 51 { return crate::block::FIRE }
     if id == 89 { return crate::block::GLOWSTONE }
     if id == 169 { return crate::block::LANTERN }
+    if id == 38 && (1..=crate::block::FLOWERS_N as u8).contains(&data) { return crate::block::FLOWER0 + data as u16 - 1 }
+    if id == 161 && data == 2 { return crate::block::CHERRY_LEAVES }
+    if id == 172 { return crate::block::TERRACOTTA }
     if id == 83 { return crate::block::CANE }
     if id == 154 { return crate::block::HOPPER0 + [0u16, 0, 4, 3, 2, 1][(data as usize).min(5)] }
     if id == 33 { return crate::block::PISTON0 + (data as u16 & 7).min(5) + 6 * (data as u16 >> 3 & 1) }
@@ -91,7 +98,7 @@ fn chunk_bytes(c: &Chunk, k: ChunkPos, seed: u32, now: i64) -> Vec<u8> {
             ("BlockLight", Tag::Bytes(vec![0; 2048])), ("SkyLight", Tag::Bytes(vec![0xFF; 2048]))]));
     }
     let biomes = (0..256).map(|i| match World::biome(seed, k.x * 16 + (i & 15), k.z * 16 + (i >> 4)) {
-        crate::Biome::Plains => 1, crate::Biome::Desert => 2, crate::Biome::Mountains => 3, crate::Biome::Forest => 4, crate::world::Biome::Birch => 27, crate::world::Biome::Taiga => 5, crate::world::Biome::Swamp => 6, crate::world::Biome::Savanna => 35, crate::world::Biome::Jungle => 21, crate::world::Biome::DarkForest => 29, crate::world::Biome::Snow => 12 }).collect();
+        crate::Biome::Plains => 1, crate::Biome::Desert => 2, crate::Biome::Mountains => 3, crate::Biome::Forest => 4, crate::world::Biome::Birch => 27, crate::world::Biome::Taiga => 5, crate::world::Biome::Swamp => 6, crate::world::Biome::Savanna => 35, crate::world::Biome::Jungle => 21, crate::world::Biome::DarkForest => 29, crate::world::Biome::Snow => 12, crate::Biome::Cherry => 4, crate::Biome::Meadow | crate::Biome::Lavender => 1 }).collect();
     let level = compound([("xPos", Tag::Int(k.x)), ("zPos", Tag::Int(k.z)), ("LastUpdate", Tag::Long(0)), ("LightPopulated", Tag::Byte(0)),
         ("TerrainPopulated", Tag::Byte(1)), ("V", Tag::Byte(1)), ("InhabitedTime", Tag::Long(0)), ("Biomes", Tag::Bytes(biomes)),
         ("HeightMap", Tag::Ints(heights)), ("Sections", Tag::List(10, secs)), ("Entities", Tag::List(10, vec![])), ("TileEntities", Tag::List(10, vec![]))]);

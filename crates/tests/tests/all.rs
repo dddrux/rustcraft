@@ -62,7 +62,7 @@ use std::path::Path;
 /// mods + game: mod registra bloco; loop headless termina e roda ticks.
 #[test] fn game_and_mods() {
     let mut g = rc_game::Game::new(&[Box::new(rc_modapi::Example)]);
-    assert_eq!(g.block_count(), rc_world::block::LANTERN as usize + 2);   // +1 do mod de exemplo
+    assert_eq!(g.block_count(), rc_world::block::TERRACOTTA as usize + 2);   // +1 do mod de exemplo
     let mut gfx = rc_gfx::create(16, 16, None);
     g.run(&mut rc_platform::headless::Headless::new(5), gfx.as_mut());
 }
@@ -532,7 +532,7 @@ fn folhas_transparentes() {
     use rc_gfx::atlas::{pixels, NAMES, STRIDE};
     for (i, p) in pixels().chunks(STRIDE).enumerate() {
         let n = NAMES[i / 4];
-        assert_eq!(p[..256].iter().any(|&c| c >> 24 == 0), n == "fire" || n.starts_with("leaves_") || n.starts_with("tallgrass") || n.starts_with("wheat_") || n.starts_with("beet_") || n.starts_with("carrot_") || n.starts_with("potato_") || n == "reeds" || (17..21).contains(&(i / 4)), "alfa em {n}");
+        assert_eq!(p[..256].iter().any(|&c| c >> 24 == 0), n == "fire" || n.starts_with("leaves_") || n.starts_with("tallgrass") || n.starts_with("wheat_") || n.starts_with("beet_") || n.starts_with("carrot_") || n.starts_with("potato_") || n == "reeds" || n.starts_with("flower_") || (17..21).contains(&(i / 4)), "alfa em {n}");
     }
 }
 
@@ -592,9 +592,10 @@ fn folhas_transparentes() {
     for x in -96..96 { for z in -96..96 { for y in 40..130 {
         let id = w.get(BlockPos::new(x, y, z));
         if id == CANE { let u = w.get(BlockPos::new(x, y - 1, z)); assert!([GRASS, SAND, CANE].contains(&u)); continue }
-        if is_plant(id) { assert_eq!(w.get(BlockPos::new(x, y - 1, z)), GRASS); seen[(id - TALL_GRASS) as usize] += 1 }
+        if is_crop(id) { assert_eq!(w.get(BlockPos::new(x, y - 1, z)), FARMLAND); continue }
+        if is_plant(id) { assert_eq!(w.get(BlockPos::new(x, y - 1, z)), GRASS); seen[if id == TALL_GRASS { 0 } else { assert!(is_flower(id)); if id >= FLOWER0 { 2 } else { 1 } }] += 1 }
     } } }
-    assert!(seen[0] > 100 && seen[1] + seen[2] > 0, "{seen:?}");
+    assert!(seen[0] > 100 && seen[1] > 0 && seen[2] > 0, "{seen:?}");
 }
 
 #[test] fn escada_de_canto() {
@@ -613,7 +614,7 @@ fn folhas_transparentes() {
 #[test] fn madeiras_lajes_escadas() {
     use rc_world::block::*;
     let bl = vanilla();
-    assert_eq!(bl.len() as u16, rc_world::block::LANTERN + 1);
+    assert_eq!(bl.len() as u16, rc_world::block::TERRACOTTA + 1);
     assert_eq!(bl.id("spruce_log"), Some(WOOD0));
     assert_eq!(bl.id("oak_slab"), Some(SLAB0));
     assert_eq!(bl.id("oak_stairs_0"), Some(STAIR0));
@@ -1955,4 +1956,43 @@ fn inventario_receitas_organizar_busca() {
     let pontos = || (0..854).step_by(4).flat_map(|x| (0..480).step_by(4).map(move |y| (x as f32, y as f32)));
     assert!(pontos().any(|(x, y)| creative_at(854, 480, 0, x, y) == Pick::Tab(SEARCH)));
     assert!(pontos().any(|(x, y)| creative_at(854, 480, 0, x, y) == Pick::Trash));
+}
+
+/// world: biomas de mods aparecem, mesas sobem em degraus e flores/blocos novos sobrevivem ao save.
+#[test]
+fn biomas_de_mods_e_flores() {
+    use rc_world::{block::*, Biome, World};
+    let mut seen = std::collections::HashMap::new();
+    for x in (-3000..3000).step_by(23) { for z in (-3000..3000).step_by(23) { *seen.entry(World::biome(1337, x, z)).or_insert(0u32) += 1 } }
+    for b in [Biome::Cherry, Biome::Meadow, Biome::Lavender, Biome::Plains, Biome::Forest] { assert!(seen.get(&b).is_some_and(|&n| n > 500), "{b:?} {seen:?}") }
+    let v = vanilla();
+    for id in FLOWER0..=TERRACOTTA { assert!(rc_gfx::atlas::tile(v.get(id).tex, 0) != 0 && !rc_game::hud::item_name(id).is_empty(), "{id}") }
+    let mut w = World::flat(1);
+    for (i, id) in (FLOWER0..=TERRACOTTA).enumerate() { w.set(rc_core::BlockPos::new(i as i32, 5, 0), id) }
+    let dir = std::env::temp_dir().join(format!("rc_flores_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    w.save(&dir, 1337, &Default::default()).unwrap();
+    let mut back = World::default();
+    back.load(&dir, 1337).unwrap();
+    for (i, id) in (FLOWER0..=TERRACOTTA).enumerate() { assert_eq!(back.get(rc_core::BlockPos::new(i as i32, 5, 0)), id) }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// world+game: existe vila plana com casas; moradores nascem uma vez, sem teto, e sobrevivem ao save.
+#[test]
+fn vila_povoada() {
+    use rc_core::BlockPos; use rc_world::{block::*, village::*, World};
+    let (gx, gz, (vx, h, vz)) = (-6..6).flat_map(|x| (-6..6).map(move |z| (x, z))).find_map(|(x, z)| village_at(1337, x, z).map(|v| (x, z, v))).expect("sem vila");
+    let mut g = rc_game::Game::new(&[]);
+    g.world = World::default(); g.world.seed = Some(1337);
+    for cx in (vx >> 4) - 2..=(vx >> 4) + 2 { for cz in (vz >> 4) - 2..=(vz >> 4) + 2 { let c = rc_core::ChunkPos { x: cx, z: cz }; g.world.insert_chunk(c, World::gen_chunk(1337, c)) } }
+    for (a, b) in HOUSES {
+        let at = |y| g.world.get(BlockPos::new(vx + a + 2, h + y, vz + b + 2));
+        assert!(at(0) == PLANKS && at(1) == AIR && at(2) == AIR, "casa em {a},{b} (celula {gx},{gz})");
+    }
+    g.player.pos = [vx as f32, h as f32 + 2.0, vz as f32];
+    g.populate_villages(); g.populate_villages();
+    assert_eq!(g.people.len(), HOUSES.len());
+    let line = g.people[0].to_line();
+    assert!(rc_game::people::Person::from_line(&line, |_| true).unwrap().resident);
 }

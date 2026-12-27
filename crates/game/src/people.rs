@@ -121,7 +121,7 @@ pub fn apply_net(list: &mut Vec<Person>, w: &[&str]) {
     let [_, i, female, seed, x, y, z, yaw, pitch, sneak, hand, working, age] = w else { return };
     let (Ok(i), Ok(seed), Ok(hand)) = (i.parse::<usize>(), seed.parse::<u32>(), hand.parse::<u16>()) else { return };
     let f: Vec<f32> = [x, y, z, yaw, pitch].iter().filter_map(|v| v.parse().ok()).filter(|v: &f32| v.is_finite()).collect();
-    if f.len() != 5 || i >= 8 || i > list.len() { return }
+    if f.len() != 5 || i > list.len() { return }
     let at = [f[0], f[1], f[2]];
     let new = || Person::new(at, *female == "1", seed);
     if i == list.len() { list.push(new()) } else if list[i].seed != seed { list[i] = new() }
@@ -146,6 +146,8 @@ fn crown(w: &World, t: BlockPos) -> Vec<BlockPos> {
 }
 
 pub struct Person {
+    /// Morador de vila pronta: já tem casa, não corta árvore nem refaz a construção.
+    pub resident: bool,
     /// Missões cumpridas pelo jogador para esta pessoa.
     pub quests: u32,
     pub body: Player, pub anim: Anim, pub skin: &'static Skin,
@@ -186,7 +188,7 @@ impl Person {
         let anim = Anim::new(&body);
         let mut inv = Inventory::default();
         for id in [AXE, TORCH] { inv.give(id); }
-        Self { leg: 0, age: if seed % 4 == 0 { 0 } else { ADULT }, female, seed, body, anim, skin, inv, hand: 0, tower: vec![], village: None, work: None, rank: 0, wall: 0, roof: 0, base: 0, crouch: false, site: None, built: 0, tree: None, skip: vec![], timer: 0, stuck: 0, best: f32::MAX, rng: seed | 1, goal: [pos[0], pos[2]], working: false, path: vec![], path_goal: [f32::MAX; 2], path_age: 0, crown: vec![], digging: 0, deposit: vec![], since: 0, wait: 0, stare: 0, flee: 0, hits: 0, calm: 0, rest: 0, broke: vec![], items: vec![], chase: 0, reaching: 0, ignored: vec![], face: [0.0; 2], glance: [0.0; 2], greet: 0, near: false, anchor: pos, jam: 0, escape: 0, still: 0, miss: 0, aim: None, bad: vec![], stall: 0, talks: 0, quests: 0, remote: None, greet_wait: 0, temper: seed.wrapping_mul(0x9E37_79B9).rotate_left(13) ^ 0x5bd1_e995 }
+        Self { resident: false, leg: 0, age: if seed % 4 == 0 { 0 } else { ADULT }, female, seed, body, anim, skin, inv, hand: 0, tower: vec![], village: None, work: None, rank: 0, wall: 0, roof: 0, base: 0, crouch: false, site: None, built: 0, tree: None, skip: vec![], timer: 0, stuck: 0, best: f32::MAX, rng: seed | 1, goal: [pos[0], pos[2]], working: false, path: vec![], path_goal: [f32::MAX; 2], path_age: 0, crown: vec![], digging: 0, deposit: vec![], since: 0, wait: 0, stare: 0, flee: 0, hits: 0, calm: 0, rest: 0, broke: vec![], items: vec![], chase: 0, reaching: 0, ignored: vec![], face: [0.0; 2], glance: [0.0; 2], greet: 0, near: false, anchor: pos, jam: 0, escape: 0, still: 0, miss: 0, aim: None, bad: vec![], stall: 0, talks: 0, quests: 0, remote: None, greet_wait: 0, temper: seed.wrapping_mul(0x9E37_79B9).rotate_left(13) ^ 0x5bd1_e995 }
     }
 
     /// Tamanho do desenho: criança começa em 60% e cresce em 3 dias de jogo.
@@ -199,7 +201,7 @@ impl Person {
     pub fn to_line(&self) -> String {
         let at = |b: Option<BlockPos>| b.map_or("-".to_string(), |b| format!("{},{},{}", b.x, b.y, b.z));
         let p = self.body.pos;
-        format!("{} {} {} {} {} {} {} {} {} {} {}|{}", self.female as u8, self.seed, p[0], p[1], p[2], self.talks, self.built, at(self.site), at(self.village), self.age, self.quests, self.inv.to_text().trim_end().replace('\n', ";"))
+        format!("{} {} {} {} {} {} {} {} {} {} {} {}|{}", self.female as u8, self.seed, p[0], p[1], p[2], self.talks, self.built, at(self.site), at(self.village), self.age, self.quests, self.resident as u8, self.inv.to_text().trim_end().replace('\n', ";"))
     }
     pub fn from_line(line: &str, valid: impl Fn(u16) -> bool) -> Option<Self> {
         let (head, inv) = line.split_once('|')?;
@@ -213,6 +215,7 @@ impl Person {
         (p.talks, p.built, p.site, p.village) = (talks.parse().ok()?, built.parse().ok()?, at(site), at(village));
         p.age = w.get(9).and_then(|a| a.parse().ok()).unwrap_or(ADULT);   // saves antigos: adulto
         p.quests = w.get(10).and_then(|a| a.parse().ok()).unwrap_or(0);
+        p.resident = w.get(11) == Some(&"1");
         p.inv = Inventory::from_text(&inv.replace(';', "\n"), valid);
         Some(p)
     }
@@ -251,7 +254,7 @@ impl Person {
     /// Traço fixo da personalidade, de 0 a n-1.
     fn trait_(&self, k: u32, n: u32) -> u32 { (self.temper.wrapping_mul(2 * k + 1) >> 11) % n }
 
-    pub fn done(&self) -> bool { self.built >= self.size() && self.tower.is_empty() }
+    pub fn done(&self) -> bool { self.resident || self.built >= self.size() && self.tower.is_empty() }
     /// Blocos da casa desta pessoa.
     fn size(&self) -> usize { self.active().map_or(HOUSE, |c| self.blueprint(c).len()) }
     /// Obra atual: a ajuda a um vizinho/poço ou a própria casa.
@@ -771,7 +774,7 @@ impl Person {
         }
         let night = (13000..23000).contains(&(w.time % 24000));
         // casa estragada: confere de tempos em tempos e conserta
-        if let Some(c) = self.site.filter(|_| self.work.is_none() && self.done() && self.timer % 200 == 0) {
+        if let Some(c) = self.site.filter(|_| !self.resident && self.work.is_none() && self.done() && self.timer % 200 == 0) {
             if let Some(i) = plan(c).iter().position(|b| free(w.get(b.0))) { self.built = i }
         }
         // jogador chegou: para o que está fazendo, acena, faz que sim com a cabeça e agacha
@@ -817,7 +820,7 @@ impl Person {
             (self.work, self.built, self.rank) = (None, HOUSE, 0);
         }
         let busy = (avoid[0] - p[0]).hypot(avoid[2] - p[2]) < 4.0;   // jogador perto: para e cumprimenta
-        if !night && !busy && self.work.is_none() && self.done() && self.timer % 100 == 50 {
+        if !self.resident && !night && !busy && self.work.is_none() && self.done() && self.timer % 100 == 50 {
             if let Some(j) = self.job(w, bl, taken) {
                 self.rng ^= self.rng << 13; self.rng ^= self.rng >> 17; self.rng ^= self.rng << 5;
                 (self.work, self.built, self.rank) = (Some(j), 0, 1 + self.rng as usize % 3);
@@ -876,7 +879,7 @@ impl Person {
             return;
         }
         // lenhador com a casa pronta continua cortando para estocar
-        let lumber = self.trade() == 0 && self.age >= ADULT && self.done() && self.work.is_none() && !night && !busy && !self.near && self.count(is_log) < LOGS;
+        let lumber = !self.resident && self.trade() == 0 && self.age >= ADULT && self.done() && self.work.is_none() && !night && !busy && !self.near && self.count(is_log) < LOGS;
         let chop = lumber || !self.done() && !enough;
         let loot = self.loot().filter(|_| chop && self.tree.is_none());
         if let Some(i) = loot {
@@ -939,7 +942,7 @@ impl Person {
             self.anim.tick(&self.body, self.working);
             return;
         }
-        if let Some((q, id)) = self.ground_task(w).filter(|_| self.done() && self.work.is_none() && !night && !busy) {
+        if let Some((q, id)) = self.ground_task(w).filter(|_| !self.resident && self.done() && self.work.is_none() && !night && !busy) {
             // o poço é cercado: para enxergar o fundo sobe na mureta, como um jogador
             let rim = id == WATER;
             self.goal = [q.x as f32 + if rim { 1.5 } else { 0.5 }, q.z as f32 + 0.5];

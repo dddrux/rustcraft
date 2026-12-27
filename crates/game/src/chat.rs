@@ -103,7 +103,6 @@ impl Game {
             }
             ("pessoa", 0 | 1) => {
                 if self.guest() { return Err("Só quem criou o mundo pode chamar pessoas".into()) }
-                if self.people.len() >= 8 { return Err("Limite de 8 pessoas".into()) }
                 let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| (d.as_nanos() % 1_000_000) as u32);
                 let female = match a.first() { None => seed % 2 == 0, Some(&"mulher") => true, Some(&"homem") => false, _ => return Err(usage()) };
                 // nasce 3 blocos à frente, na altura dos pés do jogador

@@ -246,6 +246,34 @@ pub fn poppy() -> Tex { flower(&[
     ".....hg.g.hh....", "......hggh......", ".......g........", ".......g........"],
     [0xE8453A, 0xB7232A, 0x3B1316]) }
 
+/// Flores novas: formatos (tulipa, margarida, pompom, cacho, espiga) com cores próprias.
+pub fn new_flower(name: &str) -> Option<Tex> {
+    const TULIP: [&str; 16] = ["................", "................", "................", "................", ".....x.x.x......", ".....xxyxy......",
+        ".....xyyyz......", ".....yyyzz......", "......yzz.......", ".......g........", "....h..g..h.....", "....hh.g.hh.....",
+        ".....h.g.h......", ".....hhghh......", "......hgh.......", ".......g........"];
+    const DAISY: [&str; 16] = ["................", "................", "................", "......x.x.......", "....x.xxx.x.....", ".....xxyxx......",
+        "....xxyzzxx.....", ".....xxzxx......", "....y.xxx.y.....", "......ygy.......", ".......g........", "........g.......",
+        "....hh..g.......", ".....hh.g.hh....", "......hggh......", ".......g........"];
+    const BALL: [&str; 16] = ["................", "................", "......xyx.......", ".....xyxyz......", "....xyxyxyz.....", "....yxyxyzy.....",
+        ".....yzyzy......", "......zyz.......", ".......g........", ".......g........", ".......g........", "........g.......",
+        ".....h..g.......", ".....hh.g.h.....", "......hggh......", ".......g........"];
+    const BUNCH: [&str; 16] = ["................", "................", "................", "................", "................", "...x......x.....",
+        "..xzx.x..xzx....", "...x.xzx..x.....", "...g..x...g.x...", "....g.g..g.xzx..", ".x..g.g..g..x...", "xzx.g.g.g..g....",
+        ".x.hhgggg.hg....", "..g.hhgghhh.....", "...ghhgghg......", "......gg........"];
+    const SPIKE: [&str; 16] = ["................", "....x.......x...", "...xyx..x..xyx..", "....z..xyx..z...", "...xyx..z..xyx..", "....z..xyx..z...",
+        "...xyx..z..xyx..", "....g..xyx..g...", "....g...z...g...", ".....g..g..g....", ".....g..g..g....", "......g.g.g.....",
+        "...h..g.g.g.h...", "....hh.ggg.hh...", ".....hhgggh.....", "......ggg......."];
+    let (m, c): (&[&str; 16], [u32; 3]) = match name.strip_prefix("flower_")? {
+        "blue_orchid" => (&DAISY, [0x4FD4F5, 0x1FA0E0, 0xF2F27A]), "allium" => (&BALL, [0xD9A6F0, 0xB56BDB, 0x8A45B0]),
+        "houstonia" => (&BUNCH, [0xEEF4FF, 0xC5D2F0, 0xF6D63C]), "tulip_red" => (&TULIP, [0xF2503C, 0xD02A28, 0x961B22]),
+        "tulip_orange" => (&TULIP, [0xFFA63D, 0xF07D18, 0xB85710]), "tulip_white" => (&TULIP, [0xFFFFFF, 0xE4EAE2, 0xB9C4B6]),
+        "tulip_pink" => (&TULIP, [0xFFC6E0, 0xF58FC0, 0xC85C94]), "oxeye_daisy" => (&DAISY, [0xFFFFFF, 0xFFE14A, 0xD89A16]),
+        "cornflower" => (&DAISY, [0x6C8CFF, 0x3C57D6, 0x25307F]), "lavender" => (&SPIKE, [0xC4A0F5, 0x9C72E0, 0x7650B8]),
+        _ => return None,
+    };
+    Some(flower(m, c))
+}
+
 /// Tocha: cabo nas colunas 7-8, chama no alto.
 pub fn torch() -> Tex { each(|x, y| {
     if !(7..=8).contains(&x) || y < 6 { return 0 }

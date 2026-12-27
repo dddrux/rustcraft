@@ -182,7 +182,7 @@ pub fn branch_of(log: u16, axis: usize, thick: bool) -> u16 {
 pub const LEAF0: u16 = FURNACE_LIT + 1;
 pub const LEAF_END: u16 = LEAF0 + 5;
 pub const STONE_BRICK: u16 = LEAF_END;
-pub fn is_leaves(id: u16) -> bool { id == LEAVES || (LEAF0..LEAF_END).contains(&id) }
+pub fn is_leaves(id: u16) -> bool { id == LEAVES || id == CHERRY_LEAVES || (LEAF0..LEAF_END).contains(&id) }
 /// Folha da copa de um tronco.
 pub fn leaves_of(log: u16) -> u16 { if (WOOD0..SLAB0).contains(&log) { LEAF0 + (log - WOOD0) / 4 } else { LEAVES } }
 /// Bloco cheio do material de uma laje/escada (os demais voltam iguais).
@@ -317,7 +317,7 @@ pub fn mine_speed(held: u16, id: u16) -> f32 {
     if !fits { 1.0 } else if t == 0 { 1.5 } else { MATERIALS[m].2 }
 }
 /// Plantas: desenhadas em X, sem colisão, precisam de grama/terra embaixo.
-pub fn is_plant(id: u16) -> bool { (TALL_GRASS..=POPPY).contains(&id) || is_crop(id) || id == CANE || id == FIRE }
+pub fn is_plant(id: u16) -> bool { id == TALL_GRASS || is_flower(id) || is_crop(id) || id == CANE || id == FIRE }
 
 /// Blocos vanilla básicos (ordem = constantes acima). Expandir por patch.
 pub fn vanilla() -> Blocks {
@@ -372,6 +372,9 @@ pub fn vanilla() -> Blocks {
     }
     for t in ["bomb_0", "bomb_1", "bomb_2", "bomb_3", "bomb_4"] { r.register(t, Block { opaque: true, light: 0, hardness: 0.3, tex: t }); }
     for (n, o, h, t) in [("fire", false, 0.0, "fire"), ("glowstone", true, 0.3, "glowstone"), ("sea_lantern", true, 0.3, "sea_lantern")] { r.register(n, Block { opaque: o, light: 15, hardness: h, tex: t }); }
+    for (n, t, _) in NEW_FLOWERS { r.register(n, Block { opaque: false, light: 0, hardness: 0.0, tex: t }); }
+    r.register("cherry_leaves", Block { opaque: true, light: 0, hardness: 0.2, tex: "leaves_cherry" });
+    r.register("terracotta", Block { opaque: true, light: 0, hardness: 1.25, tex: "terracotta" });
     r
 }
 
@@ -382,8 +385,20 @@ pub const BOMB_END: u16 = BOMB0 + 5;
 pub const FIRE: u16 = BOMB_END;
 pub const GLOWSTONE: u16 = FIRE + 1;
 pub const LANTERN: u16 = FIRE + 2;
+/// Flores novas (no fim p/ não mudar ids salvos): orquídea azul, alho-silvestre, houstônia, tulipas (vermelha, laranja,
+/// branca, rosa), margarida, centáurea, lavanda.
+pub const FLOWER0: u16 = LANTERN + 1;
+pub const FLOWERS_N: u16 = 10;
+pub const CHERRY_LEAVES: u16 = FLOWER0 + FLOWERS_N;
+pub const TERRACOTTA: u16 = CHERRY_LEAVES + 1;
+/// (nome do bloco, textura, nome no jogo), na ordem dos ids.
+pub const NEW_FLOWERS: [(&str, &str, &str); 10] = [("blue_orchid", "flower_blue_orchid", "Orquídea Azul"), ("allium", "flower_allium", "Alho-Silvestre"),
+    ("azure_bluet", "flower_houstonia", "Houstônia"), ("red_tulip", "flower_tulip_red", "Tulipa Vermelha"), ("orange_tulip", "flower_tulip_orange", "Tulipa Laranja"),
+    ("white_tulip", "flower_tulip_white", "Tulipa Branca"), ("pink_tulip", "flower_tulip_pink", "Tulipa Rosa"), ("oxeye_daisy", "flower_oxeye_daisy", "Margarida"),
+    ("cornflower", "flower_cornflower", "Centáurea"), ("lavender", "flower_lavender", "Lavanda")];
+pub fn is_flower(id: u16) -> bool { id == DANDELION || id == POPPY || (FLOWER0..CHERRY_LEAVES).contains(&id) }
 /// Nível de luz que o bloco emite (0 = nenhum).
 pub fn emits(id: u16) -> u8 { match id { FIRE | GLOWSTONE | LANTERN => 15, FURNACE_LIT => 13, MAGMA => 10, i if is_torch(i) => 14, _ => 0 } }
 /// O que o fogo consome: folhas, madeira e derivados, mato, flores e cana.
-pub fn flammable(id: u16) -> bool { matches!(like(id), LEAVES | LOG | PLANKS) && !is_piston(id) && !is_head(id) || (TALL_GRASS..=POPPY).contains(&id) || id == CANE }
+pub fn flammable(id: u16) -> bool { matches!(like(id), LEAVES | LOG | PLANKS) && !is_piston(id) && !is_head(id) || id == TALL_GRASS || is_flower(id) || id == CANE }
 pub fn is_bomb(id: u16) -> bool { (BOMB0..BOMB_END).contains(&id) }

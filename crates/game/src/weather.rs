@@ -764,7 +764,7 @@ impl Game {
                 // cortinas de chuva: faixas mais densas que atravessam o terreno com o vento
                 let sheet = 0.62 + 0.38 * (x as f32 * 0.19 + z as f32 * 0.11 - t * if storm { 0.11 } else { 0.05 }).sin() * (z as f32 * 0.07 - t * 0.023).cos();
                 for k in 0..drops {
-                    let h = h.wrapping_add(k * 0x9E37_79B9).wrapping_mul(2_654_435_761);
+                    let h = h.wrapping_add((k as u32).wrapping_mul(0x9E37_79B9)).wrapping_mul(2_654_435_761);
                     let speed = if snow { 0.12 } else { (if storm { 1.45 } else { 1.05 }) * (0.7 + (h >> 24 & 31) as f32 * 0.02) };
                     let y = e[1] + 12.0 - (t * speed + (h % 2000) as f32 * 0.01) % 20.0;
                     // debaixo de teto não chove

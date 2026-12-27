@@ -115,7 +115,7 @@ impl Game {
         self.drops.clear();
         self.load_animals(&std::fs::read_to_string(dir.join("animals.txt")).unwrap_or_default());
         let people = std::fs::read_to_string(dir.join("pessoas.txt")).unwrap_or_default();
-        self.people = people.lines().take(8).filter_map(|l| crate::people::Person::from_line(l, |id| self.valid(id, [0.0; 3]))).collect();
+        self.people = people.lines().filter_map(|l| crate::people::Person::from_line(l, |id| self.valid(id, [0.0; 3]))).collect();
         self.load_furnaces(&std::fs::read_to_string(dir.join("furnaces.txt")).unwrap_or_default());
         self.load_chests(&std::fs::read_to_string(dir.join("chests.txt")).unwrap_or_default());
         self.apply_inventory(&std::fs::read_to_string(dir.join("inv.txt")).unwrap_or_default());

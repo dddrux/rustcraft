@@ -82,11 +82,19 @@ fn gray(l: u8) -> u32 { l as u32 * 0x0101_0100 | 255 }
 
 /// Tom de grama/folha de cada coluna do chunk (índice z*16+x; 0 = planície ou mundo sem semente).
 /// Degradê: mede a mistura de biomas num raio de 24 blocos e passa de um tom ao outro pelo meio-tom, em manchas.
+/// Deslocamento (±0.14 em x/z) e altura (0.7..1.05) de uma planta: fixos por coluna.
+fn plant_jitter(x: i32, z: i32) -> (f32, f32, f32) {
+    let mut h = (x as u32).wrapping_mul(73_856_093) ^ (z as u32).wrapping_mul(19_349_663);
+    h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
+    h ^= h >> 16;
+    let f = |s: u32| (h >> s & 255) as f32 / 255.0;
+    ((f(0) - 0.5) * 0.28, (f(8) - 0.5) * 0.28, 0.7 + f(16) * 0.35)
+}
 pub(crate) fn tints(w: &World, cp: ChunkPos) -> [u8; 256] {
     let Some(s) = w.seed else { return [0; 256] };
     let (bx, bz) = (cp.x * 16, cp.z * 16);
     let tone = |x: i32, z: i32| match World::biome(s, x, z) {
-        Biome::Plains => 0usize, Biome::Forest => 1, Biome::Snow => 2, Biome::Mountains => 3, Biome::Birch => 4, Biome::Taiga => 5, Biome::Swamp => 6, Biome::Savanna | Biome::Desert => 7, Biome::Jungle => 8, Biome::DarkForest => 9,
+        Biome::Plains => 0usize, Biome::Forest => 1, Biome::Snow => 2, Biome::Mountains => 3, Biome::Birch => 4, Biome::Taiga => 5, Biome::Swamp => 6, Biome::Savanna | Biome::Desert => 7, Biome::Jungle => 8, Biome::DarkForest => 9, Biome::Cherry => 4, Biome::Meadow => 0, Biome::Lavender => 3,
     };
     // amostras a cada 4 blocos, alinhadas ao mundo (sem emenda entre chunks)
     let grid: [usize; 225] = std::array::from_fn(|i| tone(bx + (i % 15) as i32 * 4 - 24, bz + (i / 15) as i32 * 4 - 24));
@@ -242,10 +250,14 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
         b.pipeline = Pipeline::Cutout;
         let tile = atlas::tile(atlas::tinted(bl.get(id).tex, tints[(z - 1) * 16 + x - 1] as usize), 0);
         let (ox, oy, oz) = ((cp.x * 16) as f32 + x as f32 - 1.0, y as f32 - 1.0, (cp.z * 16) as f32 + z as f32 - 1.0);
+        let (ox, oz, tall) = if id == rc_world::block::TALL_GRASS || rc_world::block::is_flower(id) {
+            let (dx, dz, h) = plant_jitter(ox as i32, oz as i32);
+            (ox + dx, oz + dz, h)
+        } else { (ox, oz, 1.0) };
         for (a, c) in [(0.15, 0.85), (0.85, 0.15)] {
             let q = b.vertices.len() as u32;
             for (px, py, pz, u, v) in [(0.15, 0.0, a, 4, 252), (0.85, 0.0, c, 252, 252), (0.85, 1.0, c, 252, 4), (0.15, 1.0, a, 4, 4)] {
-                b.vertices.push(Vertex { pos: [ox + px, oy + py, oz + pz], uv: [u, v], rgba: if id == rc_world::block::FIRE { lit(255, 255) } else { lit((bright(light([x, y, z])) * 255.0).round() as u8, if torch([x, y, z]) > 0.0 { (bright(torch([x, y, z])) * 255.0).round() as u8 } else { 0 }) }, tile });
+                b.vertices.push(Vertex { pos: [ox + px, oy + py * tall, oz + pz], uv: [u, v], rgba: if id == rc_world::block::FIRE { lit(255, 255) } else { lit((bright(light([x, y, z])) * 255.0).round() as u8, if torch([x, y, z]) > 0.0 { (bright(torch([x, y, z])) * 255.0).round() as u8 } else { 0 }) }, tile });
             }
             b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2]);
             tags.push((((y - 1) / 16 * 7 + 6) as u8, 12));

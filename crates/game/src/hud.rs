@@ -228,6 +228,9 @@ pub fn counts(w: u32, h: u32, n: &[u8; 9]) -> Batch {
 /// Nome exibido do item (em português); "" para vazio.
 pub fn item_name(id: u16) -> &'static str {
     use rc_world::block::*;
+    if (FLOWER0..CHERRY_LEAVES).contains(&id) { return NEW_FLOWERS[(id - FLOWER0) as usize].2 }
+    if id == CHERRY_LEAVES { return "Folhas de Cerejeira" }
+    if id == TERRACOTTA { return "Terracota" }
     if (LEAF0..LEAF_END).contains(&id) { return ["Folhas de Abeto", "Folhas de Bétula", "Folhas da Selva", "Folhas de Acácia", "Folhas de Carvalho Escuro"][(id - LEAF0) as usize] }
     if id == rc_world::block::MAGMA { return "Bloco de Magma" }
     if id == rc_world::block::FIRE { return "Fogo" }
