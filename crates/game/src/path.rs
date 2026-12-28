@@ -6,7 +6,7 @@ use std::{cmp::Reverse, collections::{BinaryHeap, HashMap}};
 pub type Cell = [i32; 3];
 const MAX_NODES: usize = 2000;
 
-fn solid(w: &World, bl: &Blocks, [x, y, z]: Cell) -> bool { let id = w.get(BlockPos::new(x, y, z)); (is_shaped(id) || bl.get(id).opaque) && !is_leaves(id) }
+fn solid(w: &World, bl: &Blocks, [x, y, z]: Cell) -> bool { let id = w.get(BlockPos::new(x, y, z)); (is_shaped(id) || bl.get(id).opaque) && !is_leaves(id) && !is_door(id) }   // porta: a pessoa abre
 
 /// Dá para ir em linha reta (mesmo nível, chão firme, nada no corpo)? Evita andar em "escadinha".
 pub fn straight(w: &World, bl: &Blocks, from: [f32; 3], to: Cell) -> bool {

@@ -201,3 +201,16 @@
 | 246 | world/gfx/game | patch-246.zip: 10 flores novas em manchas por bioma; biomas cerejeiras, prado florido e lavanda; mesas em degraus com terracota e pilares de rocha | 195 passam; VIS (só aparece em chunks novos) |
 | 247 | world/game | patch-247.zip (aplicar após o 246): relevo com distorção de domínio e encostas recortadas, rocha em encostas íngremes, troncos caídos, matacões, mato e flores com posição e altura variadas | 195 passam; VIS (chunks novos) |
 | 248 | world/game | patch-248.zip (após o 247): vilas prontas com 10 casas, ruas, poço, hortas e postes; um morador por casa (salvo); sem limite de NPCs; moitas arredondadas; corrige overflow na chuva | 196 passam; captura soft; VIS |
+| 249 | game/world | patch-249.zip (após o 248): fogo afugenta pessoas, fogo salvo volta a queimar, aldeões abrem e fecham portas (casas da vila com porta), chuva/neve por coluna | 198 passam; VIS |
+| 250 | world/game | patch-250.zip (após o 249): água corrente com altura por distância da fonte, superfície suave, nado segue o nível | 199 passam; VIS |
+| 251 | game/world | NPCs não batem nas casas prontas; câmera nos emotes; olhos fechados dormindo; borboletas, vagalumes e pássaros; /nick, nome sobre a cabeça e skin no multiplayer; terra arada mais baixa; vilas com 14 casas de formas variadas | testes passam; VIS |
+| 252 | world/game | pato, cachorro e gato com macho e fêmea (modelos, ovos geradores, nascimento natural, reprodução macho+fêmea); carne de pato crua e assada | testes passam; VIS |
+| 253 | world/game | cavalo (macho/fêmea) com sela, bote, montar/conduzir/descer e garupa no multiplayer | testes passam; VIS |
+| 254 | world/ui | criar mundo: escolha de modo (sobrevivência/criativo) e tipo (normal/plano) | testes passam |
+| 255 | world/game | vara de pesca, peixe cru/assado, alga marinha; peixes e algas na água | testes passam; VIS |
+| 256 | game | malha dos animais dividida entre os núcleos (mesma imagem) | 2 núcleos: 150 bichos 28,7→14,0 ms; 40 bichos 6,1→4,1 ms |
+| 257 | game | Eco usa o modelo do jogador, com olhos brancos 2x2 que brilham no escuro | testes passam; VIS |
+| 258 | game | história "O Último Sino": 10 capítulos com objetivo na tela, lore, vigília final e lua inteira; Eco só aparece à vista; /historia | testes passam; VIS |
+| 259 | game | domar cão e gato (segue/senta), tirar a sela (agachado + botão direito), colher alga, presentes por capítulo | testes passam |
+| 260 | game/world | todo animal deixa corpo (espada destrincha na carne própria), corpos e itens em 3D, carne de cavalo, ferramentas encantadas na lanterna (25 XP), aldeões/zumbis montados em paralelo | testes passam; VIS do inventário |
+| 261 | game | Eco: sino ao aparecer e sincronizado no multiplayer; vozes de cão, gato, pato, cavalo, ovelha e porquinho; teste da garupa pelas mensagens de rede | testes passam; falta ouvir e testar em 2 PCs |

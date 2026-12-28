@@ -1,5 +1,5 @@
 //! Eco: resíduo de ambiente. Não mexer.
-use crate::{model::cuboid, Game};
+use crate::{anim::Anim, model::cuboid, player::Player, Game};
 use rc_gfx::{Batch, Pipeline};
 use rc_core::BlockPos;
 use std::cell::RefCell;
@@ -19,8 +19,11 @@ impl Eco {
     }
 }
 
-pub(crate) fn tick(g: &Game) {
-    ECO.with(|c| {
+/// true = o jogador acabou de encarar o Eco por 1 s.
+pub(crate) fn tick(g: &Game) -> bool {
+    if g.guest() { return false }   // quem decide é o anfitrião
+    let before = ECO.with(|c| c.borrow().at);
+    let seen = ECO.with(|c| {
         let c = &mut *c.borrow_mut();
         let dark = crate::sky::light((g.world.time % 24000) as f32) < 0.3;
         let (p, look) = (g.player.pos, g.player.dir());
@@ -28,45 +31,80 @@ pub(crate) fn tick(g: &Game) {
             let d = [at[0] - p[0], at[1] + 1.7 - (p[1] + g.player.eye_h()), at[2] - p[2]];
             let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(0.001);
             let facing = (d[0] * look[0] + d[1] * look[1] + d[2] * look[2]) / len;
-            if c.fades(len, facing, dark) { c.at = None; c.wait = 3600 + c.roll(3600) }
-            return
+            // convidados também assustam: vale o mais perto e quem estiver encarando
+            let (len, facing) = g.others.values().fold((len, facing), |(near, most), o| {
+                let d = [at[0] - o.0[0], at[1] + 1.7 - (o.0[1] + 1.62), at[2] - o.0[2]];
+                let n = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(0.001);
+                let (yaw, pitch) = (o.1, o.3);
+                let f = (-d[0] * yaw.sin() * pitch.cos() - d[1] * pitch.sin() + d[2] * yaw.cos() * pitch.cos()) / n;
+                (near.min(n), most.max(f))
+            });
+            let gone = c.fades(len, facing, dark);
+            let seen = c.held == 20;
+            if gone { c.at = None; c.wait = 3600 + c.roll(3600) }
+            return seen
         }
+        if g.story.done() { return false }   // o sineiro descansou
+        // no capítulo dele, a lanterna o atrai
+        let called = g.story.stage == crate::story::SEEK && g.player.hotbar.inv.s.iter().any(|s| s.n > 0 && s.id == rc_world::block::LANTERN);
         let test = std::env::var_os("RC_ECO").is_some();   // atalho para testar
-        if c.wait > 0 && !test { c.wait -= 1; return }
-        if !dark || g.ticks % 20 != 0 || !test && c.roll(90) != 0 { return }
+        if c.wait > 0 && !test && !called { c.wait -= 1; return false }
+        if !dark || g.ticks % (if called { 100 } else { 20 }) != 0 || !test && !called && c.roll(90) != 0 { return false }
         let a = c.roll(6283) as f32 / 1000.0;
         let r = 24.0 + c.roll(16) as f32;
         let (x, z) = ((p[0] + a.cos() * r).floor() as i32, (p[2] + a.sin() * r).floor() as i32);
         let from = p[1] as i32 + 12;
         let ground = (from - 28..=from).rev().find(|&y| g.world.get(BlockPos::new(x, y, z)) != 0);
         // precisa de chão e de dois blocos livres em cima
-        if let Some(y) = ground.filter(|&y| y < from - 1 && g.world.get(BlockPos::new(x, y + 2, z)) == 0) {
+        let eye = [p[0], p[1] + g.player.eye_h(), p[2]];
+        // o rosto precisa estar à vista (sem morro nem parede na frente)
+        let visible = |y: i32| { let head = [x as f32 + 0.5, y as f32 + 2.7, z as f32 + 0.5]; (1..100).all(|i| { let k = i as f32 / 100.0; let q: [i32; 3] = std::array::from_fn(|j| (eye[j] + (head[j] - eye[j]) * k).floor() as i32); g.world.get(BlockPos::new(q[0], q[1], q[2])) == 0 }) };
+        if let Some(y) = ground.filter(|&y| y < from - 1 && g.world.get(BlockPos::new(x, y + 2, z)) == 0 && visible(y)) {
             (c.at, c.age, c.held) = (Some([x as f32 + 0.5, y as f32 + 1.0, z as f32 + 0.5]), 0, 0);
         }
-    })
+        false
+    });
+    ring(g, before);
+    seen
 }
 
-/// Sempre de frente para quem olha. No passe translúcido não escurece nem some na névoa: os olhos brilham.
+/// Apareceu agora: uma badalada ao longe.
+fn ring(g: &Game, before: Option<[f32; 3]>) {
+    if let (None, Some(at), Some(s)) = (before, ECO.with(|c| c.borrow().at), &g.sounds) { s.bell((at[0] - g.player.pos[0]).hypot(at[2] - g.player.pos[2])) }
+}
+/// Linha `E x y z` (anfitrião → convidado); `E` sozinho = sumiu.
+pub(crate) fn net_line() -> String { ECO.with(|c| c.borrow().at).map_or("E".into(), |p| format!("E {} {} {}", p[0], p[1], p[2])) }
+pub(crate) fn apply_net(g: &Game, w: &[&str]) {
+    let at = match *w {
+        ["E", x, y, z] => match [x, y, z].map(|v| v.parse::<f32>().ok().filter(|v| v.is_finite())) { [Some(x), Some(y), Some(z)] => Some([x, y, z]), _ => return },
+        ["E"] => None,
+        _ => return,
+    };
+    let before = ECO.with(|c| std::mem::replace(&mut c.borrow_mut().at, at));
+    ring(g, before);
+}
+pub(crate) fn reset() { ECO.with(|c| c.borrow_mut().at = None) }
+
+/// O modelo do jogador, sempre de frente para quem olha, com os olhos brancos.
 pub(crate) fn draw(eye: [f32; 3], out: &mut Vec<Batch>) {
     let Some(at) = ECO.with(|c| c.borrow().at) else { return };
-    out.push(figure(at, eye));
+    let yaw = (at[0] - eye[0]).atan2(eye[2] - at[2]);
+    let mut p = Player::default();
+    (p.pos, p.prev, p.cam, p.yaw) = (at, at, at, yaw);
+    let pose = Anim::new(&p).at(0.0);
+    out.push(crate::skin::with(crate::skin::eco(), || crate::model::player(&p, &pose, false)));
+    out.push(eyes(at, yaw));
 }
 
-fn figure(at: [f32; 3], eye: [f32; 3]) -> Batch {
+/// Os mesmos pixels brancos repetidos no passe translúcido: não escurecem nem somem na névoa.
+fn eyes(at: [f32; 3], yaw: f32) -> Batch {
     let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Translucent, vertices: vec![], indices: vec![], id: 0 };
-    let (dx, dz) = (eye[0] - at[0], eye[2] - at[2]);
-    let n = dx.hypot(dz).max(0.001);
-    let (s, c) = (dx / n, dz / n);
-    let tf = |v: [f32; 3]| [at[0] + v[0] * c + v[2] * s, at[1] + v[1], at[2] - v[0] * s + v[2] * c];
-    let mut part = |min: [f32; 3], max: [f32; 3], col: u32| cuboid(&mut b, min, max, &tf, &|_, _| Some((col, 0)));
-    const BLACK: u32 = 0x0000_00FF;
-    for x in [-0.25, 0.01] { part([x, 0.0, -0.11], [x + 0.24, 0.85, 0.11], BLACK) }   // pernas
-    part([-0.27, 0.85, -0.13], [0.27, 1.6, 0.13], BLACK);
-    for x in [-0.48, 0.29] { part([x, 0.55, -0.09], [x + 0.19, 1.58, 0.09], BLACK) }   // braços compridos
-    part([-0.25, 1.6, -0.25], [0.25, 2.1, 0.25], BLACK);
-    for x in [-0.18, 0.06] {
-        part([x - 0.05, 1.79, 0.255], [x + 0.17, 1.95, 0.257], 0xFFFF_FF38);   // halo
-        part([x, 1.84, 0.26], [x + 0.12, 1.90, 0.264], 0xFFFF_FFFF);
+    const PX: f32 = 0.0625 * 0.9375;   // 1 pixel do modelo do jogador
+    let (s, c) = yaw.sin_cos();
+    // x para o lado, z para a frente do rosto
+    let tf = |v: [f32; 3]| [at[0] + v[0] * c - v[2] * s, at[1] + v[1], at[2] + v[0] * s + v[2] * c];
+    for x in [-3.0, 1.0] {
+        cuboid(&mut b, [x * PX, 26.0 * PX, 4.02 * PX], [(x + 2.0) * PX, 28.0 * PX, 4.06 * PX], &tf, &|_, _| Some((0xFFFF_FFFF, 0)));
     }
     b
 }

@@ -31,7 +31,8 @@ pub struct World { pub seed: Option<u32>, pub(crate) chunks: HashMap<ChunkPos, A
     pub flow: Vec<(BlockPos, u8)>, /// água corrente (o resto é fonte): alcance que resta
     pub wet: HashMap<BlockPos, u8>, /// água corrente a conferir se ainda tem de onde vir
     pub(crate) check: HashSet<BlockPos>, /// hora do mundo em ticks (DayTime)
-    pub time: u64 }
+    pub time: u64, /// fogos lidos do save, para o jogo voltar a queimar
+    pub ignited: Vec<BlockPos> }
 
 impl World {
     pub fn chunk(&self, c: ChunkPos) -> Option<&Chunk> { self.chunks.get(&c).map(|c| &**c) }
@@ -113,12 +114,19 @@ impl World {
         let mut s = World::default();
         s.seed = self.seed;
         for dx in -1..=1 { for dz in -1..=1 { let k = ChunkPos { x: cp.x + dx, z: cp.z + dz }; if let Some(c) = self.chunks.get(&k) { s.chunks.insert(k, c.clone()); } } }
+        // níveis da água corrente (a malha precisa deles para a altura da superfície)
+        s.wet = self.wet.iter().filter(|(p, _)| { let c = p.chunk(); (c.x - cp.x).abs() <= 1 && (c.z - cp.z).abs() <= 1 }).map(|(p, r)| (*p, *r)).collect();
         s
     }
     /// Chunks alterados desde a última chamada (e que existem): o mesher refaz só esses.
     pub fn take_dirty(&mut self) -> Vec<ChunkPos> {
         let d = std::mem::take(&mut self.dirty);
         d.into_iter().filter(|c| self.chunks.contains_key(c)).collect()
+    }
+    /// Altura (0..1) da água na célula `p`: cheia sob mais água; corrente baixa conforme se afasta da fonte.
+    pub fn water_height(&self, p: BlockPos) -> f32 {
+        if self.get(BlockPos::new(p.x, p.y + 1, p.z)) == crate::block::WATER { return 1.0 }
+        self.wet.get(&p).map_or(8.0, |&r| r as f32 + 1.0) / 9.0
     }
     pub fn chunk_top(&self, c: ChunkPos) -> i32 { self.chunks.get(&c).map_or(0, |c| c.top()) }
 
@@ -148,7 +156,13 @@ impl World {
     }
     /// Quão montanhoso (0..1, contínuo: altura sem degraus entre biomas).
     fn mount(seed: u32, x: i32, z: i32) -> f32 { let t = ((Self::vnoise(seed ^ 0x53, x as f32 / 150.0, z as f32 / 150.0) - 0.55) / 0.15).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
+    /// O tipo de mundo vai dentro da semente: assim o save e o convidado já o recebem sem formato novo.
+    pub fn is_flat(seed: u32) -> bool { seed >> 16 == 0xF1A7 }
+    pub fn typed_seed(seed: u32, flat: bool) -> u32 {
+        if flat { 0xF1A7_0000 | (seed & 0xFFFF) } else if Self::is_flat(seed) { seed ^ 0x8000_0000 } else { seed }
+    }
     pub fn biome(seed: u32, x: i32, z: i32) -> Biome {
+        if Self::is_flat(seed) { return Biome::Plains }
         let v = |k: u32, s: f32| Self::vnoise(seed ^ k, x as f32 / s, z as f32 / s);
         if Self::mount(seed, x, z) > 0.5 { return Biome::Mountains }
         let rough = |k: u32| (v(k, 11.0) - 0.5) * 0.045;
@@ -171,7 +185,7 @@ impl World {
         let h = Self::height(seed, x, z);
         (h > SEA && h < 200).then_some((x, h, z))
     }
-    pub fn height(seed: u32, x: i32, z: i32) -> i32 { crate::village::level(seed, x, z, Self::raw_height(seed, x, z)) }
+    pub fn height(seed: u32, x: i32, z: i32) -> i32 { if Self::is_flat(seed) { return 3 } crate::village::level(seed, x, z, Self::raw_height(seed, x, z)) }
     /// Relevo natural, antes de nivelar o terreno das vilas.
     pub(crate) fn raw_height(seed: u32, x: i32, z: i32) -> i32 {
         let v = |k: u32, s: f32| Self::vnoise(seed ^ k, x as f32 / s, z as f32 / s);
@@ -264,13 +278,24 @@ impl World {
     /// Chunks alterados pelo jogador (os que vão para o save).
     /// Todos os chunks carregados (o save grava os que ainda não estão em disco).
     pub(crate) fn all_chunks(&self) -> impl Iterator<Item = (ChunkPos, &Chunk)> { self.chunks.iter().chain(&self.stash).map(|(k, c)| (*k, &**c)) }
-    pub(crate) fn restore_chunk(&mut self, k: ChunkPos, c: Chunk) { self.insert_chunk(k, c); self.edited.insert(k); }
+    pub(crate) fn restore_chunk(&mut self, k: ChunkPos, c: Chunk) {
+        for (s, sec) in c.sections.iter().enumerate().filter_map(|(s, b)| Some((s, b.as_ref()?))) {
+            for (i, _) in sec.iter().enumerate().filter(|b| *b.1 == FIRE) {
+                self.ignited.push(BlockPos::new(k.x * 16 + (i & 15) as i32, (s * 16 + (i >> 8)) as i32, k.z * 16 + (i >> 4 & 15) as i32));
+            }
+        }
+        self.insert_chunk(k, c); self.edited.insert(k);
+    }
     /// Gera 1 chunk só a partir de (seed, posição): sem depender de vizinhos, logo o terreno é infinito e determinístico
     /// (árvores de chunks vizinhos são recalculadas aqui e só a parte interna é escrita).
     /// Camadas: bedrock irregular (0-4), pedra com minérios e cavernas, 3 de subsolo, topo por bioma; depois árvores.
     pub fn gen_chunk(seed: u32, cp: ChunkPos) -> Chunk {
         let mut c = Chunk::default();
         let (bx, bz) = (cp.x * 16, cp.z * 16);
+        if Self::is_flat(seed) {   // mundo plano: bedrock, 2 de terra e grama
+            for x in bx..bx + 16 { for z in bz..bz + 16 { for (y, id) in [BEDROCK, DIRT, DIRT, GRASS].into_iter().enumerate() { c.set(BlockPos::new(x, y as i32, z), id) } } }
+            return c;
+        }
         for x in bx..bx + 16 { for z in bz..bz + 16 {
             let (h, top, sub) = Self::column(seed, x, z);
             let mesa = h > 70 && matches!(Self::biome(seed, x, z), Biome::Desert | Biome::Savanna);

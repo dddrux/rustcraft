@@ -18,6 +18,19 @@ const ROT: u32 = 1200; // mais 1 min até virar osso
 const CUTS: u8 = 3; // golpes de espada para depenar
 
 fn line(d: &Item) -> String { format!("D {} {} {} {} {} {} {} {}", d.id, d.item, d.pos[0], d.pos[1], d.pos[2], d.vel[0], d.vel[1], d.n) }
+/// Corpo que a espada destrincha (pintinho, cão e gato não dão carne).
+fn carvable(item: u16) -> bool { !yields(item).is_empty() }
+/// O que sai de cada corpo: a carne própria de cada animal.
+fn yields(item: u16) -> Vec<(u16, u8)> {
+    use block::*;
+    if matches!(item, DEAD_HEN | DEAD_ROOSTER) { return vec![(RAW_CHICKEN, 1), (FEATHER, 3)] }
+    if !(CORPSE0..CORPSE0 + 8).contains(&item) { return vec![] }
+    match (item - CORPSE0) + 3 {
+        3 => (0..4).map(|k| (MEAT0 + k, 1)).collect(),
+        4 => (4..CUTS_N).map(|k| (MEAT0 + k, 1)).collect(),
+        5 => vec![(MUTTON, 2)], 6 => vec![(CAVY_MEAT, 1)], 7 => vec![(DUCK_MEAT, 1), (FEATHER, 2)], 10 => vec![(HORSE_MEAT, 3)], _ => vec![],
+    }
+}
 fn near(p: [f32; 3], d: [f32; 3]) -> bool { (p[0] - d[0]).abs() < 1.425 && (p[2] - d[2]).abs() < 1.425 && (-0.75..2.3).contains(&(d[1] - p[1])) }
 
 impl Game {
@@ -102,9 +115,9 @@ impl Game {
     }
     fn load_animals(&mut self, text: &str) {
         self.chickens.clear();
-        for (i, l) in text.lines().take(64).enumerate() {
+        for (i, l) in text.lines().take(96).enumerate() {
             let v: Vec<f32> = l.split(' ').filter_map(|w| w.parse().ok()).filter(|n: &f32| n.is_finite()).collect();
-            if let [k, x, y, z, ref rest @ ..] = v[..] { if k >= 0.0 && k < 7.0 {
+            if let [k, x, y, z, ref rest @ ..] = v[..] { if k >= 0.0 && k < 12.0 {
                 let mut c = crate::chicken::Chicken::of(k as u8, [x, y, z], (i as u32 + 1).wrapping_mul(2654435761));
                 if let Some(&coat) = rest.first() { c.coat = coat as u32 }   // save antigo não tem
                 self.chickens.push(c)
@@ -242,6 +255,7 @@ impl Game {
         if self.guest() { return }
         for i in 0..self.drops.len() {
             let d = self.drops[i];
+            if (block::CORPSE0..block::CORPSE0 + 8).contains(&d.item) && d.age >= FRESH + ROT { (self.drops[i].item, self.drops[i].age, self.drops[i].cuts) = (block::BONE, 0, 0); let l = line(&self.drops[i]); if let Some(n) = &mut self.net { n.send(&format!("R {}", d.id), None); n.send(&l, None) } continue }
             let next = match d.item { block::DEAD_HEN..=block::DEAD_CHICK if d.age >= FRESH => block::ROTTEN, block::ROTTEN if d.age >= ROT => block::BONE, _ => continue };
             (self.drops[i].item, self.drops[i].age, self.drops[i].cuts) = (next, 0, 0);
             let l = line(&self.drops[i]);
@@ -253,7 +267,7 @@ impl Game {
             let d = self.drops[i];
             if d.age > LIFE { self.remove_drop(i); continue }
             // com espada na mão, galinha e galo ficam no chão para serem depenados
-            let keep = block::is_sword(self.player.hotbar.held()) && matches!(d.item, block::DEAD_HEN | block::DEAD_ROOSTER);
+            let keep = block::is_sword(self.player.hotbar.held()) && carvable(d.item);
             if d.age >= d.delay {
                 if !keep && near(self.player.pos, d.pos) && self.player.vit.health > 0 {
                     let left = self.take(d.item, d.n);
@@ -293,7 +307,7 @@ impl Game {
         if self.guest() || !block::is_sword(p.hotbar.held()) { return false }
         let (eye, dir) = ([p.pos[0], p.pos[1] + p.eye_h(), p.pos[2]], p.dir());
         let wall = p.target(&self.world).and_then(|h| { let lo = [h.pos.x as f32, h.pos.y as f32, h.pos.z as f32]; crate::chicken::ray_box(eye, dir, lo, lo.map(|v| v + 1.0)) }).unwrap_or(f32::MAX);
-        let hit = self.drops.iter().enumerate().filter(|(_, d)| matches!(d.item, block::DEAD_HEN | block::DEAD_ROOSTER))
+        let hit = self.drops.iter().enumerate().filter(|(_, d)| carvable(d.item))
             .filter_map(|(i, d)| crate::chicken::ray_box(eye, dir, [d.pos[0] - 0.45, d.pos[1], d.pos[2] - 0.45], [d.pos[0] + 0.45, d.pos[1] + 0.45, d.pos[2] + 0.45]).filter(|&t| t < wall.min(3.5)).map(|t| (t, i)))
             .min_by(|a, b| a.0.total_cmp(&b.0));
         let Some((_, i)) = hit else { return false };
@@ -302,15 +316,14 @@ impl Game {
         for k in 0..10u32 { let a = k as f32 * 2.4; self.particle([d.pos[0], d.pos[1] + 0.2, d.pos[2]], [a.cos() * 0.05, 0.03 + (k % 4) as f32 * 0.015, a.sin() * 0.05], 20 + k, 0xF0F0F0FF, 0.05, 0.006) }
         if d.cuts >= CUTS {
             if d.n > 1 { (self.drops[i].n, self.drops[i].cuts) = (d.n - 1, 0) } else { self.drops.remove(i); if let Some(n) = &mut self.net { n.send(&format!("R {}", d.id), None) } }
-            self.spawn(block::RAW_CHICKEN, d.pos, [0.0; 2], DELAY, 1);
-            self.spawn(block::FEATHER, d.pos, [0.1, 0.0], DELAY, 3);
+            for (k, (item, n)) in yields(d.item).into_iter().enumerate() { let a = k as f32 * 1.7; self.spawn(item, d.pos, [a.cos() * 0.08, a.sin() * 0.08], DELAY, n) }
         }
         true
     }
     /// Corpos no chão com o modelo 3D do animal.
     pub(crate) fn corpses(&self) -> Vec<crate::chicken::Chicken> {
         self.drops.iter().filter(|d| block::is_corpse(d.item) && (d.pos[0] - self.player.pos[0]).hypot(d.pos[2] - self.player.pos[2]) < 48.0).map(|d| {
-            let (kind, state) = match d.item { block::ROTTEN => (0, 3), i => ((i - block::DEAD_HEN) as u8, if d.cuts > 0 { 2 } else { 1 }) };
+            let (kind, state) = match d.item { block::ROTTEN => (0, 3), i if i >= block::CORPSE0 => ((i - block::CORPSE0) as u8 + 3, 1), i => ((i - block::DEAD_HEN) as u8, if d.cuts > 0 { 2 } else { 1 }) };
             let pos = std::array::from_fn(|i| d.prev[i] + (d.pos[i] - d.prev[i]) * self.alpha);
             crate::chicken::Chicken::body(kind, state, pos, d.id as f32 * 2.4)
         }).collect()

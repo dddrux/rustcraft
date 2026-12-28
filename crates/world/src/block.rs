@@ -170,7 +170,7 @@ pub fn crop_drop(id: u16) -> u16 {
 }
 /// Chão onde planta assenta.
 pub fn is_soil(id: u16) -> bool { id == 2 || id == 3 || id == FARMLAND }
-pub fn is_hoe(id: u16) -> bool { (ITEM0..CHICKEN_EGG).contains(&id) && (id - ITEM0) % 5 == 4 }
+pub fn is_hoe(id: u16) -> bool { let id = base_tool(id); (ITEM0..CHICKEN_EGG).contains(&id) && (id - ITEM0) % 5 == 4 }
 pub fn is_crop(id: u16) -> bool { (CROP0..=CROP_RIPE).contains(&id) || (BEET0..=BEET_RIPE).contains(&id) || (CARROT0..=POTATO_RIPE).contains(&id) }
 pub fn is_branch(id: u16) -> bool { (BRANCH0..BRANCH_END).contains(&id) }
 pub fn branch_of(log: u16, axis: usize, thick: bool) -> u16 {
@@ -294,14 +294,37 @@ pub const PAPER: u16 = MEGA_BAZOOKA + 1;
 pub const SUGAR: u16 = PAPER + 1;
 /// Martelos (quebram 3x3 de pedra/pedregulho): id = HAMMER0 + material.
 pub const HAMMER0: u16 = SUGAR + 1;
-pub const ITEM_END: u16 = HAMMER0 + 5;
-pub fn is_hammer(id: u16) -> bool { (HAMMER0..ITEM_END).contains(&id) }
+/// Ovos de pato, cachorro e gato, e carne de pato (no fim p/ não mudar ids salvos).
+pub const DUCK_EGG: u16 = HAMMER0 + 5;
+pub const DOG_EGG: u16 = DUCK_EGG + 1;
+pub const CAT_EGG: u16 = DUCK_EGG + 2;
+pub const DUCK_MEAT: u16 = DUCK_EGG + 3;
+pub const COOKED_DUCK: u16 = DUCK_EGG + 4;
+pub const HORSE_EGG: u16 = COOKED_DUCK + 1;
+pub const SADDLE: u16 = HORSE_EGG + 1;
+pub const BOAT_ITEM: u16 = HORSE_EGG + 2;
+pub const FISHING_ROD: u16 = BOAT_ITEM + 1;
+pub const RAW_FISH: u16 = FISHING_ROD + 1;
+pub const COOKED_FISH: u16 = FISHING_ROD + 2;
+pub const SEAWEED: u16 = FISHING_ROD + 3;
+/// Corpos dos animais de tipo 3..=10 (galinha, galo e pintinho têm os seus).
+pub const CORPSE0: u16 = SEAWEED + 1;
+pub const HORSE_MEAT: u16 = CORPSE0 + 8;
+pub const COOKED_HORSE: u16 = HORSE_MEAT + 1;
+/// Ferramentas encantadas, na mesma ordem das 25 comuns.
+pub const ENCH0: u16 = COOKED_HORSE + 1;
+pub const ITEM_END: u16 = ENCH0 + 25;
+pub fn is_enchanted(id: u16) -> bool { (ENCH0..ENCH0 + 25).contains(&id) }
+/// A ferramenta comum por trás de uma encantada (os demais ids passam direto).
+pub fn base_tool(id: u16) -> u16 { if is_enchanted(id) { ITEM0 + (id - ENCH0) } else { id } }
+pub fn is_hammer(id: u16) -> bool { (HAMMER0..HAMMER0 + 5).contains(&id) }
 pub fn is_armor(id: u16) -> bool { (ARMOR0..ARMOR_END).contains(&id) }
-pub fn is_corpse(id: u16) -> bool { (DEAD_HEN..=ROTTEN).contains(&id) }
-pub fn is_sword(id: u16) -> bool { (ITEM0..CHICKEN_EGG).contains(&id) && (id - ITEM0) % 5 == 0 }
+pub fn is_corpse(id: u16) -> bool { (DEAD_HEN..=ROTTEN).contains(&id) || (CORPSE0..CORPSE0 + 8).contains(&id) }
+pub fn is_sword(id: u16) -> bool { let id = base_tool(id); (ITEM0..CHICKEN_EGG).contains(&id) && (id - ITEM0) % 5 == 0 }
 pub fn is_item(id: u16) -> bool { (ITEM0..ITEM_END).contains(&id) }
 /// Multiplicador de quebra da ferramenta `held` no bloco `id` (1.0 = como a mão).
 pub fn mine_speed(held: u16, id: u16) -> f32 {
+    if is_enchanted(held) { let v = mine_speed(base_tool(held), id); return if v > 1.0 { v * 1.8 } else { v } }   // Eficiência
     // martelo: um pouco mais lento que a picareta do mesmo material, porque leva 9 blocos
     if is_hammer(held) { return if matches!(id, STONE | COBBLE) { MATERIALS[(held - HAMMER0) as usize].2 * 0.6 } else { 1.0 } }
     if !is_item(held) || held >= CHICKEN_EGG { return 1.0 }

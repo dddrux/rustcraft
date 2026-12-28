@@ -23,6 +23,8 @@ fn extras(id: u16) -> Option<(Vec<P>, bool)> {
     if (MEAT0..MEAT0 + 2 * CUTS_N).contains(&id) { let n = id - MEAT0; return Some((steak((n % CUTS_N) as usize, n >= CUTS_N), false)) }
     if is_armor(id) { let n = id - ARMOR0; return Some((armor((n / 4) as usize, n % 4), false)) }
     let v = match id {
+        rc_world::block::DUCK_MEAT => (steak(2, false), false),
+        rc_world::block::COOKED_DUCK => (steak(2, true), false),
         MUTTON => (steak(5, false), false),
         COOKED_MUTTON => (steak(5, true), false),
         CAVY_MEAT => (steak(1, false), false),
@@ -127,6 +129,10 @@ pub(crate) fn bazooka(b: &mut Batch, tf: &dyn Fn(V3) -> V3, id: u16, lvl_of: &dy
 
 /// Peças do item, ou None se ainda não tem modelo (continua como sprite).
 fn parts(id: u16) -> Option<Vec<P>> {
+    if is_enchanted(id) {   // o mesmo modelo, com o brilho roxo do encantamento
+        return parts(base_tool(id)).map(|v| v.into_iter().map(|p| (p.0, p.1, p.2, p.3, p.4, ((p.5 >> 1 & 0x7F7F_7F00) + 0x5830_7F00) | 0xFF)).collect());
+    }
+    if id == rc_world::block::FISHING_ROD { return Some(vec![(-0.8, 0.0, 0.8, 7.0, 0.8, DARK), (-0.5, 7.0, 0.5, 19.0, 0.5, WOOD), (-0.2, 18.8, 4.0, 19.2, 0.2, 0xD8D8D8FF), (3.8, 9.0, 4.1, 19.0, 0.15, 0xD8D8D8FF), (3.2, 7.5, 4.7, 9.0, 0.7, 0xD8303AFF)]) }
     if id == STICK { return Some(vec![(-0.8, 0.0, 0.8, 7.0, 0.8, WOOD), (-0.6, 7.0, 1.0, 14.0, 0.7, DARK), (0.8, 9.0, 1.8, 10.2, 0.5, WOOD)]) }
     if !(ITEM0..CHICKEN_EGG).contains(&id) && !is_hammer(id) { return None }
     // o martelo entra como um 6º tipo, com as cores do seu material
@@ -165,6 +171,23 @@ fn parts(id: u16) -> Option<Vec<P>> {
     Some(v)
 }
 
+/// Item sem modelo próprio: o desenho 2D vira uma placa de cubinhos (cada trecho de mesma cor é uma caixa).
+fn extruded(id: u16) -> Option<Vec<P>> {
+    if !is_item(id) { return None }
+    let px = crate::hud::sprite(id);
+    let mut v = vec![];
+    for y in 0..16 {
+        let mut x = 0;
+        while x < 16 {
+            let c = px[y * 16 + x];
+            let start = x;
+            while x < 16 && px[y * 16 + x] == c { x += 1 }
+            if c != 0 { let top = 17.0 - y as f32; v.push((start as f32 - 8.0, top - 1.0, x as f32 - 8.0, top, 0.8, c)) }
+        }
+    }
+    (!v.is_empty()).then_some(v)
+}
+
 /// Desenha o item no espaço 0..1 do bloco (o mesmo do sprite). `false` = sem modelo.
 pub(crate) fn draw(b: &mut Batch, tf: &dyn Fn(V3) -> V3, id: u16, lvl_of: &dyn Fn(usize, V3) -> usize) -> bool {
     if is_bazooka(id) {   // na diagonal, como um sprite
@@ -172,7 +195,7 @@ pub(crate) fn draw(b: &mut Batch, tf: &dyn Fn(V3) -> V3, id: u16, lvl_of: &dyn F
         bazooka(b, &|q| { let (x, y) = (q[0] - 0.7, q[1] + 1.0); tf([(8.0 + (x - y) * S) / 16.0, (8.0 + (x + y) * S) / 16.0, 0.5 + q[2] / 16.0]) }, id, lvl_of);
         return true
     }
-    let Some((v, diagonal)) = extras(id).or_else(|| parts(id).map(|v| (v, true))) else { return false };
+    let Some((v, diagonal)) = extras(id).or_else(|| parts(id).map(|v| (v, true))).or_else(|| extruded(id).map(|v| (v, false))) else { return false };
     const S: f32 = std::f32::consts::FRAC_1_SQRT_2;
     // eixo do cabo: centro do sprite, girado -45° em Z; y 9 do modelo cai no meio
     let tilt = |q: V3| { let (x, y) = (q[0], q[1] - 9.0); let (x, y) = if diagonal { ((x + y) * S, (y - x) * S) } else { (x, y) };

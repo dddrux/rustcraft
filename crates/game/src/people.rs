@@ -42,6 +42,7 @@ fn flat(w: &World, bl: &Blocks, c: BlockPos) -> bool {
     })) && (-1..6).all(|x| (-1..6).all(|z| (3..7).all(|h| { let id = w.get(BlockPos::new(c.x + x, c.y + h, c.z + z)); id == AIR || is_leaves(id) })))
 }
 const PER_LOG: u32 = 4;
+use rc_world::block::{is_door, DOOR0};
 const AXE: u16 = ITEM0 + 12;
 
 fn free(id: u16) -> bool { id == AIR || is_plant(id) || is_leaves(id) }
@@ -146,6 +147,8 @@ fn crown(w: &World, t: BlockPos) -> Vec<BlockPos> {
 }
 
 pub struct Person {
+    /// Porta que esta pessoa abriu e ainda vai fechar.
+    door: Option<BlockPos>,
     /// Morador de vila pronta: já tem casa, não corta árvore nem refaz a construção.
     pub resident: bool,
     /// Missões cumpridas pelo jogador para esta pessoa.
@@ -188,7 +191,7 @@ impl Person {
         let anim = Anim::new(&body);
         let mut inv = Inventory::default();
         for id in [AXE, TORCH] { inv.give(id); }
-        Self { resident: false, leg: 0, age: if seed % 4 == 0 { 0 } else { ADULT }, female, seed, body, anim, skin, inv, hand: 0, tower: vec![], village: None, work: None, rank: 0, wall: 0, roof: 0, base: 0, crouch: false, site: None, built: 0, tree: None, skip: vec![], timer: 0, stuck: 0, best: f32::MAX, rng: seed | 1, goal: [pos[0], pos[2]], working: false, path: vec![], path_goal: [f32::MAX; 2], path_age: 0, crown: vec![], digging: 0, deposit: vec![], since: 0, wait: 0, stare: 0, flee: 0, hits: 0, calm: 0, rest: 0, broke: vec![], items: vec![], chase: 0, reaching: 0, ignored: vec![], face: [0.0; 2], glance: [0.0; 2], greet: 0, near: false, anchor: pos, jam: 0, escape: 0, still: 0, miss: 0, aim: None, bad: vec![], stall: 0, talks: 0, quests: 0, remote: None, greet_wait: 0, temper: seed.wrapping_mul(0x9E37_79B9).rotate_left(13) ^ 0x5bd1_e995 }
+        Self { door: None, resident: false, leg: 0, age: if seed % 4 == 0 { 0 } else { ADULT }, female, seed, body, anim, skin, inv, hand: 0, tower: vec![], village: None, work: None, rank: 0, wall: 0, roof: 0, base: 0, crouch: false, site: None, built: 0, tree: None, skip: vec![], timer: 0, stuck: 0, best: f32::MAX, rng: seed | 1, goal: [pos[0], pos[2]], working: false, path: vec![], path_goal: [f32::MAX; 2], path_age: 0, crown: vec![], digging: 0, deposit: vec![], since: 0, wait: 0, stare: 0, flee: 0, hits: 0, calm: 0, rest: 0, broke: vec![], items: vec![], chase: 0, reaching: 0, ignored: vec![], face: [0.0; 2], glance: [0.0; 2], greet: 0, near: false, anchor: pos, jam: 0, escape: 0, still: 0, miss: 0, aim: None, bad: vec![], stall: 0, talks: 0, quests: 0, remote: None, greet_wait: 0, temper: seed.wrapping_mul(0x9E37_79B9).rotate_left(13) ^ 0x5bd1_e995 }
     }
 
     /// Tamanho do desenho: criança começa em 60% e cresce em 3 dias de jogo.
@@ -267,7 +270,9 @@ impl Person {
         let missing = |p: Vec<(BlockPos, u16)>| p.iter().any(|b| free(w.get(b.0)));
         // poço: só começa em terreno plano (ou já começado)
         if missing(well(pit)) && ((1..4).all(|x| (1..4).all(|z| bl.get(w.get(BlockPos::new(pit.x + x, pit.y - 1, pit.z + z))).opaque && (0..4).all(|y| free(w.get(BlockPos::new(pit.x + x, pit.y + y, pit.z + z)))))) || well(pit).iter().any(|b| !free(w.get(b.0)))) { return Some(pit) }
-        taken.iter().copied().find(|&c| (c.x - v.x).abs() < 40 && (c.z - v.z).abs() < 40 && missing(plan(c)))
+        // casa pronta do gerador tem outro formato: "completar" com o nosso molde era bater blocos nela para sempre
+        let ready = |c: BlockPos| [(0, 0), (4, 4), (0, 4)].iter().all(|&(a, b)| w.get(BlockPos::new(c.x + a, c.y - 1, c.z + b)) == COBBLE);
+        taken.iter().copied().find(|&c| (c.x - v.x).abs() < 40 && (c.z - v.z).abs() < 40 && !ready(c) && missing(plan(c)))
     }
     /// Chão a arrumar: água do poço pronto e a rua de terra da própria casa.
     fn ground_task(&self, w: &World) -> Option<(BlockPos, u16)> {
@@ -513,7 +518,10 @@ impl Person {
             let d = (x - px).pow(2) + (z - pz).pow(2) + taste;
             if best.is_some_and(|b| b.0 <= d) || self.skip.contains(&(x, z)) { continue }
             let Some(y) = (py - 3..=py + 5).find(|&y| is_log(w.get(BlockPos::new(x, y, z)))) else { continue };
-            if (1..=12).any(|up| is_leaves(w.get(BlockPos::new(x, y + up, z)))) { best = Some((d, BlockPos::new(x, y, z))) }
+            // copa colada no alto do tronco: poste ou esquina de casa (com folha só "por cima") não é árvore
+            let top = (y..y + 14).take_while(|&h| is_log(w.get(BlockPos::new(x, h, z)))).last().unwrap_or(y);
+            let crowned = [(0, 1, 0), (1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)].iter().any(|&(a, b, c)| is_leaves(w.get(BlockPos::new(x + a, top + b, z + c))));
+            if crowned { best = Some((d, BlockPos::new(x, y, z))) }
         } }
         best.map(|b| b.1)
     }
@@ -585,6 +593,37 @@ impl Person {
         if self.hits >= 3 {
             (self.hits, self.stare, self.flee) = (0, 0, 80);
             self.goal = [self.body.pos[0] + dx / d * 12.0, self.body.pos[2] + dz / d * 12.0];
+        }
+    }
+
+    /// Pisou no fogo: corre para longe do foco.
+    pub fn scorch(&mut self) {
+        let p = self.body.pos;
+        if self.flee > 0 { return }
+        let (dx, dz) = (p[0] - p[0].floor() - 0.5, p[2] - p[2].floor() - 0.5);
+        let d = dx.hypot(dz);
+        let (dx, dz) = if d > 0.05 { (dx / d, dz / d) } else { (1.0, 0.0) };
+        self.body.set_pose(0);
+        (self.stare, self.flee) = (0, 80);
+        self.goal = [p[0] + dx * 8.0, p[2] + dz * 8.0];
+    }
+
+    /// Abre a porta fechada à frente e fecha a que ficou para trás.
+    fn doors(&mut self, w: &mut World) {
+        let p = self.body.pos;
+        if let Some(q) = self.door {
+            if (q.x as f32 + 0.5 - p[0]).hypot(q.z as f32 + 0.5 - p[2]) > 1.6 {
+                if is_door(w.get(q)) && (w.get(q) - DOOR0) & 4 != 0 { crate::player::toggle_door(w, q) }
+                self.door = None;
+            }
+        }
+        let Some(&c) = self.path.first() else { return };
+        let (dx, dz) = (c[0] as f32 + 0.5 - p[0], c[2] as f32 + 0.5 - p[2]);
+        let d = dx.hypot(dz).max(1e-3);
+        for reach in [0.0, 0.45, 0.9] {
+            let q = BlockPos::new((p[0] + dx / d * reach).floor() as i32, (p[1] + 0.1).floor() as i32, (p[2] + dz / d * reach).floor() as i32);
+            let id = w.get(q);
+            if is_door(id) && (id - DOOR0) & 4 == 0 { crate::player::toggle_door(w, q); self.door = Some(q); return }
         }
     }
 
@@ -708,6 +747,7 @@ impl Person {
             self.jam += 1;
             if self.jam > 40 { (self.jam, self.escape) = (0, 120) }
         }
+        self.doors(w);
         if go {
             let p = self.body.pos;
             self.path_age += 1;
@@ -996,5 +1036,21 @@ impl Person {
         let reach = if loot.is_some() { 0.3 } else if chop { 1.9 } else { 0.8 };
         self.walk(w, bl, go, reach);
         self.anim.tick(&self.body, self.working);
+    }
+}
+#[cfg(test)]
+mod door_tests {
+    use super::*;
+    #[test] fn atravessa_e_fecha_a_porta() {
+        let bl = rc_world::block::vanilla();
+        let mut w = World::flat(3);
+        for x in -8..=8 { for y in 4..7 { w.set(BlockPos::new(x, y, 3), PLANKS) } }
+        let door = BlockPos::new(0, 4, 3);
+        w.set(door, DOOR0 + 3); w.set(BlockPos::new(0, 5, 3), DOOR0 + 11);
+        let mut p = Person::new([0.5, 4.0, 0.5], false, 5);
+        p.goal = [0.5, 8.5];
+        for _ in 0..300 { p.timer += 1; let go = (p.body.pos[2] - 8.5).abs() > 0.8; p.walk(&mut w, &bl, go, 0.8); }
+        assert!(p.body.pos[2] > 6.0, "{:?}", p.body.pos);
+        assert_eq!(w.get(door), DOOR0 + 3, "porta ficou aberta");
     }
 }

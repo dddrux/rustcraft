@@ -41,16 +41,22 @@ impl Game {
         }
     }
 
-    /// Bicho ou zumbi dentro de uma célula com fogo perde 1 de vida.
+    /// Bicho ou zumbi dentro de uma célula com fogo perde 1 de vida; pessoa corre para longe.
     fn burn_mobs(&mut self) {
         let w = &self.world;
         let burning = |p: [f32; 3]| w.get(BlockPos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32)) == FIRE;
+        for h in &mut self.people { if burning(h.body.pos) { h.scorch() } }
         for c in &mut self.chickens { if burning(c.pos) { c.hit([0.0, 0.0], 1); } }
         self.zombies.retain_mut(|z| !(burning(z.body.pos) && z.hit(z.body.pos)));
     }
 
     pub(crate) fn tick_fire(&mut self) {
-        if self.guest() || self.fire.fires.is_empty() { return }
+        if self.guest() { return }
+        // focos que vieram do save voltam a queimar
+        for p in std::mem::take(&mut self.world.ignited) {
+            if self.fire.fires.len() < MAX && self.world.get(p) == FIRE { self.fire.fires.push((p, 0)) }
+        }
+        if self.fire.fires.is_empty() { return }
         self.fire.t += 1;
         let phase = self.fire.t % STEP;
         if phase == 0 { self.burn_mobs() }

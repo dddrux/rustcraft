@@ -4,7 +4,7 @@ use rc_world::block::*;
 
 pub const MAX: u8 = 64;
 /// Pilha máxima do item (ferramentas não empilham).
-pub fn max_of(id: u16) -> u8 { if id == rc_world::block::FLINT_STEEL || id == rc_world::block::BAZOOKA || id == rc_world::block::MEGA_BAZOOKA || is_item(id) && id < CHICKEN_EGG || rc_world::block::is_armor(id) || rc_world::block::is_hammer(id) { 1 } else { MAX } }
+pub fn max_of(id: u16) -> u8 { if id == rc_world::block::FLINT_STEEL || id == rc_world::block::BAZOOKA || id == rc_world::block::MEGA_BAZOOKA || is_item(id) && id < CHICKEN_EGG || rc_world::block::is_enchanted(id) || rc_world::block::is_armor(id) || rc_world::block::is_hammer(id) { 1 } else { MAX } }
 pub const ARMOR: usize = 36; pub const OFF: usize = 40; pub const CRAFT: usize = 41; pub const OUT: usize = 50; pub const FIN: usize = 51; pub const FFUEL: usize = 52; pub const FOUT: usize = 53; pub const CH: usize = 54; pub const CHN: usize = 27; pub const N: usize = CH + CHN;   // grade: 9 slots (o inventário usa 4)
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -59,6 +59,11 @@ fn recipe(g: &[u16]) -> Stack {
     if g.len() == 3 && g.iter().all(|&i| i == GRAVEL) { return Stack { id: FLINT, n: 1 } }
     if g.len() == 2 && g.contains(&FLINT) && g.contains(&IRON_INGOT) { return Stack { id: FLINT_STEEL, n: 1 } }
     if g.len() == 9 && g.iter().filter(|&&i| i == IRON_INGOT).count() == 8 && g.contains(&DIAMOND) { return Stack { id: NUKE, n: 1 } }
+    // vara de pesca: 3 gravetos + 1 ferro
+    if g.len() == 4 && g.iter().filter(|&&i| i == rc_world::block::STICK).count() == 3 && g.contains(&IRON_INGOT) { return Stack { id: rc_world::block::FISHING_ROD, n: 1 } }
+    // bote: 4 tábuas + 1 graveto; sela: 3 ferros + 2 tábuas
+    if g.len() == 5 && g.iter().filter(|&&i| is_planks(i)).count() == 4 && g.contains(&rc_world::block::STICK) { return Stack { id: rc_world::block::BOAT_ITEM, n: 1 } }
+    if g.len() == 5 && g.iter().filter(|&&i| is_planks(i)).count() == 2 && g.iter().filter(|&&i| i == IRON_INGOT).count() == 3 { return Stack { id: rc_world::block::SADDLE, n: 1 } }
     if g.len() == 3 && g.iter().all(|&i| i == rc_world::block::WHEAT) { return Stack { id: rc_world::block::BREAD, n: 1 } }
     if g.len() == 3 && g.iter().all(|&i| i == rc_world::block::CANE) { return Stack { id: rc_world::block::PAPER, n: 3 } }
     if g == [rc_world::block::CANE] { return Stack { id: rc_world::block::SUGAR, n: 1 } }
@@ -357,10 +362,10 @@ const TABS: [(&str, u16, &[u16]); 7] = [
     ("Blocos", BRICK, &[STONE, GRASS, DIRT, COBBLE, PLANKS, BEDROCK, SAND, GRAVEL, LOG, BRICK, rc_world::block::STONE_BRICK, rc_world::block::SNOW, rc_world::block::WATER, rc_world::block::CRAFT_TABLE, rc_world::block::FURNACE, rc_world::block::NUKE, rc_world::block::BOMB0, rc_world::block::BOMB0 + 1, rc_world::block::BOMB0 + 2, rc_world::block::BOMB0 + 3, rc_world::block::BOMB0 + 4, rc_world::block::CHEST, rc_world::block::HOPPER0, rc_world::block::PISTON, rc_world::block::CANE, rc_world::block::GLOWSTONE, rc_world::block::LANTERN, rc_world::block::TERRACOTTA]),
     ("Ferramentas", ITEM0 + 21, &TOOL_IDS),
     ("Enfeites", POPPY, &[rc_world::block::TABLE, rc_world::block::CHAIR0, rc_world::block::SOFA0, rc_world::block::DOOR0, rc_world::block::TRAP0, TORCH, LEAVES, rc_world::block::LEAF0, rc_world::block::LEAF0 + 1, rc_world::block::LEAF0 + 2, rc_world::block::LEAF0 + 3, rc_world::block::LEAF0 + 4, TALL_GRASS, DANDELION, POPPY, rc_world::block::FLOWER0 + 0, rc_world::block::FLOWER0 + 1, rc_world::block::FLOWER0 + 2, rc_world::block::FLOWER0 + 3, rc_world::block::FLOWER0 + 4, rc_world::block::FLOWER0 + 5, rc_world::block::FLOWER0 + 6, rc_world::block::FLOWER0 + 7, rc_world::block::FLOWER0 + 8, rc_world::block::FLOWER0 + 9, rc_world::block::CHERRY_LEAVES]),
-    ("Materiais", DIAMOND_ORE, &[COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, rc_world::block::STICK, rc_world::block::WHEAT, rc_world::block::BEETROOT, rc_world::block::CARROT, rc_world::block::POTATO, rc_world::block::BREAD, ITEM0 + 26, ITEM0 + 27, ITEM0 + 28, ITEM0 + 29, ITEM0 + 30, ITEM0 + 31, ITEM0 + 32, ITEM0 + 33, ITEM0 + 34, ITEM0 + 35, ITEM0 + 36, ITEM0 + 37, ITEM0 + 38, ITEM0 + 39, ITEM0 + 40, ITEM0 + 41, ITEM0 + 42, ITEM0 + 43, ITEM0 + 44, ITEM0 + 45, ITEM0 + 46, ITEM0 + 47, ITEM0 + 48, ITEM0 + 49, ITEM0 + 50, ITEM0 + 51, ITEM0 + 52, ITEM0 + 53, ITEM0 + 54, rc_world::block::MUTTON, rc_world::block::COOKED_MUTTON, rc_world::block::CAVY_MEAT, rc_world::block::COOKED_CAVY, rc_world::block::SNOWBALL, rc_world::block::CLAY_BALL, rc_world::block::BRICK_ITEM, rc_world::block::COAL, rc_world::block::DIAMOND, rc_world::block::FLINT, rc_world::block::PAPER, rc_world::block::SUGAR]),
+    ("Materiais", DIAMOND_ORE, &[COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, rc_world::block::STICK, rc_world::block::WHEAT, rc_world::block::BEETROOT, rc_world::block::CARROT, rc_world::block::POTATO, rc_world::block::BREAD, rc_world::block::DUCK_MEAT, rc_world::block::COOKED_DUCK, rc_world::block::RAW_FISH, rc_world::block::COOKED_FISH, rc_world::block::SEAWEED, rc_world::block::HORSE_MEAT, rc_world::block::COOKED_HORSE, ITEM0 + 26, ITEM0 + 27, ITEM0 + 28, ITEM0 + 29, ITEM0 + 30, ITEM0 + 31, ITEM0 + 32, ITEM0 + 33, ITEM0 + 34, ITEM0 + 35, ITEM0 + 36, ITEM0 + 37, ITEM0 + 38, ITEM0 + 39, ITEM0 + 40, ITEM0 + 41, ITEM0 + 42, ITEM0 + 43, ITEM0 + 44, ITEM0 + 45, ITEM0 + 46, ITEM0 + 47, ITEM0 + 48, ITEM0 + 49, ITEM0 + 50, ITEM0 + 51, ITEM0 + 52, ITEM0 + 53, ITEM0 + 54, rc_world::block::MUTTON, rc_world::block::COOKED_MUTTON, rc_world::block::CAVY_MEAT, rc_world::block::COOKED_CAVY, rc_world::block::SNOWBALL, rc_world::block::CLAY_BALL, rc_world::block::BRICK_ITEM, rc_world::block::COAL, rc_world::block::DIAMOND, rc_world::block::FLINT, rc_world::block::PAPER, rc_world::block::SUGAR]),
     ("Mochila", PLANKS, &[]),
     ("Madeiras e escadas", STAIR0 + 2, &WOOD_IDS),
-    ("Ovos de spawn", rc_world::block::COW_EGG, &[rc_world::block::CHICKEN_EGG, rc_world::block::COW_EGG, rc_world::block::PIG_EGG, rc_world::block::SHEEP_EGG, rc_world::block::CAVY_EGG]),
+    ("Ovos de spawn", rc_world::block::COW_EGG, &[rc_world::block::CHICKEN_EGG, rc_world::block::COW_EGG, rc_world::block::PIG_EGG, rc_world::block::SHEEP_EGG, rc_world::block::CAVY_EGG, rc_world::block::DUCK_EGG, rc_world::block::DOG_EGG, rc_world::block::CAT_EGG, rc_world::block::HORSE_EGG, rc_world::block::SADDLE, rc_world::block::BOAT_ITEM, rc_world::block::FISHING_ROD]),
 ];
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pick { Tab(usize), Item(u16), Slot(usize), Trash, Panel, Outside }

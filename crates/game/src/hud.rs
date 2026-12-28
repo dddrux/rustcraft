@@ -25,11 +25,19 @@ pub(crate) fn ring(b: &mut Batch, x: f32, y: f32, w: f32, h: f32, t: f32, c: u32
 /// (8x8 amostras por face) e brilho 1.0 / 0.8 / 0.65. `(x, y)` = canto da área 16x16 (em pixels), `s` = escala.
 pub fn icon(b: &mut Batch, x: f32, y: f32, s: f32, id: u16, bl: &Blocks) {
     if id == 0 { return }
-    use rc_world::block::{CAVY_EGG, CHICKEN_EGG, COW_EGG, PIG_EGG, SHEEP_EGG};
-    if let Some(&(_, kind)) = [(CHICKEN_EGG, 0u8), (COW_EGG, 3), (PIG_EGG, 4), (SHEEP_EGG, 5), (CAVY_EGG, 6)].iter().find(|e| e.0 == id) {   // o bicho em 3D, no lugar do ovo
+    use rc_world::block::{CAT_EGG, CAVY_EGG, CHICKEN_EGG, COW_EGG, DOG_EGG, DUCK_EGG, HORSE_EGG, BOAT_ITEM, PIG_EGG, SHEEP_EGG};
+    if let Some(&(_, kind)) = [(CHICKEN_EGG, 0u8), (COW_EGG, 3), (PIG_EGG, 4), (SHEEP_EGG, 5), (CAVY_EGG, 6), (DUCK_EGG, 7), (DOG_EGG, 8), (CAT_EGG, 9), (HORSE_EGG, 10), (BOAT_ITEM, 11)].iter().find(|e| e.0 == id) {   // o bicho em 3D, no lugar do ovo
         let mut m = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: rc_gfx::Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
         crate::chicken::Chicken::of(kind, [0.0; 3], 3).mesh(&mut m, 1.0, 1.0, true);
         crate::model::project(&m, b, 0.95, [x, y, 16.0 * s, 16.0 * s]);
+        return;
+    }
+    if rc_world::block::is_corpse(id) && rc_core::settings::get().icons3d {
+        use rc_world::block::{CORPSE0, DEAD_HEN, ROTTEN};
+        let (kind, state) = if id == ROTTEN { (0, 3) } else if id >= CORPSE0 { ((id - CORPSE0) as u8 + 3, 1) } else { ((id - DEAD_HEN) as u8, 1) };
+        let mut m = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: rc_gfx::Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
+        crate::chicken::Chicken::body(kind, state, [0.0; 3], 0.9).mesh(&mut m, 1.0, 1.0, true);
+        crate::model::project(&m, b, 0.6, [x, y, 16.0 * s, 16.0 * s]);
         return;
     }
     if rc_core::settings::get().icons3d {   // ferramentas e graveto: o mesmo modelo 3D da mão
@@ -228,6 +236,13 @@ pub fn counts(w: u32, h: u32, n: &[u8; 9]) -> Batch {
 /// Nome exibido do item (em português); "" para vazio.
 pub fn item_name(id: u16) -> &'static str {
     use rc_world::block::*;
+    if is_enchanted(id) {
+        static N: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+        return &N.get_or_init(|| (ENCH0..ENCH0 + 25).map(|e| format!("{} ({})", item_name(base_tool(e)), if (e - ENCH0) % 5 == 0 { "Afiação" } else { "Eficiência" })).collect())[(id - ENCH0) as usize];
+    }
+    if (CORPSE0..CORPSE0 + 8).contains(&id) { return ["Corpo de Boi", "Corpo de Porco", "Corpo de Ovelha", "Corpo de Porquinho-da-índia", "Corpo de Pato", "Corpo de Cachorro", "Corpo de Gato", "Corpo de Cavalo"][(id - CORPSE0) as usize] }
+    if id == HORSE_MEAT { return "Carne de Cavalo Crua" }
+    if id == COOKED_HORSE { return "Carne de Cavalo Assada" }
     if (FLOWER0..CHERRY_LEAVES).contains(&id) { return NEW_FLOWERS[(id - FLOWER0) as usize].2 }
     if id == CHERRY_LEAVES { return "Folhas de Cerejeira" }
     if id == TERRACOTTA { return "Terracota" }
@@ -251,6 +266,7 @@ pub fn item_name(id: u16) -> &'static str {
     if id == rc_world::block::MEGA_BAZOOKA { return "Bazuca Nuclear" }
     if id == NUKE { return "Bomba Nuclear" }
     if rc_world::block::is_bomb(id) { return ["Dinamite", "Bomba de Fragmentação", "Perfuradora", "Bomba de Túnel", "Buraco Negro"][(id - rc_world::block::BOMB0) as usize] }
+    if let Some(&(_, n)) = [(rc_world::block::DUCK_EGG, "Ovo de Pato (gerador)"), (rc_world::block::DOG_EGG, "Ovo de Cachorro (gerador)"), (rc_world::block::CAT_EGG, "Ovo de Gato (gerador)"), (rc_world::block::DUCK_MEAT, "Peito de Pato"), (rc_world::block::HORSE_EGG, "Ovo de Cavalo (gerador)"), (rc_world::block::SADDLE, "Sela"), (rc_world::block::BOAT_ITEM, "Bote"), (rc_world::block::FISHING_ROD, "Vara de Pesca"), (rc_world::block::RAW_FISH, "Peixe Cru"), (rc_world::block::COOKED_FISH, "Peixe Assado"), (rc_world::block::SEAWEED, "Alga Marinha"), (rc_world::block::COOKED_DUCK, "Pato Assado")].iter().find(|e| e.0 == id) { return n }
     if id == COAL { return "Carvão" }
     if id == DIAMOND { return "Diamante" }
     if id == XP_ORB { return "Orbe de XP" }
@@ -410,6 +426,13 @@ fn meat(id: u16) -> [u32; 256] {
     })
 }
 pub fn sprite(id: u16) -> [u32; 256] {
+    {
+        use rc_world::block::*;
+        let tint = |c: u32, t: u32| if c == 0 { 0 } else { ((c >> 1 & 0x7F7F_7F00) + (t >> 1 & 0x7F7F_7F00)) | 0xFF };
+        if is_enchanted(id) { return sprite(base_tool(id)).map(|c| tint(c, 0xB060FFFF)) }
+        if id == HORSE_MEAT || id == COOKED_HORSE { return sprite(if id == HORSE_MEAT { MEAT0 } else { MEAT0 + CUTS_N }) }
+        if (CORPSE0..CORPSE0 + 8).contains(&id) { let t = [0x6A4028FF, 0xE8A0A0FF, 0xE8E4DCFF, 0xB8743AFF, 0x8A6A44FF, 0xC8893CFF, 0x8C8C94FF, 0x7A4A2AFF][(id - CORPSE0) as usize]; return sprite(DEAD_HEN).map(|c| tint(c, t)) }
+    }
     use rc_world::block::*;
     if is_hammer(id) {   // cabeça larga sobre o cabo, na diagonal (modo de ícones planos)
         let c = [0x987849FF, 0x858585FF, 0xC8C8C8FF, 0xFCD23BFF, 0x4AEDD9FF][(id - HAMMER0) as usize];
@@ -503,6 +526,32 @@ pub fn sprite(id: u16) -> [u32; 256] {
     }
     if id == rc_world::block::STICK {   // graveto na diagonal
         return std::array::from_fn(|k| { let (x, y) = ((k % 16) as i32, (k / 16) as i32); if (3..13).contains(&x) && (x + y - 15).abs() <= 1 { if x + y > 15 { 0x4A3418FF } else { 0x8B6A35FF } } else { 0 } });
+    }
+    if id == rc_world::block::DUCK_MEAT || id == rc_world::block::COOKED_DUCK {   // peito com a capa de gordura
+        let cooked = id == rc_world::block::COOKED_DUCK;
+        return std::array::from_fn(|k| { let (x, y) = ((k % 16) as f32 - 7.5, (k / 16) as f32 - 7.5);
+            let d = (x / 7.0).powi(2) + (y / 5.0).powi(2);
+            if d > 1.0 { 0 } else if y < -1.5 { if cooked { 0xC8782AFF } else { 0xF2DCA8FF } } else if d > 0.7 { if cooked { 0x5A2A18FF } else { 0x7A2030FF } } else if cooked { 0x8A4424FF } else { 0xA83244FF } });
+    }
+    if id == rc_world::block::RAW_FISH || id == rc_world::block::COOKED_FISH {
+        let (body, dark) = if id == rc_world::block::RAW_FISH { (0x8FB8D0FF, 0x4A6E8AFF) } else { (0xC8863CFF, 0x7A4420FF) };
+        return std::array::from_fn(|k| { let (x, y) = ((k % 16) as f32 - 7.5, (k / 16) as f32 - 7.5);
+            let d = ((x + 1.5) / 5.5).powi(2) + (y / 3.4).powi(2);
+            if (x + 4.5).abs() < 0.6 && (y + 0.5).abs() < 0.6 { 0x101010FF } else if d <= 1.0 { if y < -1.0 { dark } else { body } } else if x > 3.0 && x < 8.0 && y.abs() <= x - 3.0 { dark } else { 0 } });
+    }
+    if id == rc_world::block::SEAWEED {
+        return std::array::from_fn(|k| { let (x, y) = ((k % 16) as i32, (k / 16) as i32);
+            let w = ((y as f32 * 0.8).sin() * 1.6).round() as i32;
+            if y < 2 { 0 } else if x == 5 + w || x == 6 + w { 0x2E7A3CFF } else if y > 5 && (x == 10 - w || x == 11 - w) { 0x46A050FF } else { 0 } });
+    }
+    if id == rc_world::block::FISHING_ROD {   // vara em diagonal, linha pendurada e boia
+        return std::array::from_fn(|k| { let (x, y) = ((k % 16) as i32, (k / 16) as i32);
+            if (x + y - 15).abs() == 0 && x < 14 || (x + y - 16).abs() == 0 && x < 7 { 0x8A5A30FF } else if x == 13 && (3..11).contains(&y) { 0xD8D8D8FF } else if (12..15).contains(&x) && (11..13).contains(&y) { 0xD8303AFF } else { 0 } });
+    }
+    if id == rc_world::block::SADDLE {
+        return std::array::from_fn(|k| { let (x, y) = ((k % 16) as i32, (k / 16) as i32);
+            if (4..7).contains(&y) && (2..14).contains(&x) && !(y == 4 && (5..11).contains(&x)) { 0x6A3C1CFF } else if (7..10).contains(&y) && (3..13).contains(&x) { 0xB8303AFF }
+            else if (10..13).contains(&y) && (x == 5 || x == 10) { 0x3A2414FF } else if (13..15).contains(&y) && ((4..7).contains(&x) || (9..12).contains(&x)) { 0xC8CCD4FF } else { 0 } });
     }
     if (MUTTON..=COOKED_CAVY).contains(&id) {
         let base = MEAT0 + if id < CAVY_MEAT { 5 } else { 1 };

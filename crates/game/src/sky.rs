@@ -378,6 +378,10 @@ pub(crate) fn moon_texel(i: u32, j: u32) -> (u32, bool) {
     (l << 24 | l << 16 | (l + 6) << 8 | 255, i >= CUT[j as usize])
 }
 
+static WHOLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Fim da história: a lua volta a ficar inteira.
+pub(crate) fn set_moon_whole(v: bool) { WHOLE.store(v, std::sync::atomic::Ordering::Relaxed) }
+
 /// Lua quadrada 16×16 em pixels, partida ao meio, com fragmentos soltos.
 fn moon(b: &mut Batch, e: D, t: f32, d: D) {
     const R: f32 = 7.0;          // meio-lado
@@ -386,6 +390,7 @@ fn moon(b: &mut Batch, e: D, t: f32, d: D) {
     let u = [0.0, 0.0, 1.0];     // eixos fixos: os lados ficam retos, como os do sol
     let v = cross(d, u);
     let at = |x: f32, y: f32| mix(d.map(|k| k * 90.0), u, x, v, y);
+    let whole = WHOLE.load(std::sync::atomic::Ordering::Relaxed);
     let mut q = vec![];
     // brilho próprio de cada metade: redondo e bem fraco, centrado nela
     for (x, y) in [(-R * 0.5 - 1.8, 0.3), (R * 0.5 + 3.6, -1.6)] {
@@ -402,12 +407,12 @@ fn moon(b: &mut Batch, e: D, t: f32, d: D) {
         for i in 0..16u32 {
             let (col, right) = moon_texel(i, j);
             // a metade esquerda fica em pé; a direita tomba e se afasta
-            let (ang, o, m) = if !right { (0.0, (-R * 0.5, 0.0), (-1.8, 0.3)) } else { (-0.42, (R * 0.5, 0.0), (3.6, -1.6)) };
+            let (ang, o, m) = if whole { (0.0, (0.0, 0.0), (0.0, 0.0)) } else if !right { (0.0, (-R * 0.5, 0.0), (-1.8, 0.3)) } else { (-0.42, (R * 0.5, 0.0), (3.6, -1.6)) };
             px(-R + i as f32 * P, -R + j as f32 * P, P, col, ang, o, m);
         }
     }
     // fragmentos quadrados flutuando na fenda
-    for i in 0..26u32 {
+    for i in 0..if whole { 0u32 } else { 26 } {
         let x = (rnd(i, 91) - 0.5) * 4.0 + 0.6 + (t * 0.004 + i as f32).sin() * 0.15;
         let y = (rnd(i, 90) - 0.5) * R * 2.2 + (t * 0.003 + i as f32 * 2.0).cos() * 0.2;
         let l = 110 + (rnd(i, 93) * 90.0) as u32;

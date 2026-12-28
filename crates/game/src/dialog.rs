@@ -216,7 +216,7 @@ impl Dialog {
 }
 struct Layout { s: f32, x0: f32, x1: f32, y0: f32, y1: f32, opts: f32, lines: Vec<String> }
 /// Quebra em linhas de até `max` unidades de fonte.
-fn wrap(t: &str, max: f32) -> Vec<String> {
+pub(crate) fn wrap(t: &str, max: f32) -> Vec<String> {
     let mut v: Vec<String> = vec![];
     for word in t.split(' ') {
         match v.last_mut() {

@@ -11,6 +11,9 @@ impl Game {
             let Some(p) = n.peers.iter_mut().find(|p| p.id == id) else { continue };
             p.send(&format!("S {}", self.seed));
             for l in self.drop_lines() { p.send(&l) }
+            p.send(&crate::social::line(0));
+            p.send(&format!("ID {id}"));
+            for (&i, t) in &self.tags { if i != id && i != 0 { p.send(&format!("N {i} - 0 {}", t.0)) } }
             for (b, v) in self.world.diffs(self.seed) { p.send(&format!("B {} {} {} {v}", b.x, b.y, b.z)) }
         }
         for (b, v) in std::mem::take(&mut self.world.log) { n.send(&format!("B {} {} {} {v}", b.x, b.y, b.z), None) }
@@ -21,6 +24,8 @@ impl Game {
             if n.is_host() && self.ticks % 2 == 0 { for line in crate::chicken::net_lines(&self.chickens) { n.send(&line, None) } }
             if n.is_host() && self.ticks % 2 == 0 { for (i, h) in self.people.iter().enumerate() { n.send(&h.net_line(i), None) } }
             if n.is_host() && self.ticks % 2 == 0 { for line in crate::zombie::net_lines(&self.zombies) { n.send(&line, None) } }
+            if n.is_host() && self.ticks % 10 == 0 { n.send(&crate::eco::net_line(), None) }
+            if self.ticks % 40 == 0 { n.send(&crate::social::line(0), None) }
             if n.is_host() && self.ticks % 4 == 0 { for line in self.weather_lines() { n.send(&line, None) } }
         }
         let (lines, gone) = n.pump();
@@ -38,12 +43,20 @@ impl Game {
                     self.others.insert(id, ([x, y, z], yaw, item, pitch, sneak == "1"));
                     if n.is_host() { n.send(&format!("P {id} {x} {y} {z} {yaw} {item} {pitch} {sneak}"), Some(from)) }
                 },
+                ["N", id, kind, seed, nick] => if let Ok(id) = id.parse::<u32>() {
+                    let id = if n.is_host() { from } else { id };
+                    self.set_tag(id, kind, seed, nick);
+                    if n.is_host() { n.send(&format!("N {id} {kind} {seed} {}", crate::social::clean(nick)), Some(from)) }
+                },
+                ["ID", id] => if let (false, Ok(id)) = (n.is_host(), id.parse::<u32>()) { self.my_id = id },
+                ["MT" | "MD" | "MI", ..] => if n.is_host() { self.net = Some(n); self.mount_msg(from, &w); n = self.net.take().unwrap() },
                 ["S", seed] => if let (false, Ok(seed)) = (n.is_host(), seed.parse::<u32>()) { if seed != self.seed { self.reset_world(seed) } self.people.clear(); self.chickens.clear(); self.load_guest() },   // as pessoas vêm do anfitrião
                 ["V", ..] => if !n.is_host() { crate::people::apply_net(&mut self.people, &w) },
                 ["K" | "KN", ..] => if !n.is_host() { crate::chicken::apply_net(&mut self.chickens, &w) },
                 ["HK", i, x, z, d] => if let (true, Ok(i), Ok(x), Ok(z), Ok(d)) = (n.is_host(), i.parse::<usize>(), x.parse::<f32>(), z.parse::<f32>(), d.parse::<i32>()) {
                     if x.is_finite() && z.is_finite() { if let Some(c) = self.chickens.get_mut(i) { c.hit([x.clamp(-1.0, 1.0), z.clamp(-1.0, 1.0)], d.clamp(1, 11)); } }
                 },
+                ["E", ..] => if !n.is_host() { crate::eco::apply_net(self, &w) },
                 ["Z", ..] => if !n.is_host() { crate::zombie::apply_net(&mut self.zombies, &w) },
                 ["H", i, x, y, z] => if let (true, Ok(i), Ok(x), Ok(y), Ok(z)) = (n.is_host(), i.parse::<usize>(), x.parse::<f32>(), y.parse::<f32>(), z.parse::<f32>()) {
                     if self.zombies.get_mut(i).is_some_and(|d| d.hit([x, y, z])) { self.zombies.remove(i); }
@@ -52,13 +65,15 @@ impl Game {
                 ["C", ..] => { self.chat_remote(&l[2..]); if n.is_host() { n.send(&l, Some(from)) } }
                 ["W" | "Wt" | "Ww" | "Wm" | "Wb" | "Wi", ..] => if !n.is_host() { self.weather_net(&w) },
                 ["SW" | "HT" | "PV" | "AR", ..] => self.pvp_msg(&mut n, from, &w),
-                ["X", id] => if let Ok(id) = id.parse::<u32>() { self.others.remove(&id); },
+                ["X", id] => if let Ok(id) = id.parse::<u32>() { self.others.remove(&id); self.tags.remove(&id); },
                 ["d" | "D" | "R" | "A", ..] => { let host = n.is_host(); self.net = Some(n); self.drop_msg(&w, host); n = self.net.take().unwrap() }
                 _ => {}
             }
         }
         for id in gone {
             self.others.remove(&id);
+            self.tags.remove(&id);
+            for c in &mut self.chickens { c.leave(id) }
             if n.is_host() { n.send(&format!("X {id}"), None) }
         }
         if !n.is_host() && n.peers.is_empty() { self.save_guest(); self.guest_ready = false; self.others.clear(); self.drops.clear(); UI.lock().unwrap().msg = "conexão encerrada".into(); self.menu = menu::MAIN; self.title = true; return }

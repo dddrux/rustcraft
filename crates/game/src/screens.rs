@@ -35,7 +35,7 @@ pub(crate) fn buttons(m: u8, b: &dyn Fn(usize, f32, f32, f32, String) -> Btn) ->
         menu::WORLDS => {
             let mut v = vec![t(menu::PLAY, 5.0, 184.0, 150.0, "Jogar mundo selecionado"), t(menu::CREATE_NEW, 165.0, 184.0, 150.0, "Criar novo mundo"),
                 t(menu::DELETE_ASK, 5.0, 208.0, 150.0, "Excluir"), t(menu::DONE, 165.0, 208.0, 150.0, "Cancelar")];
-            v.extend(u.worlds.iter().enumerate().skip(u.scroll).take(ROWS).map(|(i, w)| row(i, &w.0, format!("Semente {}", w.2))));
+            v.extend(u.worlds.iter().enumerate().skip(u.scroll).take(ROWS).map(|(i, w)| row(i, &w.0, if rc_world::World::is_flat(w.2) { "Mundo plano".into() } else { format!("Semente {}", w.2) })));
             v
         }
         menu::MULTIPLAYER => {
@@ -45,7 +45,9 @@ pub(crate) fn buttons(m: u8, b: &dyn Fn(usize, f32, f32, f32, String) -> Btn) ->
             v.extend(u.found.iter().enumerate().skip(u.scroll).take(ROWS).map(|(i, f)| row(i, &f.0, f.1.to_string())));
             v
         }
-        menu::CREATE => vec![field(menu::FIELD, 70.0, 0, "Novo mundo"), field(menu::FIELD + 1, 120.0, 1, "(aleatória)"), t(menu::CREATE_OK, 5.0, 208.0, 150.0, "Criar novo mundo"), t(menu::DONE, 165.0, 208.0, 150.0, "Cancelar")],
+        menu::CREATE => vec![field(menu::FIELD, 70.0, 0, "Novo mundo"), field(menu::FIELD + 1, 120.0, 1, "(aleatória)"),
+            t(menu::MODE, 5.0, 146.0, 150.0, if u.creative { "Modo: Criativo" } else { "Modo: Sobrevivência" }), t(menu::FLAT, 165.0, 146.0, 150.0, if u.flat { "Mundo: Plano" } else { "Mundo: Normal" }),
+            t(menu::CREATE_OK, 5.0, 208.0, 150.0, "Criar novo mundo"), t(menu::DONE, 165.0, 208.0, 150.0, "Cancelar")],
         menu::DIRECT => {
             let port = if u.focus == 3 { format!("{}_", u.port) } else if u.port.is_empty() { "25565".into() } else { u.port.clone() };
             vec![field(menu::FIELD + 2, 70.0, 2, ""), b(menu::PORT, 60.0, 120.0, 200.0, port), t(menu::DIRECT_OK, 5.0, 208.0, 150.0, "Entrar no servidor"), t(menu::DONE, 165.0, 208.0, 150.0, "Cancelar")]
@@ -74,7 +76,7 @@ pub(crate) fn texts(m: u8) -> Vec<(f32, String)> {
     match m {
         menu::WORLDS => msg(172.0, "Nenhum mundo salvo", u.worlds.len()),
         menu::MULTIPLAYER => msg(172.0, "Procurando mundos na rede...", u.found.len()),
-        menu::CREATE => vec![(58.0, "Nome do mundo".into()), (108.0, "Semente".into()), (170.0, u.msg.clone())],
+        menu::CREATE => vec![(58.0, "Nome do mundo".into()), (108.0, "Semente".into()), (172.0, u.msg.clone())],
         menu::DIRECT => vec![(58.0, "Endereço do servidor".into()), (108.0, "Porta".into()), (170.0, u.msg.clone())],
         _ => { let n = u.sel.and_then(|i| u.worlds.get(i)).map_or("", |w| w.0.as_str()); vec![(80.0, format!("Excluir o mundo '{n}'?")), (96.0, "Isso não pode ser desfeito.".into())] }
     }
@@ -89,7 +91,7 @@ impl Game {
         if let Some(l) = list { u.worlds = l }
         if m != menu::DELETE { u.sel = None; u.scroll = 0; u.msg.clear() }
         u.focus = match m { menu::CREATE => 0, menu::DIRECT => 2, _ => 9 };
-        if m == menu::CREATE { u.field[0].clear(); u.field[1].clear() }
+        if m == menu::CREATE { u.field[0].clear(); u.field[1].clear(); u.creative = false; u.flat = false; }
     }
     /// Teclado, roda do mouse e Enter nas telas de lista/texto.
     pub(crate) fn screen_input(&mut self, e: rc_platform::Event) {
@@ -137,6 +139,8 @@ impl Game {
                 let w = { let u = UI.lock().unwrap(); u.sel.and_then(|i| u.worlds.get(i).cloned()) };
                 if let Some((_, dir, seed)) = w { self.start_world(Some(dir), seed) }
             }
+            menu::MODE => { let mut u = UI.lock().unwrap(); u.creative = !u.creative }
+            menu::FLAT => { let mut u = UI.lock().unwrap(); u.flat = !u.flat }
             menu::CREATE_OK => self.create_world(),
             menu::DELETE_ASK => if UI.lock().unwrap().sel.is_some() { self.menu = menu::DELETE },
             menu::DELETE_OK => {
@@ -168,13 +172,14 @@ impl Game {
     }
     fn create_world(&mut self) {
         let Some(root) = self.root.clone() else { return };
-        let (name, seed) = { let u = UI.lock().unwrap(); (u.field[0].trim().to_string(), seed_of(&u.field[1])) };
+        let (name, seed, creative) = { let u = UI.lock().unwrap(); (u.field[0].trim().to_string(), rc_world::World::typed_seed(seed_of(&u.field[1]), u.flat), u.creative) };
         let base = if name.is_empty() { "Novo mundo".to_string() } else { name };
         let mut dir = root.join("saves").join(&base);
         let mut n = 2;
         while dir.exists() { dir = root.join("saves").join(format!("{base} {n}")); n += 1 }
         if let Err(e) = std::fs::create_dir_all(&dir) { UI.lock().unwrap().msg = format!("falha ao criar: {e}"); return }
         self.start_world(Some(dir), seed);
+        self.player.creative = creative;
         self.save();   // já aparece na lista mesmo sem edições
     }
     /// Sai do menu para um mundo novo em folha (`dir` = None: convidado, nunca grava).
@@ -194,5 +199,31 @@ impl Game {
     fn search(&mut self) {
         UI.lock().unwrap().found.clear();
         self.finder = net::port().and_then(|p| Finder::new(p).ok());
+    }
+}
+
+#[cfg(test)]
+mod testes_criar {
+    use super::*;
+    #[test] fn cria_mundo_plano_criativo_e_reabre_igual() {
+        let root = std::env::temp_dir().join(format!("rc-criar-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut g = Game::new(&[]);
+        g.root = Some(root.clone());
+        g.open_screen(menu::CREATE);
+        g.menu_click(menu::MODE);
+        g.menu_click(menu::FLAT);
+        g.menu_click(menu::CREATE_OK);
+        let seed = g.seed;
+        assert!(rc_world::World::is_flat(seed) && g.player.creative && g.player.pos[1] == 4.0, "{:?}", g.player.pos);
+        let (_, dir, saved) = worlds(&root).remove(0);
+        assert_eq!(saved, seed);
+        let mut h = Game::new(&[]);
+        h.reset_world(saved);
+        h.open_save(dir);
+        assert!(h.player.creative);
+        assert_eq!(h.world.get(rc_core::BlockPos::new(5, 3, 5)), rc_world::block::GRASS);
+        assert_eq!(h.world.get(rc_core::BlockPos::new(5, 4, 5)), 0);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -113,6 +113,16 @@ impl Sounds {
     pub fn cattle(&self, cow: bool, hurt: bool, dist: f32) {
         self.voice(&self.herd[!cow as usize][hurt as usize], dist, 20.0, if hurt { 0.7 } else { 0.45 })
     }
+    /// Cachorro, gato, pato, cavalo, ovelha e porquinho (ainda sintetizados: não há gravações no projeto).
+    pub fn call(&self, kind: u8, hurt: bool, dist: f32) {
+        if dist >= 16.0 { return }
+        let t = self.turn.get().wrapping_mul(1664525).wrapping_add(1013904223);
+        self.turn.set(t);
+        let Some(v) = voice_of(kind, hurt, 0.94 + (t >> 8 & 255) as f32 / 255.0 * 0.12) else { return };
+        self.play(&Arc::new(v), (1.0 - dist / 16.0) * if hurt { 0.6 } else { 0.35 })
+    }
+    /// Uma badalada: o sino do Eco.
+    pub fn bell(&self, dist: f32) { if dist < 64.0 { self.play(&Arc::new(toll()), (1.0 - dist / 80.0) * 0.5) } }
     /// Gemido de zumbi: grave e arrastado; some até 20 blocos.
     pub fn groan(&self, dist: f32) {
         if dist < 20.0 { self.play(&Arc::new(synth::hit(68.0, 0.3, 0.3, 13)), (1.0 - dist / 20.0) * 0.7) }
@@ -180,4 +190,47 @@ impl Sounds {
     /// Lua se partindo: gravação real de explosão (créditos em assets/sounds/explosion/CREDITOS.txt).
     pub fn moon_break(&self) { if let Some(v) = pcm(include_bytes!("../../../assets/sounds/explosion/lua.wav")) { self.play(&Arc::new(v), 1.0) } }
     pub fn click(&self) { self.play(&self.click, 0.5) }
+}
+
+/// Um trecho tonal: altura de `f0` a `f1` em `secs`, com harmônicos, tremido e ataque curto.
+fn note(out: &mut Vec<i16>, f0: f32, f1: f32, secs: f32, harm: &[f32], vib: (f32, f32)) {
+    let (rate, mut ph) = (synth::RATE as f32, 0.0f32);
+    let n = (rate * secs) as usize;
+    for i in 0..n {
+        let (k, t) = (i as f32 / n as f32, i as f32 / rate);
+        ph += (f0 + (f1 - f0) * k) * (1.0 + vib.1 * (t * vib.0 * std::f32::consts::TAU).sin()) / rate * std::f32::consts::TAU;
+        let env = (k * 12.0).min(1.0) * ((1.0 - k) * 4.0).min(1.0);
+        let s: f32 = harm.iter().enumerate().map(|(h, a)| a * (ph * (h + 1) as f32).sin()).sum();
+        out.push((s / harm.iter().sum::<f32>() * env * 12000.0) as i16);
+    }
+}
+fn voice_of(kind: u8, hurt: bool, pitch: f32) -> Option<Vec<i16>> {
+    let p = pitch * if hurt { 1.35 } else { 1.0 };
+    let mut v = vec![];
+    match kind {
+        5 => note(&mut v, 420.0 * p, 360.0 * p, 0.6, &[1.0, 0.7, 0.5, 0.3], (11.0, 0.05)),   // balido
+        6 => for _ in 0..3 { note(&mut v, 1500.0 * p, 2100.0 * p, 0.07, &[1.0, 0.2], (0.0, 0.0)); v.extend([0; 900]) },   // guincho
+        7 => for _ in 0..if hurt { 1 } else { 2 } { note(&mut v, 560.0 * p, 420.0 * p, 0.14, &[1.0, 0.9, 0.8, 0.6, 0.4], (40.0, 0.06)); v.extend([0; 1500]) },   // quá
+        8 => for _ in 0..if hurt { 1 } else { 2 } { note(&mut v, 420.0 * p, 230.0 * p, 0.12, &[1.0, 0.8, 0.5, 0.4], (60.0, 0.08)); v.extend([0; 2500]) },   // au au
+        9 => { note(&mut v, 520.0 * p, 820.0 * p, 0.18, &[1.0, 0.5, 0.25], (6.0, 0.02)); note(&mut v, 820.0 * p, 480.0 * p, 0.36, &[1.0, 0.5, 0.25], (6.0, 0.03)) }   // miau
+        10 => { note(&mut v, 700.0 * p, 1100.0 * p, 0.2, &[1.0, 0.6, 0.3], (14.0, 0.07)); note(&mut v, 1100.0 * p, 350.0 * p, 0.6, &[1.0, 0.6, 0.3], (14.0, 0.12)) }   // relincho
+        _ => return None,
+    }
+    Some(v)
+}
+/// Sino: parciais que morrem em tempos diferentes.
+fn toll() -> Vec<i16> {
+    let rate = synth::RATE as f32;
+    (0..(rate * 2.5) as usize).map(|i| {
+        let t = i as f32 / rate;
+        let s: f32 = [(220.0f32, 1.0f32, 1.4f32), (440.0, 0.6, 1.0), (523.0, 0.45, 0.8), (660.0, 0.3, 0.6), (880.0, 0.25, 0.4)].iter().map(|&(f, a, d)| a * (-t / d).exp() * (t * f * std::f32::consts::TAU).sin()).sum();
+        (s * (t * 200.0).min(1.0) * 4500.0) as i16
+    }).collect()
+}
+#[cfg(test)]
+mod voice_tests {
+    #[test] fn every_quiet_animal_has_a_voice() {
+        for k in 5..=10u8 { let v = super::voice_of(k, false, 1.0).unwrap(); assert!(v.len() > 1000 && v.iter().any(|&s| s.unsigned_abs() > 3000), "{k}") }
+        assert!(super::toll().iter().any(|&s| s.unsigned_abs() > 3000));
+    }
 }

@@ -128,7 +128,7 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
         let i = at(x, y, z);
         if y == 0 { opq[i] = true; continue }
         let id = near.get(cp.x * 16 + x as i32 - 1, y as i32 - 1, cp.z * 16 + z as i32 - 1);
-        ids[i] = id; opq[i] = id != 0 && !rc_world::block::is_leaves(id) && bl.get(id).opaque; // folha não esconde faces vizinhas
+        ids[i] = id; opq[i] = id != 0 && !rc_world::block::is_leaves(id) && id != rc_world::block::FARMLAND && bl.get(id).opaque; // terra arada é 2/16 mais baixa: vizinhos mostram a face // folha não esconde faces vizinhas
     } } }
     let sky = skylight(w, bl, cp, dy);
     let light = |p: [usize; 3]| sky[(p[1] * 48 + p[2] + 15) * 48 + p[0] + 15] as f32;
@@ -195,6 +195,11 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                     let (tx, ty) = match a { 0 => (if s > 0 { h_ - dv } else { dv }, w_ - du), 1 => (dv, du), _ => (if s > 0 { du } else { w_ - du }, h_ - dv) };
                     let (tx, ty) = if turn { (ty, tx) } else { (tx, ty) };
                     b.vertices.push(Vertex { pos: p, uv: [(tx * 256) as u16, (ty * 256) as u16], rgba: if tile == 0 { shade(c, (li[ci] & 255) as f32 / 255.0) } else { lit(li[ci] as u8, (li[ci] >> 8) as u8) }, tile });
+                }
+                if id == rc_world::block::FARMLAND {
+                    let v = &mut b.vertices[q as usize..];
+                    let top = v.iter().fold(f32::MIN, |m, v| m.max(v.pos[1]));
+                    for p in v.iter_mut().filter(|p| p.pos[1] == top) { p.pos[1] -= 0.125 }
                 }
                 // diagonal pelo par mais claro, para a sombra não "torcer"
                 let q_ = if (li[0] & 255) + (li[2] & 255) < (li[1] & 255) + (li[3] & 255) { [1, 2, 3, 0] } else { [0, 1, 2, 3] };
@@ -348,17 +353,29 @@ pub fn water(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
             let id = get(x, y, z);
             if id != WATER { if opaque(id) { sky = sky.min(8) } continue }
             let above = get(x, y + 1, z);
-            let h = if above == WATER { 1.0 } else { crate::player::WATER_H };
+            // altura de cada canto = média das águas que o tocam: a superfície desce suave e sem frestas
+            let corner = |cx: i32, cz: i32| {
+                let (mut sum, mut n) = (0.0f32, 0.0f32);
+                for (dx, dz) in [(-1, -1), (0, -1), (-1, 0), (0, 0)] {
+                    let q = BlockPos::new(x + cx + dx, y, z + cz + dz);
+                    if get(q.x, y, q.z) != WATER { continue }
+                    if get(q.x, y + 1, q.z) == WATER { return 1.0 }
+                    let h = w.water_height(q);
+                    (sum, n) = (sum + h, n + 1.0);
+                }
+                sum / n.max(1.0)
+            };
+            let top_h = if above == WATER { [[1.0; 2]; 2] } else { [[corner(0, 0), corner(0, 1)], [corner(1, 0), corner(1, 1)]] };
             let light = (bright(sky as f32) * 255.0).round() as u8;
             sky = sky.saturating_sub(1);
             for (a, s) in [(0usize, -1i32), (0, 1), (1, -1), (1, 1), (2, -1), (2, 1)] {
                 let mut n = [x, y, z]; n[a] += s;
                 if a == 1 && s < 0 && y == 0 { continue }
                 let o = get(n[0], n[1], n[2]);
-                let (mut y0, y1) = (0.0f32, h);
+                let mut step = false;
                 if o == WATER {   // degrau: coluna cheia ao lado de uma superfície
                     if a == 1 || above != WATER || get(n[0], y + 1, n[2]) == WATER { continue }
-                    y0 = crate::player::WATER_H;
+                    step = true;
                 } else if opaque(o) && !(a == 1 && s > 0) { continue }
                 let lvl = match (a, s) { (1, 1) => 0, (0, _) => 1, (1, _) => 3, _ => 2 };
                 let tile = atlas::tile("water", lvl);
@@ -367,7 +384,8 @@ pub fn water(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                 for (du, dv) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
                     let mut p = [0.0f32; 3];
                     p[a] = if s > 0 { 1.0 } else { 0.0 }; p[u] = du; p[v] = dv;
-                    p[1] = if p[1] > 0.5 { y1 } else { y0 };
+                    let (cx, cz) = (p[0] as i32, p[2] as i32);
+                    p[1] = if p[1] > 0.5 { top_h[cx as usize][cz as usize] } else if step { w.water_height(BlockPos::new(n[0], y, n[2])) } else { 0.0 };
                     let (tx, ty) = match a { 0 => (p[2], 1.0 - p[1]), 1 => (p[0], p[2]), _ => (p[0], 1.0 - p[1]) };
                     b.vertices.push(Vertex { pos: [x as f32 + p[0], y as f32 + p[1], z as f32 + p[2]], uv: [(tx * 256.0) as u16, (ty * 256.0) as u16], rgba: gray(light), tile });
                 }

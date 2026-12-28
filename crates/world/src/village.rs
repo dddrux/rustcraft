@@ -9,10 +9,11 @@ pub const CELL: i32 = 224;
 const FLAT: f32 = 23.0;
 const EDGE: f32 = 34.0;
 /// Cantos das casas em relação ao centro.
-pub const HOUSES: [(i32, i32); 10] = [(-15, -13), (-8, -14), (4, -14), (11, -13), (-16, -2), (12, -2), (-15, 9), (-7, 11), (3, 11), (11, 9)];
+pub const HOUSES: [(i32, i32); 14] = [(-15, -13), (-8, -14), (4, -14), (11, -13), (-16, -2), (12, -2), (-15, 9), (-7, 11), (3, 11), (11, 9), (-22, -9), (18, -9), (-9, 17), (5, 17)];
 
 /// Centro (x, chão, z) da vila da célula, se houver.
 pub fn village_at(seed: u32, gx: i32, gz: i32) -> Option<(i32, i32, i32)> {
+    if World::is_flat(seed) { return None }
     type Memo = HashMap<(u32, i32, i32), Option<(i32, i32, i32)>>;
     thread_local! { static MEMO: RefCell<Memo> = RefCell::default(); }
     if let Some(v) = MEMO.with(|m| m.borrow().get(&(seed, gx, gz)).copied()) { return v }
@@ -82,25 +83,40 @@ pub(crate) fn build(seed: u32, c: &mut Chunk, bx: i32, bz: i32) {
             let post = [LOG, WOOD0, WOOD0 + 16][(pick / 4) as usize % 3];
             let m = [1u16, 5, 3, 4, 7, 0][(pick / 12 + i as u16) as usize % 6]; // material do telhado (ordem de STAIR_MATS)
             let (stair, slab) = (STAIR0 + m * 8, SLAB0 + if m == 7 { 16 } else { m * 2 });
+            // formas diferentes: térrea ou alta, telhado de duas águas ou terraço com mureta
+            let shape = (pick / 7) % 4;
+            let (top, flat) = (if shape == 1 || shape == 3 { 4 } else { 3 }, shape >= 2);
             for x in 0..5 { for z in 0..5 {
                 let edge = x == 0 || x == 4 || z == 0 || z == 4;
                 set(hx + x, 0, hz + z, if edge { COBBLE } else { PLANKS });
-                for y in 1..=7 { set(hx + x, y, hz + z, AIR) }
+                for y in 1..=8 { set(hx + x, y, hz + z, AIR) }
                 if !edge { continue }
                 let corner = (x == 0 || x == 4) && (z == 0 || z == 4);
-                for y in 1..=3 {
+                for y in 1..=top {
                     let door = x == 2 && z == 0 && y < 3;
-                    let window = y == 2 && ((z == 4 && (x == 1 || x == 3)) || ((x == 0 || x == 4) && z == 2) || (z == 0 && (x == 1 || x == 3)));
+                    let window = (y == 2 || top == 4 && y == 3) && ((z == 4 && (x == 1 || x == 3)) || ((x == 0 || x == 4) && z == 2) || (z == 0 && (x == 1 || x == 3)));
                     if !door && !window { set(hx + x, y, hz + z, if corner { post } else if y == 1 { COBBLE } else { wall }) }
                 }
             } }
+            if flat {
+                for x in 0..5 { for z in 0..5 {
+                    let edge = x == 0 || x == 4 || z == 0 || z == 4;
+                    set(hx + x, top + 1, hz + z, if edge { wall } else { PLANKS });
+                    if edge && (x + z) % 2 == 0 { set(hx + x, top + 2, hz + z, slab) }
+                } }
+            } else {
             // telhado de duas águas com beiral
-            for y in 4..8 {
-                for z in [0, 4] { for x in y - 4..=8 - y { set(hx + x, y, hz + z, wall) } }
+            for y in top + 1..top + 5 {
+                let k = y - top - 1;   // degrau do telhado
+                for z in [0, 4] { for x in k..=4 - k { set(hx + x, y, hz + z, wall) } }
                 for z in -1..6 {
-                    if y == 7 { set(hx + 2, y, hz + z, slab) } else { set(hx + y - 5, y, hz + z, stair); set(hx + 9 - y, y, hz + z, stair + 1) }
+                    if k == 3 { set(hx + 2, y, hz + z, slab) } else { set(hx + k - 1, y, hz + z, stair); set(hx + 5 - k, y, hz + z, stair + 1) }
                 }
             }
+            }
+            // porta (lado -z, fechada)
+            set(hx + 2, 1, hz, DOOR0 + 3);
+            set(hx + 2, 2, hz, DOOR0 + 11);
             set(hx + 1, 1, hz + 1, TORCH);
             set(hx + 1, 1, hz + 3, SOFA0 + 2);
             set(hx + 2, 1, hz + 3, TABLE);

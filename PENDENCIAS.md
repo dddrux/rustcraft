@@ -1,11 +1,32 @@
 # PENDÊNCIAS (só o que falta; atualizar a cada patch; histórico em patches/INDEX.md)
 
+## Pedido de 27/12 (o que falta)
+- [ ] Macho e fêmea também em boi, porco, ovelha e porquinho (há em galinha, pato, cachorro e gato)
+- [ ] Cachorro e gato: o domesticado segue o jogador mais próximo (não há dono por nome) e convidado não domestica; pato: nado com pose própria
+- [ ] Montaria: testar garupa em 2 PCs; cavalo com nado melhor; descer no gamepad/celular (VIS)
+- [ ] Pesca e água: alga colhida rebrota só ao reabrir o jogo; capturar os peixes que nadam, mais espécies; boia e vara visíveis para os outros no multiplayer (VIS)
+- [ ] Renderizador por software trava com janela 900x500 (`soft.rs:199`, já era assim no projeto original): não reproduzida em 28/12 (mundo, menus, várias horas); precisa do passo a passo
+- [ ] Itens 3D: os sem modelo próprio são o desenho 2D em relevo; modelar melhor os principais (ver "Itens 3D (lotes)")
+- [ ] Encantamento: só ferramentas, um efeito por tipo; faltam armaduras, níveis e mais efeitos; encantada não entra no catálogo do criativo
+- [ ] Progressão: a história em capítulos já existe (HISTORIA.md); faltam árvore de melhorias e recompensas além de XP
+- [ ] História: só o anfitrião acompanha (convidado não tem capítulos); não existe em mundo plano (sem minério) nem no criativo; falta jogar do começo ao fim para ajustar a dificuldade
+- [ ] Som: trocar efeitos gerados por código por gravações reais (precisa dos arquivos, com licença livre); inclui as vozes novas (cão, gato, pato, cavalo, ovelha, porquinho) e o sino do Eco
+- [ ] FPS com muitos mobs: animais já montam em paralelo (patch 256); aldeões e zumbis também (patch 260); falta reduzir vértices do porquinho-da-índia e do boi de longe, e medir no PC real
+- [ ] Melhorar mobs
+- [ ] Tela para trocar skin/apelido no menu (hoje é `/skin` e `/nick`); skin PNG própria não vai pela rede
+- [ ] Vilas: construções especiais (ferreiro, igreja, celeiro), plantas e tamanhos de casa diferentes
+- [ ] Terra arada: colisão segue bloco cheio (só o visual é 2/16 mais baixo)
+
+## Conferir no jogo (patch 251)
+- [ ] NPCs não batem mais nas casas; câmera nos emotes (deitar/dormir, F5); olhos fechados dormindo; vagalumes, borboletas, pássaros; nome em 2 PCs (VIS)
+- [ ] Água do canal da horta não aparece na captura sem janela (já era assim antes): conferir
+
 ## NPCs
 
 ## Construções
 - [ ] Mais variações de casas e estruturas (há torre de pedra)
 - [ ] Mais decorações (há mesa, cadeira, sofá, porta e alçapão)
-- [ ] Portas: outras madeiras; aldeões e animais saberem atravessar
+- [ ] Portas: outras madeiras; animais saberem atravessar; conferir aldeões saindo de casa (VIS)
 
 ## Mundo e lore
 - [ ] Porquinho-da-índia e ovelha com modelos melhores
@@ -16,22 +37,23 @@
 - [ ] Vaca e porco mais quadrados e realistas, bocas melhores
 
 ## Mecânicas
-- [ ] Água com níveis de altura
+- [ ] Água: o nível da corrente não é salvo (volta como fonte ao recarregar); textura de correnteza; conferir no jogo (VIS)
 - [ ] Lava líquida (há só o bloco de magma, fundo das cavernas)
 
 ## Clima e desastres (`game/src/weather.rs`)
 - [ ] Conferir no jogo: chuva apagando fogo, galinhas/zumbis queimando, raio incendiando (VIS)
 - [ ] Multijogador: testar em 2 PCs; convidado não vê os destroços do tornado; `/weather` e `/desastre` só no anfitrião (VIS)
 - [ ] Chuva/vento com áudio em loop de verdade (hoje são rajadas sintetizadas) (VIS)
-- [ ] Poças no Soft/Vulkan; neve acumulada em camadas (hoje a grama vira bloco de neve); neve coberta derrete só na mesma sessão; neve/chuva seguem o bioma do jogador, não de cada coluna (VIS)
+- [ ] Poças no Soft/Vulkan; neve acumulada em camadas (hoje a grama vira bloco de neve); neve coberta derrete só na mesma sessão; som da chuva e neve no chão seguem o bioma do jogador (VIS)
 - [ ] Tsunami: o mar recuar antes da onda; a água seguir o relevo (hoje faixas retas); autosave pode guardar a água se fechar à força; medir FPS (VIS)
-- [ ] Fogo: dano em pessoas; focos do save voltarem a queimar; textura animada; luz por pixel (Shaders 16x); fumaça e som (VIS)
+- [ ] Fogo: textura animada; luz por pixel (Shaders 16x); fumaça e som (VIS)
 
 ## Bazuca
 - [ ] Bazuca Nuclear: desativada no multijogador; só destrói chunks carregados; medir travada na explosão (VIS)
 - [ ] Só o anfitrião atira; sem munição (tiros infinitos); ícone e modelo simples (VIS)
 
 ## Interface
+- [ ] Criar mundo: a semente digitada num mundo plano só usa os 16 bits baixos (não muda o terreno)
 
 ## Gráficos, plataforma e desempenho
 - [ ] Android: gerar APK (`./build.sh android-arm64`) precisa de SDK/NDK do Google; testar em aparelho

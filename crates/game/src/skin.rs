@@ -165,3 +165,18 @@ mod tests {
         assert_eq!(old.0[52 * 64 + 23], 0x0A141EFF, "perna esquerda é o espelho da direita");
     }
 }
+
+/// Skin do Eco: a padrão do jogador com os olhos todos brancos (2x2 cada, sem pupila).
+pub(crate) fn eco() -> &'static Skin {
+    static S: std::sync::OnceLock<Skin> = std::sync::OnceLock::new();
+    S.get_or_init(|| {
+        let mut s = Skin::from_png(DEFAULT).expect("skin padrão inválida");
+        for x in [1, 2, 5, 6] {
+            for y in [12, 13] {
+                s.0[y * 64 + 8 + x] = 0xFFFF_FFFF; // olho inteiro branco (2x2)
+                s.0[y * 64 + 40 + x] = 0; // 2ª camada não cobre os olhos
+            }
+        }
+        s
+    })
+}

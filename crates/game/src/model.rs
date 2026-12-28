@@ -56,6 +56,22 @@ pub(crate) fn grow(q: V3, c: V3, k: V3) -> V3 { std::array::from_fn(|i| c[i] + (
 thread_local!(static LOD: std::cell::Cell<([f32; 3], f32)> = const { std::cell::Cell::new(([0.0; 3], f32::MAX)) });
 /// Detalhe dos mobs: além de `near` blocos de `cam` cada quad junta 2x2 pixels; além do dobro, 4x4. `f32::MAX` desliga.
 pub(crate) fn set_lod(cam: [f32; 3], near: f32) { LOD.with(|l| l.set((cam, near))) }
+pub(crate) fn lod() -> ([f32; 3], f32) { LOD.with(|l| l.get()) }
+/// Monta vários corpos dividindo entre os núcleos; a ordem da saída é a da entrada.
+pub(crate) fn par_bodies<T: Sync>(jobs: &[T], build: impl Fn(&T) -> Batch + Sync) -> Vec<Batch> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let n = std::thread::available_parallelism().map_or(1, |n| n.get()).min(6).min(jobs.len() / 3);
+        if n >= 2 {
+            let (lod, build) = (lod(), &build);
+            return std::thread::scope(|s| {
+                let t: Vec<_> = jobs.chunks(jobs.len().div_ceil(n)).map(|part| s.spawn(move || { set_lod(lod.0, lod.1); part.iter().map(build).collect::<Vec<_>>() })).collect();
+                t.into_iter().flat_map(|j| j.join().unwrap_or_else(|e| std::panic::resume_unwind(e))).collect()
+            });
+        }
+    }
+    jobs.iter().map(build).collect()
+}
 thread_local!(static CULL: std::cell::Cell<Option<V3>> = const { std::cell::Cell::new(None) });
 /// Câmera para `paint` descartar faces viradas de costas (None = desenha todas).
 pub(crate) fn set_cull(eye: Option<V3>) { CULL.with(|c| c.set(eye)) }
@@ -120,7 +136,7 @@ fn bend(q: V3, joint: f32, a: f32) -> V3 { let r = rot3([q[0], q[1] - joint, q[2
 /// Corpo completo na posição interpolada do jogador. `s` = animação interpolada, `sneak` = agachado.
 pub fn player(p: &Player, s: &Snap, sneak: bool) -> Batch { body(p, s, sneak, None, false).0 }
 /// Ferramentas (inclui os martelos, fora da faixa de ids das demais).
-pub fn is_tool(id: u16) -> bool { (ITEM0..CHICKEN_EGG).contains(&id) || rc_world::block::is_hammer(id) }
+pub fn is_tool(id: u16) -> bool { (ITEM0..CHICKEN_EGG).contains(&rc_world::block::base_tool(id)) || rc_world::block::is_hammer(id) }
 
 /// Corpo segurando o bloco `item` na mão direita (LayerHeldItem do vanilla).
 pub fn player_with(p: &Player, s: &Snap, sneak: bool, item: u16, bl: &Blocks) -> Batch { body(p, s, sneak, Some((item, bl)), false).0 }

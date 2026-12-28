@@ -242,7 +242,7 @@ impl Game {
     }
     pub(crate) fn tick_weather(&mut self) {
         if self.title { return }
-        crate::eco::tick(self);
+        if crate::eco::tick(self) { self.story.seen = true }
         if self.guest() { return self.guest_weather() }
         let w = &mut self.weather;
         w.left = w.left.saturating_sub(1);
@@ -329,10 +329,12 @@ impl Game {
     }
     /// Grava clima e a opção de desastres na pasta do mundo.
     pub(crate) fn save_weather(&self, dir: &std::path::Path) {
+        self.story.save(dir);
         let w = &self.weather;
         if let Err(e) = std::fs::write(dir.join("clima.txt"), format!("{} {} {}", w.sky as u8, w.left, w.natural as u8)) { eprintln!("falha ao salvar o clima: {e}") }
     }
     pub(crate) fn load_weather(&mut self, dir: &std::path::Path) {
+        self.story.load(dir);
         let Ok(t) = std::fs::read_to_string(dir.join("clima.txt")) else { return };
         let v: Vec<u32> = t.split_whitespace().filter_map(|x| x.parse().ok()).collect();
         let [sky, left, natural] = v[..] else { return };
@@ -730,7 +732,7 @@ impl Game {
         let (mut glass, mut solid) = (batch(Pipeline::Translucent), batch(Pipeline::Cutout));
         if w.wet > 0.05 {
             let (cx, cz) = (e[0].floor() as i32, e[2].floor() as i32);
-            let (storm, snow) = (w.sky == Sky::Storm, self.snowing());
+            let storm = w.sky == Sky::Storm;
             let n: i32 = if storm { 32 } else { 28 };
             let look = self.player.dir();
             // chuva e neve pegam a luz da hora: escuras à noite e na tempestade, alaranjadas no entardecer
@@ -751,6 +753,8 @@ impl Game {
                 // em primeira pessoa, pula o que está atrás da câmera
                 if self.view == 0 && ox * look[0] + oz * look[2] < -3.0 { continue }
                 let away = ox.hypot(oz).max(0.01);
+                // chuva ou neve conforme o bioma desta coluna, não o do jogador
+                let snow = cold(World::biome(self.seed, x, z), e[1]);
                 let far = away > 12.0;
                 if (snow && away > 14.0) || (away > 18.0 && (x + z) & 1 != 0) { continue }
                 let slot = &w.tops.0[((x & 63) << 6 | (z & 63)) as usize];

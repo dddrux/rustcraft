@@ -447,7 +447,7 @@ impl Player {
     /// Olho abaixo da superfície (a fonte tem 8/9 de altura; cheia se houver água em cima).
     pub fn submerged(w: &World, e: [f32; 3]) -> bool {
         let c = BlockPos::new(e[0].floor() as i32, e[1].floor() as i32, e[2].floor() as i32);
-        w.get(c) == WATER && (e[1] - (c.y as f32) < WATER_H || w.get(BlockPos { y: c.y + 1, ..c }) == WATER)
+        w.get(c) == WATER && e[1] - (c.y as f32) < w.water_height(c)
     }
     /// Matriz projeção×visão (linhas; clip = M·p). Visão: x direita, y cima, z frente; z de 0 (near) a 1 (far).
     pub fn view_proj(&self, aspect: f32) -> [[f32; 4]; 4] { Self::view_proj_from(aspect, self.eye(), self.yaw, self.pitch) }

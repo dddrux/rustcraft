@@ -23,7 +23,7 @@ impl Game {
         if self.pvp.cd > 0 { return true }
         self.pvp.cd = COOLDOWN;
         let held = p.hotbar.held();
-        let mut damage: i32 = if is_sword(held) { [4, 5, 6, 4, 7][((held - ITEM0) / 5) as usize] } else { 1 };
+        let mut damage: i32 = if is_sword(held) { [4, 5, 6, 4, 7][((rc_world::block::base_tool(held) - ITEM0) / 5) as usize] + 3 * rc_world::block::is_enchanted(held) as i32 } else { 1 };
         let crit = !p.ground && !p.wet && !p.flying && p.vel[1] < -0.1;
         if crit { damage += damage / 2 }
         // 3º golpe do combo (de cima): mais forte e empurra mais (o contador só avança depois deste clique)

@@ -634,13 +634,13 @@ fn folhas_transparentes() {
 
 #[test]
 fn drops_no_chao() {
-    use rc_world::block::{COBBLE, ITEM0};
+    use rc_world::block::COBBLE;
     let mut g = rc_game::Game::new(&[]);
     g.world = rc_world::World::flat(1);
     g.player.pos = [20.0, 4.0, 20.0];
     g.player.prev = g.player.pos;
     g.spawn_drop(COBBLE, [0.5, 6.0, 0.5]);
-    g.spawn_drop(ITEM0 + 100, [0.5, 6.0, 0.5]); // id inválido é ignorado
+    g.spawn_drop(rc_world::block::ITEM_END, [0.5, 6.0, 0.5]); // id inválido é ignorado
     assert_eq!(g.drops.len(), 1);
     for _ in 0..40 { g.tick() }
     assert_eq!(g.drops.len(), 1);
@@ -1995,4 +1995,46 @@ fn vila_povoada() {
     assert_eq!(g.people.len(), HOUSES.len());
     let line = g.people[0].to_line();
     assert!(rc_game::people::Person::from_line(&line, |_| true).unwrap().resident);
+}
+
+/// pendências 249: aldeão sai de casa pela porta fechada; fogo salvo volta na lista para queimar.
+#[test]
+fn portas_e_fogo_salvo() {
+    use rc_core::BlockPos; use rc_world::{block::*, World};
+    let mut g = rc_game::Game::new(&[]);
+    g.world = World::flat(3);
+    // parede em x -8..8 com uma porta no meio
+    for x in -8..=8 { for y in 4..7 { g.world.set(BlockPos::new(x, y, 3), PLANKS) } }
+    g.world.set(BlockPos::new(0, 4, 3), DOOR0 + 3); g.world.set(BlockPos::new(0, 5, 3), DOOR0 + 11);
+    let bl = vanilla();
+    let path = rc_game::path::find(&g.world, &bl, [0, 4, 0], [0.5, 6.5], 0.5);
+    assert!(path.contains(&[0, 4, 3]), "{path:?}");
+    let fire = BlockPos::new(2, 4, 0);
+    g.world.set(fire, FIRE);
+    let dir = std::env::temp_dir().join(format!("rc_fogo_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    g.world.save(&dir, 1, &Default::default()).unwrap();
+    let mut back = World::default();
+    back.load(&dir, 1).unwrap();
+    assert!(back.ignited.contains(&fire));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// água corrente baixa conforme se espalha; fonte fica alta; a malha usa essas alturas.
+#[test]
+fn agua_com_niveis() {
+    use rc_core::BlockPos; use rc_world::{block::*, World};
+    let mut g = rc_game::Game::new(&[]);
+    g.world = World::flat(2);
+    g.world.set(BlockPos::new(0, 4, 0), WATER);
+    for p in [(1, 0), (-1, 0), (0, 1), (0, -1)] { g.world.flow.push((BlockPos::new(p.0, 4, p.1), 7)) }
+    for t in 0..200 { g.world.time = t; g.world.fall() }
+    let h = |x| g.world.water_height(BlockPos::new(x, 4, 0));
+    assert_eq!(g.world.get(BlockPos::new(3, 4, 0)), WATER);
+    assert!(h(0) > h(3) && h(3) > h(6), "{} {} {}", h(0), h(3), h(6));
+    let cp = rc_core::ChunkPos { x: 0, z: 0 };
+    let m = rc_game::mesh::water(&g.world.snapshot(cp), &vanilla(), cp);
+    let mut ys: Vec<i32> = m.vertices.iter().map(|v| (v.pos[1] * 100.0) as i32).filter(|&y| y > 400).collect();
+    ys.sort(); ys.dedup();
+    assert!(ys.len() > 4, "{ys:?}");
 }
