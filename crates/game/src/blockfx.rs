@@ -2,29 +2,39 @@
 use crate::Game;
 use rc_core::{BlockPos, ChunkPos};
 use rc_gfx::{atlas, Batch, Pipeline, Vertex};
-use rc_world::{block::is_shaped, World};
+use rc_world::{block::{is_shaped, CHEST, CHEST_BOX}, World};
 
 const RISE: u32 = 5;   // ticks saindo da face
 const HOLD: u32 = 4;   // cobre o bloco enquanto a malha nova não chega
+const LID: u32 = 8;    // ticks para a tampa do baú abrir ou fechar
+
+/// Baú aberto ou se mexendo. `back` = lado da dobradiça; `done` = ticks já fechado.
+struct Lid { p: BlockPos, back: [f32; 2], light: [u32; 6], t: u32, prev: u32, done: u32 }
+
+/// Giro da tampa (radianos) para `k` de 0 (fechada) a 1; abrindo passa um pouco e volta.
+fn lid_angle(k: f32, opening: bool) -> f32 {
+    let e = if opening { let x = k - 1.0; 1.0 + 2.7 * x * x * x + 1.7 * x * x } else { k * k };
+    e * 1.75
+}
 
 struct Rise { p: BlockPos, id: u16, tint: u8, light: [u32; 6], age: u32, axis: usize, low: bool }
 struct Piece { pos: [f32; 3], prev: [f32; 3], vel: [f32; 3], rot: [f32; 2], spin: [f32; 2], age: u32, life: u32, id: u16, tint: u8, light: [u32; 6], cell: [u8; 3] }
 #[derive(Default)]
-pub(crate) struct Fx { rise: Vec<Rise>, pieces: Vec<Piece> }
+pub(crate) struct Fx { rise: Vec<Rise>, pieces: Vec<Piece>, lids: Vec<Lid> }
 
 impl Fx {
     /// Tira da cópia que vai para a malha os blocos que ainda estão surgindo.
-    pub(crate) fn hide(&self, snap: &mut World) { for r in self.rise.iter().filter(|r| r.age < RISE) { snap.set(r.p, 0) } }
-    pub(crate) fn any(&self) -> bool { !self.rise.is_empty() || !self.pieces.is_empty() }
+    pub(crate) fn hide(&self, snap: &mut World) { for r in self.rise.iter().filter(|r| r.age < RISE) { snap.set(r.p, 0) } for l in self.lids.iter().filter(|l| l.done == 0) { snap.set(l.p, 0) } }
+    pub(crate) fn any(&self) -> bool { !self.rise.is_empty() || !self.pieces.is_empty() || !self.lids.is_empty() }
 }
 
 /// Caixa texturizada: mostra o trecho `off..off+span` do bloco; `rot` = giro em Y e em X.
-pub(crate) fn cube(b: &mut Batch, name: &str, tint: u8, light: &[u32; 6], c: [f32; 3], size: [f32; 3], rot: [f32; 2], off: [f32; 3], span: [f32; 3]) {
+pub(crate) fn cube(b: &mut Batch, id: u16, name: &str, tint: u8, light: &[u32; 6], c: [f32; 3], size: [f32; 3], rot: [f32; 2], off: [f32; 3], span: [f32; 3]) {
     let (sy, cy) = rot[0].sin_cos();
     let (sx, cx) = rot[1].sin_cos();
     for a in 0..3usize { for pos in [false, true] {
         let (u, v) = ((a + 1) % 3, (a + 2) % 3);
-        let face = match name { "grass_top" if a != 1 => "grass_side", "grass_top" if !pos => "dirt", "farmland" if a != 1 || !pos => "dirt", f => f };
+        let (face, turn) = crate::mesh::face_tex(id, name, a, pos);
         let lvl = match (a, pos) { (1, true) => 0, (0, _) => 1, (1, _) => 3, _ => 2 };   // o sombreado da face já vem no tile
         let tile = atlas::tile(atlas::tinted(face, tint as usize), lvl);
         if tile == 0 { continue }
@@ -33,6 +43,7 @@ pub(crate) fn cube(b: &mut Batch, name: &str, tint: u8, light: &[u32; 6], c: [f3
             let mut l = [0.0f32; 3]; l[a] = pos as u8 as f32; l[u] = du; l[v] = dv;
             let t: [f32; 3] = std::array::from_fn(|k| off[k] + l[k] * span[k]);
             let (tx, ty) = match a { 0 => (if pos { 1.0 - t[2] } else { t[2] }, 1.0 - t[1]), 1 => (t[0], t[2]), _ => (if pos { t[0] } else { 1.0 - t[0] }, 1.0 - t[1]) };
+            let (tx, ty) = if turn { (ty, tx) } else { (tx, ty) };
             let [x, y, z]: [f32; 3] = std::array::from_fn(|k| (l[k] - 0.5) * size[k]);
             let (y, z) = (y * cx - z * sx, y * sx + z * cx);
             let (x, z) = (x * cy + z * sy, z * cy - x * sy);
@@ -97,6 +108,21 @@ impl Game {
     }
     pub(crate) fn tick_blockfx(&mut self) {
         let mut redo = vec![];
+        if let Some(p) = self.chest.filter(|&p| self.world.get(p) == CHEST && !self.fx.lids.iter().any(|l| l.p == p)) {
+            let (x, z) = (self.player.pos[0] - p.x as f32 - 0.5, self.player.pos[2] - p.z as f32 - 0.5);
+            let back = if x.abs() > z.abs() { [-x.signum(), 0.0] } else { [0.0, -z.signum()] };
+            let light = crate::mesh::face_light(&self.world, &self.blocks, p);
+            self.fx.lids.push(Lid { p, back, light, t: 0, prev: 0, done: 0 });
+            redo.push(p);
+        }
+        for l in &mut self.fx.lids {
+            l.prev = l.t;
+            if self.chest == Some(l.p) { if l.done > 0 { redo.push(l.p) } l.done = 0; l.t = (l.t + 1).min(LID); }
+            else if l.t > 0 { l.t -= 1 }
+            else { l.done += 1; if l.done == 1 { redo.push(l.p) } }
+            if self.world.get(l.p) != CHEST { l.done = HOLD; redo.push(l.p) }
+        }
+        self.fx.lids.retain(|l| l.done < HOLD);
         for r in &mut self.fx.rise {
             let gone = self.world.get(r.p) != r.id;
             r.age += 1;
@@ -119,6 +145,35 @@ impl Game {
         }
         self.fx.pieces.retain(|q| q.age < q.life);
     }
+    /// Baú em duas partes: caixa e tampa girando na dobradiça.
+    fn chest_mesh(&self, b: &mut Batch, l: &Lid) {
+        const CUT: f32 = 9.0 / 14.0;   // fração da altura que é caixa
+        let [x0, y0, z0, x1, y1, z1] = CHEST_BOX;
+        let (h, cut) = (y1 - y0, y0 + (y1 - y0) * CUT);
+        let tex = self.blocks.get(CHEST).tex;
+        let centre = [l.p.x as f32 + 0.5, l.p.y as f32, l.p.z as f32 + 0.5];
+        let k = (l.prev as f32 + (l.t as f32 - l.prev as f32) * self.alpha) / LID as f32;
+        let (sin, cos) = lid_angle(k, self.chest == Some(l.p)).sin_cos();
+        let hinge = (x1 - x0) / 2.0;
+        for lid in [false, true] {
+            let (lo, hi) = if lid { (cut, y1) } else { (y0, cut) };
+            let start = b.vertices.len();
+            cube(b, CHEST, tex, 0, &l.light, [centre[0], centre[1] + (lo + hi) / 2.0, centre[2]], [x1 - x0, hi - lo, z1 - z0], [0.0; 2], [0.0, (lo - y0) / h, 0.0], [1.0, (hi - lo) / h, 1.0]);
+            // faces de dentro (topo da caixa e fundo da tampa) ficam escuras
+            for q in b.vertices[start..].chunks_mut(4) {
+                if q.iter().all(|v| (v.pos[1] - centre[1] - cut).abs() < 1e-4) {
+                    for v in q { let [r, g, bl, a] = v.rgba.to_be_bytes(); v.rgba = u32::from_be_bytes([r / 3, g / 3, bl / 3, a]) }
+                }
+            }
+            if !lid { continue }
+            for v in &mut b.vertices[start..] {
+                let (x, y, z) = (v.pos[0] - centre[0], v.pos[1] - centre[1] - cut, v.pos[2] - centre[2]);
+                let a = x * l.back[0] + z * l.back[1] - hinge;
+                let d = a * cos + y * sin - a;
+                v.pos = [v.pos[0] + d * l.back[0], centre[1] + cut + y * cos - a * sin, v.pos[2] + d * l.back[1]];
+            }
+        }
+    }
     pub(crate) fn blockfx_batch(&self) -> Batch {
         let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Cutout, vertices: vec![], indices: vec![], id: 0 };
         for r in &self.fx.rise {
@@ -129,13 +184,14 @@ impl Game {
             size[r.axis] = e * 1.002;
             span[r.axis] = e;
             if r.low { off[r.axis] = 1.0 - e }   // a textura desliza junto, sem esticar
-            cube(&mut b, self.blocks.get(r.id).tex, r.tint, &r.light, c, size, [0.0; 2], off, span);
+            cube(&mut b, r.id, self.blocks.get(r.id).tex, r.tint, &r.light, c, size, [0.0; 2], off, span);
         }
+        for l in &self.fx.lids { self.chest_mesh(&mut b, l) }
         for q in &self.fx.pieces {
             let c = std::array::from_fn(|i| q.prev[i] + (q.pos[i] - q.prev[i]) * self.alpha);
             let fade = ((q.life as f32 - q.age as f32 - self.alpha) / (q.life as f32 * 0.4)).clamp(0.0, 1.0);
             let rot = std::array::from_fn(|i| q.rot[i] + q.spin[i] * self.alpha);
-            cube(&mut b, self.blocks.get(q.id).tex, q.tint, &q.light, c, [0.31 * fade; 3], rot, q.cell.map(|k| k as f32 / 3.0), [1.0 / 3.0; 3]);
+            cube(&mut b, q.id, self.blocks.get(q.id).tex, q.tint, &q.light, c, [0.31 * fade; 3], rot, q.cell.map(|k| k as f32 / 3.0), [1.0 / 3.0; 3]);
         }
         b
     }

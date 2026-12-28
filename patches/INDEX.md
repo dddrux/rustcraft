@@ -214,3 +214,8 @@
 | 259 | game | domar cão e gato (segue/senta), tirar a sela (agachado + botão direito), colher alga, presentes por capítulo | testes passam |
 | 260 | game/world | todo animal deixa corpo (espada destrincha na carne própria), corpos e itens em 3D, carne de cavalo, ferramentas encantadas na lanterna (25 XP), aldeões/zumbis montados em paralelo | testes passam; VIS do inventário |
 | 261 | game | Eco: sino ao aparecer e sincronizado no multiplayer; vozes de cão, gato, pato, cavalo, ovelha e porquinho; teste da garupa pelas mensagens de rede | testes passam; falta ouvir e testar em 2 PCs |
+| 262 | game | animação de morte dos zumbis (tomba de costas, quica, afunda), também no convidado | testes do rc-game passam (48); falta conferir na tela |
+| 263 | game | animação de posicionar/quebrar usa a mesma textura por face da malha (baú, fornalha, bancada, troncos) | testes do rc-game passam; falta conferir na tela |
+| 264 | game/world | baú menor que um bloco (14×14×14) e tampa que abre e fecha na dobradiça | testes rc-game e rc-world passam; falta conferir na tela |
+| 265 | game | ovelha, porquinho-da-índia, cão, gato e cavalo: modelos com mais detalhe (olhos com brilho, manchas, crina, bigodes) e animações novas (joelhos, galope, sentar, farejar, lamber, pastar, orelhas, rabos, pulinhos) | testes passam; poses conferidas em render offline, falta ver em movimento no jogo |
+| 266 | game | borboletas (asas recortadas, pouso em flores, pares, 7 cores) e pássaros (bando em V, asa em 3 partes, planar, 5 espécies); itens 3D na mão com pose própria na 1ª e 3ª pessoa | testes passam; poses conferidas em render offline, falta ver no jogo |

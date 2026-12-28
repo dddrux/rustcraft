@@ -33,7 +33,17 @@ impl Chicken {
         let fall = ((self.dead as f32 + t - 1.0) / 9.0).clamp(0.0, 1.0) * (self.dead > 0) as u8 as f32;
         let (rs, rc) = (fall * fall * 1.5708).sin_cos();
         let (leg, half) = if dog { (6.0f32, 2.8f32) } else { (4.5, 2.2) };
-        let down = rest * (leg - 1.0);
+        // domado mandado sentar: senta (traseira no chão); os demais deitam
+        let sit = if self.told_to_sit() && self.dead == 0 { rest } else { 0.0 };
+        let lie = rest - sit;
+        let down = lie * (leg - 1.0);
+        let run = ((self.speed - 0.055) / 0.06).clamp(0.0, 1.0) * go;
+        let ease = |v: f32| v * v * (3.0 - 2.0 * v);
+        let idle = self.dead == 0 && rest < 0.5 && go < 0.2;
+        // cão fareja o chão; gato senta a pata no rosto e se lambe
+        let nose = ease(if self.peck > 0 && self.dead == 0 { let u = 36.0 - self.peck as f32 + t; (u / 9.0).min((36.0 - u) / 9.0).clamp(0.0, 1.0) } else { 0.0 });
+        // rotação no plano y-z: ângulo positivo baixa o que está à frente
+        let turn = |p: V3, y0: f32, z0: f32, a: f32| { let (s, c) = a.sin_cos(); let (y, w) = (p[1] - y0, p[2] - z0); [p[0], y0 + y * c - w * s, z0 + y * s + w * c] };
         let tf = |p: V3| {
             let (x, y) = (p[0] * rc - p[1] * rs, p[0] * rs + p[1] * rc + half * fall);
             let (x, y, z) = (x * size, y * size, p[2] * size);
@@ -50,16 +60,29 @@ impl Chicken {
             grow += 0.006;   // evita faces no mesmo plano
             crate::model::paint(b, min.map(|v| v - grow), max.map(|v| v + grow), &|p| tf(joint(p)), &lit, &|_, p| if red { 0xE05050FF } else { grain(col, p) });
         };
-        let body = |p: V3| [p[0], p[1] - down + if p[1] > leg { (age * 0.12).sin() * 0.12 } else { 0.0 }, p[2]];
+        let bob = (phase * 2.0).sin().abs() * 0.3 * go + (phase.sin() + 1.0) * 0.6 * run - down;
+        let pitch_b = -0.55 * sit + phase.cos() * 0.09 * run;
+        let body = |p: V3| { let q = turn(p, leg, 3.5, pitch_b); [q[0], q[1] + bob + if p[1] > leg { (age * 0.12).sin() * 0.12 } else { 0.0 }, q[2]] };
         let (hs, hc) = l(self.prev_head, self.head_yaw).sin_cos();
         let nz = if dog { 5.0 } else { 4.0 };
-        let head = |p: V3| { let w = p[2] - nz; body([p[0] * hc - w * hs, p[1], nz + p[0] * hs + w * hc]) };
+        // cão inclina a cabeça de curioso quando parado
+        let roll = if dog && idle && (age as u32) % 310 < 45 { ((age % 310.0) / 45.0 * std::f32::consts::PI).sin() * 0.3 } else { 0.0 };
+        let (ns, nc) = roll.sin_cos();
+        let top = leg + if dog { 8.0 } else { 6.6 };   // alto da cabeça
+        let neck = body([0.0, top - 3.0, nz]);
+        let head = |p: V3| {
+            let (ax, ay) = (p[0] * nc - (p[1] - top + 2.0) * ns, top - 2.0 + p[0] * ns + (p[1] - top + 2.0) * nc);
+            let q = turn([ax, ay, p[2]], top - 3.0, nz, nose * if dog { 0.75 } else { 0.55 });
+            let w = q[2] - nz;
+            [q[0] * hc - w * hs, q[1] + neck[1] - (top - 3.0) - nose * if dog { 3.0 } else { 1.6 }, neck[2] + q[0] * hs + w * hc]
+        };
         let blink = self.dead > 0 || self.asleep() || (age as u32) % 90 < 3;
         let collar = if female { 0xD83848FF } else { 0x2F6FD0FF };
         // tronco, peito e coleira
-        part([-half, leg, -6.0], [half, leg + 2.0 * half - 0.4, 5.0], &body, fur);
+        round!(part, 0.8, [-half, leg, -6.0], [half, leg + 2.0 * half - 0.4, 5.0], &body, fur);
+        part([-half - 0.25, leg + 0.6, 1.0], [half + 0.25, leg + 2.0 * half - 0.2, 4.6], &body, fur);   // ombros
+        if !dog && self.coat / 2 % 2 == 0 { for z in [-4.6f32, -2.4, -0.2] { part([-half - 0.12, leg + 2.0, z], [half + 0.12, leg + 2.0 * half - 0.25, z + 0.8], &body, shade(fur, 0.68)) } }   // tigrado
         part([-half + 0.6, leg - 0.2, 0.0], [half - 0.6, leg + 2.0, 5.2], &body, pale);
-        let top = leg + if dog { 8.0 } else { 6.6 };   // alto da cabeça
         let (hw, hh) = if dog { (2.8f32, 5.0f32) } else { (2.6, 4.4) };
         part([-hw + 0.4, top - hh - 0.6, 3.8], [hw - 0.4, top - hh + 0.4, 6.4], &head, collar);
         part([-hw, top - hh, 4.0], [hw, top, 8.5], &head, fur);
@@ -67,7 +90,7 @@ impl Chicken {
         if dog {
             part([-1.6, top - hh, front], [1.6, top - hh + 2.4, front + 2.6], &head, pale);   // focinho
             part([-0.8, top - hh + 1.6, front + 2.5], [0.8, top - hh + 2.6, front + 3.0], &head, 0x201814FF);
-            if self.panic == 0 && !blink && (age as u32) % 160 < 50 { part([-0.6, top - hh - 0.8, front + 1.6], [0.6, top - hh, front + 2.2], &head, 0xE87888FF) }   // língua
+            if self.panic == 0 && !blink && (self.moving || (age as u32) % 160 < 50) { let h = (age * 1.1).sin().abs() * 0.5; part([-0.6, top - hh - 0.8 - h, front + 1.6], [0.6, top - hh, front + 2.2], &head, 0xE87888FF) }   // língua
         } else {
             part([-1.2, top - hh, front], [1.2, top - hh + 1.6, front + 0.8], &head, pale);
             part([-0.4, top - hh + 1.2, front + 0.7], [0.4, top - hh + 1.7, front + 1.0], &head, 0xE88898FF);
@@ -76,29 +99,52 @@ impl Chicken {
         for x in [-1.0f32, 1.0] {
             let (ex, ey) = (x * (hw - 1.1), top - 2.0);
             part([ex - 0.55, ey, front], [ex + 0.55, ey + if blink { 0.25 } else { 1.1 }, front + 0.2], &head, if dog { 0x1A1210FF } else { 0x3A8A3AFF });
+            if !blink { part([ex - 0.45, ey + 0.65, front + 0.15], [ex - 0.05, ey + 1.0, front + 0.27], &head, 0xFFFFFFFF) }   // brilho
             if female && !blink { part([ex - 0.7, ey + 1.1, front], [ex + 0.7, ey + 1.35, front + 0.3], &head, 0x14100EFF) }   // cílios
-            if dog { part([x * hw - 0.7, top - 3.4, 4.6], [x * hw + 0.7, top + 0.2, 6.6], &head, shade(fur, 0.75)) }   // orelhas caídas
-            else {   // orelhas em ponta
-                part([x * 1.7 - 0.9, top, 5.0], [x * 1.7 + 0.9, top + 1.0, 6.2], &head, fur);
-                part([x * 1.9 - 0.45, top + 1.0, 5.2], [x * 1.9 + 0.45, top + 1.9, 6.0], &head, fur);
+            if dog {   // orelhas caídas: balançam no passo e voam na corrida
+                let a = x * ((phase * 2.0).sin().abs() * 0.25 * go + 0.55 * run);
+                let ear = |p: V3| { let (es, ec) = a.sin_cos(); let (u, v) = (p[0] - x * hw, p[1] - top); head([x * hw + u * ec - v * es, top + u * es + v * ec, p[2]]) };
+                part([x * hw - 0.7, top - 3.4, 4.6], [x * hw + 0.7, top + 0.2, 6.6], &ear, shade(fur, 0.75));
+            }
+            else {   // orelhas em ponta: tremem de vez em quando
+                let tw = if (age as u32 + if x > 0.0 { 0 } else { 61 }) % 140 < 8 { (age * 2.0).sin() * 0.35 } else { 0.0 };
+                let ear = |p: V3| head(turn(p, top, 5.6, tw));
+                part([x * 1.7 - 0.9, top, 5.0], [x * 1.7 + 0.9, top + 1.0, 6.2], &ear, fur);
+                part([x * 1.9 - 0.45, top + 1.0, 5.2], [x * 1.9 + 0.45, top + 1.9, 6.0], &ear, fur);
+                part([x * 1.7 - 0.45, top + 0.1, 6.15], [x * 1.7 + 0.45, top + 0.8, 6.35], &ear, 0xE8A0A0FF);
             }
         }
-        // rabo: o do cachorro abana, o do gato sobe e ondula
-        let wag = (age * if dog { 0.8 } else { 0.1 }).sin() * if rest > 0.5 || self.dead > 0 { 0.0 } else { 1.0 };
-        let (ty, len) = (leg + 2.0 * half - 1.4, if dog { 4 } else { 6 });
+        // rabo: o do cachorro abana (mais se domado), o do gato ondula e enrola ao deitar
+        let still = if self.dead > 0 { 0.0 } else { 1.0 };
+        let wag = if dog { (age * if self.tamed() { 1.3 } else { 0.8 }).sin() * (1.0 - lie) } else { 0.0 } * still;
+        let (ty, len) = (leg + 2.0 * half - 1.4, if dog { 5 } else { 7 });
+        let low = sit.max(if dog { lie } else { 0.0 });
         for i in 0..len {
             let k = i as f32;
-            let (x, y, z) = (wag * k * 0.35, ty + k * if dog { 0.55 } else { 1.0 }, -6.0 - if dog { k * 1.1 } else { 0.8 + k * 0.25 });
-            part([x - 0.7, y, z - 0.8], [x + 0.7, y + 1.2, z + 0.6], &body, if i == len - 1 { pale } else { fur });
+            let wave = if dog { wag * k * 0.4 } else { (age * 0.1 - k * 0.6).sin() * k * 0.22 * still * (1.0 - rest) + rest * k * k * 0.17 };
+            let up = if dog { k * 0.55 } else { k * 1.0 * (1.0 - rest) } - low * (k * 0.9 + if dog { 0.0 } else { 0.6 }) - if dog { 0.0 } else { lie * 2.0 };
+            let z = -6.0 - if dog { k * 1.0 } else { 0.8 + k * 0.25 + rest * k * 0.3 };
+            let tail = |p: V3| { let q = body(p); [q[0], q[1].max(p[1] - ty - up), q[2]] };
+            part([wave - 0.7, ty + up, z - 0.8], [wave + 0.7, ty + up + 1.2, z + 0.6], &tail, if i == len - 1 { pale } else { fur });
         }
-        // patas: em diagonal; deitado, esticadas para a frente
-        for (x, z, o) in [(-1.0f32, -4.5f32, 0.0f32), (1.0, -4.5, 3.1416), (-1.0, 3.5, 3.1416), (1.0, 3.5, 0.0)] {
-            let a = (phase + o).sin() * 0.6 * go * (1.0 - rest) - rest * 1.45;
-            let (s_, c_) = a.sin_cos();
-            let joint = |p: V3| { let (y, w) = (p[1] - leg, p[2] - z); [p[0], (leg - down + y * c_ - w * s_).max(0.0), z + y * s_ + w * c_] };
+        // patas com joelho: diagonal andando, pares (galope) correndo
+        for (x, z, o, gal) in [(-1.0f32, -4.5f32, 0.0f32, 0.0f32), (1.0, -4.5, 3.1416, 0.6), (-1.0, 3.5, 3.1416, 3.1416), (1.0, 3.5, 0.0, 3.7)] {
+            let front_leg = z > 0.0;
+            let ph = phase + o + (gal - o) * run;
+            let lick = if !dog && front_leg && x > 0.0 { nose } else { 0.0 };
+            let fold = if front_leg { lie } else { rest };
+            let a = ph.sin() * (0.55 + 0.3 * run) * go * (1.0 - rest) - fold * 1.45 - lick * 1.7;
+            let knee = ph.cos().max(0.0) * go * 1.1 * (1.0 - rest) * if front_leg { 1.0 } else { -0.6 } - lick * 0.9;
+            let hip = body([0.0, leg, z]);
+            let hy = hip[1].max(0.9);
+            let upper = |p: V3| { let q = turn(p, leg, z, a); [q[0], (q[1] - leg + hy).max(0.0), q[2] + hip[2] - z] };
+            let h = leg * 0.5;
+            let kn = turn([0.0, h, z], leg, z, a);
+            let lower = |p: V3| { let q = turn(p, h, z, a + knee); [q[0], (q[1] - h + kn[1] - leg + hy).max(0.0), q[2] + kn[2] - z + hip[2] - z] };
             let cx = x * (half - 0.9);
-            part([cx - 0.85, 1.0, z - 0.85], [cx + 0.85, leg + 0.6, z + 0.85], &joint, fur);
-            part([cx - 0.95, 0.0, z - 0.95], [cx + 0.95, 1.0, z + 1.2], &joint, pale);
+            part([cx - 0.95, h - 0.3, z - 0.95], [cx + 0.95, leg + 0.8, z + 0.95], &upper, fur);
+            part([cx - 0.75, 0.8, z - 0.75], [cx + 0.75, h + 0.3, z + 0.75], &lower, fur);
+            part([cx - 0.95, 0.0, z - 0.95], [cx + 0.95, 1.0, z + 1.2], &lower, pale);
         }
     }
 }

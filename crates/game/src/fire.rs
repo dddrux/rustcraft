@@ -47,7 +47,9 @@ impl Game {
         let burning = |p: [f32; 3]| w.get(BlockPos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32)) == FIRE;
         for h in &mut self.people { if burning(h.body.pos) { h.scorch() } }
         for c in &mut self.chickens { if burning(c.pos) { c.hit([0.0, 0.0], 1); } }
-        self.zombies.retain_mut(|z| !(burning(z.body.pos) && z.hit(z.body.pos)));
+        let mut dead = Vec::new();
+        for (i, z) in self.zombies.iter_mut().enumerate() { if burning(z.body.pos) && z.hit(z.body.pos) { dead.push(i) } }
+        for i in dead.into_iter().rev() { self.kill_zombie(i) }
     }
 
     pub(crate) fn tick_fire(&mut self) {

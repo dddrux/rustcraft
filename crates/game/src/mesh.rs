@@ -114,6 +114,17 @@ pub(crate) fn tints(w: &World, cp: ChunkPos) -> [u8; 256] {
     })
 }
 
+/// Textura de uma face do bloco cheio (`a` = eixo, `pos` = lado positivo) e se ela vai girada.
+/// Usada pela malha e pelos cubos animados, para as duas sempre baterem.
+pub(crate) fn face_tex(id: u16, name: &str, a: usize, pos: bool) -> (&str, bool) {
+    use rc_world::block::{CHEST, CRAFT_TABLE, FURNACE_LIT};
+    let name = match name { "grass_top" => match (a, pos) { (1, true) => "grass_top", (1, _) => "dirt", _ => "grass_side" }, "farmland" if (a, pos) != (1, true) => "dirt", n => n };
+    // tronco deitado: topo nas pontas do eixo, casca acompanhando o eixo
+    let axis = if is_log(id) { log_axis(id) } else { 1 };
+    let cap = (is_log(id) && a == axis) || (((CRAFT_TABLE..=FURNACE_LIT).contains(&id) || id == CHEST) && a == 1);
+    (if cap { atlas::top_of(name) } else { name }, (axis == 0 && a != 0) || (axis == 2 && a == 0))
+}
+
 pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
     let tints = tints(w, cp);
     let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0 };
@@ -179,11 +190,7 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                 for y in j..j + h_ { for x in i..i + w_ { mask[y * nu + x] = (0, [0; 4]) } }
                 // textura do atlas (grama: topo / lateral / terra embaixo); sem textura no atlas -> cor lisa
                 let name = bl.get(id).tex;
-                let name = match name { "grass_top" => match (a, s) { (1, 1) => "grass_top", (1, _) => "dirt", _ => "grass_side" }, "farmland" if (a, s) != (1, 1) => "dirt", n => n };
-                // tronco deitado: topo nas pontas do eixo, casca acompanhando o eixo
-                let axis = if is_log(id) { log_axis(id) } else { 1 };
-                let name = if (is_log(id) && a == axis) || (((rc_world::block::CRAFT_TABLE..=rc_world::block::FURNACE_LIT).contains(&id) || id == rc_world::block::CHEST) && a == 1) { atlas::top_of(name) } else { name };
-                let turn = (axis == 0 && a != 0) || (axis == 2 && a == 0);
+                let (name, turn) = face_tex(id, name, a, s > 0);
                 let tile = atlas::tile(atlas::tinted(name, t), lvl);
                 let c = if tile == 0 { shade(PAL.get(rc_world::block::like(id) as usize).copied().unwrap_or(0xFF00FFFF), k) } else { 0xFFFF_FFFF };
                 let mut o = [cp.x as f32 * 16.0, 0.0, cp.z as f32 * 16.0];
@@ -233,6 +240,8 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                     let d = rc_world::block::DIRS[rc_world::block::piston_dir(id)][a];
                     if d == s { tex = "piston_top" } else if d == -s { tex = "piston_bottom" }
                 }
+                let chest = id == rc_world::block::CHEST;
+                if chest { tex = face_tex(id, tex, a, s > 0).0 }
                 let tile = atlas::tile(tex, lvl);
                 let sky_v = (bright(light(from)) * 255.0).round() as u8;
                 let torch_v = if torch(from) > 0.0 { (bright(torch(from)) * 255.0).round() as u8 } else { 0 };
@@ -240,7 +249,9 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                 for (du, dv) in [(0, 0), (1, 0), (1, 1), (0, 1)] {
                     let mut p = [0.0f32; 3];
                     p[a] = plane; p[u] = bb[u + du * 3]; p[v] = bb[v + dv * 3];
-                    let (tx, ty) = match a { 0 => (if s > 0 { 1.0 - p[2] } else { p[2] }, 1.0 - p[1]), 1 => (p[0], p[2]), _ => (if s > 0 { p[0] } else { 1.0 - p[0] }, 1.0 - p[1]) };
+                    // baú: a textura inteira (com a borda) cabe na caixa menor
+                    let t: [f32; 3] = if chest { std::array::from_fn(|k| (p[k] - bb[k]) / (bb[k + 3] - bb[k])) } else { p };
+                    let (tx, ty) = match a { 0 => (if s > 0 { 1.0 - t[2] } else { t[2] }, 1.0 - t[1]), 1 => (t[0], t[2]), _ => (if s > 0 { t[0] } else { 1.0 - t[0] }, 1.0 - t[1]) };
                     b.vertices.push(Vertex { pos: [o[0] + p[0], o[1] + p[1], o[2] + p[2]], uv: [(tx * 256.0) as u16, (ty * 256.0) as u16], rgba: lit(sky_v, torch_v), tile });
                 }
                 b.indices.extend(if s > 0 { [q, q + 1, q + 2, q, q + 2, q + 3] } else { [q, q + 2, q + 1, q, q + 3, q + 2] });
@@ -259,9 +270,13 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
             let (dx, dz, h) = plant_jitter(ox as i32, oz as i32);
             (ox + dx, oz + dz, h)
         } else { (ox, oz, 1.0) };
-        for (a, c) in [(0.15, 0.85), (0.85, 0.15)] {
+        // capim: 3 planos em estrela; lavoura: 4 em grade (#); resto: X
+        let planes: &[[f32; 4]] = if id == rc_world::block::TALL_GRASS { &[[0.08, 0.5, 0.92, 0.5], [0.29, 0.14, 0.71, 0.86], [0.71, 0.14, 0.29, 0.86]] }
+            else if rc_world::block::is_crop(id) { &[[0.0, 0.25, 1.0, 0.25], [0.0, 0.75, 1.0, 0.75], [0.25, 0.0, 0.25, 1.0], [0.75, 0.0, 0.75, 1.0]] }
+            else { &[[0.15, 0.15, 0.85, 0.85], [0.15, 0.85, 0.85, 0.15]] };
+        for &[x0, z0, x1, z1] in planes {
             let q = b.vertices.len() as u32;
-            for (px, py, pz, u, v) in [(0.15, 0.0, a, 4, 252), (0.85, 0.0, c, 252, 252), (0.85, 1.0, c, 252, 4), (0.15, 1.0, a, 4, 4)] {
+            for (px, py, pz, u, v) in [(x0, 0.0, z0, 4, 252), (x1, 0.0, z1, 252, 252), (x1, 1.0, z1, 252, 4), (x0, 1.0, z0, 4, 4)] {
                 b.vertices.push(Vertex { pos: [ox + px, oy + py * tall, oz + pz], uv: [u, v], rgba: if id == rc_world::block::FIRE { lit(255, 255) } else { lit((bright(light([x, y, z])) * 255.0).round() as u8, if torch([x, y, z]) > 0.0 { (bright(torch([x, y, z])) * 255.0).round() as u8 } else { 0 }) }, tile });
             }
             b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2]);
@@ -408,4 +423,14 @@ pub(crate) fn face_light(w: &World, bl: &Blocks, p: rc_core::BlockPos) -> [u32; 
         let v = |l: &[u8]| l.get(i).map_or(0, |&n| (bright(n as f32) * 255.0).round() as u8);
         lit(v(&sky), v(&torch))
     })
+}
+
+#[cfg(test)]
+mod face_tests {
+    #[test]
+    fn fornalha_nao_tem_frente_no_topo() {
+        use rc_world::block::FURNACE;
+        assert_eq!(super::face_tex(FURNACE, "furnace_front", 1, true).0, "furnace_top");
+        assert_eq!(super::face_tex(FURNACE, "furnace_front", 0, true).0, "furnace_front");
+    }
 }

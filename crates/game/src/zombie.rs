@@ -11,6 +11,26 @@ pub struct Zombie { /// ticks que faltam para terminar de sair do chão
     pub skin: &'static Skin, pub body: Player, pub anim: Anim, pub hp: i32, cd: u8, route: Vec<path::Cell>, age: u8, /// convidado: posição dita pelo anfitrião
     pub remote: Option<[f32; 3]> }
 
+/// Duração da animação de morte, em ticks (1,5 s).
+pub const DEATH: u8 = 30;
+
+/// Zumbi já morto: só animação (não morde, não leva golpe, não conta no limite).
+pub struct Fallen { pub z: Zombie, pub t: u8 }
+
+/// Pose de morte aplicada a um vértice: tomba de costas girando nos pés, quica e afunda na terra.
+/// `t` em ticks desde a morte.
+pub fn death_pose(v: [f32; 3], feet: [f32; 3], yaw: f32, t: f32) -> [f32; 3] {
+    let fall = (t / 14.0).min(1.0);
+    let bounce = if (14.0..20.0).contains(&t) { ((t - 14.0) / 6.0 * std::f32::consts::PI).sin() * 0.12 } else { 0.0 };
+    let (s, c) = (fall * fall * std::f32::consts::FRAC_PI_2 - bounce).sin_cos();
+    let back = [yaw.sin(), -yaw.cos()];
+    let (x, h, z) = (v[0] - feet[0], v[1] - feet[1], v[2] - feet[2]);
+    let a = x * back[0] + z * back[1];
+    let d = a * c + h * s - a;
+    let sink = ((t - 20.0) / (DEATH as f32 - 20.0)).clamp(0.0, 1.0) * 0.6;
+    [v[0] + d * back[0], feet[1] + h * c - a * s + 0.14 * s - sink, v[2] + d * back[1]]
+}
+
 pub fn night(time: u64) -> bool { (13000..23000).contains(&(time % 24000)) }
 
 impl Zombie {
@@ -97,4 +117,16 @@ pub fn apply_net(list: &mut Vec<Zombie>, w: &[&str]) {
     let at = [f[0], f[1], f[2]];
     if i == list.len() { list.push(Zombie::new(at)) }
     (list[i].remote, list[i].body.yaw) = (Some(at), f[3]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn morte_tomba_de_costas() {
+        let head = [0.0, 1.8, 0.0];
+        assert!((death_pose(head, [0.0; 3], 0.0, 0.0)[1] - 1.8).abs() < 1e-4);
+        let p = death_pose(head, [0.0; 3], 0.0, 20.0); // yaw 0 olha para +z
+        assert!(p[2] < -1.7 && p[1] < 0.2, "{p:?}");
+    }
 }

@@ -54,7 +54,7 @@ impl Game {
         self.scatter_fire(c, r, (r * 2.0) as usize);
         let dist = |q: [f32; 3]| (0..3).map(|i| (q[i] - o[i]).powi(2)).sum::<f32>().sqrt();
         let hit = r + 2.0;
-        self.zombies.retain(|z| dist(z.body.pos) > hit);
+        for i in (0..self.zombies.len()).rev() { if dist(self.zombies[i].body.pos) <= hit { self.kill_zombie(i) } }
         self.people.retain(|h| dist(h.body.pos) > hit);
         for a in &mut self.chickens { if dist(a.pos) < hit { a.hit([a.pos[0] - o[0], a.pos[2] - o[2]], 100); } }
         let d = dist(self.player.pos);
@@ -164,7 +164,7 @@ impl Game {
             let flash = (a.t / 4) % 2 == 0;
             let swell = 1.0 + (1.0 - (a.t as f32 - self.alpha) / 10.0).clamp(0.0, 1.0) * 0.3;
             let light = if flash { [u32::MAX; 6] } else { a.light };
-            cube(&mut b, self.blocks.get(a.id).tex, 0, &light, center(a.p), [swell * if flash { 1.04 } else { 1.0 }; 3], [0.0; 2], [0.0; 3], [1.0; 3]);
+            cube(&mut b, a.id, self.blocks.get(a.id).tex, 0, &light, center(a.p), [swell * if flash { 1.04 } else { 1.0 }; 3], [0.0; 2], [0.0; 3], [1.0; 3]);
         }
         Some(b)
     }

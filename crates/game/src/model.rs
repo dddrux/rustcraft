@@ -428,6 +428,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         let mut m = ID;
         // "thirdperson_righthand": handheld (ferramentas), generated (demais itens planos) ou bloco
         let disp = if is_tool(item) { [tr(0.0, 4.0 / 16.0, 0.5 / 16.0), grot(-90.0, 1), grot(55.0, 2), sc(0.85)] }
+            else if crate::items3d::grip(item) == Some(false) { [tr(0.0, 2.0 / 16.0, 2.0 / 16.0), grot(90.0, 0), grot(180.0, 1), sc(0.45)] }   // em pé, virado para a frente
             else if is_flat(item) { [tr(0.0, 3.0 / 16.0, 1.0 / 16.0), ID, ID, sc(0.55)] }
             else { [tr(0.0, 2.5 / 16.0, 0.0), grot(75.0, 0), grot(45.0, 1), sc(0.375)] };
         // o item novo cresce na mão ao ser sacado

@@ -100,7 +100,10 @@ pub fn hand(p: &Player, eye: V3, s: &Snap, item: u16, bl: &Blocks) -> Batch {
                   rot(45.0 - 20.0 * fs, 1), rot(f2 * -20.0, 2), rot(f2 * -80.0, 0), rot(-45.0, 1),
                   ] { m = mul(&m, &t) } }
         // "firstperson_righthand" do vanilla: item plano (generated/handheld) ou bloco
-        let disp = if flat { [tr(1.13 / 16.0, 3.2 / 16.0, 1.13 / 16.0), rot(-90.0, 1), rot(25.0, 2), sc(0.68)] } else { [ID, ID, rot(45.0, 1), sc(0.4)] };
+        let grip = crate::items3d::grip(item);
+        let disp = if grip == Some(false) { [tr(-0.1, 0.23, 0.0), rot(-28.0, 1), rot(12.0, 0), sc(0.42)] }   // de frente, em 3/4
+            else if grip == Some(true) { [tr(-0.04, 0.16, 0.0), rot(-62.0, 1), rot(20.0, 2), sc(0.6)] }   // ferramenta: mostra a espessura
+            else if flat { [tr(1.13 / 16.0, 3.2 / 16.0, 1.13 / 16.0), rot(-90.0, 1), rot(25.0, 2), sc(0.68)] } else { [ID, ID, rot(45.0, 1), sc(0.4)] };
         for t in disp.into_iter().chain([tr(-0.5, -0.5, -0.5)]) { m = mul(&m, &t) }
         let tf = |q: V3| to_world(ap(&m, q));
         block_item(&mut b, &tf, item, bl, &|i, _| match i { 3 => 0, 2 => 3, 0 | 1 => 1, _ => 2 });

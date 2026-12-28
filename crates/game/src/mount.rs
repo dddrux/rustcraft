@@ -73,6 +73,7 @@ impl Chicken {
         let size = self.size();
         let go = l(self.prev_gait, self.gait);
         let phase = l(self.prev_step, self.step) / 2.0 * std::f32::consts::TAU / 2.0;
+        let age = self.age as f32 + t + (self.coat % 97) as f32;
         let rest = l(self.prev_sat, self.sat).clamp(0.0, 1.0);
         let fall = ((self.dead as f32 + t - 1.0) / 9.0).clamp(0.0, 1.0) * (self.dead > 0) as u8 as f32;
         let (rs, rc) = (fall * fall * 1.5708).sin_cos();
@@ -116,30 +117,67 @@ impl Chicken {
         let female = self.female();
         let (fur, mane, sock) = [(0x8A5230FF, 0x2A1C14FF, 0xE8E0D4FF), (0x2E2826FF, 0x14100EFF, 0x8C8480FF), (0xD8D4CCFF, 0x8C8880FF, 0x6A665EFF), (0xC8924CFF, 0xF2E4C0FF, 0xF4EEE0FF), (0x6E3A24FF, 0x3A1C10FF, 0x2A1C14FF)][(self.coat / 2 % 5) as usize];
         let leg = 12.0f32;
+        let alive = (self.dead == 0) as u8 as f32;
+        let ease = |v: f32| v * v * (3.0 - 2.0 * v);
+        let turn = |p: V3, y0: f32, z0: f32, a: f32| { let (s, c) = a.sin_cos(); let (y, w) = (p[1] - y0, p[2] - z0); [p[0], y0 + y * c - w * s, z0 + y * s + w * c] };
+        let run = ((self.speed - 0.1) / 0.12).clamp(0.0, 1.0) * go;
+        let jump = if self.ground || self.kind != 10 || !self.ridden() { 0.0 } else { (self.vy * 2.5).clamp(-0.6, 1.0) };
+        let free = alive * (!self.ridden()) as u8 as f32 * (1.0 - rest);
+        let graze = free * ease(if self.peck > 0 { let u = 36.0 - self.peck as f32 + t; (u / 9.0).min((36.0 - u) / 9.0).clamp(0.0, 1.0) } else { 0.0 });
+        let idle = free * (1.0 - go * 3.0).clamp(0.0, 1.0);
+        // de vez em quando escava o chão com a pata
+        let paw = if age % 430.0 < 36.0 { (age % 430.0 / 36.0 * std::f32::consts::PI).sin() * idle } else { 0.0 };
         let down = rest * (leg - 3.0);
-        let bob = (phase * 2.0).cos() * 0.5 * go - down;
-        let body = |p: V3| [p[0], p[1] + bob, p[2]];
-        part([-4.0, leg, -10.0], [4.0, leg + 8.0, 8.0], &body, fur);
-        part([-4.3, leg + 0.5, -10.3], [4.3, leg + 8.3, -5.0], &body, fur);   // ancas
-        // pescoço inclinado e cabeça
-        let nod = (phase * 2.0).sin() * 0.08 * go + rest * 0.5;
-        let neck = |p: V3| { let (y, z) = (p[1] - (leg + 6.0), p[2] - 6.0); let (s, c) = (0.5 + nod).sin_cos(); body([p[0], leg + 6.0 + y * c - z * s, 6.0 + y * s + z * c]) };
+        let bob = (phase * 2.0).cos() * 0.5 * go * (1.0 - run) + phase.sin().abs() * 0.8 * run - down;
+        let tilt = phase.cos() * 0.07 * run - jump * 0.25;
+        let body = |p: V3| { let q = turn(p, leg + 4.0, -1.0, tilt); [q[0], q[1] + bob, q[2]] };
+        round!(part, 1.2, [-4.0, leg, -10.0], [4.0, leg + 8.0, 8.0], &body, fur);
+        round!(part, 1.0, [-4.3, leg + 0.5, -10.3], [4.3, leg + 8.3, -4.5], &body, fur);   // ancas
+        round!(part, 1.0, [-4.15, leg + 0.2, 3.0], [4.15, leg + 7.6, 8.3], &body, fur);   // peito
+        // pescoço inclinado e cabeça: pasta, acena no passo, estica no galope
+        let nod = (phase * 2.0).sin() * 0.08 * go + rest * 0.5 + run * 0.3 + graze * 1.9 + (age * 0.04).sin() * 0.04 * idle;
+        let neck = |p: V3| { let q = turn([p[0], p[1], p[2]], leg + 6.0, 6.0, 0.0); let (y, z) = (q[1] - (leg + 6.0), q[2] - 6.0); let (s, c) = (0.5 + nod).sin_cos(); body([p[0], leg + 6.0 - graze * 2.0 + y * c - z * s, 6.0 + y * s + z * c]) };
         part([-2.2, leg + 4.0, 4.0], [2.2, leg + 15.0, 8.5], &neck, fur);
-        part([-0.9, leg + 6.0, 2.8], [0.9, leg + 16.5, 4.2], &neck, mane);   // crina
-        if !female { part([-1.2, leg + 8.0, 1.8], [1.2, leg + 15.0, 3.0], &neck, mane) }
-        let top = |p: V3| { let q = neck([0.0, leg + 14.0, 6.0]); [p[0], q[1] + p[1] - (leg + 14.0), q[2] + p[2] - 6.0] };
-        part([-2.8, leg + 12.5, 4.0], [2.8, leg + 17.5, 10.0], &top, fur);
-        part([-2.1, leg + 12.0, 10.0], [2.1, leg + 15.2, 14.0], &top, sock);   // focinho
-        part([-0.6, leg + 16.0, 9.9], [0.6, leg + 17.6, 10.3], &top, sock);   // estrela na testa
+        for k in 0..5 {   // crina em mechas, voa no galope
+            let y = leg + 6.0 + k as f32 * 2.1;
+            let fly = (age * 0.5 + k as f32).sin() * (0.15 + run * 0.7) * alive;
+            let lock = |p: V3| neck([p[0] + fly, p[1], p[2] - run * 0.6]);
+            part([-0.9, y, 2.6 + (k % 2) as f32 * 0.35], [0.9, y + 2.2, 4.2], &lock, mane);
+        }
+        if !female { part([-1.2, leg + 9.0, 1.9], [1.2, leg + 14.0, 3.0], &neck, mane) }
+        let look = if age % 260.0 < 40.0 { (age % 260.0 / 40.0 * std::f32::consts::PI).sin() * 0.35 * idle * (1.0 - graze) } else { 0.0 };
+        let top = |p: V3| {
+            let q = neck([0.0, leg + 14.0, 6.0]);
+            let h = turn(p, leg + 14.0, 6.0, graze * 0.9 + run * 0.15 + nod * 0.1);
+            let (ls, lc) = look.sin_cos(); let w = h[2] - 6.0;
+            [h[0] * lc - w * ls, q[1] + h[1] - (leg + 14.0), q[2] + h[0] * ls + w * lc]
+        };
+        round!(part, 0.8, [-2.8, leg + 12.5, 4.0], [2.8, leg + 17.5, 10.0], &top, fur);
+        let chew = if graze > 0.9 { (age * 0.7).sin().abs() * 0.6 } else { 0.0 };
+        part([-2.1, leg + 13.0, 10.0], [2.1, leg + 15.2, 14.0], &top, sock);   // focinho
+        part([-1.9, leg + 11.8 - chew, 9.8], [1.9, leg + 13.0 - chew, 13.5], &top, sock);   // queixo
+        part([-0.6, leg + 15.2, 9.9], [0.6, leg + 17.6, 10.3], &top, sock);   // mancha na testa
+        part([-0.9, leg + 17.2, 8.0], [0.9, leg + 18.1, 10.15], &top, mane);   // topete
         let blink = self.dead > 0 || self.asleep() || (self.age % 90) < 3;
         for x in [-1.0f32, 1.0] {
-            part([x * 1.8 - 0.7, leg + 17.4, 4.4], [x * 1.8 + 0.7, leg + 20.0, 6.0], &top, fur);
+            let tw = if (age as u32 + if x > 0.0 { 0 } else { 53 }) % 150 < 10 { (age * 2.0).sin() * 0.4 } else { -run * 0.5 };
+            let ear = |p: V3| top(turn(p, leg + 17.4, 5.2, -tw));
+            part([x * 1.8 - 0.7, leg + 17.4, 4.4], [x * 1.8 + 0.7, leg + 19.8, 6.0], &ear, fur);
+            part([x * 1.8 - 0.3, leg + 19.8, 4.7], [x * 1.8 + 0.3, leg + 20.6, 5.7], &ear, mane);
             part([x * 2.8 - 0.25, leg + 15.0, 7.4], [x * 2.8 + 0.25, leg + if blink { 15.3 } else { 16.4 }, 8.8], &top, 0x14100EFF);
+            if !blink { part([x * 3.05 - 0.1, leg + 15.8, 8.1], [x * 3.05 + 0.1, leg + 16.2, 8.5], &top, 0xFFFFFFFF) }
             if female && !blink { part([x * 2.9 - 0.25, leg + 16.4, 7.2], [x * 2.9 + 0.25, leg + 16.8, 9.2], &top, 0x14100EFF) }
-            part([x * 1.1 - 0.4, leg + 13.0, 14.0], [x * 1.1 + 0.4, leg + 14.0, 14.3], &top, 0x3A2A24FF);
+            part([x * 1.1 - 0.4, leg + 13.6, 14.0], [x * 1.1 + 0.4, leg + 14.6, 14.3], &top, 0x3A2A24FF);
         }
-        let sway = (self.age as f32 * 0.09).sin() * 0.8 + phase.sin() * go;
-        for i in 0..4 { let k = i as f32; part([-1.3 + sway * k * 0.3, leg + 5.5 - k * 2.6, -12.0 - k * 0.7], [1.3 + sway * k * 0.3, leg + 8.5 - k * 2.6, -10.0 - k * 0.5], &body, mane) }
+        let swish = if age % 170.0 < 40.0 { (age * 0.45).sin() * 2.0 } else { (age * 0.09).sin() * 0.8 } * alive + phase.sin() * go;
+        for i in 0..6 {
+            let k = i as f32;
+            let y = leg + 6.0 - k * 1.9 * (1.0 - 0.6 * run);
+            let z = -11.0 - k * 0.45 - k * run * 1.3;
+            let x = swish * k * 0.25;
+            let w = 0.9 + (i.min(5 - i)) as f32 * 0.3;
+            part([x - w, y, z - 1.1], [x + w, y + 2.4, z + 0.9], &body, mane);
+        }
         if self.saddled() {
             part([-4.6, leg + 3.0, -4.5], [4.6, leg + 8.7, 3.0], &body, 0xB8303AFF);   // manta
             part([-3.6, leg + 8.6, -4.0], [3.6, leg + 9.8, 2.5], &body, 0x6A3C1CFF);   // assento
@@ -150,14 +188,25 @@ impl Chicken {
                 part([x * 4.9 - 0.6, leg - 2.2, -1.9], [x * 4.9 + 0.6, leg - 1.0, 0.1], &body, 0xC8CCD4FF);   // estribo
             }
         }
-        for (x, z, o) in [(-1.0f32, -7.5f32, 0.0f32), (1.0, -7.5, 3.1416), (-1.0, 5.5, 3.1416), (1.0, 5.5, 0.0)] {
-            let a = (phase + o).sin() * 0.55 * go * (1.0 - rest) - rest * 1.45;
-            let (s_, c_) = a.sin_cos();
-            let joint = |p: V3| { let (y, w) = (p[1] - leg, p[2] - z); [p[0], (leg - down + y * c_ - w * s_).max(0.0), z + y * s_ + w * c_] };
+        // passo de 4 tempos; no galope as patas trabalham aos pares
+        for (x, z, o, gal) in [(-1.0f32, -7.5f32, 0.0f32, 0.0f32), (1.0, -7.5, 3.1416, 0.7), (-1.0, 5.5, 4.71, 3.1416), (1.0, 5.5, 1.57, 3.84)] {
+            let fr = z > 0.0;
+            let ph = phase + o + (gal - o) * run;
+            let dig = if fr && x > 0.0 { paw } else { 0.0 };
+            let j_ = jump.max(0.0);
+            // ângulo negativo = pata para a frente
+            let a = -ph.sin() * (0.45 + 0.35 * run) * go * (1.0 - rest) - 1.45 * rest - dig * 0.5 + j_ * if fr { -0.8 } else { 0.7 };
+            let lift = ph.cos().max(0.0) * go * (0.8 + 0.6 * run) * (1.0 - rest) + j_ * 1.3;
+            let knee = 2.6 * rest + if fr { lift + dig * (0.7 + (age * 0.9).sin().abs() * 0.5) } else { -0.6 * lift };
+            let hip = body([0.0, leg, z]);
+            let hy = hip[1];
+            let upper = |p: V3| { let q = turn(p, leg, z, a); [q[0], (q[1] - leg + hy).max(0.0), q[2] + hip[2] - z] };
+            let kn = turn([0.0, 6.0, z], leg, z, a);
+            let lower = |p: V3| { let q = turn(p, 6.0, z, a + knee); [q[0], (q[1] - 6.0 + kn[1] - leg + hy).max(0.0), q[2] + kn[2] - z + hip[2] - z] };
             let cx = x * 2.7;
-            part([cx - 1.4, 6.0, z - 1.5], [cx + 1.4, leg + 1.0, z + 1.5], &joint, fur);
-            part([cx - 1.0, 1.5, z - 1.0], [cx + 1.0, 6.2, z + 1.0], &joint, if self.coat & 4 == 0 { fur } else { sock });
-            part([cx - 1.25, 0.0, z - 1.2], [cx + 1.25, 1.6, z + 1.5], &joint, 0x2A2018FF);
+            part([cx - 1.4, 5.6, z - 1.5], [cx + 1.4, leg + 1.5, z + 1.5], &upper, fur);
+            part([cx - 1.0, 1.5, z - 1.0], [cx + 1.0, 6.2, z + 1.0], &lower, if self.coat & 4 == 0 { fur } else { sock });
+            part([cx - 1.25, 0.0, z - 1.2], [cx + 1.25, 1.6, z + 1.5], &lower, 0x2A2018FF);
         }
     }
 }

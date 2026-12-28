@@ -322,7 +322,14 @@ impl Chicken {
         let (u_, d_) = ((tilt / 0.4).clamp(0.0, 1.0), (-tilt / 0.4).clamp(0.0, 1.0));
         let (ps_, pc_) = tilt.sin_cos();
         let sq = (self.land as f32 - t).max(0.0) / 5.0 * if self.dead > 0 { 0.0 } else { if sheep { 1.2 } else { 0.5 } };
-        let tf = |p: V3| { let (py, pz) = (p[1] - leg, p[2]); let p = [p[0], leg + py * pc_ + pz * ps_, pz * pc_ - py * ps_]; let (x, y) = (p[0] * rc - p[1] * rs, p[0] * rs + p[1] * rc + 4.0 * fall); [feet[0] + (x * c - p[2] * s) / 16.0, feet[1] + y / 16.0, feet[2] + (x * s + p[2] * c) / 16.0] };
+        // pulinho de alegria: o porquinho "pipoca" parado; o filhote de ovelha cabriola
+        let hops = if self.dead > 0 || self.sit > 0 || self.sat > 0.05 || self.peck > 0 { 0.0 } else {
+            let (period, len) = if sheep { (170.0, 14.0) } else { (260.0, 12.0) };
+            let u = age % period - (period - len);
+            if u > 0.0 && (!sheep || self.baby > 0) { (u / len * std::f32::consts::PI).sin() } else { 0.0 }
+        };
+        let pop = hops * if sheep { 4.0 } else { 3.0 };
+        let tf = |p: V3| { let (py, pz) = (p[1] - leg, p[2]); let p = [p[0], pop + leg + py * pc_ + pz * ps_, pz * pc_ - py * ps_]; let (x, y) = (p[0] * rc - p[1] * rs, p[0] * rs + p[1] * rc + 4.0 * fall); [feet[0] + (x * c - p[2] * s) / 16.0, feet[1] + y / 16.0, feet[2] + (x * s + p[2] * c) / 16.0] };
         let lit = |n: V3| { let y = n[1] / n[0].hypot(n[1]).hypot(n[2]).max(1e-6); light * if y > 0.5 { 1.0 } else if y < -0.5 { 0.6 } else { 0.82 } };
         let red = self.corpse == 0 && (self.hurt > 0 || self.dead > 0);
         // grão da lã / do pelo, fixo no corpo
@@ -392,6 +399,9 @@ impl Chicken {
                 let ear = |p: V3| { let (es, ec) = (x * (-0.35 + flick + bob * 0.2)).sin_cos(); let (ex, ey) = (p[0] - x * 3.0, p[1] - (leg + 9.0)); head([x * 3.0 + ex * ec - ey * es, leg + 9.0 + ex * es + ey * ec, p[2]]) };
                 part([x * 4.3 - 1.3, leg + 8.4, 7.0], [x * 4.3 + 1.3, leg + 9.6, 8.5], &ear, skin);
                 part([x * 1.8 - 0.6, leg + 8.0, 10.5], [x * 1.8 + 0.6, leg + if blink { 8.3 } else { 9.2 }, 10.7], &head, 0x1A1410FF);
+                if !blink { part([x * 1.8 - 0.4, leg + 8.7, 10.65], [x * 1.8, leg + 9.05, 10.8], &head, 0xFFFFFFFF) }
+                part([x * 0.9 - 0.3, leg + 6.5, 11.7], [x * 0.9 + 0.3, leg + 7.0, 11.95], &head, dark);
+                part([x * 1.9 - 1.3, leg + 10.0, 9.0], [x * 1.9 + 1.3, leg + 12.2, 10.0], &head, wool);   // franja
             }
         } else {
             // pelagem sorteada: caramelo, preto, cinza ou canela, sempre com faixa branca
@@ -413,6 +423,13 @@ impl Chicken {
                 let ear = |p: V3| head(turn(p, leg + 4.6, 2.3, x.max(0.0) * flick - 0.3 * run * go));
                 part([x * 3.0 - 0.9, leg + 4.2, 1.8], [x * 3.0 + 0.9, leg + 6.0, 2.8], &ear, 0xD89890FF);
                 part([x * 1.9 - 0.5, leg + 3.2, 5.0], [x * 1.9 + 0.5, leg + if blink { 3.5 } else { 4.2 }, 5.2], &head, 0x14100EFF);
+                if !blink { part([x * 1.9 - 0.3, leg + 3.8, 5.15], [x * 1.9 + 0.05, leg + 4.1, 5.3], &head, 0xFFFFFFFF) }
+                for y in [1.7f32, 2.5] { part([x * 1.4, leg + y, 5.5], [x * 3.6, leg + y + 0.12, 5.65], &nose, 0xF8F8F8FF) }   // bigodes
+                part([x * 2.9 - 0.3, leg + 1.0, 2.4], [x * 2.9 + 0.3, leg + 2.6, 4.2], &head, white);   // bochechas
+            }
+            if self.coat % 8 >= 4 {   // tricolor
+                part([-3.15, leg + 2.0, -4.2], [-2.0, leg + 5.15, -2.0], &body, 0xD8823AFF);
+                part([0.5, leg + 3.6, -5.15], [3.15, leg + 5.3, -3.2], &body, 0x2C2220FF);
             }
         }
         // pernas em 2 partes + pé: um por vez andando, em diagonal correndo; dobram para deitar
@@ -913,7 +930,7 @@ mod tests {
     /// Faces no mesmo plano, viradas p/ o mesmo lado e de cores diferentes disputam o z-buffer (pixel piscando).
     #[test]
     fn bicho_sem_faces_coplanares() {
-        for kind in [3, 4, 5, 6] {
+        for kind in [3, 4, 5, 6, 8, 9, 10] {
             let mut c = super::Chicken::of(kind, [0.0; 3], 1);
             (c.yaw, c.prev_yaw, c.coat, c.peck) = (0.0, 0.0, 0, 0);   // pose reta
             let mut b = rc_gfx::Batch { pipeline: rc_gfx::Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0, secs: vec![], hide: 0, skip: 0, links: vec![] };
@@ -949,7 +966,7 @@ mod tests {
     fn bicho_nao_afunda_no_chao_andando_nem_deitado() {
         use super::*;
         let floor = |p: [f32; 3]| (p[1] < 1.0, false);
-        for kind in [3, 4] {
+        for kind in [3, 4, 8, 9, 10] {
             let mut c = Chicken::of(kind, [0.5, 1.0, 0.5], 7);
             for i in 0..120 {
                 if i < 60 { (c.moving, c.timer, c.sit) = (true, 9, 0) } else { (c.moving, c.timer, c.sit) = (false, 9, 9) }

@@ -226,13 +226,27 @@ pub fn diamond_ore() -> Tex { ore(&[
     [0xE4FFFA, 0x62E4E4, 0x249AA6, 0x56646A]) }
 
 // plantas: fundo com alfa 0 (cor escura vale para os mips)
-pub fn tall_grass() -> Tex { paint([0x0026_4A1B; 256], &[
-    "................", "................", "................", ".......e........",
-    "..e....d....e...", "..d....d...ed...", "..cd..ec...d..e.", "e..c..dc..dc..d.",
-    "d..cd.cc..c..dc.", "cd..c.cb.dc..c..", ".cd.cbcb.c..dc..", ".bc.bccb.cd.cb.e",
-    "..cb.bcbdc.cb.dc", "..bcabbbcbcbbdc.", "...babbabbabbb..", "...abaababaaba.."],
-    "abcde", &LEAF) }
-fn flower(m: &[&str; 16], head: [u32; 3]) -> Tex { paint([0x0026_4A1B; 256], m, "xyzgh", &[head[0], head[1], head[2], LEAF[2], LEAF[3]]) }
+pub fn tall_grass() -> Tex {
+    let mut t: Tex = [0x0026_4A1B; 256];
+    // lâminas curvas (base x, altura, curvatura), das de trás (escuras) para as da frente (claras)
+    for (i, (x, h, bend)) in [(2, 9, -2), (6, 11, -3), (10, 10, 3), (13, 8, 2), (4, 7, -3), (8, 13, 1), (12, 11, 3), (1, 5, -1), (7, 8, 3), (9, 6, -2), (14, 5, 1), (5, 5, 1)].into_iter().enumerate() {
+        for k in 0..h {
+            let bx: i32 = x + bend * k * k / (h * h);
+            let tone = (1 + i / 4 + (k * 2 / h) as usize).min(4);
+            if (0..16).contains(&bx) { t[at(bx, 15 - k)] = op(LEAF[tone]) }
+        }
+    }
+    t
+}
+fn flower(m: &[&str; 16], head: [u32; 3]) -> Tex {
+    let mut t = paint([0x0026_4A1B; 256], m, "xyzgh", &[head[0], head[1], head[2], LEAF[2], LEAF[4]]);
+    // tufo de folhas no pé e um botão ao lado, para a planta não ser só um talo
+    for (x, y, c) in [(3, 13, LEAF[4]), (4, 14, LEAF[3]), (5, 15, LEAF[2]), (6, 15, LEAF[1]), (12, 12, LEAF[4]), (11, 13, LEAF[3]), (10, 14, LEAF[2]), (9, 15, LEAF[1]),
+        (5, 13, LEAF[3]), (6, 14, LEAF[2]), (10, 12, LEAF[3]), (9, 13, LEAF[2]), (11, 10, LEAF[2]), (11, 11, LEAF[2]), (11, 9, head[1]), (11, 8, head[0]), (12, 9, head[2])] {
+        if t[at(x, y)] >> 24 == 0 { t[at(x, y)] = op(c) }
+    }
+    t
+}
 pub fn dandelion() -> Tex { flower(&[
     "................", "................", "................", "................",
     "......xx........", ".....xxxyx......", "....xxxyyyx.....", ".....yyyzy......",
@@ -283,10 +297,17 @@ pub fn torch() -> Tex { each(|x, y| {
 /// Trigo: talos que sobem a cada estágio; maduro fica dourado com espigas.
 fn wheat(top: usize, stem: u32, head: u32) -> Tex {
     let mut t: Tex = [0x0026_4A1B; 256];
-    for (i, x) in [1usize, 4, 6, 9, 11, 14].into_iter().enumerate() {
-        let h = top + i % 3;
-        for y in h..16 { t[y * 16 + x] = 0xFF00_0000 | if y < h + 4 { head } else { stem } }
-        if top < 6 { for y in h + 1..h + 4 { t[y * 16 + x + 1] = 0xFF00_0000 | head } }
+    for (i, x) in [1i32, 4, 7, 10, 13].into_iter().enumerate() {
+        let h = top as i32 + [1, 0, 2, 0, 1][i];
+        for y in h..16 { t[at(x, y)] = op(if y > 12 { shade(stem, 0.75) } else { stem }) }
+        // folha caída e espiga com grãos alternados e aristas
+        for k in 1..4 { if 14 - k > h { t[at(x + if i % 2 == 0 { k.min(2) } else { -k.min(2) }, 14 - k)] = op(shade(stem, 0.85)) } }
+        for y in h..(h + 6).min(14) {
+            t[at(x, y)] = op(head);
+            let side = if (y - h) % 2 == 0 { -1 } else { 1 };
+            t[at(x + side, y)] = op(shade(head, if side < 0 { 1.12 } else { 0.8 }));
+        }
+        if h > 0 { t[at(x, h - 1)] = op(shade(head, 1.15)) }
     }
     t
 }
@@ -298,10 +319,19 @@ pub fn wheat_2() -> Tex { wheat(2, 0x9A8A30, 0xE0C050) }
 fn beet(top: usize, leaf: u32, ripe: bool) -> Tex { root_crop(top, leaf, ripe, 0xFF8A2040) }
 fn root_crop(top: usize, leaf: u32, ripe: bool, root: u32) -> Tex {
     let mut t: Tex = [0x0026_4A1B; 256];
-    for (i, x) in [2usize, 7, 12].into_iter().enumerate() {
-        let h = top + i % 2;
-        for y in h..16 { t[y * 16 + x] = root; if y < h + 4 { for dx in [x - 1, x, x + 1] { t[y * 16 + dx] = 0xFF00_0000 | leaf } } }
-        if ripe { for y in 13..16 { for dx in [x - 1, x, x + 1] { t[y * 16 + dx] = root } } }
+    for (i, x) in [3i32, 8, 12].into_iter().enumerate() {
+        let h = top as i32 + [0, 1, 0][i];
+        for y in h..16 { t[at(x, y)] = op(shade(leaf, 0.7)) }
+        // folíolos em pares, abertos em V
+        for (n, y) in (h..13).step_by(2).enumerate() {
+            let w = 1 + (n as i32).min(1);
+            for d in 1..=w { for side in [-1, 1] { t[at(x + side * d, y + 1 - d)] = op(shade(leaf, if side < 0 { 1.2 } else { 0.95 })) } }
+        }
+        t[at(x, h)] = op(shade(leaf, 1.25));
+        if ripe {   // ombro da raiz aparecendo na terra
+            for dx in -1..=1 { t[at(x + dx, 14)] = op(shade(root, if dx < 0 { 1.15 } else if dx > 0 { 0.75 } else { 1.0 })) }
+            t[at(x, 13)] = op(root); t[at(x, 15)] = op(shade(root, 0.7));
+        }
     }
     t
 }

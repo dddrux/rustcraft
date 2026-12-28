@@ -188,6 +188,12 @@ fn extruded(id: u16) -> Option<Vec<P>> {
     (!v.is_empty()).then_some(v)
 }
 
+/// Jeito de segurar: `Some(true)` = ferramenta (pelo cabo), `Some(false)` = objeto (comida, armadura, gema...), `None` = bloco/planta.
+pub(crate) fn grip(id: u16) -> Option<bool> {
+    if crate::model::is_tool(id) || id == STICK || id == rc_world::block::FISHING_ROD { return Some(true) }
+    (extras(id).is_some() || extruded(id).is_some()).then_some(false)
+}
+
 /// Desenha o item no espaço 0..1 do bloco (o mesmo do sprite). `false` = sem modelo.
 pub(crate) fn draw(b: &mut Batch, tf: &dyn Fn(V3) -> V3, id: u16, lvl_of: &dyn Fn(usize, V3) -> usize) -> bool {
     if is_bazooka(id) {   // na diagonal, como um sprite

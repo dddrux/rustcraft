@@ -47,7 +47,7 @@ pub const STAIR_MATS: [u16; 8] = [PLANKS, 29, 33, 37, 41, 45, COBBLE, BRICK];
 pub fn is_planks(id: u16) -> bool { id == PLANKS || (WOOD0..SLAB0).contains(&id) && (id - WOOD0) % 4 == 3 }
 pub fn is_slab(id: u16) -> bool { (SLAB0..STAIR0).contains(&id) }
 pub fn is_stair(id: u16) -> bool { (STAIR0..BLOCKS_END).contains(&id) }
-pub fn is_shaped(id: u16) -> bool { is_slab(id) || is_stair(id) || is_branch(id) || is_furniture(id) || is_machine(id) }
+pub fn is_shaped(id: u16) -> bool { is_slab(id) || is_stair(id) || is_branch(id) || is_furniture(id) || is_machine(id) || id == CHEST }
 /// Galhos (troncos finos das árvores): id = BRANCH0 + espécie*6 + eixo*2 + grossura (0 fino, 1 grosso). Soltam o tronco comum.
 pub const BRANCH0: u16 = STONE_BRICK + 1;
 pub const BRANCH_END: u16 = BRANCH0 + 36;
@@ -63,6 +63,8 @@ pub const BEET0: u16 = FARMLAND + 1;
 pub const BEET_RIPE: u16 = BEET0 + 2;
 pub const CHEST: u16 = BEET_RIPE + 1;
 /// Cenoura e batata (3 estágios cada).
+/// Baú: menor que um bloco cheio (14×14×14).
+pub const CHEST_BOX: [f32; 6] = [0.0625, 0.0, 0.0625, 0.9375, 0.875, 0.9375];
 pub const CARROT0: u16 = CHEST + 1;
 pub const CARROT_RIPE: u16 = CARROT0 + 2;
 pub const POTATO0: u16 = CARROT_RIPE + 1;
@@ -196,6 +198,7 @@ pub fn like(id: u16) -> u16 { let f = full_of(id); if is_leaves(f) { LEAVES } el
 pub fn boxes(id: u16) -> ([[f32; 6]; 6], usize) {
     if is_furniture(id) { return furniture_boxes(id) }
     if is_machine(id) { return machine_boxes(id) }
+    if id == CHEST { let mut b = [[0.0; 6]; 6]; b[0] = CHEST_BOX; return (b, 1) }
     let mut b = [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]; 6];
     if is_branch(id) {
         let (axis, half) = (log_axis(id), if (id - BRANCH0) % 2 == 1 { 5.0 / 16.0 } else { 3.0 / 16.0 });
@@ -380,7 +383,7 @@ pub fn vanilla() -> Blocks {
     for t in ["wheat_0", "wheat_1", "wheat_2"] { r.register(t, Block { opaque: false, light: 0, hardness: 0.0, tex: t }); }
     r.register("farmland", Block { opaque: true, light: 0, hardness: 0.6, tex: "farmland" });
     for t in ["beet_0", "beet_1", "beet_2"] { r.register(t, Block { opaque: false, light: 0, hardness: 0.0, tex: t }); }
-    r.register("chest", Block { opaque: true, light: 0, hardness: 2.5, tex: "chest" });
+    r.register("chest", Block { opaque: false, light: 0, hardness: 2.5, tex: "chest" });
     for t in ["carrot_0", "carrot_1", "carrot_2", "potato_0", "potato_1", "potato_2"] { r.register(t, Block { opaque: false, light: 0, hardness: 0.0, tex: t }); }
     r.register("nuke", Block { opaque: true, light: 0, hardness: 0.5, tex: "nuke_side" });
     for i in TABLE..FURN_END {

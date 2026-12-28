@@ -58,8 +58,15 @@ impl Game {
                 },
                 ["E", ..] => if !n.is_host() { crate::eco::apply_net(self, &w) },
                 ["Z", ..] => if !n.is_host() { crate::zombie::apply_net(&mut self.zombies, &w) },
+                ["ZX", x, y, z, yaw] => if let (false, Ok(x), Ok(y), Ok(z), Ok(yaw)) = (n.is_host(), x.parse::<f32>(), y.parse::<f32>(), z.parse::<f32>(), yaw.parse::<f32>()) {
+                    if [x, y, z, yaw].iter().all(|v| v.is_finite()) && self.fallen.len() < 32 {
+                        let mut d = crate::zombie::Zombie::new([x, y, z]);
+                        d.body.yaw = yaw;
+                        self.fall(d);
+                    }
+                },
                 ["H", i, x, y, z] => if let (true, Ok(i), Ok(x), Ok(y), Ok(z)) = (n.is_host(), i.parse::<usize>(), x.parse::<f32>(), y.parse::<f32>(), z.parse::<f32>()) {
-                    if self.zombies.get_mut(i).is_some_and(|d| d.hit([x, y, z])) { self.zombies.remove(i); }
+                    if self.zombies.get_mut(i).is_some_and(|d| d.hit([x, y, z])) { self.kill_zombie(i); }
                 },
                 ["M", d] => if let (false, Ok(d)) = (n.is_host(), d.parse::<i32>()) { self.player.damage(d.clamp(0, 6)) },
                 ["C", ..] => { self.chat_remote(&l[2..]); if n.is_host() { n.send(&l, Some(from)) } }
