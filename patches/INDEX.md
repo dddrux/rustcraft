@@ -219,3 +219,4 @@
 | 264 | game/world | baú menor que um bloco (14×14×14) e tampa que abre e fecha na dobradiça | testes rc-game e rc-world passam; falta conferir na tela |
 | 265 | game | ovelha, porquinho-da-índia, cão, gato e cavalo: modelos com mais detalhe (olhos com brilho, manchas, crina, bigodes) e animações novas (joelhos, galope, sentar, farejar, lamber, pastar, orelhas, rabos, pulinhos) | testes passam; poses conferidas em render offline, falta ver em movimento no jogo |
 | 266 | game | borboletas (asas recortadas, pouso em flores, pares, 7 cores) e pássaros (bando em V, asa em 3 partes, planar, 5 espécies); itens 3D na mão com pose própria na 1ª e 3ª pessoa | testes passam; poses conferidas em render offline, falta ver no jogo |
+| 267 | game | um modelo 3D próprio por carne (7 cortes, frango, pato, carneiro, porquinho, cavalo, peixe, podre), cru e assado; vale na mão, no chão e no inventário | testes passam; render offline, falta ver no jogo |

@@ -20,15 +20,9 @@ fn extras(id: u16) -> Option<(Vec<P>, bool)> {
     let ingot = |hi, mid, lo| vec![(-6.0, 5.5, 6.0, 7.5, 3.0, lo), (-5.4, 7.5, 5.4, 9.5, 2.6, mid), (-4.6, 9.5, 4.6, 11.0, 2.1, mid), (-3.6, 11.0, 1.0, 11.5, 1.2, hi)];
     // pedra/pelota: fatias que afinam para as pontas
     let lump = |hi, mid, lo| vec![(-2.5, 4.0, 2.5, 5.5, 2.0, lo), (-4.0, 5.5, 4.0, 7.5, 3.4, lo), (-4.8, 7.5, 4.8, 10.5, 4.0, mid), (-4.0, 10.5, 4.0, 12.5, 3.4, mid), (-2.5, 12.5, 2.5, 14.0, 2.0, hi)];
-    if (MEAT0..MEAT0 + 2 * CUTS_N).contains(&id) { let n = id - MEAT0; return Some((steak((n % CUTS_N) as usize, n >= CUTS_N), false)) }
+    if let Some((kind, done)) = meat_of(id) { return Some((meat(kind, done), false)) }
     if is_armor(id) { let n = id - ARMOR0; return Some((armor((n / 4) as usize, n % 4), false)) }
     let v = match id {
-        rc_world::block::DUCK_MEAT => (steak(2, false), false),
-        rc_world::block::COOKED_DUCK => (steak(2, true), false),
-        MUTTON => (steak(5, false), false),
-        COOKED_MUTTON => (steak(5, true), false),
-        CAVY_MEAT => (steak(1, false), false),
-        COOKED_CAVY => (steak(1, true), false),
         // frango inteiro: corpo, peito e duas coxas com o osso de fora
         RAW_CHICKEN | COOKED_CHICKEN => {
             let (mid, lo, hi) = if id == COOKED_CHICKEN { (0xB5702CFF, 0x7A4218FF, 0xD49448FF) } else { (0xF0B8A0FF, 0xC8887AFF, 0xFCD8C4FF) };
@@ -67,18 +61,79 @@ fn extras(id: u16) -> Option<(Vec<P>, bool)> {
     Some(v)
 }
 
-/// Carne: fatia com capa de gordura (crua) ou marcas de grelha (assada). `cut` segue a ordem de `MEAT0`.
-fn steak(cut: usize, done: bool) -> Vec<P> {
-    let (w, h) = [(6.5, 4.5), (5.0, 5.0), (7.0, 3.5), (7.0, 2.5), (5.5, 3.5), (5.0, 6.0), (7.0, 3.0)][cut];
-    let (mid, lo, top) = if done { (0x8A4A22FF, 0x5E3014FF, 0xA8622EFF) } else { (0xD0454AFF, 0x9C2C34FF, 0xF2E4D8FF) };
-    let mut v = vec![(-w, 9.0 - h * 0.6, w, 9.0 + h * 0.6, 1.8, mid), (-w * 0.75, 9.0 - h, w * 0.75, 9.0 - h * 0.6, 1.5, lo), (-w * 0.75, 9.0 + h * 0.6, w * 0.75, 9.0 + h, 1.5, top)];
-    // grelha na assada; veios de gordura na crua (o bacon, listrado, ganha mais)
-    let mark = if done { 0x3C1C0AFF } else { 0xF2C8C0FF };
-    for k in 0..if cut == 6 { 4 } else { 2 } {
-        let x = -w * 0.6 + k as f32 * w * if cut == 6 { 0.36 } else { 0.9 };
-        v.push((x, 9.0 - h * 0.45, x + 0.9, 9.0 + h * 0.45, 2.0, mark));
+/// Qual carne é o item (os 7 cortes de `MEAT0` e depois as demais) e se está assada. O frango tem modelo próprio.
+fn meat_of(id: u16) -> Option<(u16, bool)> {
+    use rc_world::block::*;
+    if (MEAT0..MEAT0 + 2 * CUTS_N).contains(&id) { let n = id - MEAT0; return Some((n % CUTS_N, n >= CUTS_N)) }
+    [(DUCK_MEAT, COOKED_DUCK), (MUTTON, COOKED_MUTTON), (CAVY_MEAT, COOKED_CAVY), (HORSE_MEAT, COOKED_HORSE), (RAW_FISH, COOKED_FISH)]
+        .iter().enumerate().find_map(|(k, &(raw, done))| (id == raw || id == done).then_some((CUTS_N + k as u16, id == done)))
+        .or((id == ROTTEN).then_some((CUTS_N + 5, false)))
+}
+
+/// Cada carne com o seu formato; crua e assada mudam as cores.
+fn meat(kind: u16, done: bool) -> Vec<P> {
+    let pick = |raw: u32, cooked: u32| if done { cooked } else { raw };
+    let (mid, lo, hi) = (pick(0xD0454AFF, 0x8A4A22FF), pick(0x9C2C34FF, 0x5E3014FF), pick(0xE4686AFF, 0xA8622EFF));
+    let fat = pick(0xF6E6D8FF, 0xD89A48FF);
+    let mark = pick(0xF2C0B8FF, 0x3C1C0AFF);   // veio de gordura / marca de grelha
+    let (bone, knob) = (0xEFE9D4FF, 0xD6CFB4FF);
+    match kind {
+        // picanha: cunha triangular com a capa grossa de gordura
+        0 => vec![(-7.5, 10.0, 6.5, 12.8, 2.6, fat), (-6.5, 7.8, 5.5, 10.0, 2.2, mid), (-4.5, 5.8, 3.5, 7.8, 2.0, mid), (-2.5, 4.2, 1.5, 5.8, 1.7, lo),
+                  (-4.0, 8.4, -2.8, 9.6, 2.35, mark), (1.0, 6.4, 2.2, 7.4, 2.15, mark)],
+        // alcatra: bife alto e arredondado, marmorizado
+        1 => vec![(-5.5, 6.0, 5.5, 12.0, 2.6, mid), (-4.0, 4.5, 4.0, 6.0, 2.3, lo), (-4.0, 12.0, 4.0, 13.5, 2.3, hi), (5.5, 7.0, 6.8, 11.0, 2.0, fat),
+                  (-3.6, 9.6, -0.6, 10.5, 2.75, mark), (0.4, 7.2, 3.4, 8.1, 2.75, mark), (-1.0, 8.4, 0.4, 9.4, 2.8, mark)],
+        // costela: quatro ossos atravessando a manta
+        2 => { let mut v = vec![(-7.5, 6.0, 7.5, 12.0, 1.6, mid), (-7.0, 12.0, 7.0, 13.0, 1.3, fat)];
+            for k in 0..4 { let x = -6.0 + k as f32 * 3.5; v.extend([(x, 3.5, x + 1.5, 15.0, 2.2, bone), (x - 0.3, 2.5, x + 1.8, 3.5, 2.4, knob)]) }
+            v }
+        // fraldinha: manta comprida e fina, com as fibras à mostra
+        3 => { let mut v = vec![(-8.0, 6.5, 8.0, 11.0, 1.0, mid), (-6.0, 11.0, 5.0, 12.0, 0.8, hi), (-5.0, 5.5, 7.0, 6.5, 0.8, lo)];
+            for k in 0..5 { let x = -6.6 + k as f32 * 3.0; v.extend([(x, 7.0, x + 0.7, 9.0, 1.2, mark), (x + 0.7, 9.0, x + 1.4, 10.6, 1.25, mark)]) }
+            v }
+        // lombo: rolo amarrado com barbante
+        4 => { let cord = pick(0xF4EFD8FF, 0xC8B078FF);
+            let mut v = vec![(-6.5, 6.5, 6.5, 11.5, 3.0, mid), (-6.2, 5.5, 6.2, 12.5, 2.0, hi), (-7.2, 7.2, -6.5, 10.8, 2.2, fat), (6.5, 7.2, 7.2, 10.8, 2.2, fat), (7.2, 8.2, 7.7, 9.8, 1.0, lo)];
+            for x in [-4.0f32, -0.4, 3.2] { v.push((x, 5.2, x + 0.7, 12.8, 3.2, cord)) }
+            v }
+        // pernil: coxa grande que afina até o osso
+        5 => vec![(-7.0, 4.5, 1.0, 12.5, 3.6, mid), (-6.0, 3.5, 0.0, 4.5, 2.8, lo), (-6.0, 12.5, 0.0, 13.5, 2.8, fat), (-8.0, 6.0, -7.0, 11.0, 2.6, hi),
+                  (1.0, 7.0, 3.5, 11.5, 2.4, mid), (3.5, 8.0, 5.0, 11.0, 1.6, lo), (5.0, 8.8, 7.6, 10.2, 0.8, bone), (7.0, 10.0, 8.6, 11.4, 1.0, knob), (7.0, 7.6, 8.6, 9.0, 1.0, knob)],
+        // bacon: duas tiras onduladas, listradas de gordura
+        6 => { let mut v = vec![];
+            for (y, dx) in [(5.0f32, -0.5f32), (10.0, 0.5)] { for k in 0..5 {
+                let (x, up) = (-7.5 + dx + k as f32 * 3.0, if k % 2 == 0 { 0.0 } else { 1.0 });
+                let z = if k % 2 == 0 { 0.6 } else { 0.9 };
+                v.extend([(x, y + up, x + 3.0, y + up + 1.4, z, mid), (x, y + up + 1.4, x + 3.0, y + up + 2.4, z, fat), (x, y + up + 2.4, x + 3.0, y + up + 3.4, z, lo)]);
+            } }
+            v }
+        // pato: peito com a pele riscada em losangos
+        7 => { let skin = pick(0xF2CC90FF, 0xB86A22FF);
+            let mut v = vec![(-6.0, 6.0, 5.0, 9.0, 2.6, pick(0xA8303AFF, 0x6E341CFF)), (-6.5, 9.0, 5.5, 12.0, 2.9, skin), (5.5, 9.5, 7.5, 11.0, 1.8, skin), (-4.5, 4.8, 3.0, 6.0, 2.0, lo)];
+            for k in 0..3 { let x = -4.6 + k as f32 * 3.2; v.extend([(x, 9.4, x + 0.8, 10.6, 3.1, fat), (x + 0.8, 10.6, x + 1.6, 11.6, 3.15, fat)]) }
+            v }
+        // carneiro: chuleta redonda com o osso curvo saindo por cima
+        8 => vec![(-5.5, 3.5, 2.5, 9.5, 2.0, mid), (-4.5, 2.5, 1.5, 3.5, 1.7, fat), (-6.5, 4.5, -5.5, 8.5, 1.6, fat), (-3.0, 5.0, 0.0, 8.0, 2.25, lo),
+                  (0.5, 9.5, 2.5, 12.5, 1.0, bone), (2.0, 12.0, 4.0, 14.5, 0.9, bone), (3.5, 14.0, 6.0, 16.0, 0.8, knob)],
+        // porquinho-da-índia: inteiro no espeto, com as quatro patinhas
+        9 => { let skin = pick(0xE8A89AFF, 0xA85C24FF);
+            let mut v = vec![(-9.0, 8.6, 9.0, 9.4, 0.4, 0x8A6432FF), (-5.0, 6.8, 3.0, 11.2, 2.4, skin), (-4.0, 11.2, 2.0, 12.0, 1.8, hi), (3.0, 7.6, 6.0, 10.6, 1.8, skin), (6.0, 8.2, 7.2, 9.8, 1.0, lo), (3.6, 10.6, 4.8, 11.8, 2.0, lo)];
+            for x in [-4.4f32, 1.2] { v.extend([(x, 4.6, x + 1.4, 6.8, 2.0, mid), (x + 0.2, 3.6, x + 1.8, 4.6, 2.1, lo)]) }
+            v }
+        // cavalo: bife escuro e grande com osso em T
+        10 => { let (deep, edge) = (pick(0x8E1F2CFF, 0x5A2A14FF), pick(0x6A1420FF, 0x3A1A0CFF));
+            vec![(-7.0, 5.0, 7.0, 12.0, 1.8, deep), (-6.0, 3.8, 4.0, 5.0, 1.5, edge), (-5.0, 12.0, 6.0, 13.4, 1.5, edge), (7.0, 6.0, 8.0, 11.0, 1.3, edge),
+                 (-4.5, 10.0, 4.5, 11.2, 2.1, bone), (-0.7, 5.6, 0.7, 10.0, 2.2, bone), (-5.4, 9.7, -4.5, 11.5, 2.3, knob), (4.5, 9.7, 5.4, 11.5, 2.3, knob)] }
+        // peixe inteiro: cabeça, rabo bifurcado, barbatanas e olho
+        11 => { let (back, belly, fin) = (pick(0x5A86A8FF, 0x9A5A20FF), pick(0xC8DCE4FF, 0xD8A050FF), pick(0x3A5870FF, 0x5E3414FF));
+            vec![(-4.0, 9.0, 4.0, 11.8, 1.6, back), (-3.6, 6.4, 3.6, 9.0, 1.5, belly), (4.0, 7.4, 6.2, 11.0, 1.2, back), (6.2, 8.2, 7.6, 10.0, 0.8, belly),
+                 (4.6, 9.4, 5.6, 10.4, 1.4, 0x101418FF), (-5.8, 8.0, -4.0, 10.6, 0.9, back), (-7.8, 10.2, -5.8, 12.6, 0.5, fin), (-7.8, 6.0, -5.8, 8.4, 0.5, fin),
+                 (-6.6, 8.4, -5.8, 10.2, 0.55, fin), (-2.0, 11.8, 2.0, 13.4, 0.4, fin), (-0.5, 5.2, 2.0, 6.4, 0.4, fin), (-0.5, 7.6, 1.5, 8.6, 1.9, fin)] }
+        // carne podre: naco disforme, esverdeado, com o osso exposto
+        _ => vec![(-5.0, 6.0, 3.0, 11.0, 2.4, 0x8A5A3AFF), (-6.5, 4.5, -1.0, 8.0, 2.0, 0x6E7A34FF), (0.0, 8.0, 5.5, 13.0, 2.0, 0x7A3A30FF), (-3.0, 11.0, 0.0, 12.4, 1.4, 0x8E9A44FF),
+                  (1.0, 4.0, 3.5, 6.0, 1.2, 0x5A3A24FF), (5.5, 11.0, 7.5, 12.4, 0.7, bone), (6.8, 12.4, 8.4, 14.0, 0.9, knob), (-2.0, 8.6, 0.0, 10.2, 2.7, 0x4E5A24FF)],
     }
-    v
 }
 
 /// Armadura: `piece` = capacete, peitoral, calças, botas.
