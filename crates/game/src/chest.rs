@@ -5,12 +5,13 @@ use rc_core::BlockPos;
 use rc_world::block::{is_hopper, CHEST};
 
 pub type Slots = [Stack; CHN];
-pub const EMPTY: Slots = [Stack { id: 0, n: 0 }; CHN];
+pub const EMPTY: Slots = [Stack { id: 0, n: 0, wear: 0 }; CHN];
 /// Guarda 1 item (completa pilha igual, depois vazio). false = não coube.
-pub(crate) fn put(s: &mut [Stack], id: u16) -> bool {
+pub(crate) fn put(s: &mut [Stack], id: u16) -> bool { put_worn(s, id, 0) }
+pub(crate) fn put_worn(s: &mut [Stack], id: u16, wear: u16) -> bool {
     let k = s.iter().position(|t| !t.is_empty() && t.id == id && t.n < max_of(id)).or_else(|| s.iter().position(|t| t.is_empty()));
     let Some(k) = k else { return false };
-    s[k] = Stack { id, n: if s[k].is_empty() { 1 } else { s[k].n + 1 } };
+    s[k] = Stack { id, n: if s[k].is_empty() { 1 } else { s[k].n + 1 }, wear };
     true
 }
 
@@ -54,7 +55,7 @@ impl Game {
         for k in broken {
             if self.chest.is_some_and(|p| (p.x, p.y, p.z) == k) { self.set_inv(false) }
             for s in self.chests.remove(&k).unwrap_or(EMPTY) {
-                if !s.is_empty() { self.spawn(s.id, [k.0 as f32 + 0.5, k.1 as f32 + 0.3, k.2 as f32 + 0.5], [0.05, 0.05], 10, s.n) }
+                if !s.is_empty() { self.spawn_worn(s.id, [k.0 as f32 + 0.5, k.1 as f32 + 0.3, k.2 as f32 + 0.5], [0.05, 0.05], 10, s.n, s.wear) }
             }
         }
         if let Some(c) = self.chest.and_then(|p| self.chests.get(&(p.x, p.y, p.z))) { self.player.hotbar.inv.s[CH..CH + CHN].copy_from_slice(c) }
@@ -65,7 +66,7 @@ impl Game {
         let Some(chest) = self.chests.get_mut(&(p.x, p.y, p.z)) else { return false };
         let mut any = false;
         for s in chest.iter_mut() {
-            while !s.is_empty() && self.player.hotbar.inv.give(s.id) { s.n -= 1; any = true }
+            while !s.is_empty() && self.player.hotbar.inv.give_stack(*s) { s.n -= 1; any = true }
             if s.is_empty() { *s = Stack::default() }
         }
         self.player.hotbar.sync();
@@ -74,7 +75,7 @@ impl Game {
     /// Linhas "x y z id n slot"; baú/funil vazio grava "x y z 0 0 0" para continuar existindo.
     pub(crate) fn chests_text(&self) -> String {
         self.chests.iter().flat_map(|(k, v)| {
-            let mut l: Vec<String> = v.iter().enumerate().filter(|(_, s)| !s.is_empty()).map(|(i, s)| format!("{} {} {} {} {} {i}\n", k.0, k.1, k.2, s.id, s.n)).collect();
+            let mut l: Vec<String> = v.iter().enumerate().filter(|(_, s)| !s.is_empty()).map(|(i, s)| format!("{} {} {} {} {} {i} {}\n", k.0, k.1, k.2, s.id, s.n, s.wear)).collect();
             if l.is_empty() { l.push(format!("{} {} {} 0 0 0\n", k.0, k.1, k.2)) }
             l
         }).collect()
@@ -83,14 +84,14 @@ impl Game {
         self.chests.clear();
         for l in t.lines() {
             let v: Vec<i64> = l.split(' ').filter_map(|x| x.parse().ok()).collect();
-            if v.len() != 5 && v.len() != 6 { continue }
+            if !(5..=7).contains(&v.len()) { continue }
             let k = (v[0] as i32, v[1] as i32, v[2] as i32);
             if v[3] == 0 { self.chests.entry(k).or_insert(EMPTY); continue }
             if v[4] <= 0 || !self.valid(v[3] as u16, [0.0; 3]) { continue }
             let id = v[3] as u16;
             let c = self.chests.entry(k).or_insert(EMPTY);
             match v.get(5) {
-                Some(&i) => if let Some(s) = c.get_mut(i as usize) { *s = Stack { id, n: v[4].min(max_of(id) as i64) as u8 } },
+                Some(&i) => if let Some(s) = c.get_mut(i as usize) { *s = Stack { id, n: v[4].min(max_of(id) as i64) as u8, wear: v.get(6).map_or(0, |&w| w as u16) } },
                 None => for _ in 0..v[4].min((CHN * 64) as i64) { if !put(c, id) { break } },   // save antigo: sem slot
             }
         }

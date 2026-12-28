@@ -34,8 +34,9 @@ pub fn food_value(id: u16) -> Option<i32> {
     }
 }
 #[derive(Clone, Copy, Debug)]
-pub struct Vitals { pub health: i32, pub air: i32, pub fall: f32, pub hurt: u8, pub food: i32, pub tired: f32, pub xp: u32, pub mana: u8, regen: u8 }
-impl Default for Vitals { fn default() -> Self { Self { health: MAX_HEALTH, air: MAX_AIR, fall: 0.0, hurt: 0, food: MAX_FOOD, tired: 0.0, xp: 0, mana: 20, regen: 0 } } }
+pub struct Vitals { pub health: i32, pub air: i32, pub fall: f32, pub hurt: u8, pub food: i32, pub tired: f32, pub xp: u32, pub mana: u8, regen: u8, /// fração de dano que a armadura segurou e ainda não virou meio coração
+    soak: f32 }
+impl Default for Vitals { fn default() -> Self { Self { health: MAX_HEALTH, air: MAX_AIR, fall: 0.0, hurt: 0, food: MAX_FOOD, tired: 0.0, xp: 0, mana: 20, regen: 0, soak: 0.0 } } }
 
 impl Player {
     /// Magia simples: 10 de mana curam 2 corações.
@@ -95,19 +96,52 @@ impl Player {
         self.vit.air = MAX_AIR;
         true
     }
-    pub fn damage(&mut self, n: i32) { if !self.creative && n > 0 { self.vit.health = (self.vit.health - n).max(0); self.vit.hurt = 10 } }
+    /// (defesa, resistência) das peças vestidas, com os valores do 1.12.2.
+    pub fn armor(&self) -> (i32, i32) {
+        use rc_world::block::armor_of;
+        const DEF: [[i32; 4]; 4] = [[2, 6, 5, 2], [2, 5, 3, 1], [3, 8, 6, 3], [1, 3, 2, 1]];
+        (0..4).map(|k| self.hotbar.inv.s[crate::inv::ARMOR + k].id).filter_map(armor_of).fold((0, 0), |(d, t), (m, p)| {
+            (d + DEF[m][p], t + if m == 2 { 2 } else { 0 })
+        })
+    }
+    /// Golpe, explosão, fogo, raio: a armadura segura parte.
+    pub fn damage(&mut self, n: i32) {
+        if n <= 0 || self.creative { return }
+        let (def, tough) = self.armor();
+        let (n, def) = (n as f32, def as f32);
+        let cut = (def - n / (2.0 + tough as f32 / 4.0)).max(def / 5.0).min(20.0) / 25.0;
+        let total = self.vit.soak + n * (1.0 - cut);
+        let whole = (total + 1e-3).floor();
+        self.vit.soak = (total - whole).max(0.0);
+        self.damage_raw(whole as i32);
+        let cost = (n / 4.0).max(1.0) as u16;
+        for k in 0..4 { self.wear_slot(crate::inv::ARMOR + k, cost) }
+    }
+    /// Gasta `cost` usos do item no slot; ao chegar no limite ele quebra.
+    pub fn wear_slot(&mut self, i: usize, cost: u16) {
+        if self.creative { return }
+        let st = &mut self.hotbar.inv.s[i];
+        let max = rc_world::block::max_wear(st.id);
+        if max == 0 || st.is_empty() { return }
+        st.wear = st.wear.saturating_add(cost);
+        if st.wear >= max { *st = Default::default(); self.hotbar.sync() }
+    }
+    /// Desgaste da ferramenta na mão.
+    pub fn wear_held(&mut self, cost: u16) { self.wear_slot(self.hotbar.sel, cost) }
+    /// Queda, afogamento e fome ignoram a armadura.
+    pub fn damage_raw(&mut self, n: i32) { if !self.creative && n > 0 { self.vit.health = (self.vit.health - n).max(0); self.vit.hurt = 10 } }
     /// 1 tick, depois do movimento.
     pub fn tick_vitals(&mut self, w: &World) {
         self.vit.hurt = self.vit.hurt.saturating_sub(1);
         if self.creative { self.vit.fall = 0.0; self.vit.air = MAX_AIR; return }
         // queda: dano = blocos caídos - 3; água amortece
         if self.wet || self.flying { self.vit.fall = 0.0 }
-        else if self.ground { let d = (self.vit.fall - 3.0 - 1e-3).ceil() as i32; self.vit.fall = 0.0; self.damage(d) }
+        else if self.ground { let d = (self.vit.fall - 3.0 - 1e-3).ceil() as i32; self.vit.fall = 0.0; self.damage_raw(d) }
         else { self.vit.fall += (self.prev[1] - self.pos[1]).max(0.0) }
         // ar: 15 s; depois 2 de dano por segundo
         if Player::submerged(w, [self.pos[0], self.pos[1] + self.eye_h(), self.pos[2]]) {
             self.vit.air -= 1;
-            if self.vit.air <= -20 { self.vit.air = 0; self.damage(2) }
+            if self.vit.air <= -20 { self.vit.air = 0; self.damage_raw(2) }
         } else { self.vit.air = MAX_AIR }
         // cansaço: 4 pontos = 1 de fome (andar 200 blocos ≈ 1 ponto; regenerar 1 de vida = 1 ponto)
         self.vit.tired += (self.pos[0] - self.prev[0]).hypot(self.pos[2] - self.prev[2]).min(1.0) * 0.02 + 0.001;
@@ -125,7 +159,7 @@ impl Player {
         if self.vit.regen >= 80 {
             self.vit.regen = 0;
             if self.vit.food >= 18 && self.vit.health < MAX_HEALTH { self.vit.health += 1; self.vit.tired += 4.0 }
-            else if self.vit.food == 0 && self.vit.health > 1 { self.damage(1) }
+            else if self.vit.food == 0 && self.vit.health > 1 { self.damage_raw(1) }
         }
     }
 }
@@ -142,7 +176,7 @@ impl Game {
         inv.s[crate::inv::OUT] = Default::default();
         for (k, st) in inv.s.iter().chain([&inv.cursor]).filter(|s| !s.is_empty()).enumerate() {
             let a = k as f32 * 2.4;
-            self.spawn(st.id, [p[0], p[1] + 1.0, p[2]], [a.cos() * 0.12, a.sin() * 0.12], 40, st.n);
+            self.spawn_worn(st.id, [p[0], p[1] + 1.0, p[2]], [a.cos() * 0.12, a.sin() * 0.12], 40, st.n, st.wear);
         }
     }
     /// Come o item da mão. false = não é comida ou não há fome.
@@ -174,6 +208,7 @@ const FOOD: [[u16; 9]; 4] = [
     [0, 0, 0b000001100, 0b000000100, 0, 0, 0, 0, 0],
     [0, 0, 0, 0, 0, 0, 0b001000000, 0b010000000, 0],
 ];
+const SHIELD: [u16; 9] = [0b111111111, 0b111111111, 0b111111111, 0b111111111, 0b111111111, 0b011111110, 0b001111100, 0b000111000, 0b000010000];
 const SHINE: [u16; 9] = [0, 0, 0b001000000, 0, 0, 0, 0, 0, 0];
 fn mask(b: &mut Batch, x: f32, y: f32, s: f32, m: &[u16; 9], cols: u32, c: u32) {
     for (j, row) in m.iter().enumerate() { for i in 0..cols { if row >> (8 - i) & 1 != 0 { let (a, d) = (x + i as f32 * s, y + j as f32 * s); quad(b, a, d, a + s, d + s, c) } } }
@@ -201,7 +236,7 @@ fn number(b: &mut Batch, cx: f32, y: f32, s: f32, n: u32, c: u32) {
     }
 }
 /// Corações, fome, bolhas e barra de XP sobre a hotbar, nas posições do vanilla.
-pub fn hud(w: u32, h: u32, v: &Vitals, ticks: u64) -> Batch {
+pub fn hud(w: u32, h: u32, v: &Vitals, armor: i32, ticks: u64) -> Batch {
     let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let s = rc_core::settings::gui_scale(h);
     let (x0, x1, base) = (w as f32 / 2.0 - 91.0 * s, w as f32 / 2.0 + 91.0 * s, h as f32 - 24.0 * s);
@@ -218,6 +253,13 @@ pub fn hud(w: u32, h: u32, v: &Vitals, ticks: u64) -> Batch {
     quad(&mut b, x0, base - 8.0 * s, x0 + (x1 - x0) * v.mana as f32 / 20.0, base - 7.0 * s, 0x3C78FFFF);
     let y = base - 17.0 * s;
     let flash = v.hurt > 0 && v.hurt / 3 % 2 == 1;
+    // armadura: 10 escudos acima dos corações (cada um vale 2 pontos)
+    if armor > 0 { for i in 0..10 {
+        let x = x0 + (i * 8) as f32 * s;
+        mask(&mut b, x, y - 10.0 * s, s, &SHIELD, 9, 0x20242CFF);
+        let fill = armor - i * 2;
+        if fill > 0 { mask(&mut b, x, y - 10.0 * s, s, &SHIELD.map(|r| r & (r << 1) & (r >> 1)), if fill == 1 { 5 } else { 9 }, 0xD0D6E0FF) }
+    } }
     for i in 0..10 {
         let x = x0 + (i * 8) as f32 * s;
         let shake = if v.health <= 4 && (ticks / 2 + i as u64 * 7) % 3 == 0 { s } else { 0.0 };

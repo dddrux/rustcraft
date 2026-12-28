@@ -1,20 +1,21 @@
 //! Armadura no corpo: placas com bisel, friso, rebites e peças em relevo (crista, ombreiras, joelheiras).
 use crate::{inv::ARMOR, model::{grow, paint}, player::Player};
 use rc_gfx::Batch;
-use rc_world::block::{is_armor, ARMOR0};
+use rc_world::block::armor_of;
 
 type V = [f32; 3];
 /// (claro, base, sombra, friso, detalhe) de ferro, ouro e diamante.
-const PAL: [[u32; 5]; 3] = [
+const PAL: [[u32; 5]; 4] = [
     [0xEEF1F5FF, 0xC3C8D0FF, 0x8B929CFF, 0x565D68FF, 0xC0392BFF],
     [0xFFF2A0FF, 0xF4C430FF, 0xC28E14FF, 0x7E5608FF, 0x2F74D8FF],
     [0xD6FFF8FF, 0x4FE0D4FF, 0x25A89EFF, 0x14605CFF, 0xF4FFFFFF],
+    [0xC07A3CFF, 0xA0622CFF, 0x7A4820FF, 0x4E2C14FF, 0xE0C090FF],
 ];
 
 /// Material da peça vestida no slot (0 capacete, 1 peitoral, 2 calças, 3 botas).
 pub(crate) fn worn(p: &Player, slot: usize) -> Option<usize> {
     let id = p.hotbar.inv.s[ARMOR + slot].id;
-    is_armor(id).then(|| ((id - ARMOR0) / 4) as usize)
+    armor_of(id).map(|a| a.0)
 }
 
 /// Caixa de metal; `tf` já leva o ponto (em px do modelo) ao mundo. `cut` abre buracos (visor, pescoço).
@@ -84,11 +85,10 @@ pub(crate) fn helmet(b: &mut Batch, m: usize, at: Tf, lit: Lit) {
 
 /// Peça parada, como no corpo em pé, para o ícone (y para cima, frente em +z).
 pub(crate) fn icon(b: &mut Batch, id: u16) {
-    let n = id - ARMOR0;
-    let m = (n / 4) as usize;
+    let Some((m, piece)) = armor_of(id) else { return };
     let lit = |o: V| if o[1] > o[0].abs().max(o[2].abs()) { 1.0 } else if o[2].abs() > o[0].abs() { 0.88 } else { 0.68 };
     let at = |x: f32, y: f32| move |q: V| [q[0] + x, -(q[1] + y), -q[2]];
-    match n % 4 {
+    match piece {
         0 => helmet(b, m, &at(0.0, 0.0), &lit),
         1 => {
             torso(b, m, &at(0.0, 0.0), &lit);

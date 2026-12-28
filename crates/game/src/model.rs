@@ -82,8 +82,8 @@ pub(crate) fn paint(b: &mut Batch, min: V3, max: V3, tf: &dyn Fn(V3) -> V3, lit:
     let step = if far > near * 2.0 { 4 } else if far > near { 2 } else { 1 };
     for a in 0..3usize { for s in 0..2usize {
         let (u, v, i) = ((a + 1) % 3, (a + 2) % 3, a * 2 + s);
-        let (nu, nv) = ((max[u] - min[u]).round() as usize, (max[v] - min[v]).round() as usize);
-        let (nu, nv) = ((nu + step - 1) / step, (nv + step - 1) / step);
+        let (nu, nv) = (((max[u] - min[u]).round() as usize).max(1), ((max[v] - min[v]).round() as usize).max(1));
+        let (nu, nv) = (((nu + step - 1) / step).max(1), ((nv + step - 1) / step).max(1));
         let pt = |x: f32, y: f32| { let mut p = [0.0; 3]; p[a] = if s == 1 { max[a] } else { min[a] }; p[u] = min[u] + x; p[v] = min[v] + y; p };
         // texel esticado p/ fechar a face exatamente: tamanho quebrado não sobra nem deixa fresta
         let (du, dv) = ((max[u] - min[u]) / nu.max(1) as f32, (max[v] - min[v]) / nv.max(1) as f32);

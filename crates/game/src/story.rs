@@ -217,7 +217,7 @@ mod tests {
     fn story_can_be_finished() {
         let mut g = Game::new(&[]);
         g.loaded = true; g.world.time = 1000;
-        let give = |g: &mut Game, id, n| { g.player.hotbar.inv.s.iter_mut().for_each(|s| *s = Stack::default()); g.player.hotbar.inv.s[0] = Stack { id, n } };
+        let give = |g: &mut Game, id, n| { g.player.hotbar.inv.s.iter_mut().for_each(|s| *s = Stack::default()); g.player.hotbar.inv.s[0] = Stack { id, n, wear: 0 } };
         step(&mut g, 0);
         give(&mut g, rc_world::block::LOG, 4); step(&mut g, 1);
         give(&mut g, rc_world::block::TORCH, 4); step(&mut g, 2);
@@ -266,7 +266,7 @@ mod mega_tests {
             assert!(g.drops.iter().any(|d| is_corpse(d.item)), "bicho {kind} sem corpo");
         }
         (g.player.vit.xp, g.player.creative) = (30, false);
-        g.player.hotbar.inv.s[0] = Stack { id: ITEM0 + 10, n: 1 };
+        g.player.hotbar.inv.s[0] = Stack { id: ITEM0 + 10, n: 1, wear: 0 };
         g.player.hotbar.sync();
         g.enchant();
         let id = g.player.hotbar.held();

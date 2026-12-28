@@ -7,6 +7,7 @@
 - [ ] Pesca e água: alga colhida rebrota só ao reabrir o jogo; capturar os peixes que nadam, mais espécies; boia e vara visíveis para os outros no multiplayer (VIS)
 - [ ] Renderizador por software trava com janela 900x500 (`soft.rs:199`, já era assim no projeto original): não reproduzida em 28/12 (mundo, menus, várias horas); precisa do passo a passo
 - [ ] Itens 3D: os sem modelo próprio são o desenho 2D em relevo; modelar melhor os principais (ver "Itens 3D (lotes)")
+- [ ] Ferramentas e armaduras: conferir no jogo barra de desgaste, escudos, couro vestido e tempo de quebra (VIS); desgaste e armadura do convidado em 2 PCs; fornalha não salva desgaste de item posto nela; isqueiro e vara de pesca não gastam
 - [ ] Encantamento: só ferramentas, um efeito por tipo; faltam armaduras, níveis e mais efeitos; encantada não entra no catálogo do criativo
 - [ ] Progressão: a história em capítulos já existe (HISTORIA.md); faltam árvore de melhorias e recompensas além de XP
 - [ ] História: só o anfitrião acompanha (convidado não tem capítulos); não existe em mundo plano (sem minério) nem no criativo; falta jogar do começo ao fim para ajustar a dificuldade

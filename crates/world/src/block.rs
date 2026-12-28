@@ -316,15 +316,45 @@ pub const HORSE_MEAT: u16 = CORPSE0 + 8;
 pub const COOKED_HORSE: u16 = HORSE_MEAT + 1;
 /// Ferramentas encantadas, na mesma ordem das 25 comuns.
 pub const ENCH0: u16 = COOKED_HORSE + 1;
-pub const ITEM_END: u16 = ENCH0 + 25;
+/// Couro (boi e cavalo) e a armadura dele (no fim p/ não mudar ids salvos).
+pub const LEATHER: u16 = ENCH0 + 25;
+pub const LEATHER_ARMOR0: u16 = LEATHER + 1;
+pub const ITEM_END: u16 = LEATHER_ARMOR0 + 4;
+/// (material: ferro, ouro, diamante, couro; peça: capacete, peitoral, calças, botas).
+pub fn armor_of(id: u16) -> Option<(usize, usize)> {
+    if (ARMOR0..ARMOR_END).contains(&id) { Some((((id - ARMOR0) / 4) as usize, ((id - ARMOR0) % 4) as usize)) }
+    else if (LEATHER_ARMOR0..LEATHER_ARMOR0 + 4).contains(&id) { Some((3, (id - LEATHER_ARMOR0) as usize)) }
+    else { None }
+}
+/// Usos até quebrar, como no 1.12.2 (0 = não gasta).
+pub fn max_wear(id: u16) -> u16 {
+    if let Some((m, p)) = armor_of(id) { return [[165, 240, 225, 195], [77, 112, 105, 91], [363, 528, 495, 429], [55, 80, 75, 65]][m][p] }
+    let id = base_tool(id);
+    let mat = if is_hammer(id) { (id - HAMMER0) as usize } else if (ITEM0..CHICKEN_EGG).contains(&id) { ((id - ITEM0) / 5) as usize } else { return 0 };
+    [59, 131, 250, 32, 1561][mat]
+}
 pub fn is_enchanted(id: u16) -> bool { (ENCH0..ENCH0 + 25).contains(&id) }
 /// A ferramenta comum por trás de uma encantada (os demais ids passam direto).
 pub fn base_tool(id: u16) -> u16 { if is_enchanted(id) { ITEM0 + (id - ENCH0) } else { id } }
 pub fn is_hammer(id: u16) -> bool { (HAMMER0..HAMMER0 + 5).contains(&id) }
-pub fn is_armor(id: u16) -> bool { (ARMOR0..ARMOR_END).contains(&id) }
+pub fn is_armor(id: u16) -> bool { armor_of(id).is_some() }
 pub fn is_corpse(id: u16) -> bool { (DEAD_HEN..=ROTTEN).contains(&id) || (CORPSE0..CORPSE0 + 8).contains(&id) }
 pub fn is_sword(id: u16) -> bool { let id = base_tool(id); (ITEM0..CHICKEN_EGG).contains(&id) && (id - ITEM0) % 5 == 0 }
 pub fn is_item(id: u16) -> bool { (ITEM0..ITEM_END).contains(&id) }
+/// Nível de picareta exigido para o bloco dar drop (None = qualquer coisa serve). 0 madeira/ouro, 1 pedra, 2 ferro, 3 diamante.
+pub fn pick_level(id: u16) -> Option<u8> {
+    if is_hopper(id) { return Some(0) }
+    match full_of(id) { IRON_ORE => Some(1), GOLD_ORE | DIAMOND_ORE => Some(2), STONE | COBBLE | BRICK | STONE_BRICK | COAL_ORE | FURNACE | FURNACE_LIT | TERRACOTTA => Some(0), _ => None }
+}
+/// Quebrar `id` segurando `held` entrega o bloco? Pedra e minério pedem picareta; neve pede pá.
+pub fn can_harvest(held: u16, id: u16) -> bool {
+    let held = base_tool(held);
+    let tool = (ITEM0..CHICKEN_EGG).contains(&held).then(|| (((held - ITEM0) / 5) as usize, (held - ITEM0) % 5));
+    if id == SNOW { return matches!(tool, Some((_, 3))) }
+    let Some(need) = pick_level(id) else { return true };
+    let mat = if is_hammer(held) { Some((held - HAMMER0) as usize) } else { tool.filter(|t| t.1 == 1).map(|t| t.0) };
+    mat.is_some_and(|m| [0, 1, 2, 0, 3][m] >= need)
+}
 /// Multiplicador de quebra da ferramenta `held` no bloco `id` (1.0 = como a mão).
 pub fn mine_speed(held: u16, id: u16) -> f32 {
     if is_enchanted(held) { let v = mine_speed(base_tool(held), id); return if v > 1.0 { v * 1.8 } else { v } }   // Eficiência
@@ -335,8 +365,8 @@ pub fn mine_speed(held: u16, id: u16) -> f32 {
     let id = like(id);
     let fits = match t {
         0 => is_leaves(id),
-        1 => matches!(id, STONE | COBBLE | BRICK | STONE_BRICK | COAL_ORE..=DIAMOND_ORE),
-        2 => is_log(id) || id == PLANKS,
+        1 => pick_level(id).is_some() || id == MAGMA,
+        2 => is_log(id) || matches!(id, PLANKS | CHEST | CRAFT_TABLE),
         3 => matches!(id, GRASS | DIRT | SAND | GRAVEL | SNOW),
         _ => is_leaves(id),
     };

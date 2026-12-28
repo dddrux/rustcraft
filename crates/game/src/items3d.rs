@@ -21,7 +21,7 @@ fn extras(id: u16) -> Option<(Vec<P>, bool)> {
     // pedra/pelota: fatias que afinam para as pontas
     let lump = |hi, mid, lo| vec![(-2.5, 4.0, 2.5, 5.5, 2.0, lo), (-4.0, 5.5, 4.0, 7.5, 3.4, lo), (-4.8, 7.5, 4.8, 10.5, 4.0, mid), (-4.0, 10.5, 4.0, 12.5, 3.4, mid), (-2.5, 12.5, 2.5, 14.0, 2.0, hi)];
     if let Some((kind, done)) = meat_of(id) { return Some((meat(kind, done), false)) }
-    if is_armor(id) { let n = id - ARMOR0; return Some((armor((n / 4) as usize, n % 4), false)) }
+    if let Some((m, p)) = rc_world::block::armor_of(id) { return Some((armor(m, p as u16), false)) }
     let v = match id {
         // frango inteiro: corpo, peito e duas coxas com o osso de fora
         RAW_CHICKEN | COOKED_CHICKEN => {
@@ -139,7 +139,8 @@ fn meat(kind: u16, done: bool) -> Vec<P> {
 /// Armadura: `piece` = capacete, peitoral, calças, botas.
 fn armor(material: usize, piece: u16) -> Vec<P> {
     let [hi, mid, lo, rim, gem] = [[0xEEF1F5FF, 0xC3C8D0FF, 0x8B929CFF, 0x565D68FF, 0xC0392BFF], [0xFFF2A0FF, 0xF4C430FF, 0xC28E14FF, 0x7E5608FF, 0x2F74D8FF],
-                                  [0xD6FFF8FF, 0x4FE0D4FF, 0x25A89EFF, 0x14605CFF, 0xF4FFFFFF]][material];
+                                  [0xD6FFF8FF, 0x4FE0D4FF, 0x25A89EFF, 0x14605CFF, 0xF4FFFFFF],
+                                  [0xC07A3CFF, 0xA0622CFF, 0x7A4820FF, 0x4E2C14FF, 0xE0C090FF]][material];
     match piece {
         // capacete: crista, cúpula, friso, protetor de nariz e faces
         0 => vec![(-1.0, 14.0, 1.0, 16.0, 2.0, gem), (-4.0, 13.0, 4.0, 14.0, 3.2, hi), (-5.5, 10.0, 5.5, 13.0, 4.0, mid), (-5.8, 9.0, 5.8, 10.0, 4.4, rim),

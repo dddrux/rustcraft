@@ -6,7 +6,7 @@ use rc_gfx::{atlas, Batch, Pipeline, Vertex};
 use rc_world::block::{self, AIR};
 
 #[derive(Clone, Copy, Debug)]
-pub struct Item { pub id: u32, pub item: u16, pub pos: [f32; 3], pub vy: f32, pub age: u32, pub prev: [f32; 3], pub vel: [f32; 2], pub delay: u32, pub n: u8, pub cuts: u8 }
+pub struct Item { pub id: u32, pub item: u16, pub pos: [f32; 3], pub vy: f32, pub age: u32, pub prev: [f32; 3], pub vel: [f32; 2], pub delay: u32, pub n: u8, pub cuts: u8, pub wear: u16 }
 /// Item indo até quem pegou (só visual). `to`: None = eu; Some = outro jogador.
 pub struct Fly { d: Item, to: Option<u32>, t: u32 }
 const FLY: u32 = 4;
@@ -17,7 +17,7 @@ const FRESH: u32 = 2400; // 2 min até apodrecer
 const ROT: u32 = 1200; // mais 1 min até virar osso
 const CUTS: u8 = 3; // golpes de espada para depenar
 
-fn line(d: &Item) -> String { format!("D {} {} {} {} {} {} {} {}", d.id, d.item, d.pos[0], d.pos[1], d.pos[2], d.vel[0], d.vel[1], d.n) }
+fn line(d: &Item) -> String { format!("D {} {} {} {} {} {} {} {} {}", d.id, d.item, d.pos[0], d.pos[1], d.pos[2], d.vel[0], d.vel[1], d.n, d.wear) }
 /// Corpo que a espada destrincha (pintinho, cão e gato não dão carne).
 fn carvable(item: u16) -> bool { !yields(item).is_empty() }
 /// O que sai de cada corpo: a carne própria de cada animal.
@@ -26,9 +26,9 @@ fn yields(item: u16) -> Vec<(u16, u8)> {
     if matches!(item, DEAD_HEN | DEAD_ROOSTER) { return vec![(RAW_CHICKEN, 1), (FEATHER, 3)] }
     if !(CORPSE0..CORPSE0 + 8).contains(&item) { return vec![] }
     match (item - CORPSE0) + 3 {
-        3 => (0..4).map(|k| (MEAT0 + k, 1)).collect(),
+        3 => (0..4).map(|k| (MEAT0 + k, 1)).chain([(LEATHER, 2)]).collect(),
         4 => (4..CUTS_N).map(|k| (MEAT0 + k, 1)).collect(),
-        5 => vec![(MUTTON, 2)], 6 => vec![(CAVY_MEAT, 1)], 7 => vec![(DUCK_MEAT, 1), (FEATHER, 2)], 10 => vec![(HORSE_MEAT, 3)], _ => vec![],
+        5 => vec![(MUTTON, 2)], 6 => vec![(CAVY_MEAT, 1)], 7 => vec![(DUCK_MEAT, 1), (FEATHER, 2)], 10 => vec![(HORSE_MEAT, 3), (LEATHER, 2)], _ => vec![],
     }
 }
 fn near(p: [f32; 3], d: [f32; 3]) -> bool { (p[0] - d[0]).abs() < 1.425 && (p[2] - d[2]).abs() < 1.425 && (-0.75..2.3).contains(&(d[1] - p[1])) }
@@ -43,19 +43,20 @@ impl Game {
         let item = self.player.hotbar.held();
         if item == AIR { return }
         let mut n = 1;
+        let wear = self.player.hotbar.inv.s[self.player.hotbar.sel].wear;
         if !self.player.creative {
             if self.keys[17] { n = self.player.hotbar.counts()[self.player.hotbar.sel] }
             for _ in 0..n { self.player.hotbar.inv.take_one(self.player.hotbar.sel) }
             self.player.hotbar.sync()
         }
-        self.throw(item, n);
+        self.throw(item, n, wear);
         self.anim.punch();
     }
     /// Arremesso do vanilla: sai 0.3 abaixo do olho, 0.3 blocos/tick na direção do olhar, espera 2 s p/ coletar.
-    pub(crate) fn throw(&mut self, item: u16, n: u8) {
+    pub(crate) fn throw(&mut self, item: u16, n: u8, wear: u16) {
         let (d, p) = (self.player.dir(), self.player.pos);
         let last = self.next_drop;
-        self.spawn(item, [p[0], p[1] + self.player.eye_h() - 0.3, p[2]], [d[0] * 0.3, d[2] * 0.3], 40, n);
+        self.spawn_worn(item, [p[0], p[1] + self.player.eye_h() - 0.3, p[2]], [d[0] * 0.3, d[2] * 0.3], 40, n, wear);
         if self.next_drop != last { if let Some(it) = self.drops.last_mut() { it.vy = d[1] * 0.3 + 0.1 } }
     }
     /// Bloco quebrado: nasce em ponto aleatório da célula com um pulinho para o lado, como no vanilla.
@@ -64,13 +65,14 @@ impl Game {
         let r = |s: u32| ((h >> s) & 255) as f32 / 255.0;
         self.spawn(item, [b.x as f32 + 0.25 + 0.5 * r(0), b.y as f32 + 0.15 + 0.4 * r(8), b.z as f32 + 0.25 + 0.5 * r(16)], [r(24) * 0.2 - 0.1, r(4) * 0.2 - 0.1], DELAY, 1);
     }
-    pub(crate) fn spawn(&mut self, item: u16, p: [f32; 3], vel: [f32; 2], delay: u32, n: u8) {
+    pub(crate) fn spawn(&mut self, item: u16, p: [f32; 3], vel: [f32; 2], delay: u32, n: u8) { self.spawn_worn(item, p, vel, delay, n, 0) }
+    pub(crate) fn spawn_worn(&mut self, item: u16, p: [f32; 3], vel: [f32; 2], delay: u32, n: u8, wear: u16) {
         if !self.valid(item, p) || !vel.iter().all(|v| v.is_finite() && v.abs() <= 1.0) { return }
         let count = n.clamp(1, crate::inv::max_of(item));
-        if self.guest() { if let Some(net) = &mut self.net { net.send(&format!("d {item} {} {} {} {} {} {delay} {count}", p[0], p[1], p[2], vel[0], vel[1]), None) } return }
+        if self.guest() { if let Some(net) = &mut self.net { net.send(&format!("d {item} {} {} {} {} {} {delay} {count} {wear}", p[0], p[1], p[2], vel[0], vel[1]), None) } return }
         if self.drops.len() >= MAX { self.remove_drop(0) }
         self.next_drop += 1;
-        let d = Item { id: self.next_drop, item, pos: p, vy: 0.15, age: 0, prev: p, vel, delay, n: count, cuts: 0 };
+        let d = Item { id: self.next_drop, item, pos: p, vy: 0.15, age: 0, prev: p, vel, delay, n: count, cuts: 0, wear };
         self.drops.push(d);
         if let Some(n) = &mut self.net { n.send(&line(&d), None) }
     }
@@ -110,7 +112,7 @@ impl Game {
         if let Err(e) = std::fs::write(dir.join("animals.txt"), animals) { eprintln!("falha ao salvar os animais: {e}") }
         let people: String = self.people.iter().map(|p| p.to_line() + "\n").collect();
         if let Err(e) = std::fs::write(dir.join("pessoas.txt"), people) { eprintln!("falha ao salvar as pessoas: {e}") }
-        let text: String = self.drops.iter().map(|d| format!("{} {} {} {} {} {}\n", d.item, d.pos[0], d.pos[1], d.pos[2], d.age, d.n)).collect();
+        let text: String = self.drops.iter().map(|d| format!("{} {} {} {} {} {} {}\n", d.item, d.pos[0], d.pos[1], d.pos[2], d.age, d.n, d.wear)).collect();
         if let Err(e) = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(dir.join("drops.txt"), text)) { eprintln!("falha ao salvar os itens: {e}") }
     }
     fn load_animals(&mut self, text: &str) {
@@ -134,10 +136,11 @@ impl Game {
         self.apply_inventory(&std::fs::read_to_string(dir.join("inv.txt")).unwrap_or_default());
         for l in std::fs::read_to_string(dir.join("drops.txt")).unwrap_or_default().lines().take(MAX) {
             let w: Vec<&str> = l.split(' ').collect();
-            let (item, x, y, z, age, n) = match w[..] { [i, x, y, z, a] => (i, x, y, z, a, 1), [i, x, y, z, a, n] => (i, x, y, z, a, n.parse().unwrap_or(1)), _ => continue };
+            let wear = w.get(6).and_then(|v| v.parse().ok()).unwrap_or(0);
+            let (item, x, y, z, age, n) = match w[..] { [i, x, y, z, a] => (i, x, y, z, a, 1), [i, x, y, z, a, n] | [i, x, y, z, a, n, _] => (i, x, y, z, a, n.parse().unwrap_or(1)), _ => continue };
             if let (Ok(item), Ok(x), Ok(y), Ok(z), Ok(age)) = (item.parse(), x.parse(), y.parse(), z.parse(), age.parse()) {
                 let len = self.drops.len();
-                self.spawn(item, [x, y, z], [0.0; 2], DELAY, n);
+                self.spawn_worn(item, [x, y, z], [0.0; 2], DELAY, n, wear);
                 if self.drops.len() > len { self.drops[len].age = age; self.drops[len].vy = 0.0 }
             }
         }
@@ -178,16 +181,17 @@ impl Game {
     pub(crate) fn drop_msg(&mut self, w: &[&str], host: bool) {
         let f = |s: &str| s.parse::<f32>().ok();
         match (w, host) {
-            (["d", item, x, y, z, vx, vz, delay, n], true) => if let (Ok(item), Some(x), Some(y), Some(z), Some(vx), Some(vz), Ok(delay)) = (item.parse(), f(x), f(y), f(z), f(vx), f(vz), delay.parse::<u32>()) { self.spawn(item, [x, y, z], [vx, vz], delay.clamp(DELAY, 40), n.parse().unwrap_or(1)) },
-            (["D", id, item, x, y, z, vx, vz, n], false) => if let (Ok(id), Ok(item), Some(x), Some(y), Some(z), Some(vx), Some(vz)) = (id.parse(), item.parse(), f(x), f(y), f(z), f(vx), f(vz)) {
-                if self.valid(item, [x, y, z]) && self.drops.len() < MAX { self.drops.push(Item { id, item, pos: [x, y, z], vy: 0.0, age: 0, prev: [x, y, z], vel: [vx, vz], delay: DELAY, n: n.parse().unwrap_or(1), cuts: 0 }) }
+            (["d", item, x, y, z, vx, vz, delay, n, rest @ ..], true) => if let (Ok(item), Some(x), Some(y), Some(z), Some(vx), Some(vz), Ok(delay)) = (item.parse(), f(x), f(y), f(z), f(vx), f(vz), delay.parse::<u32>()) { self.spawn_worn(item, [x, y, z], [vx, vz], delay.clamp(DELAY, 40), n.parse().unwrap_or(1), rest.first().and_then(|v| v.parse().ok()).unwrap_or(0)) },
+            (["D", id, item, x, y, z, vx, vz, n, rest @ ..], false) => if let (Ok(id), Ok(item), Some(x), Some(y), Some(z), Some(vx), Some(vz)) = (id.parse(), item.parse(), f(x), f(y), f(z), f(vx), f(vz)) {
+                if self.valid(item, [x, y, z]) && self.drops.len() < MAX { self.drops.push(Item { id, item, pos: [x, y, z], vy: 0.0, age: 0, prev: [x, y, z], vel: [vx, vz], delay: DELAY, n: n.parse().unwrap_or(1), cuts: 0, wear: rest.first().and_then(|v| v.parse().ok()).unwrap_or(0) }) }
             },
             (["R", id], false) => if let Ok(id) = id.parse::<u32>() { if let Some(i) = self.drops.iter().position(|d| d.id == id) { let d = self.drops.remove(i); self.fly(d) } },
-            (["A", item, n], false) => if let (Ok(item), Ok(n)) = (item.parse::<u16>(), n.parse::<u8>()) {
+            (["A", item, n, rest @ ..], false) => if let (Ok(item), Ok(n)) = (item.parse::<u16>(), n.parse::<u8>()) {
                 let p = self.player.pos;
                 if !self.valid(item, p) { return }
-                let left = self.take(item, n.min(64));
-                if left > 0 { self.spawn(item, p, [0.0; 2], DELAY, left) }
+                let wear = rest.first().and_then(|v| v.parse().ok()).unwrap_or(0);
+                let left = self.take(item, n.min(64), wear);
+                if left > 0 { self.spawn_worn(item, p, [0.0; 2], DELAY, left, wear) }
             },
             _ => {}
         }
@@ -270,13 +274,13 @@ impl Game {
             let keep = block::is_sword(self.player.hotbar.held()) && carvable(d.item);
             if d.age >= d.delay {
                 if !keep && near(self.player.pos, d.pos) && self.player.vit.health > 0 {
-                    let left = self.take(d.item, d.n);
+                    let left = self.take(d.item, d.n, d.wear);
                     if left == 0 { self.remove_drop(i); continue }
                     self.drops[i].n = left;
                 }
                 if let Some(id) = self.others.iter().find(|o| near(o.1 .0, d.pos)).map(|o| *o.0) {
                     if let Some(p) = self.net.as_mut().and_then(|n| n.peers.iter_mut().find(|p| p.id == id)) {
-                        p.send(&format!("A {} {}", d.item, d.n)); self.remove_drop(i); continue
+                        p.send(&format!("A {} {} {}", d.item, d.n, d.wear)); self.remove_drop(i); continue
                     }
                 }
             }
@@ -329,9 +333,9 @@ impl Game {
         }).collect()
     }
     /// Põe `n` itens no inventário; devolve o que não coube.
-    fn take(&mut self, item: u16, mut n: u8) -> u8 {
+    fn take(&mut self, item: u16, mut n: u8, wear: u16) -> u8 {
         if item == block::XP_ORB { if !self.player.creative { self.player.vit.xp += n as u32 } return 0 }
-        while n > 0 && self.player.hotbar.inv.give(item) { n -= 1 }
+        while n > 0 && self.player.hotbar.inv.give_stack(crate::inv::Stack { id: item, n: 1, wear }) { n -= 1 }
         self.player.hotbar.sync();
         n
     }

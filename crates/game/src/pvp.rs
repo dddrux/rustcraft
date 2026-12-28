@@ -28,12 +28,14 @@ impl Game {
         if crit { damage += damage / 2 }
         // 3º golpe do combo (de cima): mais forte e empurra mais (o contador só avança depois deste clique)
         let heavy = is_sword(held) && self.anim.next_combo() == 3;
+        let cost = if is_sword(held) { 1 } else { 2 };
         if heavy { damage += 2 }
         let n = dir[0].hypot(dir[2]).max(0.001);
         let k = if heavy || p.sprint { 0.75 } else { 0.45 };
         let line = format!("PV {id} {damage} {} {}", dir[0] / n * k, dir[2] / n * k);
         if let Some(net) = &mut self.net { if net.is_host() { net.send_to(id, &line) } else { net.send(&line, None) } }
         self.sparks([q[0] - dir[0] * 0.4, q[1] + 1.1, q[2] - dir[2] * 0.4], crit || heavy);
+        self.player.wear_held(cost);
         true
     }
 
@@ -58,7 +60,7 @@ impl Game {
                 if let Some((p, _)) = self.peers.get_mut(&id) {
                     for (k, v) in [a, b, c, d].iter().enumerate() {
                         let v = v.parse::<u16>().unwrap_or(0);
-                        p.hotbar.inv.s[ARMOR + k] = if is_armor(v) { Stack { id: v, n: 1 } } else { Stack::default() };
+                        p.hotbar.inv.s[ARMOR + k] = if is_armor(v) { Stack { id: v, n: 1, wear: 0 } } else { Stack::default() };
                     }
                 }
                 if net.is_host() { net.send(&format!("AR {id} {a} {b} {c} {d}"), Some(from)) }

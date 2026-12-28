@@ -424,7 +424,7 @@ impl Chicken {
                 part([x * 3.0 - 0.9, leg + 4.2, 1.8], [x * 3.0 + 0.9, leg + 6.0, 2.8], &ear, 0xD89890FF);
                 part([x * 1.9 - 0.5, leg + 3.2, 5.0], [x * 1.9 + 0.5, leg + if blink { 3.5 } else { 4.2 }, 5.2], &head, 0x14100EFF);
                 if !blink { part([x * 1.9 - 0.3, leg + 3.8, 5.15], [x * 1.9 + 0.05, leg + 4.1, 5.3], &head, 0xFFFFFFFF) }
-                for y in [1.7f32, 2.5] { part([x * 1.4, leg + y, 5.5], [x * 3.6, leg + y + 0.12, 5.65], &nose, 0xF8F8F8FF) }   // bigodes
+                for y in [1.7f32, 2.5] { part([x * 2.5 - 1.1, leg + y, 5.5], [x * 2.5 + 1.1, leg + y + 0.12, 5.65], &nose, 0xF8F8F8FF) }   // bigodes
                 part([x * 2.9 - 0.3, leg + 1.0, 2.4], [x * 2.9 + 0.3, leg + 2.6, 4.2], &head, white);   // bochechas
             }
             if self.coat % 8 >= 4 {   // tricolor

@@ -22,7 +22,7 @@ impl Furnace {
         self.burn = self.burn.saturating_sub(1);
         if self.burn == 0 && r.is_some() && !self.s[1].is_empty() && fuel(self.s[1].id) > 0 { self.burn = fuel(self.s[1].id); self.max = self.burn; self.s[1].n -= 1 }
         match r {
-            Some(r) if self.burn > 0 => { self.cook += 1; if self.cook >= COOK { self.cook = 0; self.s[0].n -= 1; self.s[2] = Stack { id: r, n: self.s[2].n + 1 } } }
+            Some(r) if self.burn > 0 => { self.cook += 1; if self.cook >= COOK { self.cook = 0; self.s[0].n -= 1; self.s[2] = Stack { id: r, n: self.s[2].n + 1, wear: 0 } } }
             Some(_) => self.cook = self.cook.saturating_sub(2),
             None => self.cook = 0,
         }
@@ -64,7 +64,7 @@ impl Game {
         for k in broken {
             if self.furnace.is_some_and(|p| (p.x, p.y, p.z) == k) { self.set_inv(false) }
             let Some(f) = self.furnaces.remove(&k) else { continue };
-            for s in f.s { if !s.is_empty() { self.spawn(s.id, [k.0 as f32 + 0.5, k.1 as f32 + 0.3, k.2 as f32 + 0.5], [0.05, 0.05], 10, s.n) } }
+            for s in f.s { if !s.is_empty() { self.spawn_worn(s.id, [k.0 as f32 + 0.5, k.1 as f32 + 0.3, k.2 as f32 + 0.5], [0.05, 0.05], 10, s.n, s.wear) } }
         }
         if let Some(f) = self.furnace.and_then(|p| self.furnaces.get(&(p.x, p.y, p.z))) { self.player.hotbar.inv.s[FIN..FIN + 3].copy_from_slice(&f.s) }
     }
@@ -76,7 +76,7 @@ impl Game {
         for l in t.lines() {
             let v: Vec<i64> = l.split(' ').filter_map(|x| x.parse().ok()).collect();
             if v.len() != 12 { continue }
-            let s = std::array::from_fn(|i| { let s = Stack { id: v[6 + i * 2] as u16, n: (v[7 + i * 2] as u8).min(MAX) }; if s.is_empty() || !self.valid(s.id, [0.0; 3]) { Stack::default() } else { s } });
+            let s = std::array::from_fn(|i| { let s = Stack { id: v[6 + i * 2] as u16, n: (v[7 + i * 2] as u8).min(MAX), wear: 0 }; if s.is_empty() || !self.valid(s.id, [0.0; 3]) { Stack::default() } else { s } });
             self.furnaces.insert((v[0] as i32, v[1] as i32, v[2] as i32), Furnace { s, burn: v[3] as u32, max: v[4] as u32, cook: v[5] as u32 });
         }
     }

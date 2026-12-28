@@ -58,7 +58,7 @@ impl Game {
             let fits = if down { crate::furnace::result(id).is_some() } else { crate::furnace::fuel(id) > 0 };
             let s = &mut self.furnaces.entry(key).or_default().s[if down { 0 } else { 1 }];
             let ok = fits && (s.is_empty() || s.id == id && s.n < MAX);
-            if ok { *s = Stack { id, n: if s.is_empty() { 1 } else { s.n + 1 } } }
+            if ok { *s = Stack { id, n: if s.is_empty() { 1 } else { s.n + 1 }, wear: 0 } }
             ok
         } else { false };
         if ok { own[i].n -= 1; if own[i].n == 0 { own[i] = Stack::default() } }
@@ -70,14 +70,14 @@ impl Game {
         else if t == FURNACE || t == FURNACE_LIT { self.furnaces.get_mut(&key).map(|f| &mut f.s[2..3]) } else { None };
         if let Some(src) = src {
             for s in src.iter_mut().filter(|s| !s.is_empty()) {
-                if put(&mut own[..5], s.id) { s.n -= 1; if s.n == 0 { *s = Stack::default() } return }
+                if crate::chest::put_worn(&mut own[..5], s.id, s.wear) { s.n -= 1; if s.n == 0 { *s = Stack::default() } return }
             }
         }
         // item no chão: dentro da boca ou logo acima
         let over = |d: &[f32; 3]| d[0].floor() as i32 == from.x && d[2].floor() as i32 == from.z && d[1] > from.y as f32 - 0.5 && d[1] < from.y as f32 + 0.6;
         let Some(i) = self.drops.iter().position(|d| over(&d.pos) && d.item != XP_ORB) else { return };
         let item = self.drops[i].item;
-        if !put(&mut own[..5], item) { return }
+        if !crate::chest::put_worn(&mut own[..5], item, self.drops[i].wear) { return }
         if self.drops[i].n > 1 { self.drops[i].n -= 1 } else { self.remove_drop(i) }
     }
     /// Estende (empurrando até 12 blocos) ou recolhe. false = travado.

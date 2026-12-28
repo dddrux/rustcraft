@@ -86,7 +86,7 @@ mod testes {
         g.world = rc_world::World::flat(1);
         for z in 2..8 { g.world.set(BlockPos::new(0, 3, z), WATER) }
         (g.player.pos, g.player.prev, g.player.yaw, g.player.pitch) = ([0.5, 4.0, 0.5], [0.5, 4.0, 0.5], 0.0, 0.6);
-        g.player.hotbar.inv.s[0] = crate::inv::Stack { id: FISHING_ROD, n: 1 };
+        g.player.hotbar.inv.s[0] = crate::inv::Stack { id: FISHING_ROD, n: 1, wear: 0 };
         g.player.hotbar.sync();
         g.player.hotbar.select(0);
         assert!(g.use_rod() && g.bobber.is_some());

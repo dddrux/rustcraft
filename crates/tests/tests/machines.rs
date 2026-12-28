@@ -12,7 +12,7 @@ fn game() -> Game {
 }
 fn craft(cells: [u16; 9]) -> u16 {
     let mut v = Inventory { wide: true, ..Default::default() };
-    for (k, id) in cells.into_iter().enumerate() { if id != 0 { v.s[CRAFT + k] = Stack { id, n: 1 } } }
+    for (k, id) in cells.into_iter().enumerate() { if id != 0 { v.s[CRAFT + k] = Stack { id, n: 1, wear: 0 } } }
     v.refresh();
     v.s[OUT].id
 }
@@ -31,11 +31,11 @@ fn hopper_moves_items_between_chests() {
     let (top, mid, low) = (BlockPos::new(2, 92, 1), BlockPos::new(2, 91, 1), BlockPos::new(2, 90, 1));
     g.world.set(top, CHEST); g.world.set(mid, HOPPER0); g.world.set(low, CHEST);
     let mut c = [Stack::default(); 27];
-    c[3] = Stack { id: COBBLE, n: 3 };
+    c[3] = Stack { id: COBBLE, n: 3, wear: 0 };
     g.chests.insert((top.x, top.y, top.z), c);
     g.chests.insert((mid.x, mid.y, mid.z), [Stack::default(); 27]);
     for _ in 0..80 { g.tick() }
-    assert_eq!(g.chests[&(low.x, low.y, low.z)][0], Stack { id: COBBLE, n: 3 });
+    assert_eq!(g.chests[&(low.x, low.y, low.z)][0], Stack { id: COBBLE, n: 3, wear: 0 });
 }
 
 #[test]

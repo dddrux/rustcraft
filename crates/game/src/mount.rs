@@ -32,6 +32,7 @@ impl Chicken {
         (self.prev_head, self.prev_sat, self.prev_air, self.prev_tilt) = (self.head_yaw, self.sat, self.air, self.tilt);
         self.age += 1;
         self.hurt = self.hurt.saturating_sub(1);
+        self.push = [0.0; 2];   // montado não é empurrado (nem guarda o empurrão para depois)
         if self.dead > 0 { self.dead += 1; self.rider = [0, 0]; return }
         let boat = self.kind == 11;
         let (go, want) = self.input.unwrap_or((0.0, self.yaw));
@@ -40,7 +41,7 @@ impl Chicken {
         let line = if boat { 0.2 } else { 0.9 };   // quanto fica submerso
         let water = at([self.pos[0], self.pos[1] + 0.05, self.pos[2]]).1;
         let top_speed = match (boat, water) { (true, true) => 0.32, (true, false) => 0.02, (false, true) => 0.08, (false, false) => 0.28 };
-        self.speed += (go * top_speed * if go < 0.0 { 0.3 } else { 1.0 } - self.speed) * if boat { 0.06 } else { 0.2 };
+        self.speed += (go * top_speed * if go < 0.0 { 0.3 } else { 1.0 } - self.speed) * if !boat { 0.2 } else if go == 0.0 { 0.1 } else { 0.06 };
         self.vy = if water {
             let mut top = 0.05;
             while top < line + 0.6 && at([self.pos[0], self.pos[1] + top + 0.05, self.pos[2]]).1 { top += 0.05 }
@@ -62,7 +63,7 @@ impl Chicken {
             else { self.speed *= 0.3 }
         }
         self.moving = walked > 0.0;
-        self.step += walked * if boat { 3.0 } else { 6.0 };
+        self.step += walked * if boat { 2.4 } else { 1.6 };
         self.gait += ((walked / 0.05).min(1.0) - self.gait) * 0.3;
         (self.sat, self.tilt, self.air, self.head_yaw, self.look) = (0.0, 0.0, 0.0, 0.0, 0.0);
     }
@@ -86,7 +87,7 @@ impl Chicken {
         let red = self.corpse == 0 && (self.hurt > 0 || self.dead > 0);
         let mut grow = 0.0f32;
         let mut part = |min: V3, max: V3, joint: &dyn Fn(V3) -> V3, col: u32| {
-            grow += 0.006;
+            grow += 0.0015;
             crate::model::paint(b, min.map(|v| v - grow), max.map(|v| v + grow), &|p| tf(joint(p)), &lit, &|_, p| {
                 if red { return 0xE05050FF }
                 let h = ((p[0].floor() as i32).wrapping_mul(73856093) ^ (p[1].floor() as i32).wrapping_mul(19349663) ^ (p[2].floor() as i32).wrapping_mul(83492791)) as u32 >> 8;

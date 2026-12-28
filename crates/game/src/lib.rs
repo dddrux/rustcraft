@@ -278,7 +278,7 @@ impl Game {
                 if let Event::Key { code: c @ 49..=57, down: true } = e {
                     let k = (c - 49) as usize;
                     match inv::creative_at(self.size.0, self.size.1, self.tab, self.cur.0, self.cur.1) {
-                        inv::Pick::Item(id) => self.player.hotbar.inv.s[k] = inv::Stack { id, n: inv::max_of(id) },
+                        inv::Pick::Item(id) => self.player.hotbar.inv.s[k] = inv::Stack { id, n: inv::max_of(id), wear: 0 },
                         inv::Pick::Slot(i) => self.player.hotbar.inv.swap_hotbar(i, k),
                         _ => {}
                     }
@@ -299,7 +299,7 @@ impl Game {
                         let n = if b == 0 { c.n } else { 1 };
                         self.player.hotbar.inv.cursor.n -= n;
                         if self.player.hotbar.inv.cursor.n == 0 { self.player.hotbar.inv.cursor = Default::default() }
-                        self.throw(c.id, n);
+                        self.throw(c.id, n, c.wear);
                     }
                 }
                 Event::Button { btn: b @ 0..=1, down: true } => if let Some(i) = slot() {
@@ -320,7 +320,7 @@ impl Game {
                         let n = if self.keys[17] { st.n } else { 1 };
                         let v = &mut self.player.hotbar.inv;
                         v.s[i].n -= n; v.refresh(); self.player.hotbar.sync();
-                        self.throw(st.id, n);
+                        self.throw(st.id, n, st.wear);
                     }
                 },
                 Event::Key { code: 69, down: true } => self.set_inv(false),
@@ -486,6 +486,8 @@ impl Game {
         let Some((_, i)) = near else { return false };
         let q = self.zombies[i].body.pos;
         if let Some(s) = &self.sounds { s.groan((q[0] - from[0]).hypot(q[2] - from[2])) }
+        let cost = if rc_world::block::is_sword(self.player.hotbar.held()) { 1 } else { 2 };
+        self.player.wear_held(cost);
         if self.guest() {   // quem decide é o anfitrião
             if let Some(n) = &mut self.net { n.send(&format!("H {i} {} {} {}", from[0], from[1], from[2]), None) }
         } else if self.zombies[i].hit(from) {
@@ -582,6 +584,8 @@ impl Game {
         }).min_by(|a, b| a.0.total_cmp(&b.0));
         let Some((_, h)) = near else { return false };
         h.hit(from);
+        let cost = if rc_world::block::is_sword(self.player.hotbar.held()) { 1 } else { 2 };
+        self.player.wear_held(cost);
         true
     }
     /// Botão direito numa pessoa: ela olha para o jogador e fala. true = havia uma.
@@ -676,6 +680,7 @@ impl Game {
             if let Some(i) = self.chickens.iter().position(|c| c.pos == pos) { if let Some(n) = &mut self.net { n.send(&format!("HK {i} {} {} {damage}", dir[0], dir[2]), None) } }
         }
         if hit {
+            self.player.wear_held(if sword { 1 } else { 2 });
             if kind < 3 { self.feathers(pos, kind, 8) }
             if sword || crit { self.sparks([pos[0], pos[1] + 0.5, pos[2]], crit) }
         }
@@ -720,7 +725,7 @@ impl Game {
         match find(seen).or_else(|| find(id)) {
             Some(i) if i < 9 => bar.sel = i,
             Some(i) => bar.inv.swap_hotbar(i, bar.sel),
-            None if creative => { let sel = bar.sel; bar.inv.s[sel] = inv::Stack { id: seen, n: 1 } }
+            None if creative => { let sel = bar.sel; bar.inv.s[sel] = inv::Stack { id: seen, n: 1, wear: 0 } }
             None => return,
         }
         bar.sync();
@@ -967,7 +972,8 @@ impl Game {
             for cp in ch { if !self.pending.contains(&cp) { self.pending.push(cp) } }
         }
         let (was, vy, was_wet) = (self.player.ground, self.player.vel[1], self.player.wet);
-        self.player.tick_move(&self.world, &self.blocks, if self.inv_open || self.menu != 0 || self.dialog.is_some() { &[false; 256] } else { &self.keys });
+        let mounted = self.mounted();   // montado: as teclas vão para a montaria, o jogador não anda por baixo
+        self.player.tick_move(&self.world, &self.blocks, if mounted || self.inv_open || self.menu != 0 || self.dialog.is_some() { &[false; 256] } else { &self.keys });
         self.ride_tick();
         self.tick_fishing();
         let hit = self.attack && self.grab && self.player.target(&self.world).is_some();
@@ -985,6 +991,7 @@ impl Game {
         if self.ticks % 40 == 7 { self.populate_villages() }
         if self.ticks % 1200 == 600 { self.spawn_people((self.ticks as u32 ^ self.seed).wrapping_mul(2246822519)) }
         self.tick_chickens();
+        self.seat_rider();
         self.tick_people();
         self.tick_zombies();
         self.tick_dialog();
@@ -1248,7 +1255,7 @@ impl Game {
         let aspect = self.size.0 as f32 / self.size.1.max(1) as f32;
         let (an, fov) = (self.anim.at(self.alpha), self.player.fov(self.alpha) * self.zoom());
         let st_bob = rc_core::settings::get().bob;
-        let vp = Player::view_proj_ex(aspect, e, yaw, pitch, fov, if st_bob { [an.walk, an.bob * (1.0 - 0.7 * an.run), an.tilt] } else { [0.0; 3] });   // mundo: balanço + FOV de corrida
+        let vp = Player::view_proj_ex(aspect, e, yaw, pitch, fov, if st_bob && self.player.pose != 1 { [an.walk, an.bob * (1.0 - 0.7 * an.run), an.tilt] } else { [0.0; 3] });   // mundo: balanço + FOV de corrida
         let vph = Player::view_proj_ex(aspect, e, yaw, pitch, 70.0, [0.0; 3]);   // mão: FOV fixo 70, balanço já está na cadeia da mão
         // frustum de verdade (4 lados + atrás da câmera) contra a caixa de cada chunk; visíveis em ordem frente→trás (menos overdraw)
         let add = |a: [f32; 4], b: [f32; 4], k: f32| std::array::from_fn::<f32, 4, _>(|j| a[j] + k * b[j]);
@@ -1454,7 +1461,7 @@ impl Game {
         bs.push(hb); bs.push(cb);
         if let Some(f) = self.nuke_flash() { bs.push(f) }
         let survive = !self.player.creative;
-        if survive && self.menu == 0 && !self.inv_open { bs.push(survival::hud(self.size.0, self.size.1, &self.player.vit, self.ticks)) }
+        if survive && self.menu == 0 && !self.inv_open { bs.push(survival::hud(self.size.0, self.size.1, &self.player.vit, self.player.armor().0, self.ticks)); bs.push(hud::wear_bars(self.size.0, self.size.1, &self.player.hotbar.inv.s)) }
         if self.menu == 0 && self.dialog.is_none() { bs.push(self.chat_hud()) }
         if self.menu == 0 && !self.inv_open && self.dialog.is_none() && !self.chat.open && !self.debug { bs.extend(self.story_hud()) }
         if let Some(at) = self.emote.filter(|_| self.menu == 0) { bs.push(hud::emotes(self.size.0, self.size.1, wheel_pick(at), &EMOTES, &self.emotes_off())) }

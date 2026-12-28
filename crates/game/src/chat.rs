@@ -150,7 +150,7 @@ impl Game {
                     if left > 0 && (if empty { s.is_empty() } else { !s.is_empty() && s.id == id }) {
                         let have = if empty { 0 } else { s.n };
                         let n = left.min(crate::inv::max_of(id).saturating_sub(have));
-                        if n > 0 { *s = Stack { id, n: have + n }; left -= n }
+                        if n > 0 { *s = Stack { id, n: have + n, wear: 0 }; left -= n }
                     }
                 } }
                 self.player.hotbar.sync();

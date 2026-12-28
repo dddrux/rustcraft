@@ -104,7 +104,7 @@ impl Anim {
         c.bank += ((side * 4.5 + turn * 1.2).clamp(-1.0, 1.0) - c.bank) * 0.18;
         c.vy += (p.pos[1] - p.prev[1] - c.vy) * 0.4;
         c.fly += ((p.flying as u8 as f32) - c.fly) * 0.2;
-        c.walk += d * 0.6; c.bob += ((if p.ground && c.air < 0.5 { d.min(0.1) * (1.0 + 0.45 * c.run) } else { 0.0 }) - c.bob) * 0.4;
+        c.walk += d * 0.6; c.bob += ((if p.ground && p.pose != 1 && c.air < 0.5 { d.min(0.1) * (1.0 + 0.45 * c.run) } else { 0.0 }) - c.bob) * 0.4;
         // yaw do corpo (tronco/quadril): mola com peso, acelera e freia; a cabeça vai na frente, até 75°
         let moving = d2 > 0.0025;
         // parado: o corpo espera a cabeça passar de 35° e então vira; os pés ficam no chão e reposicionam um por vez

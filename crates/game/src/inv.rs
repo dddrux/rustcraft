@@ -8,7 +8,8 @@ pub fn max_of(id: u16) -> u8 { if id == rc_world::block::FLINT_STEEL || id == rc
 pub const ARMOR: usize = 36; pub const OFF: usize = 40; pub const CRAFT: usize = 41; pub const OUT: usize = 50; pub const FIN: usize = 51; pub const FFUEL: usize = 52; pub const FOUT: usize = 53; pub const CH: usize = 54; pub const CHN: usize = 27; pub const N: usize = CH + CHN;   // grade: 9 slots (o inventário usa 4)
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
-pub struct Stack { pub id: u16, pub n: u8 }
+pub struct Stack { pub id: u16, pub n: u8, /// usos gastos (ferramentas e armaduras)
+    pub wear: u16 }
 impl Stack { pub fn is_empty(&self) -> bool { self.n == 0 || self.id == 0 } }
 
 /// Receitas com formato: graveto e ferramentas. `c` = grade, `w` = largura (2 no inventário, 3 na bancada).
@@ -24,68 +25,69 @@ fn shaped(c: &[u16], w: usize) -> Stack {
         use rc_world::block::{CHEST, HOPPER0, PISTON};
         let at = |k: usize| c[k];
         let p = |k: usize| is_planks(at(k));
-        if at(4) == 0 && [0, 1, 2, 3, 5, 6, 7, 8].iter().all(|&k| p(k)) { return Stack { id: CHEST, n: 1 } }
-        if at(4) == CHEST && [0, 2, 3, 5, 7].iter().all(|&k| at(k) == IRON_INGOT) && [1, 6, 8].iter().all(|&k| at(k) == 0) { return Stack { id: HOPPER0, n: 1 } }
-        if (0..3).all(p) && at(4) == IRON_INGOT && [3, 5, 6, 7, 8].iter().all(|&k| at(k) == COBBLE) { return Stack { id: PISTON, n: 1 } }
+        if at(4) == 0 && [0, 1, 2, 3, 5, 6, 7, 8].iter().all(|&k| p(k)) { return Stack { id: CHEST, n: 1, wear: 0 } }
+        if at(4) == CHEST && [0, 2, 3, 5, 7].iter().all(|&k| at(k) == IRON_INGOT) && [1, 6, 8].iter().all(|&k| at(k) == 0) { return Stack { id: HOPPER0, n: 1, wear: 0 } }
+        if (0..3).all(p) && at(4) == IRON_INGOT && [3, 5, 6, 7, 8].iter().all(|&k| at(k) == COBBLE) { return Stack { id: PISTON, n: 1, wear: 0 } }
     }
     // bancada: 3 iguais em linha → 6 lajes; formato de escada (e espelhado) → 4 escadas
     if w == 3 && c.iter().all(|&i| i == 0 || i == m) {
         let rows: [u8; 3] = std::array::from_fn(|y| (0..3).fold(0, |a, x| a << 1 | (g[y][x] == m) as u8));
-        if rows == [7, 0, 0] { if let Some(k) = SLAB_MATS.iter().position(|&x| x == m) { return Stack { id: SLAB0 + k as u16 * 2, n: 6 } } }
-        if rows == [4, 6, 7] || rows == [1, 3, 7] { if let Some(k) = STAIR_MATS.iter().position(|&x| x == m) { return Stack { id: STAIR0 + k as u16 * 8 + 2, n: 4 } } }
+        if rows == [7, 0, 0] { if let Some(k) = SLAB_MATS.iter().position(|&x| x == m) { return Stack { id: SLAB0 + k as u16 * 2, n: 6, wear: 0 } } }
+        if rows == [4, 6, 7] || rows == [1, 3, 7] { if let Some(k) = STAIR_MATS.iter().position(|&x| x == m) { return Stack { id: STAIR0 + k as u16 * 8 + 2, n: 4, wear: 0 } } }
     }
     let is = |rows: [&str; 3], m: u16| (0..3).all(|y| rows[y].bytes().enumerate().all(|(x, p)| match p {
         b'm' => if is_planks(m) { is_planks(g[y][x]) } else { g[y][x] == m }, b's' => g[y][x] == STICK, _ => g[y][x] == 0 }));
-    if is(["m  ", "m  ", "   "], m) && is_planks(m) { return Stack { id: STICK, n: 4 } }
+    if is(["m  ", "m  ", "   "], m) && is_planks(m) { return Stack { id: STICK, n: 4, wear: 0 } }
+    const PIECES: [[&str; 3]; 4] = [["mmm", "m m", "   "], ["m m", "mmm", "mmm"], ["mmm", "m m", "m m"], ["m m", "m m", "   "]];
+    if m == rc_world::block::LEATHER { if let Some(p) = PIECES.iter().position(|&r| is(r, m)) { return Stack { id: rc_world::block::LEATHER_ARMOR0 + p as u16, n: 1, wear: 0 } } }
     let mat = if is_planks(m) { 0 } else { match m { COBBLE => 1, IRON_INGOT => 2, GOLD_INGOT => 3, DIAMOND_ORE | rc_world::block::DIAMOND => 4, _ => return Stack::default() } };
     // ordem de `TOOLS`: espada, picareta, machado, pá, enxada (machado e enxada também espelhados)
-    if is(["mmm", "msm", " s "], m) { return Stack { id: rc_world::block::HAMMER0 + mat, n: 1 } }
+    if is(["mmm", "msm", " s "], m) { return Stack { id: rc_world::block::HAMMER0 + mat, n: 1, wear: 0 } }
     let shapes: [&[[&str; 3]]; 5] = [&[["m  ", "m  ", "s  "]], &[["mmm", " s ", " s "]], &[["mm ", "ms ", " s "], ["mm ", "sm ", "s  "]],
         &[["m  ", "s  ", "s  "]], &[["mm ", " s ", " s "], ["mm ", "s  ", "s  "]]];
     if mat >= 2 {   // armaduras (ferro, ouro, diamante), só na bancada
-        let armor = [["mmm", "m m", "   "], ["m m", "mmm", "mmm"], ["mmm", "m m", "m m"], ["m m", "m m", "   "]];
-        if let Some(p) = armor.iter().position(|&r| is(r, m)) { return Stack { id: rc_world::block::ARMOR0 + (mat - 2) * 4 + p as u16, n: 1 } }
+        if let Some(p) = PIECES.iter().position(|&r| is(r, m)) { return Stack { id: rc_world::block::ARMOR0 + (mat - 2) * 4 + p as u16, n: 1, wear: 0 } }
     }
-    match shapes.iter().position(|v| v.iter().any(|&r| is(r, m))) { Some(t) => Stack { id: ITEM0 + mat * 5 + t as u16, n: 1 }, None => Stack::default() }
+    match shapes.iter().position(|v| v.iter().any(|&r| is(r, m))) { Some(t) => Stack { id: ITEM0 + mat * 5 + t as u16, n: 1, wear: 0 }, None => Stack::default() }
 }
 /// Receita sem forma da grade 2x2 (`g` = ids ordenados): tronco → 4 tábuas; carvão + tábua → 4 tochas;
 /// 2 iguais → 4 lajes; 3 iguais → 4 escadas (a grade ainda não tem o formato 3x3 do vanilla).
 fn recipe(g: &[u16]) -> Stack {
     use rc_world::block::{FLINT, FLINT_STEEL, IRON_INGOT, DIAMOND, NUKE, BAZOOKA};
-    if g.len() == 2 && g.contains(&BAZOOKA) && g.contains(&NUKE) { return Stack { id: rc_world::block::MEGA_BAZOOKA, n: 1 } }
-    if g.len() == 4 && g.contains(&FLINT_STEEL) && g.iter().filter(|&&i| i == IRON_INGOT).count() == 3 { return Stack { id: BAZOOKA, n: 1 } }
-    if g.len() == 4 && g.iter().all(|&i| i == rc_world::block::TORCH) { return Stack { id: rc_world::block::GLOWSTONE, n: 1 } }
-    if g.len() == 2 && g.contains(&rc_world::block::TORCH) && g.contains(&IRON_INGOT) { return Stack { id: rc_world::block::LANTERN, n: 1 } }
-    if g.len() == 3 && g.iter().all(|&i| i == GRAVEL) { return Stack { id: FLINT, n: 1 } }
-    if g.len() == 2 && g.contains(&FLINT) && g.contains(&IRON_INGOT) { return Stack { id: FLINT_STEEL, n: 1 } }
-    if g.len() == 9 && g.iter().filter(|&&i| i == IRON_INGOT).count() == 8 && g.contains(&DIAMOND) { return Stack { id: NUKE, n: 1 } }
+    if g.len() == 2 && g.contains(&BAZOOKA) && g.contains(&NUKE) { return Stack { id: rc_world::block::MEGA_BAZOOKA, n: 1, wear: 0 } }
+    if g.len() == 4 && g.contains(&FLINT_STEEL) && g.iter().filter(|&&i| i == IRON_INGOT).count() == 3 { return Stack { id: BAZOOKA, n: 1, wear: 0 } }
+    if g.len() == 4 && g.iter().all(|&i| i == rc_world::block::TORCH) { return Stack { id: rc_world::block::GLOWSTONE, n: 1, wear: 0 } }
+    if g.len() == 2 && g.contains(&rc_world::block::TORCH) && g.contains(&IRON_INGOT) { return Stack { id: rc_world::block::LANTERN, n: 1, wear: 0 } }
+    if g.len() == 3 && g.iter().all(|&i| i == GRAVEL) { return Stack { id: FLINT, n: 1, wear: 0 } }
+    if g.len() == 2 && g.contains(&FLINT) && g.contains(&IRON_INGOT) { return Stack { id: FLINT_STEEL, n: 1, wear: 0 } }
+    if g.len() == 9 && g.iter().filter(|&&i| i == IRON_INGOT).count() == 8 && g.contains(&DIAMOND) { return Stack { id: NUKE, n: 1, wear: 0 } }
     // vara de pesca: 3 gravetos + 1 ferro
-    if g.len() == 4 && g.iter().filter(|&&i| i == rc_world::block::STICK).count() == 3 && g.contains(&IRON_INGOT) { return Stack { id: rc_world::block::FISHING_ROD, n: 1 } }
+    if g.len() == 4 && g.iter().filter(|&&i| i == rc_world::block::STICK).count() == 3 && g.contains(&IRON_INGOT) { return Stack { id: rc_world::block::FISHING_ROD, n: 1, wear: 0 } }
     // bote: 4 tábuas + 1 graveto; sela: 3 ferros + 2 tábuas
-    if g.len() == 5 && g.iter().filter(|&&i| is_planks(i)).count() == 4 && g.contains(&rc_world::block::STICK) { return Stack { id: rc_world::block::BOAT_ITEM, n: 1 } }
-    if g.len() == 5 && g.iter().filter(|&&i| is_planks(i)).count() == 2 && g.iter().filter(|&&i| i == IRON_INGOT).count() == 3 { return Stack { id: rc_world::block::SADDLE, n: 1 } }
-    if g.len() == 3 && g.iter().all(|&i| i == rc_world::block::WHEAT) { return Stack { id: rc_world::block::BREAD, n: 1 } }
-    if g.len() == 3 && g.iter().all(|&i| i == rc_world::block::CANE) { return Stack { id: rc_world::block::PAPER, n: 3 } }
-    if g == [rc_world::block::CANE] { return Stack { id: rc_world::block::SUGAR, n: 1 } }
-    if g.len() == 8 && g.iter().all(|&i| i == COBBLE) { return Stack { id: FURNACE, n: 1 } }
-    if g.len() == 4 && g.iter().all(|&i| i == COBBLE) { return Stack { id: rc_world::block::STONE_BRICK, n: 4 } }
+    if g.len() == 5 && g.iter().filter(|&&i| is_planks(i)).count() == 4 && g.contains(&rc_world::block::STICK) { return Stack { id: rc_world::block::BOAT_ITEM, n: 1, wear: 0 } }
+    if g.len() == 5 && g.iter().filter(|&&i| is_planks(i)).count() == 2 && g.iter().filter(|&&i| i == IRON_INGOT).count() == 3 { return Stack { id: rc_world::block::SADDLE, n: 1, wear: 0 } }
+    if g.len() == 3 && g.iter().all(|&i| i == rc_world::block::WHEAT) { return Stack { id: rc_world::block::BREAD, n: 1, wear: 0 } }
+    if g.len() == 3 && g.iter().all(|&i| i == rc_world::block::CANE) { return Stack { id: rc_world::block::PAPER, n: 3, wear: 0 } }
+    if g == [rc_world::block::CANE] { return Stack { id: rc_world::block::SUGAR, n: 1, wear: 0 } }
+    if g.len() == 8 && g.iter().all(|&i| i == COBBLE) { return Stack { id: FURNACE, n: 1, wear: 0 } }
+    if g.len() == 4 && g.iter().all(|&i| i == COBBLE) { return Stack { id: rc_world::block::STONE_BRICK, n: 4, wear: 0 } }
     for (item, block) in [(rc_world::block::SNOWBALL, rc_world::block::SNOW), (rc_world::block::BRICK_ITEM, BRICK)] {
-        if g.len() == 4 && g.iter().all(|&i| i == item) { return Stack { id: block, n: 1 } }
+        if g.len() == 4 && g.iter().all(|&i| i == item) { return Stack { id: block, n: 1, wear: 0 } }
     }
-    if g.len() == 4 && g.iter().all(|&i| is_planks(i)) { return Stack { id: CRAFT_TABLE, n: 1 } }
+    if g.len() == 4 && g.iter().all(|&i| is_planks(i)) { return Stack { id: CRAFT_TABLE, n: 1, wear: 0 } }
     // móveis: 5 tábuas → cadeira, 6 → porta, 7 → sofá; 3 tábuas + 2 gravetos → mesa
     if g.len() >= 5 && g.iter().all(|&i| is_planks(i)) {
         use rc_world::block::{CHAIR0, DOOR0, SOFA0, TRAP0};
-        match g.len() { 5 => return Stack { id: CHAIR0, n: 2 }, 6 => return Stack { id: DOOR0, n: 1 }, 7 => return Stack { id: SOFA0, n: 1 }, 8 => return Stack { id: TRAP0, n: 2 }, _ => {} }
+        match g.len() { 5 => return Stack { id: CHAIR0, n: 2, wear: 0 }, 6 => return Stack { id: DOOR0, n: 1, wear: 0 }, 7 => return Stack { id: SOFA0, n: 1, wear: 0 }, 8 => return Stack { id: TRAP0, n: 2, wear: 0 }, _ => {} }
     }
-    if g.len() == 5 && g.iter().filter(|&&i| is_planks(i)).count() == 3 && g.iter().filter(|&&i| i == STICK).count() == 2 { return Stack { id: rc_world::block::TABLE, n: 1 } }
-    if let [a] = *g { if is_log(a) { return Stack { id: if log_base(a) == LOG { PLANKS } else { log_base(a) + 3 }, n: 4 } } }
+    if g.len() == 5 && g.iter().filter(|&&i| is_planks(i)).count() == 3 && g.iter().filter(|&&i| i == STICK).count() == 2 { return Stack { id: rc_world::block::TABLE, n: 1, wear: 0 } }
+    if let [a] = *g { if is_log(a) { return Stack { id: if log_base(a) == LOG { PLANKS } else { log_base(a) + 3 }, n: 4, wear: 0 } } }
     let fuel = |i| i == COAL_ORE || i == CHARCOAL || i == rc_world::block::COAL;
     let base = |i| is_planks(i) || i == STICK;   // graveto como no vanilla; tábua continua valendo
-    if let [a, b] = *g { if fuel(a) && base(b) || fuel(b) && base(a) { return Stack { id: TORCH, n: 4 } } }
+    if let [a, b] = *g { if fuel(a) && base(b) || fuel(b) && base(a) { return Stack { id: TORCH, n: 4, wear: 0 } } }
     if g.len() >= 2 && g.iter().all(|&i| i == g[0]) {
-        if g.len() == 2 { if let Some(m) = SLAB_MATS.iter().position(|&x| x == g[0]) { return Stack { id: SLAB0 + m as u16 * 2, n: 4 } } }
-        if g.len() == 3 { if let Some(m) = STAIR_MATS.iter().position(|&x| x == g[0]) { return Stack { id: STAIR0 + m as u16 * 8 + 2, n: 4 } } }
+        if g.len() == 2 { if let Some(m) = SLAB_MATS.iter().position(|&x| x == g[0]) { return Stack { id: SLAB0 + m as u16 * 2, n: 4, wear: 0 } } }
+        if g.len() == 3 { if let Some(m) = STAIR_MATS.iter().position(|&x| x == g[0]) { return Stack { id: STAIR0 + m as u16 * 8 + 2, n: 4, wear: 0 } } }
     }
     Stack::default()
 }
@@ -118,23 +120,23 @@ impl Inventory {
     /// Inventário cheio de blocos (testes e depuração).
     pub fn filled() -> Self {
         let mut i = Self::default();
-        for (k, id) in [STONE, DIRT, GRASS, COBBLE, PLANKS, SAND, LOG, LEAVES, BRICK, GRAVEL, COAL_ORE].into_iter().enumerate() { i.s[k] = Stack { id, n: MAX } }
+        for (k, id) in [STONE, DIRT, GRASS, COBBLE, PLANKS, SAND, LOG, LEAVES, BRICK, GRAVEL, COAL_ORE].into_iter().enumerate() { i.s[k] = Stack { id, n: MAX, wear: 0 } }
         i
     }
     /// `inv.txt`: uma linha "slot id quantidade" por pilha.
-    pub fn to_text(&self) -> String { self.s.iter().enumerate().filter(|(i, s)| *i < CRAFT && !s.is_empty()).map(|(i, s)| format!("{i} {} {}\n", s.id, s.n)).collect() }
+    pub fn to_text(&self) -> String { self.s.iter().enumerate().filter(|(i, s)| *i < CRAFT && !s.is_empty()).map(|(i, s)| if s.wear > 0 { format!("{i} {} {} {}\n", s.id, s.n, s.wear) } else { format!("{i} {} {}\n", s.id, s.n) }).collect() }
     pub fn from_text(t: &str, valid: impl Fn(u16) -> bool) -> Self {
         let mut v = Self::default();
         for l in t.lines() {
             let mut w = l.split(' ').map(|x| x.parse::<u16>().ok());
-            if let (Some(Some(i)), Some(Some(id)), Some(Some(n))) = (w.next(), w.next(), w.next()) { if (i as usize) < CRAFT && valid(id) { v.s[i as usize] = Stack { id, n: n.min(max_of(id) as u16) as u8 } } }
+            if let (Some(Some(i)), Some(Some(id)), Some(Some(n))) = (w.next(), w.next(), w.next()) { if (i as usize) < CRAFT && valid(id) { v.s[i as usize] = Stack { id, n: n.min(max_of(id) as u16) as u8, wear: w.next().flatten().unwrap_or(0) } } }
         }
         v
     }
     fn fix(&mut self) { for s in self.s.iter_mut().chain([&mut self.cursor]) { if s.is_empty() { *s = Stack::default() } } }
     fn accepts(i: usize, id: u16) -> bool {   // cada slot de armadura só recebe a sua peça; saída não recebe
-        use rc_world::block::{is_armor, ARMOR0};
-        if (ARMOR..OFF).contains(&i) { return id == 0 || is_armor(id) && (id - ARMOR0) as usize % 4 == i - ARMOR }
+        use rc_world::block::armor_of;
+        if (ARMOR..OFF).contains(&i) { return id == 0 || armor_of(id).is_some_and(|a| a.1 == i - ARMOR) }
         id == 0 || !(i == OUT || i == FOUT)
     }
     /// Recalcula a saída da grade de criação.
@@ -154,7 +156,7 @@ impl Inventory {
             if st.is_empty() { return Stack::default() }
             let t = &mut self.s[k];
             if (pass == 0 && !t.is_empty() && t.id == st.id) || (pass == 1 && t.is_empty()) {
-                if t.is_empty() { t.id = st.id }
+                if t.is_empty() { t.id = st.id; t.wear = st.wear; t.n = 0 }
                 let m = max_of(st.id).saturating_sub(t.n).min(st.n); t.n += m; st.n -= m;
             }
         } }
@@ -163,7 +165,12 @@ impl Inventory {
     /// Pega item (drop de bloco): hotbar primeiro. false = não coube.
     pub fn give(&mut self, id: u16) -> bool {
         if self.room(id) == 0 { return false }
-        let order: Vec<usize> = (0..36).collect(); self.merge(Stack { id, n: 1 }, &order); true
+        let order: Vec<usize> = (0..36).collect(); self.merge(Stack { id, n: 1, wear: 0 }, &order); true
+    }
+    /// Como `give`, mas mantém o desgaste.
+    pub fn give_stack(&mut self, st: Stack) -> bool {
+        if self.room(st.id) == 0 { return false }
+        let order: Vec<usize> = (0..36).collect(); self.merge(Stack { n: 1, ..st }, &order); true
     }
     /// Consome 1 item do slot da hotbar `h`.
     pub fn take_one(&mut self, h: usize) { self.s[h].n = self.s[h].n.saturating_sub(1); self.refresh() }
@@ -195,7 +202,7 @@ impl Inventory {
         }
         // shift numa armadura: veste se o slot da peça estiver livre
         if i < 36 && rc_world::block::is_armor(st.id) {
-            let to = ARMOR + (st.id - rc_world::block::ARMOR0) as usize % 4;
+            let to = ARMOR + rc_world::block::armor_of(st.id).map_or(0, |a| a.1);
             if self.s[to].is_empty() { self.s[to] = st; self.s[i] = Stack::default(); return }
         }
         let order: Vec<usize> = if i < 9 { (9..36).collect() } else if i < 36 { (0..9).collect() } else { (9..36).chain(0..9).collect() };
@@ -220,8 +227,8 @@ impl Inventory {
             if c.is_empty() || s.is_empty() || s.id != c.id { self.cursor = s; self.s[i] = c }
             else { let m = max_of(s.id).saturating_sub(s.n).min(c.n); self.s[i].n += m; self.cursor.n -= m }
         } else if c.is_empty() {
-            let h = (s.n + 1) / 2; if !s.is_empty() { self.cursor = Stack { id: s.id, n: h }; self.s[i].n -= h }
-        } else if s.is_empty() { self.s[i] = Stack { id: c.id, n: 1 }; self.cursor.n -= 1 }
+            let h = (s.n + 1) / 2; if !s.is_empty() { self.cursor = Stack { id: s.id, n: h, wear: s.wear }; self.s[i].n -= h }
+        } else if s.is_empty() { self.s[i] = Stack { id: c.id, n: 1, wear: c.wear }; self.cursor.n -= 1 }
         else if s.id == c.id { if s.n < max_of(s.id) { self.s[i].n += 1; self.cursor.n -= 1 } }
         else { self.cursor = s; self.s[i] = c }
         self.refresh();
@@ -232,7 +239,7 @@ impl Inventory {
         let each = if right { 1 } else { self.cursor.n / slots.len().max(1) as u8 };
         for &i in slots {
             let m = each.min(self.cursor.n).min(max_of(id).saturating_sub(self.s[i].n));
-            if m > 0 { self.s[i] = Stack { id, n: self.s[i].n + m }; self.cursor.n -= m }
+            if m > 0 { self.s[i] = Stack { id, n: self.s[i].n + m, wear: self.cursor.wear }; self.cursor.n -= m }
         }
         if self.cursor.n == 0 { self.cursor = Stack::default() }
         self.refresh();
@@ -241,8 +248,8 @@ impl Inventory {
     pub fn paintable(&self, i: usize, id: u16) -> bool { i != OUT && i != FOUT && Self::accepts(i, id) && (self.s[i].is_empty() || self.s[i].id == id) }
     /// Clique num item do catálogo criativo: pega 1 (shift = pilha na hotbar); outro item no cursor é descartado.
     pub fn pick(&mut self, id: u16, shift: bool) {
-        if shift { let k = (0..9).find(|&k| self.s[k].is_empty()); if let Some(k) = k { self.s[k] = Stack { id, n: max_of(id) } } }
-        else if self.cursor.is_empty() { self.cursor = Stack { id, n: 1 } }
+        if shift { let k = (0..9).find(|&k| self.s[k].is_empty()); if let Some(k) = k { self.s[k] = Stack { id, n: max_of(id), wear: 0 } } }
+        else if self.cursor.is_empty() { self.cursor = Stack { id, n: 1, wear: 0 } }
         else if self.cursor.id == id { self.cursor.n = (self.cursor.n + 1).min(max_of(id)) }
         else { self.cursor = Stack::default() }
     }
@@ -362,7 +369,7 @@ const TABS: [(&str, u16, &[u16]); 7] = [
     ("Blocos", BRICK, &[STONE, GRASS, DIRT, COBBLE, PLANKS, BEDROCK, SAND, GRAVEL, LOG, BRICK, rc_world::block::STONE_BRICK, rc_world::block::SNOW, rc_world::block::WATER, rc_world::block::CRAFT_TABLE, rc_world::block::FURNACE, rc_world::block::NUKE, rc_world::block::BOMB0, rc_world::block::BOMB0 + 1, rc_world::block::BOMB0 + 2, rc_world::block::BOMB0 + 3, rc_world::block::BOMB0 + 4, rc_world::block::CHEST, rc_world::block::HOPPER0, rc_world::block::PISTON, rc_world::block::CANE, rc_world::block::GLOWSTONE, rc_world::block::LANTERN, rc_world::block::TERRACOTTA]),
     ("Ferramentas", ITEM0 + 21, &TOOL_IDS),
     ("Enfeites", POPPY, &[rc_world::block::TABLE, rc_world::block::CHAIR0, rc_world::block::SOFA0, rc_world::block::DOOR0, rc_world::block::TRAP0, TORCH, LEAVES, rc_world::block::LEAF0, rc_world::block::LEAF0 + 1, rc_world::block::LEAF0 + 2, rc_world::block::LEAF0 + 3, rc_world::block::LEAF0 + 4, TALL_GRASS, DANDELION, POPPY, rc_world::block::FLOWER0 + 0, rc_world::block::FLOWER0 + 1, rc_world::block::FLOWER0 + 2, rc_world::block::FLOWER0 + 3, rc_world::block::FLOWER0 + 4, rc_world::block::FLOWER0 + 5, rc_world::block::FLOWER0 + 6, rc_world::block::FLOWER0 + 7, rc_world::block::FLOWER0 + 8, rc_world::block::FLOWER0 + 9, rc_world::block::CHERRY_LEAVES]),
-    ("Materiais", DIAMOND_ORE, &[COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, rc_world::block::STICK, rc_world::block::WHEAT, rc_world::block::BEETROOT, rc_world::block::CARROT, rc_world::block::POTATO, rc_world::block::BREAD, rc_world::block::DUCK_MEAT, rc_world::block::COOKED_DUCK, rc_world::block::RAW_FISH, rc_world::block::COOKED_FISH, rc_world::block::SEAWEED, rc_world::block::HORSE_MEAT, rc_world::block::COOKED_HORSE, ITEM0 + 26, ITEM0 + 27, ITEM0 + 28, ITEM0 + 29, ITEM0 + 30, ITEM0 + 31, ITEM0 + 32, ITEM0 + 33, ITEM0 + 34, ITEM0 + 35, ITEM0 + 36, ITEM0 + 37, ITEM0 + 38, ITEM0 + 39, ITEM0 + 40, ITEM0 + 41, ITEM0 + 42, ITEM0 + 43, ITEM0 + 44, ITEM0 + 45, ITEM0 + 46, ITEM0 + 47, ITEM0 + 48, ITEM0 + 49, ITEM0 + 50, ITEM0 + 51, ITEM0 + 52, ITEM0 + 53, ITEM0 + 54, rc_world::block::MUTTON, rc_world::block::COOKED_MUTTON, rc_world::block::CAVY_MEAT, rc_world::block::COOKED_CAVY, rc_world::block::SNOWBALL, rc_world::block::CLAY_BALL, rc_world::block::BRICK_ITEM, rc_world::block::COAL, rc_world::block::DIAMOND, rc_world::block::FLINT, rc_world::block::PAPER, rc_world::block::SUGAR]),
+    ("Materiais", DIAMOND_ORE, &[rc_world::block::LEATHER, rc_world::block::LEATHER_ARMOR0, rc_world::block::LEATHER_ARMOR0 + 1, rc_world::block::LEATHER_ARMOR0 + 2, rc_world::block::LEATHER_ARMOR0 + 3, COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, rc_world::block::STICK, rc_world::block::WHEAT, rc_world::block::BEETROOT, rc_world::block::CARROT, rc_world::block::POTATO, rc_world::block::BREAD, rc_world::block::DUCK_MEAT, rc_world::block::COOKED_DUCK, rc_world::block::RAW_FISH, rc_world::block::COOKED_FISH, rc_world::block::SEAWEED, rc_world::block::HORSE_MEAT, rc_world::block::COOKED_HORSE, ITEM0 + 26, ITEM0 + 27, ITEM0 + 28, ITEM0 + 29, ITEM0 + 30, ITEM0 + 31, ITEM0 + 32, ITEM0 + 33, ITEM0 + 34, ITEM0 + 35, ITEM0 + 36, ITEM0 + 37, ITEM0 + 38, ITEM0 + 39, ITEM0 + 40, ITEM0 + 41, ITEM0 + 42, ITEM0 + 43, ITEM0 + 44, ITEM0 + 45, ITEM0 + 46, ITEM0 + 47, ITEM0 + 48, ITEM0 + 49, ITEM0 + 50, ITEM0 + 51, ITEM0 + 52, ITEM0 + 53, ITEM0 + 54, rc_world::block::MUTTON, rc_world::block::COOKED_MUTTON, rc_world::block::CAVY_MEAT, rc_world::block::COOKED_CAVY, rc_world::block::SNOWBALL, rc_world::block::CLAY_BALL, rc_world::block::BRICK_ITEM, rc_world::block::COAL, rc_world::block::DIAMOND, rc_world::block::FLINT, rc_world::block::PAPER, rc_world::block::SUGAR]),
     ("Mochila", PLANKS, &[]),
     ("Madeiras e escadas", STAIR0 + 2, &WOOD_IDS),
     ("Ovos de spawn", rc_world::block::COW_EGG, &[rc_world::block::CHICKEN_EGG, rc_world::block::COW_EGG, rc_world::block::PIG_EGG, rc_world::block::SHEEP_EGG, rc_world::block::CAVY_EGG, rc_world::block::DUCK_EGG, rc_world::block::DOG_EGG, rc_world::block::CAT_EGG, rc_world::block::HORSE_EGG, rc_world::block::SADDLE, rc_world::block::BOAT_ITEM, rc_world::block::FISHING_ROD]),
@@ -447,8 +454,9 @@ pub fn creative_gui(w: u32, h: u32, tab: usize, inv: &Inventory, cur: (f32, f32)
     let hover = match over { Pick::Item(id) => items.iter().position(|&i| i == id), Pick::Slot(i) => Some(45 + i), _ => None };
     for k in 0..54 { let (x, y) = cell(k); slot(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, hover == Some(k)) }
     for k in 0..54 {
-        let st = if k >= 45 { inv.s[k - 45] } else { items.get(k).map_or(Stack::default(), |&id| Stack { id, n: 1 }) };
+        let st = if k >= 45 { inv.s[k - 45] } else { items.get(k).map_or(Stack::default(), |&id| Stack { id, n: 1, wear: 0 }) };
         let (x, y) = cell(k); item(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, st, bl);
+        crate::hud::wear_bar(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, st);
     }
     item(&mut b, cur.0 - 9.0 * s, cur.1 - 9.0 * s, s, inv.cursor, bl);
     if inv.cursor.is_empty() {
@@ -474,9 +482,9 @@ mod shape_tests {
     use super::*;
     #[test] fn bench_slabs_and_stairs() {
         let m = SLAB_MATS[0];
-        assert_eq!(shaped(&[0, 0, 0, m, m, m, 0, 0, 0], 3), Stack { id: SLAB0, n: 6 });
+        assert_eq!(shaped(&[0, 0, 0, m, m, m, 0, 0, 0], 3), Stack { id: SLAB0, n: 6, wear: 0 });
         let m = STAIR_MATS[0];
-        for g in [[m, 0, 0, m, m, 0, m, m, m], [0, 0, m, 0, m, m, m, m, m]] { assert_eq!(shaped(&g, 3), Stack { id: STAIR0 + 2, n: 4 }) }
+        for g in [[m, 0, 0, m, m, 0, m, m, m], [0, 0, m, 0, m, m, m, m, m]] { assert_eq!(shaped(&g, 3), Stack { id: STAIR0 + 2, n: 4, wear: 0 }) }
     }
 }
 
@@ -485,7 +493,7 @@ mod smelt_tests {
     use super::*;
     #[test] fn furnace_output_gives_xp() {
         let mut v = Inventory::default();
-        v.s[FOUT] = Stack { id: rc_world::block::IRON_INGOT, n: 3 };
+        v.s[FOUT] = Stack { id: rc_world::block::IRON_INGOT, n: 3, wear: 0 };
         v.click(FOUT, false, false);
         assert_eq!(v.xp_tenths, 21);
         v.click(FOUT, false, false);

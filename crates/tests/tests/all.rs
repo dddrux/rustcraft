@@ -386,8 +386,8 @@ use std::path::Path;
 #[test] fn inventario() {
     use rc_game::inv::*; use rc_world::block::*;
     let mut v = Inventory::filled();
-    v.click(0, false, false); assert_eq!((v.cursor, v.s[0].n), (Stack { id: STONE, n: 64 }, 0));   // pega tudo
-    v.click(20, true, false); v.click(20, true, false); assert_eq!((v.s[20], v.cursor.n), (Stack { id: STONE, n: 2 }, 62));   // dir: 1 por clique
+    v.click(0, false, false); assert_eq!((v.cursor, v.s[0].n), (Stack { id: STONE, n: 64, wear: 0 }, 0));   // pega tudo
+    v.click(20, true, false); v.click(20, true, false); assert_eq!((v.s[20], v.cursor.n), (Stack { id: STONE, n: 2, wear: 0 }, 62));   // dir: 1 por clique
     v.click(1, false, false); assert_eq!((v.cursor.id, v.s[1].id), (DIRT, STONE));   // troca
     v.click(2, false, false); v.click(5, false, false);   // dirt(cursor) vs grass → troca; depois solta no vazio
     let mut v = Inventory::filled();
@@ -395,12 +395,12 @@ use std::path::Path;
     v.click(36, false, false); assert_eq!(v.s[36], Stack::default());   // armadura não aceita
     v.click(3, false, false); assert_eq!(v.s[3].n, 64);
     v.click(0, false, true); assert_eq!((v.s[0].n, v.s[11].id), (0, STONE));   // shift: hotbar → principal
-    v.s[CRAFT] = Stack { id: LOG, n: 3 }; v.refresh(); assert_eq!(v.s[OUT], Stack { id: PLANKS, n: 4 });
-    v.click(OUT, false, false); assert_eq!((v.cursor, v.s[CRAFT].n), (Stack { id: PLANKS, n: 4 }, 2));
+    v.s[CRAFT] = Stack { id: LOG, n: 3, wear: 0 }; v.refresh(); assert_eq!(v.s[OUT], Stack { id: PLANKS, n: 4, wear: 0 });
+    v.click(OUT, false, false); assert_eq!((v.cursor, v.s[CRAFT].n), (Stack { id: PLANKS, n: 4, wear: 0 }, 2));
     v.click(OUT, false, true); v.click(OUT, false, true); assert_eq!(v.s[OUT], Stack::default());   // grade vazia, 2 shift-crafts já gastaram os toras
-    v.s[CRAFT] = Stack { id: LOG, n: 5 }; v.refresh(); v.close(); assert!(v.s[CRAFT].is_empty() && v.s[..36].iter().any(|s| s.id == LOG));
+    v.s[CRAFT] = Stack { id: LOG, n: 5, wear: 0 }; v.refresh(); v.close(); assert!(v.s[CRAFT].is_empty() && v.s[..36].iter().any(|s| s.id == LOG));
     let mut v = Inventory::filled(); v.swap_hotbar(9 + 3, 0); assert_eq!(v.s[12].id, STONE);
-    let mut v = Inventory::filled(); v.s[5] = Stack::default(); v.s[20] = Stack { id: SAND, n: 5 }; v.s[21] = Stack { id: SAND, n: 7 }; v.cursor = Stack { id: SAND, n: 1 }; v.collect(); assert_eq!(v.cursor.n, 13);
+    let mut v = Inventory::filled(); v.s[5] = Stack::default(); v.s[20] = Stack { id: SAND, n: 5, wear: 0 }; v.s[21] = Stack { id: SAND, n: 7, wear: 0 }; v.cursor = Stack { id: SAND, n: 1, wear: 0 }; v.collect(); assert_eq!(v.cursor.n, 13);
     // colocar consome 1 / quebrar dropa
     let (mut p, mut w) = (rc_game::player::Player::default(), rc_world::World::flat(0));
     p.hotbar.inv = Inventory::filled(); p.hotbar.sync(); p.pos = [0.5, 6.0, 0.5]; p.pitch = 1.5707; let antes = p.hotbar.inv.s[0].n;
@@ -718,7 +718,7 @@ fn corpo_apodrece_e_e_depenado() {
     g.spawn_drop(DEAD_HEN, [p[0] + 8.0, p[1], p[2]]);
     for (age, next) in [(2400, ROTTEN), (1200, BONE)] { g.drops[0].age = age; g.tick(); assert_eq!(g.drops[0].item, next); }
     g.drops.clear();
-    g.player.hotbar.inv.s[0] = rc_game::inv::Stack { id: ITEM0, n: 1 }; g.player.hotbar.select(0); g.player.hotbar.sync();
+    g.player.hotbar.inv.s[0] = rc_game::inv::Stack { id: ITEM0, n: 1, wear: 0 }; g.player.hotbar.select(0); g.player.hotbar.sync();
     g.spawn_drop(DEAD_HEN, [p[0], p[1], p[2] + 1.0]);
     for _ in 0..30 { g.tick() }
     assert_eq!(g.drops.len(), 1, "com espada o corpo fica no chao");
@@ -743,9 +743,9 @@ fn sementes_sao_itens_com_nome_e_desenho() {
 fn quatro_tabuas_fazem_bancada() {
     use rc_game::inv::*;
     let mut v = Inventory::default();
-    for k in 0..4 { v.s[CRAFT + k] = Stack { id: rc_world::block::PLANKS, n: 1 } }
+    for k in 0..4 { v.s[CRAFT + k] = Stack { id: rc_world::block::PLANKS, n: 1, wear: 0 } }
     v.refresh();
-    assert_eq!(v.s[OUT], Stack { id: rc_world::block::CRAFT_TABLE, n: 1 });
+    assert_eq!(v.s[OUT], Stack { id: rc_world::block::CRAFT_TABLE, n: 1, wear: 0 });
 }
 
 #[test]
@@ -753,12 +753,12 @@ fn fornalha_receita_e_fundicao() {
     use rc_game::{furnace::*, inv::*};
     use rc_world::block::*;
     let mut v = Inventory::default();
-    for k in 0..8 { v.s[CRAFT + k] = Stack { id: COBBLE, n: 1 } }
+    for k in 0..8 { v.s[CRAFT + k] = Stack { id: COBBLE, n: 1, wear: 0 } }
     v.refresh();
-    assert_eq!(v.s[OUT], Stack { id: FURNACE, n: 1 });
-    let mut f = Furnace { s: [Stack { id: IRON_ORE, n: 2 }, Stack { id: COAL_ORE, n: 1 }, Stack::default()], ..Default::default() };
+    assert_eq!(v.s[OUT], Stack { id: FURNACE, n: 1, wear: 0 });
+    let mut f = Furnace { s: [Stack { id: IRON_ORE, n: 2, wear: 0 }, Stack { id: COAL_ORE, n: 1, wear: 0 }, Stack::default()], ..Default::default() };
     for _ in 0..COOK * 2 { f.tick(); }
-    assert_eq!(f.s, [Stack::default(), Stack::default(), Stack { id: IRON_INGOT, n: 2 }]);
+    assert_eq!(f.s, [Stack::default(), Stack::default(), Stack { id: IRON_INGOT, n: 2, wear: 0 }]);
 }
 
 #[test]
@@ -790,7 +790,7 @@ fn volume_de_efeitos_separado() {
 fn arrastar_divide_a_pilha() {
     use rc_game::inv::*;
     let mut v = Inventory::default();
-    v.cursor = Stack { id: rc_world::block::PLANKS, n: 10 };
+    v.cursor = Stack { id: rc_world::block::PLANKS, n: 10, wear: 0 };
     v.spread(&[0, 1, 2], false);
     assert_eq!((v.s[0].n, v.s[1].n, v.s[2].n, v.cursor.n), (3, 3, 3, 1));
     v.spread(&[3], true);
@@ -1342,7 +1342,7 @@ fn ovelha_e_porquinho_tem_carne_que_assa() {
 #[test] fn receitas_de_ferramentas() {
     use rc_game::inv::{Inventory, Stack, CRAFT, OUT};
     use rc_world::block::*;
-    let craft = |cells: &[u16], wide: bool| { let mut v = Inventory::default(); v.wide = wide; for (k, &id) in cells.iter().enumerate() { if id != 0 { v.s[CRAFT + k] = Stack { id, n: 1 } } } v.refresh(); v.s[OUT].id };
+    let craft = |cells: &[u16], wide: bool| { let mut v = Inventory::default(); v.wide = wide; for (k, &id) in cells.iter().enumerate() { if id != 0 { v.s[CRAFT + k] = Stack { id, n: 1, wear: 0 } } } v.refresh(); v.s[OUT].id };
     let s = STICK;
     for (mat, m) in [PLANKS, COBBLE, IRON_INGOT, GOLD_INGOT, DIAMOND_ORE].into_iter().enumerate() {
         let shapes = [[0, m, 0, 0, m, 0, 0, s, 0], [m, m, m, 0, s, 0, 0, s, 0], [m, m, 0, m, s, 0, 0, s, 0], [0, 0, m, 0, 0, s, 0, 0, s], [0, m, m, 0, s, 0, 0, s, 0]];
@@ -1359,13 +1359,13 @@ fn ovelha_e_porquinho_tem_carne_que_assa() {
         let shapes = [[m, m, m, m, 0, m, 0, 0, 0], [m, 0, m, m, m, m, m, m, m], [m, m, m, m, 0, m, m, 0, m], [m, 0, m, m, 0, m, 0, 0, 0]];
         for (p, g) in shapes.iter().enumerate() {
             let mut v = Inventory::default(); v.wide = true;
-            for (k, &id) in g.iter().enumerate() { if id != 0 { v.s[CRAFT + k] = Stack { id, n: 1 } } }
+            for (k, &id) in g.iter().enumerate() { if id != 0 { v.s[CRAFT + k] = Stack { id, n: 1, wear: 0 } } }
             v.refresh();
             let id = ARMOR0 + (mat * 4 + p) as u16;
             assert_eq!(v.s[OUT].id, id);
             for slot in 0..4 { assert_eq!(v.paintable(ARMOR + slot, id), slot == p) }
             assert!(!rc_game::hud::item_name(id).is_empty() && rc_game::hud::sprite(id).iter().any(|&c| c != 0));
-            let mut w = Inventory::default(); w.s[0] = Stack { id, n: 1 }; w.click(0, false, true);
+            let mut w = Inventory::default(); w.s[0] = Stack { id, n: 1, wear: 0 }; w.click(0, false, true);
             assert!(w.s[0].is_empty() && w.s[ARMOR + p].id == id);
         }
     }
@@ -1443,8 +1443,8 @@ fn guest_sees_people_and_stick_torch() {
     apply_net(&mut list, &["V", "7", "x"]);
     assert_eq!(list.len(), 1);
     let mut inv = rc_game::inv::Inventory::default();
-    inv.s[rc_game::inv::CRAFT] = rc_game::inv::Stack { id: rc_world::block::CHARCOAL, n: 1 };
-    inv.s[rc_game::inv::CRAFT + 2] = rc_game::inv::Stack { id: rc_world::block::STICK, n: 1 };
+    inv.s[rc_game::inv::CRAFT] = rc_game::inv::Stack { id: rc_world::block::CHARCOAL, n: 1, wear: 0 };
+    inv.s[rc_game::inv::CRAFT + 2] = rc_game::inv::Stack { id: rc_world::block::STICK, n: 1, wear: 0 };
     inv.refresh();
     assert_eq!(inv.s[rc_game::inv::OUT].id, rc_world::block::TORCH);
 }
@@ -1455,7 +1455,7 @@ fn guest_sees_people_and_stick_torch() {
     assert_eq!(drop_of(SNOW), Some(SNOWBALL));
     for (item, block) in [(SNOWBALL, SNOW), (BRICK_ITEM, BRICK)] {
         let mut v = Inventory::default();
-        for k in 0..4 { v.s[CRAFT + k] = Stack { id: item, n: 1 } }
+        for k in 0..4 { v.s[CRAFT + k] = Stack { id: item, n: 1, wear: 0 } }
         v.refresh();
         assert_eq!(v.s[OUT].id, block);
     }
@@ -1786,7 +1786,7 @@ fn orbe_de_xp_voa_ate_o_jogador() {
     let mut p = rc_game::player::Player::default();
     (p.pos, p.creative, p.pitch) = ([0.5, 4.0, 0.5], false, 1.2);
     let h = p.target(&w).or_else(|| { p.pitch = -1.2; p.target(&w) }).expect("mira no chão");
-    p.hotbar.inv.s[p.hotbar.sel] = rc_game::inv::Stack { id: ITEM0 + 4, n: 1 };
+    p.hotbar.inv.s[p.hotbar.sel] = rc_game::inv::Stack { id: ITEM0 + 4, n: 1, wear: 0 };
     p.hotbar.sync();
     assert!(p.place(&mut w) && w.get(h.pos) == FARMLAND);
     let up = rc_core::BlockPos::new(h.pos.x, h.pos.y + 1, h.pos.z);
@@ -1943,15 +1943,15 @@ fn inventario_receitas_organizar_busca() {
     use rc_game::{inv::*, invui::*};
     use rc_world::block::*;
     let mut v = Inventory::default();
-    v.s[0] = Stack { id: LOG, n: 2 };
+    v.s[0] = Stack { id: LOG, n: 2, wear: 0 };
     let list = craftable(&v, false);
     let planks = list.iter().find(|c| c.out.id == PLANKS).unwrap();
     assert!(craft(&mut v, planks));
     assert_eq!(v.s[..36].iter().filter(|s| s.id == PLANKS).map(|s| s.n).sum::<u8>(), 4);
     assert!(craftable(&v, false).iter().any(|c| c.out.id == CRAFT_TABLE));
-    v.s[30] = Stack { id: SAND, n: 3 }; v.s[12] = Stack { id: SAND, n: 4 };
+    v.s[30] = Stack { id: SAND, n: 3, wear: 0 }; v.s[12] = Stack { id: SAND, n: 4, wear: 0 };
     sort(&mut v);
-    assert!(v.s[9..36].iter().any(|s| *s == Stack { id: SAND, n: 7 }));
+    assert!(v.s[9..36].iter().any(|s| *s == Stack { id: SAND, n: 7, wear: 0 }));
     assert!(tab_items(SEARCH).len() > 45);
     let pontos = || (0..854).step_by(4).flat_map(|x| (0..480).step_by(4).map(move |y| (x as f32, y as f32)));
     assert!(pontos().any(|(x, y)| creative_at(854, 480, 0, x, y) == Pick::Tab(SEARCH)));
@@ -2037,4 +2037,50 @@ fn agua_com_niveis() {
     let mut ys: Vec<i32> = m.vertices.iter().map(|v| (v.pos[1] * 100.0) as i32).filter(|&y| y > 400).collect();
     ys.sort(); ys.dedup();
     assert!(ys.len() > 4, "{ys:?}");
+}
+
+#[test] fn ferramenta_certa_e_armadura_protege() {
+    use rc_world::block::*;
+    let (pick, shovel) = (ITEM0 + 1, ITEM0 + 3);
+    assert!(!can_harvest(0, STONE) && can_harvest(pick, STONE));
+    assert!(!can_harvest(pick, IRON_ORE) && can_harvest(pick + 5, IRON_ORE));
+    assert!(!can_harvest(pick + 5, DIAMOND_ORE) && !can_harvest(pick + 15, DIAMOND_ORE) && can_harvest(pick + 10, DIAMOND_ORE));
+    assert!(can_harvest(0, LOG) && can_harvest(0, DIRT) && !can_harvest(0, SNOW) && can_harvest(shovel, SNOW));
+    assert!(mine_speed(pick, FURNACE) > 1.0 && mine_speed(pick, STONE) > 1.0);
+    let mut p = rc_game::player::Player::default();
+    p.creative = false;
+    p.damage(10);
+    assert_eq!(p.vit.health, 10);
+    p.vit.health = 20;
+    for k in 0..4 { p.hotbar.inv.s[rc_game::inv::ARMOR + k] = rc_game::inv::Stack { id: ARMOR0 + 8 + k as u16, n: 1, wear: 0 } }
+    assert_eq!(p.armor(), (20, 8));
+    for _ in 0..10 { p.damage(1) }
+    assert_eq!(p.vit.health, 18);
+    p.damage_raw(5);
+    assert_eq!(p.vit.health, 13);
+}
+
+#[test] fn durabilidade_e_couro() {
+    use rc_world::block::*;
+    use rc_game::inv::{Inventory, Stack, ARMOR};
+    let pick = ITEM0 + 1;
+    assert_eq!((max_wear(pick), max_wear(ITEM0 + 21), max_wear(DIRT)), (59, 1561, 0));
+    let mut p = rc_game::player::Player::default();
+    p.creative = false;
+    p.hotbar.inv.s[0] = Stack { id: pick, n: 1, wear: 57 }; p.hotbar.sync();
+    p.wear_held(1);
+    assert_eq!(p.hotbar.inv.s[0].wear, 58);
+    let back = Inventory::from_text(&p.hotbar.inv.to_text(), |_| true);
+    assert_eq!(back.s[0], p.hotbar.inv.s[0]);
+    p.hotbar.inv.click(0, false, true);   // shift move para a mochila sem consertar
+    assert_eq!(p.hotbar.inv.s[9].wear, 58);
+    p.wear_slot(9, 1);
+    assert!(p.hotbar.inv.s[9].is_empty());
+    for k in 0..4 { p.hotbar.inv.s[ARMOR + k] = Stack { id: LEATHER_ARMOR0 + k as u16, n: 1, wear: 0 } }
+    assert_eq!(p.armor(), (7, 0));
+    p.damage(8);
+    assert_eq!(p.hotbar.inv.s[ARMOR].wear, 2);
+    p.hotbar.inv.s[ARMOR].wear = 54;
+    p.damage(1);
+    assert!(p.hotbar.inv.s[ARMOR].is_empty());
 }

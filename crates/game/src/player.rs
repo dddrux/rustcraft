@@ -72,15 +72,19 @@ impl Player {
         }
         let hard = blocks.get(w.get(h.pos)).hardness;
         if hard < 0.0 { return false }
+        // como no vanilla: sem a ferramenta que o bloco exige, demora 100 ticks por dureza (em vez de 30)
+        let fits = rc_world::block::can_harvest(self.hotbar.held(), w.get(h.pos));
+        let base = hard * if fits { 30.0 } else { 100.0 };
         let n = match self.breaking { Some((p, n)) if p == h.pos => n + 1, _ => 1 };
         // como no vanilla: 5x mais lento com a cabeça na água e 5x fora do chão
         let slow = if Self::submerged(w, [self.pos[0], self.pos[1] + self.eye_h(), self.pos[2]]) { 5.0 } else { 1.0 } * if self.wet && !self.ground { 5.0 } else { 1.0 };
-        if n >= ((hard * 30.0 * slow / mine_speed(self.hotbar.held(), w.get(h.pos))).round() as u32).max(1) {
+        if n >= ((base * slow / mine_speed(self.hotbar.held(), w.get(h.pos))).round() as u32).max(1) {
             let id = w.get(h.pos);
             // capim: só semente de trigo ou de beterraba, sorteada pela posição
             use rc_world::block::{crop_drop, is_crop, is_ripe, CARROT, POTATO, SEEDS};
             let seed = [SEEDS[0], SEEDS[3], CARROT, POTATO][(h.pos.x.wrapping_mul(73) ^ h.pos.z.wrapping_mul(31) ^ h.pos.y).rem_euclid(4) as usize];
             self.dropped = crate::inv::drop_of(id).map(|d| (h.pos, if id == rc_world::block::TALL_GRASS { seed } else if is_crop(id) { crop_drop(id) } else { d }));
+            if !fits { self.dropped = None }
             // cenoura e batata maduras rendem uma extra
             self.bonus = self.dropped.map(|d| d.1).filter(|&i| is_ripe(id) && (i == CARROT || i == POTATO));
             let wet = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 0, -1)].iter().any(|&(x, y, z)| w.get(BlockPos { x: h.pos.x + x, y: h.pos.y + y, z: h.pos.z + z }) == rc_world::block::WATER);
@@ -91,9 +95,13 @@ impl Player {
             if crate::machine::piston_broken(w, h.pos, id) { self.dropped = Some((h.pos, rc_world::block::PISTON)) }
             unsupported(w, h.pos);
             let broken = self.hammer(w, h.pos, h.prev, id);
+            if hard > 0.0 {   // espada gasta o dobro; o martelo gasta por bloco
+                let cost = if rc_world::block::is_sword(self.hotbar.held()) { 2 } else { 1 + broken.len() as u16 };
+                self.wear_held(cost);
+            }
             self.area = broken;
             true }
-        else { self.breaking = Some((h.pos, n)); self.progress = n as f32 / (hard * 30.0 * slow / mine_speed(self.hotbar.held(), w.get(h.pos))).round().max(1.0); false }
+        else { self.breaking = Some((h.pos, n)); self.progress = n as f32 / (base * slow / mine_speed(self.hotbar.held(), w.get(h.pos))).round().max(1.0); false }
     }
     /// Vizinhos que o martelo leva junto com `c` (3x3 na face mirada; `id` = bloco central). Vazio sem martelo.
     pub fn hammer_area(&self, w: &World, c: BlockPos, prev: BlockPos, id: u16) -> Vec<BlockPos> {
@@ -115,7 +123,7 @@ impl Player {
             let got = w.get(q);
             w.set(q, AIR);
             unsupported(w, q);
-            if let Some(d) = crate::inv::drop_of(got) { drops.push((q, d)) }
+            if let Some(d) = crate::inv::drop_of(got).filter(|_| rc_world::block::can_harvest(self.hotbar.held(), got)) { drops.push((q, d)) }
         }
         drops
     }
@@ -136,6 +144,7 @@ impl Player {
             if !matches!(w.get(h.pos), GRASS | DIRT) || !(w.get(up) == AIR || w.get(up) == TALL_GRASS) { return false }
             w.set(up, AIR);
             w.set(h.pos, rc_world::block::FARMLAND);
+            self.wear_held(1);
             return true;
         }
         if let Some(crop) = rc_world::block::crop_of(id) {
@@ -231,6 +240,8 @@ impl Player {
         if (t - self.crouch).abs() < 0.02 { self.crouch = t }
     }
     /// Muda o emote; a diferença de altura do olho vira `dip`, que some aos poucos (câmera desliza).
+    /// Sentado na montaria: sem a transição suave do olho (a cada tick ela faria a câmera tremer na água).
+    pub(crate) fn seated(&mut self) { (self.pose, self.dip, self.dip_prev) = (1, 0.0, 0.0) }
     pub fn set_pose(&mut self, pose: u8) {
         let old = self.eye_h();
         self.pose = pose; self.dip = 0.0; self.dip_prev = 0.0;
@@ -516,7 +527,7 @@ mod hammer_tests {
         for x in -1..=1 { for y in 99..=101 { w.set(BlockPos::new(x, y, 0), STONE) } }
         w.set(BlockPos::new(1, 101, 0), DIRT);
         let mut p = Player::default();
-        p.hotbar.inv.s[0] = crate::inv::Stack { id: HAMMER0, n: 1 };
+        p.hotbar.inv.s[0] = crate::inv::Stack { id: HAMMER0, n: 1, wear: 0 };
         p.hotbar.sel = 0;
         p.hotbar.sync();
         w.set(c, AIR);

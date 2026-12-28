@@ -233,6 +233,24 @@ pub fn counts(w: u32, h: u32, n: &[u8; 9]) -> Batch {
     b
 }
 
+/// Barra de desgaste (verde → vermelha) sob o ícone em (x, y).
+pub(crate) fn wear_bar(b: &mut Batch, x: f32, y: f32, s: f32, st: crate::inv::Stack) {
+    let max = rc_world::block::max_wear(st.id);
+    if st.wear == 0 || max == 0 { return }
+    let left = 1.0 - (st.wear as f32 / max as f32).min(1.0);
+    let c = (((1.0 - left) * 255.0) as u32) << 24 | ((left * 255.0) as u32) << 16 | 0xFF;
+    quad(b, x + 2.0 * s, y + 13.0 * s, x + 15.0 * s, y + 15.0 * s, 0x000000FF);
+    quad(b, x + 2.0 * s, y + 13.0 * s, x + (2.0 + 13.0 * left) * s, y + 14.0 * s, c);
+}
+/// Barras de desgaste da hotbar.
+pub(crate) fn wear_bars(w: u32, h: u32, slots: &[crate::inv::Stack]) -> Batch {
+    let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
+    let s = rc_core::settings::gui_scale(h);
+    let (_, x0, y0) = bar(w, h);
+    for (i, &st) in slots.iter().take(9).enumerate() { wear_bar(&mut b, x0 + s * (3.0 + 20.0 * i as f32), y0 + 3.0 * s, s, st) }
+    b
+}
+
 /// Nome exibido do item (em português); "" para vazio.
 pub fn item_name(id: u16) -> &'static str {
     use rc_world::block::*;
@@ -287,9 +305,10 @@ pub fn item_name(id: u16) -> &'static str {
     if is_branch(id) { return "Galho" }
     if id == CRAFT_TABLE { return "Bancada de Trabalho" }
     if id == FURNACE || id == FURNACE_LIT { return "Fornalha" }
+    if id == LEATHER { return "Couro" }
     if is_armor(id) {
         return ["Capacete de Ferro", "Peitoral de Ferro", "Calças de Ferro", "Botas de Ferro", "Capacete de Ouro", "Peitoral de Ouro", "Calças de Ouro", "Botas de Ouro",
-            "Capacete de Diamante", "Peitoral de Diamante", "Calças de Diamante", "Botas de Diamante"][(id - ARMOR0) as usize];
+            "Capacete de Diamante", "Peitoral de Diamante", "Calças de Diamante", "Botas de Diamante", "Capacete de Couro", "Peitoral de Couro", "Calças de Couro", "Botas de Couro"][armor_of(id).map_or(0, |(m, p)| m * 4 + p)];
     }
     if is_item(id) {
         static N: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
@@ -493,10 +512,14 @@ pub fn sprite(id: u16) -> [u32; 256] {
         });
     }
     // ovelha e porquinho reaproveitam o desenho de um corte (pernil/alcatra)
-    if rc_world::block::is_armor(id) {
-        let n = id - rc_world::block::ARMOR0;
-        let (light, dark) = [(0xD8D8D8FF, 0x6E6E6EFF), (0xF6D83CFF, 0x9A7A10FF), (0x5CE0D8FF, 0x1C807AFF)][(n / 4) as usize];
-        let art: [&str; 8] = match n % 4 {
+    if id == rc_world::block::LEATHER {   // pele esticada
+        return std::array::from_fn(|k| { let (x, y) = ((k % 16) as f32 - 7.5, (k / 16) as f32 - 7.5);
+            let d = x.abs().max(y.abs()) + if x.abs() > 4.0 && y.abs() > 4.0 { 0.0 } else { 1.5 };
+            if d > 7.5 { 0 } else if d > 6.0 { 0x5A3418FF } else { 0xA0622CFF } });
+    }
+    if let Some((mat, piece)) = rc_world::block::armor_of(id) {
+        let (light, dark) = [(0xD8D8D8FF, 0x6E6E6EFF), (0xF6D83CFF, 0x9A7A10FF), (0x5CE0D8FF, 0x1C807AFF), (0xA0622CFF, 0x5A3418FF)][mat];
+        let art: [&str; 8] = match piece {
             0 => ["        ", " ###### ", "########", "##    ##", "##    ##", "        ", "        ", "        "],
             1 => ["##    ##", "########", "########", " ###### ", " ###### ", " ###### ", " ###### ", "        "],
             2 => ["########", "########", "###  ###", "##    ##", "##    ##", "##    ##", "##    ##", "        "],

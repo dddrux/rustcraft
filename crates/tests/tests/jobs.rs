@@ -104,7 +104,7 @@ fn bau_e_beterraba_sobrevivem_ao_salvar() {
     g.world.set(q, CHEST);
     g.world.set(b, BEET_RIPE);
     let mut c = [Stack::default(); 27];
-    (c[0], c[5]) = (Stack { id: COBBLE, n: 64 }, Stack { id: COBBLE, n: 6 });
+    (c[0], c[5]) = (Stack { id: COBBLE, n: 64, wear: 0 }, Stack { id: COBBLE, n: 6, wear: 0 });
     g.chests.insert((q.x, q.y, q.z), c);
     g.save();
     let mut h = Game::new(&[]);

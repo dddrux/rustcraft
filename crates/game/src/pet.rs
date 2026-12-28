@@ -57,7 +57,7 @@ impl Chicken {
         let grain = |col: u32, p: V3| { let h = ((p[0].floor() as i32).wrapping_mul(73856093) ^ (p[1].floor() as i32).wrapping_mul(19349663) ^ (p[2].floor() as i32).wrapping_mul(83492791)) as u32 >> 8; shade(col, 1.0 - (h % 3) as f32 * 0.05) };
         let mut grow = 0.0f32;
         let mut part = |min: V3, max: V3, joint: &dyn Fn(V3) -> V3, col: u32| {
-            grow += 0.006;   // evita faces no mesmo plano
+            grow += 0.0015;   // evita faces no mesmo plano
             crate::model::paint(b, min.map(|v| v - grow), max.map(|v| v + grow), &|p| tf(joint(p)), &lit, &|_, p| if red { 0xE05050FF } else { grain(col, p) });
         };
         let bob = (phase * 2.0).sin().abs() * 0.3 * go + (phase.sin() + 1.0) * 0.6 * run - down;
@@ -94,7 +94,7 @@ impl Chicken {
         } else {
             part([-1.2, top - hh, front], [1.2, top - hh + 1.6, front + 0.8], &head, pale);
             part([-0.4, top - hh + 1.2, front + 0.7], [0.4, top - hh + 1.7, front + 1.0], &head, 0xE88898FF);
-            for x in [-1.0f32, 1.0] { for dy in [0.3f32, 1.0] { part([x * 1.2, top - hh + dy, front + 0.3], [x * 3.6, top - hh + dy + 0.15, front + 0.45], &head, 0xF4F4F4FF) } }   // bigodes
+            for x in [-1.0f32, 1.0] { for dy in [0.3f32, 1.0] { part([x * 2.4 - 1.2, top - hh + dy, front + 0.3], [x * 2.4 + 1.2, top - hh + dy + 0.15, front + 0.45], &head, 0xF4F4F4FF) } }   // bigodes
         }
         for x in [-1.0f32, 1.0] {
             let (ex, ey) = (x * (hw - 1.1), top - 2.0);
@@ -121,9 +121,9 @@ impl Chicken {
         let low = sit.max(if dog { lie } else { 0.0 });
         for i in 0..len {
             let k = i as f32;
-            let wave = if dog { wag * k * 0.4 } else { (age * 0.1 - k * 0.6).sin() * k * 0.22 * still * (1.0 - rest) + rest * k * k * 0.17 };
-            let up = if dog { k * 0.55 } else { k * 1.0 * (1.0 - rest) } - low * (k * 0.9 + if dog { 0.0 } else { 0.6 }) - if dog { 0.0 } else { lie * 2.0 };
-            let z = -6.0 - if dog { k * 1.0 } else { 0.8 + k * 0.25 + rest * k * 0.3 };
+            let wave = if dog { wag * k * 0.4 } else { (age * 0.1 - k * 0.6).sin() * k * 0.12 * still * (1.0 - rest) + rest * k * k * 0.17 };
+            let up = if dog { k * 0.55 } else { k * 0.85 * (1.0 - rest) } - low * (k * 0.9 + if dog { 0.0 } else { 0.6 }) - if dog { 0.0 } else { lie * 2.0 };
+            let z = if dog { -6.0 - k } else { -5.6 - k * 0.45 - rest * k * 0.3 };
             let tail = |p: V3| { let q = body(p); [q[0], q[1].max(p[1] - ty - up), q[2]] };
             part([wave - 0.7, ty + up, z - 0.8], [wave + 0.7, ty + up + 1.2, z + 0.6], &tail, if i == len - 1 { pale } else { fur });
         }
@@ -160,7 +160,7 @@ mod tests {
         g.chickens.clear();
         (g.player.pos, g.player.yaw, g.player.pitch) = ([0.5, 4.0, 0.5], 0.0, 0.6);
         g.chickens.push(Chicken::of(8, [0.5, 4.0, 2.5], 2));
-        g.player.hotbar.inv.s[0] = Stack { id: rc_world::block::RAW_CHICKEN, n: 1 };
+        g.player.hotbar.inv.s[0] = Stack { id: rc_world::block::RAW_CHICKEN, n: 1, wear: 0 };
         g.player.hotbar.sync();
         assert!(g.use_pet() && g.chickens[0].tamed() && g.player.hotbar.held() == 0);
         let far = [([0.5f32, 4.0, 12.5], 0u16)];
