@@ -20,7 +20,7 @@ pub fn straight(w: &World, bl: &Blocks, from: [f32; 3], to: Cell) -> bool {
             let c = [(x + a).floor() as i32, y, (z + b).floor() as i32];
             let at = |h: i32| w.get(BlockPos::new(c[0], h, c[2]));
             let open = |h: i32| !solid(w, bl, [c[0], h, c[2]]) && !is_leaves(at(h)) && at(h) != WATER;
-            open(y) && open(y + 1) && solid(w, bl, [c[0], y - 1, c[2]])
+            open(y) && open(y + 1) && !is_door(at(y)) && solid(w, bl, [c[0], y - 1, c[2]])
         })
     })
 }
@@ -36,7 +36,7 @@ pub fn hop(w: &World, bl: &Blocks, pos: [f32; 3], yaw: f32) -> bool {
 /// Parede alta logo à frente (2 blocos ou mais): pular de cara nela não adianta.
 pub fn wall(w: &World, bl: &Blocks, pos: [f32; 3], yaw: f32) -> bool {
     let (x, y, z) = ((pos[0] - yaw.sin() * 0.6).floor() as i32, (pos[1] + 0.1).floor() as i32, (pos[2] + yaw.cos() * 0.6).floor() as i32);
-    solid(w, bl, [x, y, z]) && solid(w, bl, [x, y + 1, z])
+    solid(w, bl, [x, y, z]) && (solid(w, bl, [x, y + 1, z]) || solid(w, bl, [x, y + 2, z]))
 }
 
 /// Caminho (sem a origem) até ficar a `reach` de `goal` (x, z); se não der, até o ponto mais perto achado.
@@ -68,7 +68,7 @@ pub fn find_within(max: usize, w: &World, bl: &Blocks, start: Cell, goal: [f32; 
                 // chão logo abaixo (ou queda de até 3); água sustenta
                 (0..=3).map(|down| [x, y - down, z]).take_while(|&n| !solid(w, bl, n)).find(|&n| wet(n) || hard([x, n[1] - 1, z]))
             } else {
-                Some([x, y + 1, z]).filter(|&n| hard([x, y, z]) && free(n) && !solid(w, bl, [c[0], c[1] + 2, c[2]]))
+                Some([x, y + 1, z]).filter(|&n| hard([x, y, z]) && !is_furniture(w.get(BlockPos::new(x, y, z))) && free(n) && !solid(w, bl, [c[0], c[1] + 2, c[2]]))
             };
             let Some(n) = next else { continue };
             let cost = g + if wet(n) { 50 } else { 10 } + 30 * (leaf(n) as u32 + leaf([n[0], n[1] + 1, n[2]]) as u32);

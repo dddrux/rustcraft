@@ -353,6 +353,7 @@ impl Person {
     }
     /// Um tick preso: abre passagem em bloco natural na direção do destino; em buraco (ou parede dura), sobe.
     fn unstick(&mut self, w: &mut World, bl: &Blocks) {
+        self.doors(w);
         let p = self.body.pos;
         if self.body.ground || self.body.wet { self.base = (p[1] + 0.1).floor() as i32 }
         let (x, y, z) = (p[0].floor() as i32, self.base, p[2].floor() as i32);
@@ -621,7 +622,13 @@ impl Person {
                 self.door = None;
             }
         }
-        let Some(&c) = self.path.first() else { return };
+        // a rota passa por uma porta logo à frente: abre antes de encostar (mesmo chegando torto)
+        for c in self.path.iter().take(2) {
+            let q = BlockPos::new(c[0], c[1], c[2]);
+            let id = w.get(q);
+            if is_door(id) && (id - DOOR0) & 4 == 0 && (c[0] as f32 + 0.5 - p[0]).hypot(c[2] as f32 + 0.5 - p[2]) < 1.5 { crate::player::toggle_door(w, q); self.door = Some(q); return }
+        }
+        let c = self.path.first().copied().unwrap_or([self.goal[0].floor() as i32, (p[1] + 0.1).floor() as i32, self.goal[1].floor() as i32]);
         let (dx, dz) = (c[0] as f32 + 0.5 - p[0], c[2] as f32 + 0.5 - p[2]);
         let d = dx.hypot(dz).max(1e-3);
         for reach in [0.0, 0.45, 0.9] {
@@ -771,7 +778,9 @@ impl Person {
             }
             // corta caminho em diagonal quando a reta está livre
             while self.path.len() > 1 && crate::path::straight(w, bl, p, self.path[1]) { self.path.remove(0); self.stuck = 0; }
-            while self.path.first().is_some_and(|c| (c[0] as f32 + 0.5 - p[0]).hypot(c[2] as f32 + 0.5 - p[2]) < 0.35 && (c[1] as f32 - p[1]).abs() < 1.1) {
+            // no vão da porta (e na célula antes dela) só avança quando está bem no meio
+            let door = |c: &[i32; 3]| is_door(w.get(BlockPos::new(c[0], c[1], c[2])));
+            while self.path.first().is_some_and(|c| (c[0] as f32 + 0.5 - p[0]).hypot(c[2] as f32 + 0.5 - p[2]) < if door(c) || self.path.get(1).is_some_and(door) { 0.12 } else { 0.2 } && (c[1] as f32 - p[1]).abs() < 1.1) {
                 self.path.remove(0);
                 self.stuck = 0;
             }
