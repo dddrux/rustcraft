@@ -177,7 +177,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     let swim = s.swim;
     let go_w = (s.amt * 2.5).min(1.0);
     let (w_e, k_e) = (s.pw, s.pose);   // emote
-    let (tilt_e, low_e) = match k_e { 1 => (-0.12, 0.586), 2 => (1.5, 0.6), 3 | 4 => (-PI / 2.0, 0.61), _ => (0.0, 0.0) };
+    let (tilt_e, low_e) = match k_e { 1 => (-0.12, 0.586), 6 => (0.1 - p.ride[1] * 0.22, 0.586), 5 => (0.08 + p.ride[1] * 0.35 + (p.ride[2] * 2.0).sin() * 0.05, 0.586), 2 => (1.5, 0.6), 3 | 4 => (-PI / 2.0, 0.61), _ => (0.0, 0.0) };
     let crawl_a = (s.amt * 5.0).min(1.0);
     let cph = s.limb * 1.3;
     let lean = (swim * (0.2 + 1.2 * go_w) + (1.0 - swim) * (s.run * 0.26 * (1.0 - fly) + amt * (0.05 - 0.14 * s.back)) + go * 1.2 + (1.0 - swim) * (1.0 - fly) * (1.0 - s.air) * (s.acc * 0.16 * (1.0 - 2.0 * s.back) + (2.0 * ph).sin().max(0.0) * amt * (0.012 + 0.033 * s.run)) - (s.vy * 0.9).clamp(-0.35, 0.35) * fly) * (1.0 - w_e) + tilt_e * w_e;
@@ -289,6 +289,8 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
             2 => [-3.0 + side * (cph.sin() * 0.45 * crawl_a), 0.0, side * 0.3],
             3 => [0.0, 0.0, side * 0.16],
             4 => [-0.55, 0.0, -side * 0.45],
+            6 => [-0.85 + p.ride[1] * 0.35, 0.0, -side * 0.06],   // remando: estica e puxa
+            5 => [-0.8 - (p.ride[2] * 2.0).sin() * 0.1, 0.0, -side * 0.08],   // mãos nas rédeas
             _ => *arm,
         };
         for i in 0..3 { arm[i] += (t[i] - arm[i]) * w_e }
@@ -322,7 +324,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     for (arm, t) in [(&mut ra, [-0.3 + p.pitch * 0.5, 0.0, 0.3]), (&mut la, [-1.5 + p.pitch, 0.8, 0.0])] {
         for i in 0..3 { arm[i] += (t[i] - arm[i]) * carry }
     }
-    let elbow_e = match k_e { 1 => -0.15, 2 => -0.5, 4 => -1.5, _ => -0.05 };
+    let elbow_e = match k_e { 1 => -0.15, 5 => -0.7, 6 => -0.75 - p.ride[1] * 0.5, 2 => -0.5, 4 => -1.5, _ => -0.05 };
     // cotovelos: dobram mais quando o braço vai à frente; ~80° correndo
     let elbow = |a: f32| -(0.5 * rise + 0.35 * fall + 0.14 * calm + 0.05 * breath + 0.12 * amt + 1.2 * run + (-a).clamp(0.0, 1.2) * 0.45 * gait);
     for (piv, rot, x0, part) in [(rp, ra, -3.0, &ARM_R), (lp, la, -1.0, &ARM_L)] {
@@ -380,7 +382,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         let knee = knee + ((0.95 + 0.45 * cs) * (1.0 - go_w) + (0.2 + 0.25 * beat.max(0.0)) * go_w - knee) * swim;
         // emote: pernas
         let kick = (cph * 1.0 + if side < 0.0 { PI } else { 0.0 }).sin() * crawl_a;
-        let (te, ke) = match k_e { 1 => ([-1.45, 0.0, -side * 0.14], 0.1), 2 => ([0.0, 0.0, -side * 0.12], 0.08 + 0.8 * kick.max(0.0)), 3 => ([0.0, 0.0, -side * 0.08], 0.0), 4 => ([if side < 0.0 { -0.3 } else { 0.0 }, 0.0, -side * 0.04], if side < 0.0 { 0.6 } else { 0.05 }), _ => (rot, knee) };
+        let (te, ke) = match k_e { 1 => ([-1.45, 0.0, -side * 0.14], 0.1), 6 => ([-1.4 - p.ride[1] * 0.08, 0.0, -side * 0.1], 0.35 - p.ride[1] * 0.25), 5 => ([-1.05, 0.0, -side * 0.42], 1.15), /* pernas abraçando a montaria */ 2 => ([0.0, 0.0, -side * 0.12], 0.08 + 0.8 * kick.max(0.0)), 3 => ([0.0, 0.0, -side * 0.08], 0.0), 4 => ([if side < 0.0 { -0.3 } else { 0.0 }, 0.0, -side * 0.04], if side < 0.0 { 0.6 } else { 0.05 }), _ => (rot, knee) };
         for i in 0..3 { rot[i] += (te[i] - rot[i]) * w_e }
         let knee = knee + (ke - knee) * w_e;
         // pés raspando a parede alternados; no fim o joelho direito sobe na borda

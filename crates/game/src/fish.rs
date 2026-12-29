@@ -6,9 +6,11 @@ use rc_world::block::{FISHING_ROD, RAW_FISH, SEAWEED, WATER};
 
 /// Ticks em que o peixe fica preso ao anzol.
 const BITE: u32 = 30;
+/// Ticks do arremesso (a boia voa em arco até a água).
+const CAST: u32 = 10;
 
 #[derive(Clone, Copy)]
-pub(crate) struct Bobber { pos: [f32; 3], wait: u32 }
+pub(crate) struct Bobber { pos: [f32; 3], wait: u32, age: u32 }
 
 impl Game {
     fn water_ahead(&self) -> Option<[f32; 3]> {
@@ -35,7 +37,7 @@ impl Game {
             }
             None => {
                 let Some(pos) = self.water_ahead() else { return false };
-                self.bobber = Some(Bobber { pos, wait: self.wait_time() });
+                self.bobber = Some(Bobber { pos, wait: self.wait_time(), age: 0 });
             }
         }
         true
@@ -47,6 +49,8 @@ impl Game {
         let wet = self.world.get(BlockPos::new(b.pos[0].floor() as i32, b.pos[1].floor() as i32, b.pos[2].floor() as i32)) == WATER;
         if self.player.hotbar.held() != FISHING_ROD || (p[0] - b.pos[0]).hypot(p[2] - b.pos[2]) > 14.0 || !wet { self.bobber = None; return }
         b.wait -= 1;
+        b.age += 1;
+        if b.age == CAST { if let Some(s) = &self.sounds { s.swim() } }
         if b.wait == BITE {
             self.splash(b.pos);
             if let Some(s) = &self.sounds { s.splash() }
@@ -60,14 +64,18 @@ impl Game {
         let Some(b) = self.bobber else { return out };
         let t = self.ticks as f32 + self.alpha;
         let dip = if b.wait <= BITE { 0.14 + (t * 1.4).sin() * 0.05 } else { (t * 0.12).sin() * 0.02 };
-        let at = [b.pos[0], b.pos[1] - dip, b.pos[2]];
+                        let p = &self.player;
+        let d = p.dir();
+        // ponta da vara: à frente e à direita da câmera
+        let right = [-p.yaw.cos(), 0.0, -p.yaw.sin()];
+        let hand: [f32; 3] = std::array::from_fn(|i| p.cam[i] + d[i] * 0.9 + right[i] * 0.35 + if i == 1 { p.eye_h() - 0.1 } else { 0.0 });
+        let k = ((b.age as f32 + self.alpha) / CAST as f32).min(1.0);
+        let mut at: [f32; 3] = std::array::from_fn(|i| hand[i] + (b.pos[i] - hand[i]) * k);
+        at[1] += (k * std::f32::consts::PI).sin() * 1.2 - if k < 1.0 { 0.0 } else { dip };
         let mut cube = |c: [f32; 3], r: f32, h: [f32; 2], col: u32| cuboid(&mut out, [-r, h[0], -r], [r, h[1], r], &|p| std::array::from_fn(|i| c[i] + p[i]), &|_, _| Some((col, 0)));
         cube(at, 0.09, [-0.05, 0.05], 0xF4F4F4FF);
         cube(at, 0.09, [0.05, 0.13], 0xD8303AFF);
-        // linha: pontinhos da mão até a boia, com barriga
-        let p = &self.player;
-        let d = p.dir();
-        let hand = [p.cam[0] + d[0] * 0.6, p.cam[1] + p.eye_h() - 0.25, p.cam[2] + d[2] * 0.6];
+        // linha: pontinhos da ponta até a boia, com barriga
         for k in 1..40 {
             let f = k as f32 / 40.0;
             let mut q: [f32; 3] = std::array::from_fn(|i| hand[i] + (at[i] - hand[i]) * f);

@@ -18,13 +18,22 @@ impl Chicken {
     pub fn leave(&mut self, id: u32) {
         let Some(i) = self.seat_of(id) else { return };
         self.rider[i] = 0;
-        if i == 0 { self.rider = [self.rider[1], 0]; self.input = None }
+        if i == 0 { self.rider = [self.rider[1], 0]; self.input = None; self.leap = false }
     }
+    /// (corrida 0..1, fase da passada, sobe e desce em px).
+    pub fn ride_anim(&self, step: f32, go: f32) -> (f32, f32, f32) {
+        let phase = step * std::f32::consts::PI / 2.0;
+        let run = ((self.speed - 0.28) / 0.12).clamp(0.0, 1.0) * go;
+        (run, phase, (phase * 2.0).cos() * 0.5 * go * (1.0 - run) + phase.sin().abs() * 1.4 * run - self.squash * 2.5)
+    }
+    pub(crate) fn going(&self) -> f32 { self.gait }
+    pub(crate) fn stride(&self) -> (f32, f32, f32) { self.ride_anim(self.step, self.gait) }
     /// Pés de quem está no lugar `seat`.
     pub fn seat(&self, seat: usize) -> [f32; 3] {
         let (s, c) = self.yaw.sin_cos();
         let (up, k) = if self.kind == 10 { (1.12 * self.size(), if seat == 0 { 0.05 } else { -0.5 }) } else { (0.1, if seat == 0 { 0.3 } else { -0.55 }) };
-        [self.pos[0] - s * k, self.pos[1] + up, self.pos[2] + c * k]
+        let bob = if self.kind == 10 { self.ride_anim(self.step, self.gait).2 * self.size() / 16.0 } else { 0.0 };
+        [self.pos[0] - s * k, self.pos[1] + up + bob, self.pos[2] + c * k]
     }
     /// 1 tick de bote ou de cavalo montado. `input` = (frente -1..1, rumo desejado).
     pub(super) fn drive(&mut self, at: &dyn Fn([f32; 3]) -> (bool, bool)) {
@@ -37,19 +46,22 @@ impl Chicken {
         let boat = self.kind == 11;
         let (go, want) = self.input.unwrap_or((0.0, self.yaw));
         let d = (want - self.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
-        if self.input.is_some() { self.yaw += d.clamp(-0.14, 0.14) }
-        let line = if boat { 0.2 } else { 0.9 };   // quanto fica submerso
+        if self.input.is_some() { let turn = if boat { 0.04 + self.speed.abs() * 0.2 } else { 0.16 }; self.yaw += d.clamp(-turn, turn) }
+        let line = if boat { 0.12 } else { 0.9 };   // quanto fica submerso
         let water = at([self.pos[0], self.pos[1] + 0.05, self.pos[2]]).1;
         let top_speed = match (boat, water) { (true, true) => 0.32, (true, false) => 0.02, (false, true) => 0.08, (false, false) => 0.28 };
         self.speed += (go * top_speed * if go < 0.0 { 0.3 } else { 1.0 } - self.speed) * if !boat { 0.2 } else if go == 0.0 { 0.1 } else { 0.06 };
+        if std::mem::take(&mut self.leap) && !boat && self.ground { self.vy = 0.73 }   // pulo (Espaço)
         self.vy = if water {
             let mut top = 0.05;
             while top < line + 0.6 && at([self.pos[0], self.pos[1] + top + 0.05, self.pos[2]]).1 { top += 0.05 }
             ((top - line) * 0.3).clamp(-0.05, 0.1)
         } else { (self.vy - 0.08) * 0.98 };
         let y = self.pos[1] + self.vy;
+        let fall = self.vy;
+        self.squash *= 0.65;
         self.ground = false;
-        if self.vy <= 0.0 && at([self.pos[0], y, self.pos[2]]).0 { self.pos[1] = y.floor() + 1.0; self.vy = 0.0; self.ground = true }
+        if self.vy <= 0.0 && at([self.pos[0], y, self.pos[2]]).0 { self.pos[1] = y.floor() + 1.0; self.vy = 0.0; self.ground = true; if fall < -0.3 { self.squash = 1.0 } }
         else if self.vy > 0.0 && at([self.pos[0], y + 1.2, self.pos[2]]).0 { self.vy = 0.0 }
         else { self.pos[1] = y }
         let mut walked = 0.0;
@@ -58,7 +70,7 @@ impl Chicken {
             let (dx, dz) = (-self.yaw.sin() * v.signum(), self.yaw.cos() * v.signum());
             let (half, reach) = self.radius();
             let free = |h: f32| [-half, 0.0, half].iter().all(|&o| !at([self.pos[0] + dx * (v.abs() + reach) + dz * o, self.pos[1] + h, self.pos[2] + dz * (v.abs() + reach) - dx * o]).0);
-            if free(0.1) && free(1.1) { self.pos[0] += dx * v.abs(); self.pos[2] += dz * v.abs(); walked = v.abs() }
+            if free(0.1) && free(1.1) && (boat || !self.ridden() || free(2.4)) { self.pos[0] += dx * v.abs(); self.pos[2] += dz * v.abs(); walked = v.abs() }
             else if !boat && (self.ground || water) && free(1.2) && free(2.2) { self.vy = 0.5; self.ground = false }   // salta 1 bloco
             else { self.speed *= 0.3 }
         }
@@ -73,14 +85,16 @@ impl Chicken {
         let (s, c) = (self.prev_yaw + ((self.yaw - self.prev_yaw + 3.1416).rem_euclid(6.2832) - 3.1416) * t).sin_cos();
         let size = self.size();
         let go = l(self.prev_gait, self.gait);
-        let phase = l(self.prev_step, self.step) / 2.0 * std::f32::consts::TAU / 2.0;
+        let (run, phase, bounce) = self.ride_anim(l(self.prev_step, self.step), go);
+        let turning = (self.yaw - self.prev_yaw + 3.1416).rem_euclid(6.2832) - 3.1416;
+        let (ls, lc) = if self.kind == 10 { (turning * self.speed.abs() * 3.5).clamp(-0.22, 0.22) } else { 0.0 }.sin_cos();
         let age = self.age as f32 + t + (self.coat % 97) as f32;
         let rest = l(self.prev_sat, self.sat).clamp(0.0, 1.0);
         let fall = ((self.dead as f32 + t - 1.0) / 9.0).clamp(0.0, 1.0) * (self.dead > 0) as u8 as f32;
         let (rs, rc) = (fall * fall * 1.5708).sin_cos();
         let tf = |p: V3| {
             let (x, y) = (p[0] * rc - p[1] * rs, p[0] * rs + p[1] * rc + 5.0 * fall);
-            let (x, y, z) = (x * size, y * size, p[2] * size);
+            let (x, y, z) = ((x * lc - y * ls) * size, (x * ls + y * lc) * size, p[2] * size);
             [feet[0] + (x * c - z * s) / 16.0, feet[1] + y / 16.0, feet[2] + (x * s + z * c) / 16.0]
         };
         let lit = |n: V3| { let y = n[1] / n[0].hypot(n[1]).hypot(n[2]).max(1e-6); light * if y > 0.5 { 1.0 } else if y < -0.5 { 0.6 } else { 0.82 } };
@@ -97,16 +111,16 @@ impl Chicken {
         let still = |p: V3| p;
         if self.kind == 11 {
             let (wood, dark, seat) = (0xA87B48FF, 0x6E4C2CFF, 0xC89A60FF);
-            part([-7.0, 0.0, -13.0], [7.0, 2.0, 11.0], &still, dark);
+            part([-7.0, 0.0, -13.0], [7.0, 2.5, 11.0], &still, dark);
             for x in [-1.0f32, 1.0] {
                 part([x * 8.0 - 1.0, 1.0, -13.0], [x * 8.0 + 1.0, 7.0, 11.0], &still, wood);
                 part([x * 8.0 - 1.3, 7.0, -13.3], [x * 8.0 + 1.3, 8.0, 11.3], &still, dark);
                 // remo: vai e volta enquanto anda
                 let a = phase.sin() * 0.6 * go;
                 let (as_, ac) = a.sin_cos();
-                let oar = |p: V3| { let (dx, dz) = (p[0] - x * 9.0, p[2]); [x * 9.0 + dx * ac - dz * as_ * x, p[1] - (p[0].abs() - 9.0).max(0.0) * 0.45, dx * as_ * x + dz * ac] };
-                part([x * 13.0 - 5.0, 7.6, -0.6], [x * 13.0 + 5.0, 8.6, 0.6], &oar, seat);
-                part([x * 19.0 - 2.0, 7.2, -1.6], [x * 19.0 + 2.0, 8.4, 1.6], &oar, dark);
+                let oar = |p: V3| { let (dx, dz) = (p[0] - x * 9.0, p[2] - 9.0); [x * 9.0 + dx * ac - dz * as_ * x, p[1] - (p[0].abs() - 9.0).max(0.0) * (0.45 - phase.cos() * 0.25 * go), 9.0 + dx * as_ * x + dz * ac] };
+                part([x * 10.5 - 7.5, 7.6, 8.4], [x * 10.5 + 7.5, 8.6, 9.6], &oar, seat);
+                part([x * 19.0 - 2.0, 7.2, 7.4], [x * 19.0 + 2.0, 8.4, 10.6], &oar, dark);
             }
             part([-7.0, 1.0, -14.0], [7.0, 7.0, -12.0], &still, wood);   // popa
             part([-7.0, 1.0, 10.0], [7.0, 7.0, 12.0], &still, wood);
@@ -121,7 +135,6 @@ impl Chicken {
         let alive = (self.dead == 0) as u8 as f32;
         let ease = |v: f32| v * v * (3.0 - 2.0 * v);
         let turn = |p: V3, y0: f32, z0: f32, a: f32| { let (s, c) = a.sin_cos(); let (y, w) = (p[1] - y0, p[2] - z0); [p[0], y0 + y * c - w * s, z0 + y * s + w * c] };
-        let run = ((self.speed - 0.1) / 0.12).clamp(0.0, 1.0) * go;
         let jump = if self.ground || self.kind != 10 || !self.ridden() { 0.0 } else { (self.vy * 2.5).clamp(-0.6, 1.0) };
         let free = alive * (!self.ridden()) as u8 as f32 * (1.0 - rest);
         let graze = free * ease(if self.peck > 0 { let u = 36.0 - self.peck as f32 + t; (u / 9.0).min((36.0 - u) / 9.0).clamp(0.0, 1.0) } else { 0.0 });
@@ -129,14 +142,14 @@ impl Chicken {
         // de vez em quando escava o chão com a pata
         let paw = if age % 430.0 < 36.0 { (age % 430.0 / 36.0 * std::f32::consts::PI).sin() * idle } else { 0.0 };
         let down = rest * (leg - 3.0);
-        let bob = (phase * 2.0).cos() * 0.5 * go * (1.0 - run) + phase.sin().abs() * 0.8 * run - down;
-        let tilt = phase.cos() * 0.07 * run - jump * 0.25;
+        let bob = bounce - down;
+        let tilt = phase.cos() * 0.13 * run - jump * 0.3;
         let body = |p: V3| { let q = turn(p, leg + 4.0, -1.0, tilt); [q[0], q[1] + bob, q[2]] };
         round!(part, 1.2, [-4.0, leg, -10.0], [4.0, leg + 8.0, 8.0], &body, fur);
         round!(part, 1.0, [-4.3, leg + 0.5, -10.3], [4.3, leg + 8.3, -4.5], &body, fur);   // ancas
         round!(part, 1.0, [-4.15, leg + 0.2, 3.0], [4.15, leg + 7.6, 8.3], &body, fur);   // peito
         // pescoço inclinado e cabeça: pasta, acena no passo, estica no galope
-        let nod = (phase * 2.0).sin() * 0.08 * go + rest * 0.5 + run * 0.3 + graze * 1.9 + (age * 0.04).sin() * 0.04 * idle;
+        let nod = (phase * 2.0).sin() * 0.14 * go * (1.0 - run) + phase.sin() * 0.16 * run + rest * 0.5 + run * 0.3 + graze * 1.9 + (age * 0.04).sin() * 0.04 * idle;
         let neck = |p: V3| { let q = turn([p[0], p[1], p[2]], leg + 6.0, 6.0, 0.0); let (y, z) = (q[1] - (leg + 6.0), q[2] - 6.0); let (s, c) = (0.5 + nod).sin_cos(); body([p[0], leg + 6.0 - graze * 2.0 + y * c - z * s, 6.0 + y * s + z * c]) };
         part([-2.2, leg + 4.0, 4.0], [2.2, leg + 15.0, 8.5], &neck, fur);
         for k in 0..5 {   // crina em mechas, voa no galope
@@ -180,6 +193,8 @@ impl Chicken {
             part([x - w, y, z - 1.1], [x + w, y + 2.4, z + 0.9], &body, mane);
         }
         if self.saddled() {
+            part([-2.35, leg + 14.6, 10.6], [2.35, leg + 15.4, 11.4], &top, 0x3A2414FF);   // cabresto
+            for x in [-1.0f32, 1.0] { part([x * 3.0 - 0.2, leg + 14.6, 4.0], [x * 3.0 + 0.2, leg + 15.1, 11.2], &top, 0x3A2414FF) }   // rédeas
             part([-4.6, leg + 3.0, -4.5], [4.6, leg + 8.7, 3.0], &body, 0xB8303AFF);   // manta
             part([-3.6, leg + 8.6, -4.0], [3.6, leg + 9.8, 2.5], &body, 0x6A3C1CFF);   // assento
             part([-3.0, leg + 9.6, 1.5], [3.0, leg + 11.4, 2.8], &body, 0x54301AFF);

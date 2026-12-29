@@ -30,6 +30,12 @@ impl Game {
                 self.player.hotbar.sync();
                 return true;
             }
+            // agachado num bote vazio: recolhe
+            if c.kind == 11 && self.player.sneak && !c.ridden() && !self.guest() {
+                self.chickens.remove(i);
+                if self.player.hotbar.inv.give(BOAT_ITEM) { self.player.hotbar.sync() } else { self.spawn(BOAT_ITEM, self.player.pos, [0.0; 2], 10, 1) }
+                return true;
+            }
             if held == WHEAT || held == CARROT { return false }   // alimentar o cavalo selado
             if self.guest() { if let Some(n) = &mut self.net { n.send(&format!("MT {i}"), None) } return true }
             let id = self.my_id;
@@ -73,6 +79,7 @@ impl Game {
         let axis = |a: usize, b: usize| if busy { 0.0 } else { self.keys[a] as i32 as f32 - self.keys[b] as i32 as f32 };
         let (fwd, side) = (axis(87, 83), axis(68, 65));
         let yaw = self.player.yaw;
+        let (run, jump) = (!busy && self.keys[17], !busy && self.keys[32]);
         let guest = self.guest();
         let mut seat = None;
         for c in &mut self.chickens {
@@ -81,13 +88,13 @@ impl Game {
             let Some(s) = s else { continue };
             // WASD relativo à câmera: W segue o olhar, A/D viram, S dá ré; parado, a montaria não gira com o olhar
             let quarter = std::f32::consts::FRAC_PI_4;
-            let order = if fwd > 0.0 { (1.0, yaw + side * quarter) } else if fwd < 0.0 { (-1.0, yaw - side * quarter) }
+            let order = if fwd > 0.0 { (if run && c.kind == 10 { 1.5 } else { 1.0 }, yaw + side * quarter) } else if fwd < 0.0 { (-1.0, yaw - side * quarter) }
                 else if side != 0.0 { (0.6, yaw + side * 2.0 * quarter) } else { (0.0, c.yaw()) };
-            if s == 0 && !guest { c.input = Some(order) }
+            if s == 0 && !guest { c.input = Some(order); c.leap = jump }
             seat = Some((s, order));
         }
         let Some((s, (go, want))) = seat else { return };
-        if guest && s == 0 { if let Some(n) = &mut self.net { n.send(&format!("MI {go} {want}"), None) } }
+        if guest && s == 0 { if let Some(n) = &mut self.net { n.send(&format!("MI {go} {want} {}", jump as u8), None) } }
         self.seat_rider();
     }
     pub(crate) fn mounted(&self) -> bool { self.chickens.iter().any(|c| c.seat_of(self.my_id).is_some()) }
@@ -95,8 +102,15 @@ impl Game {
     pub(crate) fn seat_rider(&mut self) {
         let id = self.my_id;
         let Some(at) = self.chickens.iter().find_map(|c| c.seat_of(id).map(|s| c.seat(s))) else { return };
+        let (pose, ride) = self.chickens.iter().find_map(|c| c.seat_of(id).map(|s| {
+            let (run, phase, _) = c.stride();
+            if c.kind == 10 { (5, [c.yaw(), run, phase]) }
+            else if s == 0 { (6, [c.yaw(), phase.sin() * c.going(), phase]) }   // remada: mesmo seno dos remos
+            else { (1, [c.yaw(), 0.0, 0.0]) }
+        })).unwrap_or((1, [0.0; 3]));
         let p = &mut self.player;
-        p.seated();
+        p.ride = ride;
+        p.seated(pose);
         (p.pos, p.vel, p.ground, p.wet, p.flying, p.sneak) = (at, [0.0; 3], true, false, false, false);
     }
     /// Pedidos dos convidados (só o anfitrião).
@@ -104,9 +118,9 @@ impl Game {
         match *w {
             ["MT", i] => if let Some(c) = i.parse::<usize>().ok().and_then(|i| self.chickens.get_mut(i)) { c.board(from); }
             ["MD"] => for c in &mut self.chickens { c.leave(from) }
-            ["MI", go, yaw] => if let (Ok(go), Ok(yaw)) = (go.parse::<f32>(), yaw.parse::<f32>()) {
+            ["MI", go, yaw, jump] => if let (Ok(go), Ok(yaw)) = (go.parse::<f32>(), yaw.parse::<f32>()) {
                 if !go.is_finite() || !yaw.is_finite() { return }
-                if let Some(c) = self.chickens.iter_mut().find(|c| c.seat_of(from) == Some(0)) { c.input = Some((go.clamp(-1.0, 1.0), yaw)) }
+                if let Some(c) = self.chickens.iter_mut().find(|c| c.seat_of(from) == Some(0)) { c.input = Some((go.clamp(-1.0, 1.5), yaw)); c.leap = jump == "1" }
             }
             _ => {}
         }
@@ -131,6 +145,18 @@ mod testes {
         host.mount_msg(7, &["MD"]);
         assert!(host.chickens[0].seat_of(7).is_none() && host.chickens[0].seat_of(0) == Some(0));
     }
+    #[test] fn cavalo_galopa_e_pula() {
+        let chao = |p: [f32; 3]| (p[1] < 4.0, false);
+        let mut h = Chicken::of(10, [0.5, 4.0, 0.5], 2);
+        h.coat |= SADDLE_BIT;
+        h.face(0.0);
+        assert!(h.board(0));
+        for _ in 0..30 { h.input = Some((1.5, 0.0)); h.tick(&chao) }
+        assert!(h.pos[2] > 9.0, "{:?}", h.pos);
+        h.leap = true;
+        for _ in 0..5 { h.tick(&chao) }
+        assert!(h.pos[1] > 5.5, "{:?}", h.pos);
+    }
     #[test] fn monta_anda_e_desce_dentro_do_jogo() {
         let mut g = Game::new(&[]);
         g.world = rc_world::World::flat(1);
@@ -142,7 +168,7 @@ mod testes {
         assert!(g.use_mount() && g.chickens[0].seat_of(0) == Some(0));
         g.keys[87] = true;
         for _ in 0..40 { g.tick() }
-        assert!(g.chickens[0].pos[2] > 5.0 && g.player.pose == 1, "{:?}", g.chickens[0].pos);
+        assert!(g.chickens[0].pos[2] > 5.0 && g.player.pose == 5, "{:?}", g.chickens[0].pos);
         assert!((g.player.pos[2] - g.chickens[0].pos[2]).abs() < 1.0);
         let seat = g.chickens[0].seat(0);
         assert!((0..3).all(|i| (g.player.pos[i] - seat[i]).abs() < 1e-4) && g.anim.at(1.0).bob < 0.01, "câmera");

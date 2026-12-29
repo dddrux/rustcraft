@@ -223,3 +223,16 @@
 | 268 | game | gato/cão: cílios iguais dos dois lados (faces finas agora são desenhadas) e rabo preso ao corpo; montarias: câmera sem balanço, sem atraso e sem tremor na água; WASD relativo à câmera (A/D viram), passada mais lenta, bicho montado não é empurrado | testes passam; falta testar a sensação no jogo |
 | 269 | game/world | pedra, minérios, tijolo, fornalha etc. só dropam com picareta do nível certo (neve pede pá) e demoram mais sem ela; picareta/machado valem em mais blocos; armadura reduz dano (fórmula 1.12.2) e aparece no HUD | testes passam; falta conferir no jogo |
 | 270 | game/world | durabilidade de ferramentas, martelos e armaduras (valores 1.12.2, barra de desgaste, salva no inventário/baú/chão); couro (boi e cavalo) e armadura de couro | testes passam; falta conferir no jogo |
+| 271 | game | vara: linha sai da ponta e boia voa em arco; sons gerados por código trocados por gravações (assets/sounds/extra; pato mudo); apagar assets/generated/sounds |
+| 272 | game | peixes e algas com a luz do mundo; cavalo: galope (Ctrl), pulo (Espaço), mira maior, rédeas; bote: curva suave e recolher (agachado + botão direito) |
+| 273 | game | bote sem água dentro, remos entram na água; cavalo inclina na curva, galope mais solto e amortece o pulo; cavaleiro com pose própria (rédeas, pernas abertas, acompanha a passada) |
+| 274 | game | bote: quem conduz rema (tronco, braços e pernas no ritmo dos remos), remos com cabo até as mãos; carona só senta |
+| 275 | game | F5: transição suave da câmera (afasta, gira em volta do jogador e volta) |
+| 276 | game | inventário, bancada, fornalha, baú e criativo no estilo da hotbar (sem painel com bordas); R organiza; a mão se reabastece da mochila |
+| 277 | game | criativo: abas em coluna à esquerda, grade 9x6, barra rápida e lixeira na mesma linha; sobrevivência: receitas à esquerda, Organizar sob a fabricação |
+| 278 | game | colisão: jogador não atravessa bicho grande, bichos se separam conforme a sobreposição; IA: desviam de quem está à frente, miúdos saem do caminho |
+| 279 | game | IA dos bichos (`brain.rs`): temperamento por animal, fome/pasto, descanso, bando que se imita, cumprimentos, brincadeiras, curiosidade, medo e confiança, fuga de zumbi (cão encara), dormir juntos, galo no amanhecer | compila; testes passam (VIS) |
+| 280 | game | zumbis: tipos (comum, corredor, brutamontes), disparam ao farejar, cortam caminho e cercam, bote, escalam atrás de quem sobe, horda enfurece, empurrão na mordida, não se amontoam, teto de 12 | compila; testes passam (VIS) |
+| 281 | game/gfx | zumbis arrombam porta e folhagem, cortam caminho, desempacam, busca de rota maior, só cercam por onde dá; textura própria das portas (janela, almofadas, dobradiças, puxador) | compila; testes passam (VIS) |
+| 282 | game | história discreta: sem caixa de objetivo; título breve e legendas; diário (J ou /historia); dica após 5 min parado; poeira à noite, sino distante, pensamentos; moradores comentam o capítulo | compila; testes passam (VIS) |
+| 283 | game | imersão sonora: pássaros (coro ao amanhecer), grilos, coruja, pingos de caverna, silêncio com zumbi perto; coração e bordas escurecidas com pouca vida | compila; testes passam (VIS) |

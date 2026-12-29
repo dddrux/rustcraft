@@ -164,13 +164,13 @@ mod tests {
         g.player.hotbar.sync();
         assert!(g.use_pet() && g.chickens[0].tamed() && g.player.hotbar.held() == 0);
         let far = [([0.5f32, 4.0, 12.5], 0u16)];
-        chicken::think(&mut g.chickens, &far);
+        chicken::think(&mut g.chickens, &far, &[]);
         let before = g.chickens[0].pos[2];
-        for _ in 0..30 { chicken::think(&mut g.chickens, &far); let w = &g.world; g.chickens[0].tick(&|p| (w.get(rc_core::BlockPos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32)) != 0, false)) }
+        for _ in 0..30 { chicken::think(&mut g.chickens, &far, &[]); let w = &g.world; g.chickens[0].tick(&|p| (w.get(rc_core::BlockPos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32)) != 0, false)) }
         assert!(g.chickens[0].pos[2] > before + 0.5, "{:?}", g.chickens[0].pos);
         g.chickens[0].coat |= SIT_BIT | TAMED_BIT;
         let at = g.chickens[0].pos;
-        for _ in 0..30 { chicken::think(&mut g.chickens, &far); let w = &g.world; g.chickens[0].tick(&|p| (w.get(rc_core::BlockPos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32)) != 0, false)) }
+        for _ in 0..30 { chicken::think(&mut g.chickens, &far, &[]); let w = &g.world; g.chickens[0].tick(&|p| (w.get(rc_core::BlockPos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32)) != 0, false)) }
         assert!((g.chickens[0].pos[2] - at[2]).abs() < 0.3);
     }
 }

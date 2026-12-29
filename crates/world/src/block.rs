@@ -418,7 +418,7 @@ pub fn vanilla() -> Blocks {
     r.register("nuke", Block { opaque: true, light: 0, hardness: 0.5, tex: "nuke_side" });
     for i in TABLE..FURN_END {
         let n = if i == TABLE { "table".into() } else if i < SOFA0 { format!("chair_{}", i - CHAIR0) } else if i < DOOR0 { format!("sofa_{}", i - SOFA0) } else if i < TRAP0 { format!("door_{}", i - DOOR0) } else { format!("trapdoor_{}", i - TRAP0) };
-        let tex = if (SOFA0..DOOR0).contains(&i) { "planks_acacia" } else { "planks_oak" };
+        let tex = if (SOFA0..DOOR0).contains(&i) { "planks_acacia" } else if (DOOR0..TRAP0).contains(&i) { if (i - DOOR0) & 8 != 0 { "door_top" } else { "door_bottom" } } else { "planks_oak" };
         r.register(Box::leak(n.into_boxed_str()), Block { opaque: false, light: 0, hardness: 2.0, tex });
     }
     r.register("sugar_cane", Block { opaque: false, light: 0, hardness: 0.0, tex: "reeds" });

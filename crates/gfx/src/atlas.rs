@@ -3,7 +3,7 @@
 use std::sync::OnceLock;
 
 /// Nomes = `Block::tex` (textures/blocks/<nome>.png). `grass_side` é escolhido pelo mesher nas laterais da grama.
-pub const NAMES: [&str; 315] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
+pub const NAMES: [&str; 317] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
     "sand", "gravel", "log_oak", "log_oak_top", "leaves_oak", "brick", "coal_ore", "iron_ore", "gold_ore", "diamond_ore", "tallgrass", "flower_dandelion", "flower_rose", "torch",
     "planks_spruce", "planks_birch", "planks_jungle", "planks_acacia", "planks_big_oak",
     "log_spruce", "log_birch", "log_jungle", "log_acacia", "log_big_oak",
@@ -12,7 +12,38 @@ pub const NAMES: [&str; 315] = ["stone", "dirt", "grass_top", "grass_side", "cob
     "leaves_spruce", "leaves_birch", "leaves_jungle", "leaves_acacia", "leaves_big_oak", "stonebrick", "magma", "wheat_0", "wheat_1", "wheat_2", "farmland", "beet_0", "beet_1", "beet_2", "chest", "chest_top",
     "pena_branca", "pena_cinza", "pena_amarela", "pena_marrom", "pena_escura", "pena_laranja", "pena_verde", "carrot_0", "carrot_1", "carrot_2", "potato_0", "potato_1", "potato_2", "nuke_side", "nuke_top", "reeds", "hopper", "piston_side", "piston_top", "piston_bottom", "bomb_0", "bomb_1", "bomb_2", "bomb_3", "bomb_4", "fire", "glowstone", "sea_lantern",
     "flower_blue_orchid", "flower_allium", "flower_houstonia", "flower_tulip_red", "flower_tulip_orange", "flower_tulip_white", "flower_tulip_pink", "flower_oxeye_daisy", "flower_cornflower", "flower_lavender", "leaves_cherry", "terracotta",
+    "door_top", "door_bottom",
 ];
+/// Porta de carvalho: moldura, janela com grade em cima, duas almofadas em relevo embaixo, dobradiças e puxador.
+fn door(top: bool) -> art::Tex {
+    let mut t = art::planks();
+    for (i, c) in t.iter_mut().enumerate() {
+        let (x, y) = (i % 16, i / 16);
+        // madeira da porta: veios em pé
+        let grain = (x * 7 + y / 3 + x * y / 29) % 5;
+        *c = [0xFF9C7440, 0xFFA87E47, 0xFF946C3A, 0xFFA2793F, 0xFF8C6636][grain];
+        let edge = x == 0 || x == 15 || top && y == 0 || !top && y == 15;
+        if edge { *c = 0xFF45301A } else if x == 1 || top && y == 1 { *c = 0xFFC29A5E } else if x == 14 || !top && y == 14 { *c = 0xFF6B4A27 }
+        if top {
+            // janela 2x2 com vidro
+            if (3..13).contains(&x) && (3..13).contains(&y) {
+                *c = if x == 3 || y == 3 { 0xFF4A331C } else if x == 12 || y == 12 { 0xFFC8A064 } else if x == 7 || x == 8 || y == 7 || y == 8 { 0xFF7A552C }
+                    else if (x + y) % 9 < 2 { 0xFFD8F0F8 } else { 0xFF7FB4CC };
+            }
+        } else {
+            for (y0, y1) in [(2, 7), (9, 13)] {
+                if (3..13).contains(&x) && (y0..y1).contains(&y) {
+                    if x == 3 || y == y0 { *c = 0xFF5C3F21 } else if x == 12 || y == y1 - 1 { *c = 0xFFC49C60 } else if x == 4 || y == y0 + 1 { *c = 0xFFB48A4E }
+                }
+            }
+        }
+        // dobradiças de ferro
+        if (1..4).contains(&x) && (if top { y == 4 || y == 5 } else { y == 11 || y == 12 }) { *c = if y % 2 == 0 { 0xFF6E6E74 } else { 0xFF3A3A40 } }
+        // puxador
+        if !top && (11..13).contains(&x) && y < 2 { *c = if x == 11 && y == 0 { 0xFFFFE9A0 } else { 0xFFC89A28 } }
+    }
+    t
+}
 /// Textura do topo de um tronco.
 pub fn top_of(log: &str) -> &'static str { if log == "nuke_side" { return "nuke_top" } if log == "crafting_table_side" { return "crafting_table_top" } if log.starts_with("furnace_front") { return "furnace_top" } NAMES.iter().position(|&n| n.strip_suffix("_top") == Some(log)).map_or("log_oak_top", |i| NAMES[i]) }
 
@@ -133,6 +164,7 @@ pub fn base(name: &str) -> Option<[u32; 256]> {
     if let Some(&(_, c)) = [("leaves_spruce", 0x2E5434), ("leaves_birch", 0x5C7A3A), ("leaves_jungle", 0x2E8A1C), ("leaves_acacia", 0x76801F), ("leaves_big_oak", 0x25501A)].iter().find(|l| l.0 == name) {
         return Some(tint(base("leaves_oak")?, c, false))
     }
+    if name == "door_top" || name == "door_bottom" { return Some(door(name == "door_top")) }
     let f: fn() -> art::Tex = match name {
         "stone" => art::stone,
         "dirt" => art::dirt,

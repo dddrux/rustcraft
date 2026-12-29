@@ -41,6 +41,10 @@ pub fn wall(w: &World, bl: &Blocks, pos: [f32; 3], yaw: f32) -> bool {
 
 /// Caminho (sem a origem) até ficar a `reach` de `goal` (x, z); se não der, até o ponto mais perto achado.
 pub fn find(w: &World, bl: &Blocks, start: Cell, goal: [f32; 2], reach: f32) -> Vec<Cell> {
+    find_within(MAX_NODES, w, bl, start, goal, reach)
+}
+/// `find` com limite próprio de células visitadas (zumbis procuram mais longe).
+pub fn find_within(max: usize, w: &World, bl: &Blocks, start: Cell, goal: [f32; 2], reach: f32) -> Vec<Cell> {
     let h = |c: Cell| (c[0] as f32 + 0.5 - goal[0]).hypot(c[2] as f32 + 0.5 - goal[1]);
     let leaf = |[x, y, z]: Cell| is_leaves(w.get(BlockPos::new(x, y, z)));
     let hard = |c: Cell| solid(w, bl, c) || leaf(c);   // folha sustenta, mas dá para quebrar e passar
@@ -54,7 +58,7 @@ pub fn find(w: &World, bl: &Blocks, start: Cell, goal: [f32; 2], reach: f32) -> 
         let d = h(c);
         if d < best.0 { best = (d, c) }
         if d <= reach { best = (d, c); break }
-        if seen.len() > MAX_NODES { break }
+        if seen.len() > max { break }
         // (0, 0) = cavar a folha sob os pés (preso em cima da copa)
         for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1), (0, 0)] {
             let (x, y, z) = (c[0] + dx, c[1], c[2] + dz);

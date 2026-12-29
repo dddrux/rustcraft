@@ -139,6 +139,7 @@ impl Dialog {
     pub fn seed(&self) -> u32 { self.who.seed }
     /// Troca a fala de abertura.
     pub fn say(&mut self, t: &str) { self.pages = vec![t.into()]; self.page = 0 }
+    pub fn also(&mut self, t: &str) { self.pages.push(t.into()) }
     /// Texto corrido da fala atual.
     pub fn line(&self) -> &str { &self.pages[self.page] }
     fn typed(&self, now: u64) -> usize { if self.full { usize::MAX } else { (now - self.start) as usize * 3 } }

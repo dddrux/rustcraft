@@ -31,6 +31,7 @@ pub mod net;
 mod clouds;
 mod eco;
 mod story;
+mod soundscape;
 mod shadow;
 pub mod lamps;
 mod sky;
@@ -77,7 +78,7 @@ pub struct Game { /// roda de emotes aberta: cursor virtual em relação ao cent
     pub weather: weather::State, nuke: nuke::State, pub zombies: Vec<zombie::Zombie>, pub fallen: Vec<zombie::Fallen>, pub people: Vec<people::Person>, pub dialog: Option<dialog::Dialog>, emote: Option<[f32; 2]>, emote_cam: bool, my_id: u32, bobber: Option<fish::Bobber>, tags: std::collections::HashMap<u32, (String, Option<&'static skin::Skin>)>, /// gesto em andamento: (índice do emote, ticks restantes)
     gesture: (usize, u32), tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, guest_ready: bool, binds: Option<binds::Binds>, overlay: Vec<([f32; 4], u32)>, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16, f32, bool)>, sent_at: u64, pub drops: Vec<drops::Item>, pub chickens: Vec<chicken::Chicken>, next_drop: u32, peers: std::collections::HashMap<u32, (Player, Anim)>, flying: Vec<drops::Fly>, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, /// botão direito segurado depois de colocar um bloco: ticks até o próximo
     placing: Option<u8>, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>, occ: Option<std::collections::HashMap<ChunkPos, u16>>, occ_key: Option<([i32; 3], i32)>, pub occlusion: bool, frames: gov::Frames,
-    save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, vr: i32, pub inv_open: bool, pub table: u8, pub chests: std::collections::HashMap<(i32, i32, i32), chest::Slots>, pub(crate) chest: Option<rc_core::BlockPos>, pub furnaces: std::collections::HashMap<(i32, i32, i32), furnace::Furnace>, furnace: Option<rc_core::BlockPos>, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, pub loading: bool, /// relógio dos menus e tempo da quebra da lua (s)
+    save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, last_held: (usize, u16), cam_t: std::cell::Cell<CamT>, vr: i32, pub inv_open: bool, pub table: u8, pub chests: std::collections::HashMap<(i32, i32, i32), chest::Slots>, pub(crate) chest: Option<rc_core::BlockPos>, pub furnaces: std::collections::HashMap<(i32, i32, i32), furnace::Furnace>, furnace: Option<rc_core::BlockPos>, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, pub loading: bool, /// relógio dos menus e tempo da quebra da lua (s)
     clock: f32, intro: f32, slash: u8, slash_side: f32, kick: f32, kick_at: u64, paint: Option<(bool, inv::Inventory, Vec<usize>)>, fs: bool,
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
     named: (usize, u16, u64),
@@ -110,7 +111,7 @@ impl Game {
         player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
-        Self { story: Default::default(), pad: Default::default(), pvp: Default::default(), bombs: Default::default(), fire: Default::default(), fx: Default::default(), weather: Default::default(), nuke: Default::default(), zombies: Vec::new(), fallen: Vec::new(), dialog: None, people: Vec::new(), table: 0, chests: Default::default(), chest: None, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, my_id: 0, bobber: None, tags: Default::default(), gesture: (0, 0), tab: 0, music: None, sounds: None, chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, placing: None, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, clock: 0.0, intro: title::BREAK, slash: 0, kick: 0.0, kick_at: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
+        Self { last_held: (0, 0), cam_t: Default::default(), story: Default::default(), pad: Default::default(), pvp: Default::default(), bombs: Default::default(), fire: Default::default(), fx: Default::default(), weather: Default::default(), nuke: Default::default(), zombies: Vec::new(), fallen: Vec::new(), dialog: None, people: Vec::new(), table: 0, chests: Default::default(), chest: None, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, my_id: 0, bobber: None, tags: Default::default(), gesture: (0, 0), tab: 0, music: None, sounds: None, chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, placing: None, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, clock: 0.0, intro: title::BREAK, slash: 0, kick: 0.0, kick_at: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
             save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), water: Default::default(), redo: Default::default(), hsent: Default::default(), grid: Default::default(), parts: Vec::new() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
@@ -313,6 +314,7 @@ impl Game {
                     }
                     self.player.hotbar.sync();
                 },
+                Event::Key { code: 82, down: true } => { invui::sort(&mut self.player.hotbar.inv); self.player.hotbar.sync() }
                 Event::Key { code: c @ 49..=57, down: true } => if let Some(i) = slot() { self.player.hotbar.inv.swap_hotbar(i, (c - 49) as usize); self.player.hotbar.sync() },
                 Event::Key { code: 81, down: true } => if let Some(i) = slot().filter(|&i| i != inv::OUT) {   // Q sobre o slot (Ctrl = pilha)
                     let st = self.player.hotbar.inv.s[i];
@@ -329,6 +331,7 @@ impl Game {
             }
             return false
         }
+        if let Event::Key { code: 74, down: true } = e { if !self.chat.open && self.menu == 0 && !self.inv_open && self.dialog.is_none() && self.replay_story().is_ok() { return false } }   // J: diário
         if let Event::Key { code: 115, down: true } = e { self.set_creative(!self.player.creative); return false }   // F4
         match e {
             Event::Quit => return true,
@@ -481,7 +484,8 @@ impl Game {
         let wall = p.target(&self.world).map_or(f32::MAX, |h| { let lo = [h.pos.x as f32, h.pos.y as f32, h.pos.z as f32]; chicken::ray_box(eye, dir, lo, lo.map(|v| v + 1.0)).unwrap_or(f32::MAX) });
         let near = self.zombies.iter().enumerate().filter_map(|(i, z)| {
             let q = z.body.pos;
-            chicken::ray_box(eye, dir, [q[0] - 0.3, q[1], q[2] - 0.3], [q[0] + 0.3, q[1] + z.body.h, q[2] + 0.3]).filter(|&t| t < wall.min(3.5)).map(|t| (t, i))
+            let r = 0.3 * z.size();
+            chicken::ray_box(eye, dir, [q[0] - r, q[1], q[2] - r], [q[0] + r, q[1] + z.body.h * z.size(), q[2] + r]).filter(|&t| t < wall.min(3.5)).map(|t| (t, i))
         }).min_by(|a, b| a.0.total_cmp(&b.0));
         let Some((_, i)) = near else { return false };
         let q = self.zombies[i].body.pos;
@@ -490,14 +494,18 @@ impl Game {
         self.player.wear_held(cost);
         if self.guest() {   // quem decide é o anfitrião
             if let Some(n) = &mut self.net { n.send(&format!("H {i} {} {} {}", from[0], from[1], from[2]), None) }
-        } else if self.zombies[i].hit(from) {
+        } else if { self.alert_horde(q); self.zombies[i].hit(from) } {
             self.kill_zombie(i);
             self.story.kill();
             if !self.player.creative { self.player.vit.xp += 5 }
         }
         true
     }
-    /// À noite aparecem até 4, a 16–32 blocos, na grama; de dia o sol acaba com eles.
+    /// O grito de um que apanhou enfurece os outros por perto.
+    fn alert_horde(&mut self, at: [f32; 3]) {
+        for z in &mut self.zombies { if (z.body.pos[0] - at[0]).hypot(z.body.pos[2] - at[2]) < 16.0 { z.rage = 240 } }
+    }
+    /// À noite aparecem até 12, a 16–32 blocos, na grama; de dia o sol acaba com eles.
     /// Tira o zumbi do jogo e deixa o corpo para a animação de morte (avisa os convidados).
     pub(crate) fn kill_zombie(&mut self, i: usize) {
         let z = self.zombies.remove(i);
@@ -515,7 +523,7 @@ impl Game {
         // sumir na morte evita ser mordido de novo ao renascer
         if !zombie::night(self.world.time) || self.player.vit.health <= 0 { self.zombies.clear(); return }
         let me = self.player.pos;
-        if self.ticks % 100 == 0 && !self.player.creative {
+        if self.ticks % 100 == 0 && !self.player.creative && self.zombies.len() < 12 {
             let seed = (self.ticks as u32 ^ self.seed).wrapping_mul(2654435761);
             let (sin, cos) = ((seed % 628) as f32 / 100.0).sin_cos();
             let d = 10.0 + ((seed >> 10) % 13) as f32;   // perto o bastante para ver brotar
@@ -524,6 +532,7 @@ impl Game {
             if let Some(y) = (1..200).rev().find(|&y| at(y) != 0).filter(|&y| matches!(at(y), rc_world::block::GRASS | rc_world::block::DIRT | rc_world::block::SAND) && at(y + 1) == 0 && at(y + 2) == 0) {
                 let mut risen = zombie::Zombie::new([x as f32 + 0.5, y as f32 + 1.0, z as f32 + 0.5]);
                 risen.rise = zombie::RISE;
+                risen.set_kind(seed >> 3);
                 self.zombies.push(risen);
             }
         }
@@ -551,10 +560,37 @@ impl Game {
             let near = people.chain(guests).filter(|x| far(x.0) < mine.min(16.0)).min_by(|a, b| far(a.0).total_cmp(&far(b.0)));
             let (at, prey) = near.map_or((me, Prey::Host), |x| x);
             if z.tick(&self.world, &self.blocks, at) {
+                let (power, hard) = (z.damage(), z.kind == 2);
                 match prey {
                     Prey::Person(j) => self.people[j].hit(z.body.pos),
                     Prey::Guest(id) => if let Some(n) = &mut self.net { n.send_to(id, "M 3") },
-                    Prey::Host => if !self.player.creative { self.player.damage(3) },
+                    Prey::Host => if !self.player.creative {
+                        self.player.damage(power);
+                        let (x, zz) = (me[0] - z.body.pos[0], me[2] - z.body.pos[2]);
+                        let f = if hard { 0.5 } else { 0.18 } / x.hypot(zz).max(0.1);
+                        self.player.vel = [self.player.vel[0] + x * f, self.player.vel[1].max(if hard { 0.3 } else { 0.12 }), self.player.vel[2] + zz * f];
+                    },
+                }
+            }
+        }
+        // o que foi arrombado: porta abre, folhagem cai
+        let broke: Vec<rc_core::BlockPos> = self.zombies.iter_mut().filter_map(|z| z.broke.take()).collect();
+        for p in broke {
+            let id = self.world.get(p);
+            if rc_world::block::is_leaves(id) { self.world.set(p, rc_world::block::AIR) } else { player::toggle_door(&mut self.world, p) }
+            if let Some(s) = &self.sounds { s.block(rc_world::block::DOOR0, sound::Kind::Break, Some(([p.x as f32, p.y as f32, p.z as f32], self.player.eye(), self.player.yaw))) }
+        }
+        // não se amontoam num ponto só: a horda se espalha
+        for i in 1..self.zombies.len() {
+            let (a, b) = self.zombies.split_at_mut(i);
+            let (z, o) = (&mut b[0], a.iter_mut());
+            for y in o {
+                let (dx, dz) = (z.body.pos[0] - y.body.pos[0], z.body.pos[2] - y.body.pos[2]);
+                let d = dx.hypot(dz);
+                if d < 0.7 && d > 0.01 && z.rise == 0 && y.rise == 0 && (z.body.pos[1] - y.body.pos[1]).abs() < 1.0 {
+                    let f = (0.7 - d) * 0.08 / d;
+                    (z.body.vel[0], z.body.vel[2]) = (z.body.vel[0] + dx * f, z.body.vel[2] + dz * f);
+                    (y.body.vel[0], y.body.vel[2]) = (y.body.vel[0] - dx * f, y.body.vel[2] - dz * f);
                 }
             }
         }
@@ -626,6 +662,7 @@ impl Game {
             talk.say(&format!("{thanks} Próximo pedido: {}", dialog::wish(talk.seed().wrapping_add(n + 1)).3));
         }
         self.story.talked = true;
+        if let Some(line) = self.story_gossip() { talk.also(line) }
         self.dialog = Some(talk);
         self.world.unsaved = true;
         (self.attack, self.cur) = (false, (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0));
@@ -906,18 +943,20 @@ impl Game {
         let players: Vec<[f32; 3]> = std::iter::once(me).chain(self.others.values().map(|o| o.0)).collect();
         let held = self.player.hotbar.held();
         let seen: Vec<([f32; 3], u16)> = players.iter().enumerate().map(|(i, p)| (*p, if i == 0 { held } else { 0 })).collect();
-        chicken::think(&mut self.chickens, &seen);
+        let foes: Vec<[f32; 3]> = self.zombies.iter().filter(|z| z.hp > 0).map(|z| z.body.pos).collect();
+        chicken::think(&mut self.chickens, &seen, &foes);
         let active: Vec<bool> = self.chickens.iter().map(|c| players.iter().any(|p| (c.pos[0] - p[0]).hypot(c.pos[2] - p[2]) < 48.0)).collect();
         for (c, &on) in self.chickens.iter_mut().zip(&active) { if on { c.tick(&at) } else { c.freeze() } }
         // bichos não ficam um dentro do outro: empurrão leve entre quem se sobrepõe
-        let body: Vec<([f32; 3], f32)> = self.chickens.iter().zip(&active).map(|(c, &on)| (c.pos, if c.dead > 0 || !on { 0.0 } else { 0.28 * c.size() })).collect();
+        let body: Vec<([f32; 3], f32)> = self.chickens.iter().zip(&active).map(|(c, &on)| (c.pos, if c.dead > 0 || !on || c.ridden() && c.kind == 11 { 0.0 } else { c.girth() })).collect();
         for (i, c) in self.chickens.iter_mut().enumerate() {
             for (j, &(p, r)) in body.iter().enumerate() {
                 let (dx, dz) = (c.pos[0] - p[0], c.pos[2] - p[2]);
                 let (d, min) = (dx.hypot(dz), r + body[i].1);
                 if i == j || r == 0.0 || body[i].1 == 0.0 || d >= min || (c.pos[1] - p[1]).abs() > 1.0 { continue }
                 let n = if d > 0.01 { [dx / d, dz / d] } else { [if i < j { 1.0 } else { -1.0 }, 0.0] };
-                c.shove([n[0] * 0.012, n[1] * 0.012]);
+                let force = ((min - d) * 0.12).min(0.05);   // quanto mais sobrepostos, mais forte
+                c.shove([n[0] * force, n[1] * force]);
             }
         }
         let mut puffs = vec![];
@@ -976,6 +1015,7 @@ impl Game {
         self.player.tick_move(&self.world, &self.blocks, if mounted || self.inv_open || self.menu != 0 || self.dialog.is_some() { &[false; 256] } else { &self.keys });
         self.ride_tick();
         self.tick_fishing();
+        self.refill_hand();
         let hit = self.attack && self.grab && self.player.target(&self.world).is_some();
         let from = self.heard();   // bloco mirado antes de quebrar
         let aimed = self.player.target(&self.world).filter(|_| self.attack).map_or(0, |h| self.world.get(h.pos));
@@ -991,11 +1031,13 @@ impl Game {
         if self.ticks % 40 == 7 { self.populate_villages() }
         if self.ticks % 1200 == 600 { self.spawn_people((self.ticks as u32 ^ self.seed).wrapping_mul(2246822519)) }
         self.tick_chickens();
+        self.collide_animals();
         self.seat_rider();
         self.tick_people();
         self.tick_zombies();
         self.tick_dialog();
         self.tick_story();
+        self.tick_soundscape();
         if broke { if let Some(at) = mined { self.break_fx(aimed, at) } for q in around { if self.world.get(q) == 0 { self.break_fx(aimed, q) } } }
         if self.player.wet && !was_wet && vy < -0.2 { self.splash(self.player.pos); if let Some(s) = &self.sounds { s.splash() } }
         self.tick_nukes();
@@ -1127,7 +1169,67 @@ impl Game {
     fn sneaking(&self) -> bool { self.player.sneak }
 
     /// Câmera (olho, yaw, pitch): 1ª pessoa, ou 3ª pessoa a até 4 blocos, recuada se houver bloco no caminho.
+    /// O jogador não atravessa bicho grande (e o empurra de leve).
+    fn collide_animals(&mut self) {
+        if self.mounted() { return }
+        let solid = |w: &rc_world::World, bl: &rc_world::Blocks, p: [f32; 3]| [0.1, 1.5].iter().any(|&h| {
+            let id = w.get(rc_core::BlockPos::new(p[0].floor() as i32, (p[1] + h).floor() as i32, p[2].floor() as i32));
+            rc_world::block::is_shaped(id) || bl.get(id).opaque });
+        let guest = self.guest();
+        for c in &mut self.chickens {
+            let r = c.girth();
+            if r < 0.3 || c.kind == 11 || c.dead > 0 { continue }
+            let p = self.player.pos;
+            let (dx, dz) = (p[0] - c.pos[0], p[2] - c.pos[2]);
+            let (d, min) = (dx.hypot(dz), r + 0.3);
+            if d >= min || (p[1] - c.pos[1]).abs() > 1.0 { continue }
+            let n = if d > 0.01 { [dx / d, dz / d] } else { [1.0, 0.0] };
+            let q = [c.pos[0] + n[0] * min, p[1], c.pos[2] + n[1] * min];
+            // confere a borda do corpo do jogador, para não entrar na parede
+            if !solid(&self.world, &self.blocks, [q[0] + n[0] * 0.3, q[1], q[2] + n[1] * 0.3]) { self.player.pos = q }
+            if !guest { c.shove([-n[0] * 0.012, -n[1] * 0.012]) }
+        }
+    }
+
+    /// Acabou a pilha da mão? Puxa outra igual da mochila.
+    fn refill_hand(&mut self) {
+        let h = &mut self.player.hotbar;
+        let (sel, was) = self.last_held;
+        if !self.inv_open && sel == h.sel && was != 0 && h.inv.s[sel].is_empty() {
+            if let Some(i) = (9..36).find(|&i| h.inv.s[i].id == was && h.inv.s[i].n > 0) { h.inv.s.swap(i, sel); h.sync() }
+        }
+        self.last_held = (h.sel, if h.inv.s[h.sel].is_empty() { 0 } else { h.inv.s[h.sel].id });
+    }
+
+    /// 1ª pessoa de verdade (durante a transição do F5 o corpo aparece assim que a câmera se afasta).
+    fn first_person_now(&self) -> bool { self.view == 0 && self.cam_t.get().now[2] < 0.5 }
+
+    /// Câmera com transição suave ao trocar de vista: gira em volta do jogador enquanto afasta ou aproxima.
     fn camera(&self) -> ([f32; 3], f32, f32) {
+        let target = self.camera_target();
+        let p = &self.player;
+        let e = p.eye();
+        let dist = (0..3).map(|i| (target.0[i] - e[i]).powi(2)).sum::<f32>().sqrt();
+        // [giro em relação ao jogador, sinal da inclinação, distância]
+        let goal = match self.view { 0 => [0.0, 1.0, 0.0], 1 => [0.0, 1.0, dist], _ => [std::f32::consts::PI, -1.0, dist] };
+        let now = self.ticks as f32 + self.alpha;
+        let mut c = self.cam_t.get();
+        if c.view != self.view { (c.view, c.start, c.from) = (self.view, now, c.now) }
+        let k = ((now - c.start) / CAM_TICKS).clamp(0.0, 1.0);
+        let k = k * k * (3.0 - 2.0 * k);
+        c.now = std::array::from_fn(|i| c.from[i] + (goal[i] - c.from[i]) * k);
+        if k >= 1.0 { c.now = goal; self.cam_t.set(c); return target }
+        let (yaw, pitch) = (p.yaw + c.now[0], p.pitch * c.now[1]);
+        let d = [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()];
+        // parede no caminho do giro: aproxima em vez de atravessar
+        let want = c.now[2];
+        let free = camera_reach(|r| r <= want + 0.1 && { let q: [f32; 3] = std::array::from_fn(|i| e[i] - d[i] * r); self.blocks.get(self.world.get(rc_core::BlockPos::new(q[0].floor() as i32, q[1].floor() as i32, q[2].floor() as i32))).opaque });
+        c.now[2] = want.min(free);
+        self.cam_t.set(c);
+        (std::array::from_fn(|i| e[i] - d[i] * c.now[2]), yaw, pitch)
+    }
+
+    fn camera_target(&self) -> ([f32; 3], f32, f32) {
         let p = &self.player;
         if self.view == 0 {
             let o = model::head_sway(p, &self.anim.at(self.alpha), self.sneaking());
@@ -1255,7 +1357,7 @@ impl Game {
         let aspect = self.size.0 as f32 / self.size.1.max(1) as f32;
         let (an, fov) = (self.anim.at(self.alpha), self.player.fov(self.alpha) * self.zoom());
         let st_bob = rc_core::settings::get().bob;
-        let vp = Player::view_proj_ex(aspect, e, yaw, pitch, fov, if st_bob && self.player.pose != 1 { [an.walk, an.bob * (1.0 - 0.7 * an.run), an.tilt] } else { [0.0; 3] });   // mundo: balanço + FOV de corrida
+        let vp = Player::view_proj_ex(aspect, e, yaw, pitch, fov, if st_bob && !matches!(self.player.pose, 1 | 5 | 6) { [an.walk, an.bob * (1.0 - 0.7 * an.run), an.tilt] } else { [0.0; 3] });   // mundo: balanço + FOV de corrida
         let vph = Player::view_proj_ex(aspect, e, yaw, pitch, 70.0, [0.0; 3]);   // mão: FOV fixo 70, balanço já está na cadeia da mão
         // frustum de verdade (4 lados + atrás da câmera) contra a caixa de cada chunk; visíveis em ordem frente→trás (menos overdraw)
         let add = |a: [f32; 4], b: [f32; 4], k: f32| std::array::from_fn::<f32, 4, _>(|j| a[j] + k * b[j]);
@@ -1330,7 +1432,7 @@ impl Game {
             if !tags.vertices.is_empty() { bs.push(tags) }
             let rod = self.fishing_batch();
             if !rod.vertices.is_empty() { bs.push(rod) }
-            let life = ambient::batch(&self.world, e, self.ticks as f32 + self.alpha, self.world.time % 24000, self.weather.wet > 0.2);
+            let life = ambient::batch(&self.world, e, self.ticks as f32 + self.alpha, self.world.time % 24000, self.weather.wet > 0.2, &|p| shadow::factor(&self.world, &self.blocks, p, sky::light((self.world.time % 24000) as f32) * self.weather.dim()));
             if !life.vertices.is_empty() { bs.push(life) }
         }
         // muitos mobs = simplifica mais perto
@@ -1344,17 +1446,20 @@ impl Game {
         let zombies: Vec<_> = self.zombies.iter().map(|z| (z, None)).chain(self.fallen.iter().map(|f| (&f.z, Some(f.t as f32 + alpha)))).filter(|(z, _)| !too_far(z.body.pos, self.player.pos) && seen(z.body.pos, 2.0, -2.0, 3.0)).map(|(z, death)| {
             let mut an = z.anim.at(if death.is_some() { 1.0 } else { alpha });
             an.zed = true;
-            (&z.body, an, z.skin, z.sunk(), shadow::factor(&self.world, &self.blocks, z.body.eye(), day), death)
+            (&z.body, an, z.skin, z.sunk(), z.size(), z.kind, shadow::factor(&self.world, &self.blocks, z.body.eye(), day), death)
         }).collect();
         let blocks = &self.blocks;
-        bs.extend(model::par_bodies(&zombies, |(body, an, skin, sunk, dark, death)| {
+        bs.extend(model::par_bodies(&zombies, |(body, an, skin, sunk, size, kind, dark, death)| {
             let mut m = skin::with(skin, || model::player_with(body, an, false, 0, blocks));
             shadow::apply(&mut m, *dark);
-            // pele esverdeada
+            // pele esverdeada; corredor amarelado, brutamontes escuro e maior
+            let tint = [[0.5, 1.0, 0.5], [0.95, 0.9, 0.35], [0.55, 0.45, 0.4]][*kind as usize % 3];
             for v in &mut m.vertices {
+                v.pos = std::array::from_fn(|i| body.pos[i] + (v.pos[i] - body.pos[i]) * *size);
                 v.pos[1] -= sunk;
                 let [r, g, b, a] = v.rgba.to_be_bytes();
-                v.rgba = u32::from_be_bytes([r / 2, g, b / 2, a]);
+                let t8 = |c: u8, f: f32| (c as f32 * f) as u8;
+                v.rgba = u32::from_be_bytes([t8(r, tint[0]), t8(g, tint[1]), t8(b, tint[2]), a]);
                 if let Some(t) = *death {
                     v.pos = zombie::death_pose(v.pos, body.pos, body.yaw, t);
                     // clarão vermelho do golpe final e depois vai escurecendo
@@ -1410,9 +1515,9 @@ impl Game {
         }
         // em 1ª pessoa é o mesmo corpo da 3ª, sem a cabeça (sem mão flutuante); a sombra usa o corpo inteiro
         let mut casters = Vec::new();
-        if self.view == 0 && rc_core::settings::get().shadows && gfx.wants_heights() { casters.push(model::player_with(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks)) }
+        if self.first_person_now() && rc_core::settings::get().shadows && gfx.wants_heights() { casters.push(model::player_with(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks)) }
         {
-            let mut m = if self.view == 0 { model::first_person(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks) }
+            let mut m = if self.first_person_now() { model::first_person(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks) }
                 else { model::player_with(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks) };
             let dark = shadow::factor(&self.world, &self.blocks, self.player.eye(), sky::light((self.world.time % 24000) as f32) * self.weather.dim());
             shadow::apply(&mut m, dark);
@@ -1436,7 +1541,7 @@ impl Game {
         wk.reverse();
         let (wat_at, wat_n) = (bs.len(), wk.len());
         for c in &wk { bs.push(self.water.remove(c).unwrap()) }
-        if !rc_core::settings::PI3 && self.slash > 0 && self.slash <= 6 && self.view == 0 { bs.push(slash::arc(e, self.player.dir(), (6.0 - self.slash as f32 + self.alpha) / 6.0, self.anim.combo())) }
+        if !rc_core::settings::PI3 && self.slash > 0 && self.slash <= 6 && self.first_person_now() { bs.push(slash::arc(e, self.player.dir(), (6.0 - self.slash as f32 + self.alpha) / 6.0, self.anim.combo())) }
         if let Some((p, k)) = self.player.crack() {
             bs.push(survival::crack(&self.world, &self.blocks, p, k));
             if let Some(h) = self.player.target(&self.world).filter(|h| h.pos == p) {
@@ -1460,6 +1565,7 @@ impl Game {
         };
         bs.push(hb); bs.push(cb);
         if let Some(f) = self.nuke_flash() { bs.push(f) }
+        if self.menu == 0 { bs.extend(self.hurt_veil()) }
         let survive = !self.player.creative;
         if survive && self.menu == 0 && !self.inv_open { bs.push(survival::hud(self.size.0, self.size.1, &self.player.vit, self.player.armor().0, self.ticks)); bs.push(hud::wear_bars(self.size.0, self.size.1, &self.player.hotbar.inv.s)) }
         if self.menu == 0 && self.dialog.is_none() { bs.push(self.chat_hud()) }
@@ -1666,6 +1772,13 @@ impl Game {
 }
 
 /// Maior distância (até 4) da câmera de 3ª pessoa antes do 1º ponto bloqueado.
+/// Duração da troca de câmera, em ticks (0,35 s).
+const CAM_TICKS: f32 = 7.0;
+
+#[derive(Clone, Copy)]
+struct CamT { view: u8, start: f32, from: [f32; 3], now: [f32; 3] }
+impl Default for CamT { fn default() -> Self { Self { view: 0, start: -100.0, from: [0.0, 1.0, 0.0], now: [0.0, 1.0, 0.0] } } }
+
 pub fn camera_reach(blocked: impl Fn(f32) -> bool) -> f32 {
     let mut free = 0.0;
     for i in 1..=40 {
@@ -1704,3 +1817,49 @@ pub fn grow_crops(w: &mut World, at: [f32; 3], tick: u64) {
 
 #[derive(Default)]
 pub struct Loop { lost: bool, last: f64, acc: f64, fr: (f64, u32), sc: u32, up: Vec<u32>, tcpu: f64, tswap: f64, hist: [f64; 16], hi: usize, vt: f64, saved_at: f64 }
+
+#[cfg(test)]
+mod camera_testes {
+    use super::*;
+    #[test] fn f5_faz_transicao() {
+        let mut g = Game::new(&[]);
+        g.world = rc_world::World::flat(1);
+        (g.player.pos, g.player.prev, g.player.cam) = ([0.5, 10.0, 0.5], [0.5, 10.0, 0.5], [0.5, 10.0, 0.5]);
+        let eye = g.camera().0;
+        g.view = 1;
+        assert!((g.camera().0[2] - eye[2]).abs() < 0.1, "começa no olho");
+        g.ticks += 3;
+        let meio = g.camera().0[2];
+        g.ticks += 10;
+        let fim = g.camera().0[2];
+        assert!(fim < meio && meio < eye[2], "{fim} {meio}");
+    }
+}
+
+#[cfg(test)]
+mod conforto_testes {
+    use super::*;
+    #[test] fn mao_se_reabastece() {
+        let mut g = Game::new(&[]);
+        let st = inv::Stack { id: rc_world::block::DIRT, n: 1, wear: 0 };
+        (g.player.hotbar.inv.s[0], g.player.hotbar.inv.s[20]) = (st, st);
+        g.player.hotbar.select(0);
+        g.refill_hand();
+        g.player.hotbar.inv.take_one(0);
+        g.refill_hand();
+        assert!(g.player.hotbar.inv.s[0].n == 1 && g.player.hotbar.inv.s[20].is_empty());
+    }
+}
+
+#[cfg(test)]
+mod colisao_testes {
+    use super::*;
+    #[test] fn jogador_nao_atravessa_boi() {
+        let mut g = Game::new(&[]);
+        g.world = rc_world::World::flat(1);
+        g.chickens = vec![chicken::Chicken::of(3, [0.5, 4.0, 0.5], 1)];
+        g.player.pos = [0.6, 4.0, 0.5];
+        g.collide_animals();
+        assert!((g.player.pos[0] - 0.5).abs() >= 0.6, "{:?}", g.player.pos);
+    }
+}

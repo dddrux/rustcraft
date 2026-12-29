@@ -11,9 +11,12 @@
 - [ ] Encantamento: só ferramentas, um efeito por tipo; faltam armaduras, níveis e mais efeitos; encantada não entra no catálogo do criativo
 - [ ] Progressão: a história em capítulos já existe (HISTORIA.md); faltam árvore de melhorias e recompensas além de XP
 - [ ] História: só o anfitrião acompanha (convidado não tem capítulos); não existe em mundo plano (sem minério) nem no criativo; falta jogar do começo ao fim para ajustar a dificuldade
-- [ ] Som: trocar efeitos gerados por código por gravações reais (precisa dos arquivos, com licença livre); inclui as vozes novas (cão, gato, pato, cavalo, ovelha, porquinho) e o sino do Eco
+- [ ] História (patch 282): conferir legendas, diário, poeira e sino no jogo; botão do diário no gamepad e celular; cenas/ruínas ligadas aos capítulos (VIS)
+- [ ] Ambiente (patch 283): ouvir e ajustar volumes (VIS); sons são sintetizados, trocar por gravações; névoa da manhã
+- [ ] Som: pato sem gravação (mudo); ouvir no jogo os sons de assets/sounds/extra (VIS)
 - [ ] FPS com muitos mobs: animais já montam em paralelo (patch 256); aldeões e zumbis também (patch 260); falta reduzir vértices do porquinho-da-índia e do boi de longe, e medir no PC real
 - [ ] Melhorar mobs
+- [ ] IA dos bichos (brain.rs): ajustar no jogo frequência de pasto, brincadeira, curiosidade e susto (VIS); medo/confiança não vão para o save; beber água e abrigo da chuva; desviar obstáculos com rota (hoje só vira/pula)
 - [ ] Tela para trocar skin/apelido no menu (hoje é `/skin` e `/nick`); skin PNG própria não vai pela rede
 - [ ] Vilas: construções especiais (ferreiro, igreja, celeiro), plantas e tamanhos de casa diferentes
 - [ ] Terra arada: colisão segue bloco cheio (só o visual é 2/16 mais baixo)
@@ -27,13 +30,14 @@
 ## Construções
 - [ ] Mais variações de casas e estruturas (há torre de pedra)
 - [ ] Mais decorações (há mesa, cadeira, sofá, porta e alçapão)
-- [ ] Portas: outras madeiras; animais saberem atravessar; conferir aldeões saindo de casa (VIS)
+- [ ] Portas: outras madeiras; animais saberem atravessar; conferir textura nova e aldeões saindo de casa (VIS)
 
 ## Mundo e lore
 - [ ] Porquinho-da-índia e ovelha com modelos melhores
 - [ ] Animais com mais dobras no corpo e animações mais realistas
 - [ ] Lore: ampliar (mais ruínas, cacos no mundo; há um marco no fim do caminho do leste)
 - [ ] Zumbis: modelo próprio (já usam roupas de gente) (já aparecem à noite, perseguem e mordem)
+- [ ] Zumbis (patch 280): ajustar dificuldade no jogo (velocidade, dano, quantidade) (VIS); pose e som próprios por tipo
 - [ ] Mais mobs
 - [ ] Vaca e porco mais quadrados e realistas, bocas melhores
 

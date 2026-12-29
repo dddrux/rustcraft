@@ -9,12 +9,11 @@ use rc_world::block::*;
 pub struct Cat { pub scroll: usize, pub query: String, pub book: usize }
 pub static CAT: std::sync::Mutex<Cat> = std::sync::Mutex::new(Cat { scroll: 0, query: String::new(), book: 0 });
 
-/// Caixa com borda e cabeçalho (coordenadas já em pixels).
+/// Fundo de grupo no estilo da hotbar: só um véu translúcido, sem bordas.
 pub fn panel(b: &mut Batch, x: f32, y: f32, w: f32, h: f32, s: f32) {
-    quad(b, x, y, x + w, y + h, 0x141822F0);
-    quad(b, x + s, y + s, x + w - s, y + 2.0 * s, 0x2E3650FF);
-    ring(b, x - s, y - s, w + 2.0 * s, h + 2.0 * s, s, 0x05060AFF);
-    ring(b, x, y, w, h, s, 0x6C7FC0FF);
+    quad(b, x + s, y, x + w - s, y + h, 0x00000060);   // cantos cortados em 1 px
+    quad(b, x, y + s, x + s, y + h - s, 0x00000060);
+    quad(b, x + w - s, y + s, x + w, y + h - s, 0x00000060);
 }
 
 /// Sem acentos e em minúsculas, para a busca.
@@ -91,36 +90,38 @@ pub fn sort(inv: &mut Inventory) {
 // ---- painel lateral (coordenadas do painel 176x166): 4 colunas x 6 linhas + botão Organizar ----
 pub const COLS: usize = 4; pub const LINES: usize = 6;
 pub enum Side { Recipe(usize), Sort, Panel }
-fn cell(k: usize) -> (f32, f32) { (190.0 + 19.0 * (k % COLS) as f32, 16.0 + 19.0 * (k / COLS) as f32) }
+fn cell(k: usize) -> (f32, f32) { (-94.0 + 19.0 * (k % COLS) as f32, 16.0 + 19.0 * (k / COLS) as f32) }
 
 /// O que há sob o cursor no painel lateral (`None` = fora dele).
 pub fn side_at((ox, oy): (f32, f32), s: f32, (x, y): (f32, f32)) -> Option<Side> {
     let (px, py) = ((x - ox) / s, (y - oy) / s);
-    if !(184.0..270.0).contains(&px) || !(-6.0..172.0).contains(&py) { return None }
-    if (148.0..166.0).contains(&py) { return Some(Side::Sort) }
+    if (98.0..176.0).contains(&px) && (62.0..78.0).contains(&py) { return Some(Side::Sort) }
+    if !(-100.0..-14.0).contains(&px) || !(-6.0..172.0).contains(&py) { return None }
     let first = CAT.lock().unwrap().book * COLS;
     Some((0..COLS * LINES).find(|&k| { let (a, b) = cell(k); px >= a && px < a + 18.0 && py >= b && py < b + 18.0 }).map_or(Side::Panel, |k| Side::Recipe(first + k)))
 }
 
 pub fn side(b: &mut Batch, (ox, oy): (f32, f32), s: f32, inv: &Inventory, wide: bool, cur: (f32, f32), w: f32, bl: &rc_world::Blocks) {
     let list = craftable(inv, wide);
-    panel(b, ox + 184.0 * s, oy - 6.0 * s, 86.0 * s, 178.0 * s, s);
-    put_text(b, ox + 190.0 * s, oy + 2.0 * s, s, "Receitas", 0xFFE080FF);
+    panel(b, ox - 100.0 * s, oy - 6.0 * s, 86.0 * s, 178.0 * s, s);
+    put_text(b, ox - 94.0 * s, oy + 2.0 * s, s, "Receitas", 0xFFFFFFFF);
     let first = { let mut c = CAT.lock().unwrap(); c.book = c.book.min(list.len().div_ceil(COLS).saturating_sub(LINES)); c.book * COLS };
     let over = side_at((ox, oy), s, cur);
     for k in 0..COLS * LINES {
         let (x, y) = cell(k);
         let (x, y) = (ox + x * s, oy + y * s);
-        quad(b, x, y, x + 18.0 * s, y + 18.0 * s, if matches!(over, Some(Side::Recipe(i)) if i == first + k) { 0x6C7FC0FF } else { 0x00000080 });
+        quad(b, x, y, x + 18.0 * s, y + 18.0 * s, crate::hud::SLOT);
+        if matches!(over, Some(Side::Recipe(i)) if i == first + k) { ring(b, x, y, 18.0 * s, 18.0 * s, s, crate::hud::SELECTED) }
         if let Some(c) = list.get(first + k) {
             crate::hud::icon(b, x + s, y + s, s, c.out.id, bl);
             if c.out.n > 1 { put_text(b, x + 10.0 * s, y + 9.0 * s, s, &c.out.n.to_string(), 0xFFFFFFFF) }
         }
     }
-    let y = oy + 148.0 * s;
-    quad(b, ox + 190.0 * s, y, ox + 265.0 * s, y + 18.0 * s, if matches!(over, Some(Side::Sort)) { 0x6C7FC0FF } else { 0x3A4468FF });
-    put_text(b, ox + 204.0 * s, y + 5.0 * s, s, "Organizar", 0xFFFFFFFF);
-    if list.is_empty() { put_text(b, ox + 190.0 * s, oy + 132.0 * s, s, "Junte itens", 0x9098B0FF) }
+    let y = oy + 62.0 * s;
+    quad(b, ox + 98.0 * s, y, ox + 176.0 * s, y + 16.0 * s, crate::hud::SLOT);
+    if matches!(over, Some(Side::Sort)) { ring(b, ox + 98.0 * s, y, 78.0 * s, 16.0 * s, s, crate::hud::SELECTED) }
+    put_text(b, ox + 103.0 * s, y + 4.0 * s, s, "Organizar (R)", 0xFFFFFFFF);
+    if list.is_empty() { put_text(b, ox - 94.0 * s, oy + 152.0 * s, s, "Junte itens", 0x9098B0FF) }
     if let Some(Side::Recipe(i)) = over {
         if let Some(c) = list.get(i) { crate::hud::tooltip(b, w, s, cur, crate::hud::item_name(c.out.id)) }
     }

@@ -104,7 +104,7 @@ impl Anim {
         c.bank += ((side * 4.5 + turn * 1.2).clamp(-1.0, 1.0) - c.bank) * 0.18;
         c.vy += (p.pos[1] - p.prev[1] - c.vy) * 0.4;
         c.fly += ((p.flying as u8 as f32) - c.fly) * 0.2;
-        c.walk += d * 0.6; c.bob += ((if p.ground && p.pose != 1 && c.air < 0.5 { d.min(0.1) * (1.0 + 0.45 * c.run) } else { 0.0 }) - c.bob) * 0.4;
+        c.walk += d * 0.6; c.bob += ((if p.ground && !matches!(p.pose, 1 | 5 | 6) && c.air < 0.5 { d.min(0.1) * (1.0 + 0.45 * c.run) } else { 0.0 }) - c.bob) * 0.4;
         // yaw do corpo (tronco/quadril): mola com peso, acelera e freia; a cabeça vai na frente, até 75°
         let moving = d2 > 0.0025;
         // parado: o corpo espera a cabeça passar de 35° e então vira; os pés ficam no chão e reposicionam um por vez
@@ -123,7 +123,8 @@ impl Anim {
         let f2 = wrap(p.yaw - c.body);
         if f2.abs() > lim { c.body = p.yaw - lim.copysign(f2) }
         if let Some(cl) = p.climb { c.body = body + wrap(cl.yaw - body) * 0.5; self.body_v = 0.0 }
-        if matches!(p.pose, 1 | 3 | 4) { c.body = body; self.body_v = 0.0 }   // sentado/deitado: olhar não gira o corpo
+        if matches!(p.pose, 1 | 3 | 4) { c.body = body; self.body_v = 0.0 }
+        if matches!(p.pose, 5 | 6) { c.body = body + wrap(if p.ride != [0.0; 3] { p.ride[0] } else { p.yaw } - body); self.body_v = 0.0 }   // sentado/deitado: olhar não gira o corpo
         c.arm_pitch += (p.pitch.to_degrees() - c.arm_pitch) * 0.5; // pelo caminho mais curto: o yaw dos NPCs salta de +180° para -180° e o corpo tombava de lado
         c.arm_yaw += wrap(p.yaw - c.arm_yaw.to_radians()).to_degrees() * 0.5;
         // o item novo aparece no mesmo tick; só um leve movimento de subida (antes: descia e subia, ~0,3 s)

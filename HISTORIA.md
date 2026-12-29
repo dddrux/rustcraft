@@ -1,6 +1,6 @@
 # O Último Sino (contém spoilers)
 
-Vale em mundo normal, sobrevivência. O objetivo atual aparece no canto da tela; `/historia` relê o último trecho.
+Vale em mundo normal, sobrevivência. A história é narrada em legendas; o objetivo fica no diário (tecla J ou `/historia`). Se você passar 5 minutos sem avançar, um pensamento dá a dica.
 
 1. Cinzas: junte 4 troncos.
 2. Uma luz: tenha 4 tochas (graveto + carvão).

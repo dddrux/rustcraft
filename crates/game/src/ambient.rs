@@ -99,9 +99,9 @@ fn ground(w: &World, x: i32, y: i32, z: i32) -> Option<(i32, u16)> {
 }
 
 /// `t` em ticks (com fração), `day` = hora do mundo (0..24000).
-pub fn batch(w: &World, eye: [f32; 3], t: f32, day: u64, rain: bool) -> Batch {
+pub fn batch(w: &World, eye: [f32; 3], t: f32, day: u64, rain: bool, light: &dyn Fn([f32; 3]) -> f32) -> Batch {
     let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Entity, vertices: vec![], indices: vec![], id: 0 };
-    water_life(w, eye, t, &mut b);
+    water_life(w, eye, t, &mut b, light);
     if rain { return b }
     let night = (13000..23000).contains(&day);
     let [ex, ey, ez] = eye;
@@ -185,7 +185,7 @@ pub(crate) fn harvest(w: &World, eye: [f32; 3], dir: [f32; 3]) -> bool {
     false
 }
 
-fn water_life(w: &World, eye: [f32; 3], t: f32, b: &mut Batch) {
+fn water_life(w: &World, eye: [f32; 3], t: f32, b: &mut Batch, light: &dyn Fn([f32; 3]) -> f32) {
     const W: i32 = 4;
     let (cx, cy, cz) = ((eye[0].floor() as i32).div_euclid(W), eye[1].floor() as i32, (eye[2].floor() as i32).div_euclid(W));
     let at = |x, y, z| w.get(BlockPos::new(x, y, z));
@@ -197,6 +197,7 @@ fn water_life(w: &World, eye: [f32; 3], t: f32, b: &mut Batch) {
         let Some(floor) = (top - 12..top).rev().find(|&y| at(x, y, z) != WATER) else { continue };
         let depth = top - floor;
         let ph = (h >> 12 & 255) as f32 * 0.1;
+        let (first, k_luz) = (b.vertices.len(), light([x as f32 + 0.5, top as f32 + 0.5, z as f32 + 0.5]) * (1.0 - depth.min(8) as f32 * 0.04));
         if h % 2 == 0 {
             if HARVESTED.with(|s| s.borrow().contains(&(x, z))) { continue }
             // alga: talo de pedaços que balançam mais quanto mais alto
@@ -238,6 +239,7 @@ fn water_life(w: &World, eye: [f32; 3], t: f32, b: &mut Batch) {
                 part(b, p, yaw, [side * 1.1 - 0.35, -0.7, 0.2], [side * 1.1 + 0.35, -0.5, 1.3], dim);   // nadadeira peitoral
             }
         }
+        for v in &mut b.vertices[first..] { v.rgba = crate::mesh::shade(v.rgba, k_luz) }
     } }
 }
 

@@ -1,0 +1,4 @@
+Gravações do VoxeLibre (github.com/VoxeLibre/VoxeLibre), convertidas para WAV mono 22050 Hz.
+dog/cat/horse/sheep/cavy(coelho)/zombie/lament: ver LICENCA-mobs_mc.md (CC0, CC BY 3.0, MIT etc.; lament = wolf_growl desacelerado).
+splash: tran5ient, CC0, freesound.org/s/190080
+bell: edsward, CC0, freesound.org/s/341866
