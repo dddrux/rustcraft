@@ -3,7 +3,7 @@
 use std::sync::OnceLock;
 
 /// Nomes = `Block::tex` (textures/blocks/<nome>.png). `grass_side` é escolhido pelo mesher nas laterais da grama.
-pub const NAMES: [&str; 317] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
+pub const NAMES: [&str; 319] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
     "sand", "gravel", "log_oak", "log_oak_top", "leaves_oak", "brick", "coal_ore", "iron_ore", "gold_ore", "diamond_ore", "tallgrass", "flower_dandelion", "flower_rose", "torch",
     "planks_spruce", "planks_birch", "planks_jungle", "planks_acacia", "planks_big_oak",
     "log_spruce", "log_birch", "log_jungle", "log_acacia", "log_big_oak",
@@ -12,7 +12,7 @@ pub const NAMES: [&str; 317] = ["stone", "dirt", "grass_top", "grass_side", "cob
     "leaves_spruce", "leaves_birch", "leaves_jungle", "leaves_acacia", "leaves_big_oak", "stonebrick", "magma", "wheat_0", "wheat_1", "wheat_2", "farmland", "beet_0", "beet_1", "beet_2", "chest", "chest_top",
     "pena_branca", "pena_cinza", "pena_amarela", "pena_marrom", "pena_escura", "pena_laranja", "pena_verde", "carrot_0", "carrot_1", "carrot_2", "potato_0", "potato_1", "potato_2", "nuke_side", "nuke_top", "reeds", "hopper", "piston_side", "piston_top", "piston_bottom", "bomb_0", "bomb_1", "bomb_2", "bomb_3", "bomb_4", "fire", "glowstone", "sea_lantern",
     "flower_blue_orchid", "flower_allium", "flower_houstonia", "flower_tulip_red", "flower_tulip_orange", "flower_tulip_white", "flower_tulip_pink", "flower_oxeye_daisy", "flower_cornflower", "flower_lavender", "leaves_cherry", "terracotta",
-    "door_top", "door_bottom",
+    "door_top", "door_bottom", "moon_dust", "moon_shard",
 ];
 /// Porta de carvalho: moldura, janela com grade em cima, duas almofadas em relevo embaixo, dobradiças e puxador.
 fn door(top: bool) -> art::Tex {
@@ -158,6 +158,8 @@ pub fn base(name: &str) -> Option<[u32; 256]> {
         return Some(tint(base(n)?, c, n == "grass_side")) }
     if let Some(t) = wood(name) { return Some(t) }
     if let Some(t) = art::new_flower(name) { return Some(t) }
+    if name == "moon_dust" { return Some(std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); match (x * 11 + y * 7 + x * y * 3) % 13 { 0 => 0xFFB4B6C4, 1 | 2 | 3 => 0xFF6E707C, _ => 0xFF85878F } })) }
+    if name == "moon_shard" { return Some(std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); if (x + y * 2) % 9 == 0 { 0xFFFFFFFF } else if (x * 3 + 16 - y) % 11 < 3 { 0xFF8FA8E8 } else if (x + y) % 5 == 0 { 0xFFE6ECFF } else { 0xFFB9C8F4 } })) }
     if name == "terracotta" { return Some(std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); match (x * 7 + y * 13 + x * y) % 11 { 0 => 0xFF8A4E31, 1 | 2 => 0xFFA9633D, _ => 0xFF9C5A38 } })) }
     if name == "leaves_cherry" { let mut t = base("leaves_oak")?; for (i, c) in t.iter_mut().enumerate().filter(|c| *c.1 >> 24 != 0) {
         let g = *c >> 8 & 255; *c = 0xFF00_0000 | if (i * 37 + i / 16 * 11) % 29 < 3 { 0x00FFF0F5 } else if g > 110 { 0x00F6B4CF } else if g > 75 { 0x00E58FB4 } else { 0x00B96A8E } } return Some(t) }

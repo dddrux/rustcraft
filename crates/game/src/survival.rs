@@ -9,6 +9,9 @@ pub const MAX_HEALTH: i32 = 20;
 pub const MAX_AIR: i32 = 300;
 pub const MAX_FOOD: i32 = 20;
 /// Pontos de fome que o item recupera (None = não é comida). Assado vale mais que cru.
+/// Duração de uma refeição (1,6 s).
+const EAT_TICKS: u8 = 32;
+
 pub fn food_value(id: u16) -> Option<i32> {
     use rc_world::block::{COOKED_CHICKEN, CUTS_N, MEAT0, RAW_CHICKEN};
     match id {
@@ -138,7 +141,7 @@ impl Player {
         self.vit.hurt = self.vit.hurt.saturating_sub(1);
         if self.creative { self.vit.fall = 0.0; self.vit.air = MAX_AIR; return }
         // queda: dano = blocos caídos - 3; água amortece
-        if self.wet || self.flying { self.vit.fall = 0.0 }
+        if self.wet || self.flying || self.in_water(w) { self.vit.fall = 0.0 }
         else if self.ground { let d = (self.vit.fall - 3.0 - 1e-3).ceil() as i32; self.vit.fall = 0.0; self.damage_raw(d) }
         else { self.vit.fall += (self.prev[1] - self.pos[1]).max(0.0) }
         // ar: 15 s; depois 2 de dano por segundo
@@ -183,9 +186,36 @@ impl Game {
         }
     }
     /// Come o item da mão. false = não é comida ou não há fome.
+    fn can_eat(&self) -> bool {
+        !self.player.creative && self.player.vit.food < MAX_FOOD && food_value(self.player.hotbar.held()).is_some()
+    }
+    /// Botão direito apertado com comida na mão: começa a mastigar.
+    pub(crate) fn start_eating(&mut self) -> bool {
+        if !self.can_eat() { return false }
+        (self.anim.eat_t, self.anim.eat_id) = (1, self.player.hotbar.held());
+        true
+    }
+    /// 1 tick segurando o botão: mordidas com migalhas e som; come no tick 32 (vanilla).
+    pub(crate) fn tick_eating(&mut self) {
+        if self.anim.eat_t == 0 { return }
+        if !self.grab || self.inv_open || self.menu != 0 || self.anim.eat_id != self.player.hotbar.held() || !self.can_eat() { self.anim.eat_t = 0; return }
+        self.anim.eat_t += 1;
+        let t = self.anim.eat_t;
+        if t >= EAT_TICKS { self.eat(); self.anim.eat_t = 0 }
+        if t >= 6 && t % 4 == 0 {
+            let (e, d) = (self.player.eye(), self.player.dir());
+            let at = [e[0] + d[0] * 0.4, e[1] + d[1] * 0.4 - 0.25, e[2] + d[2] * 0.4];
+            for i in 0..5u32 {
+                let k = (i * 7 + t as u32 * 13) % 11;
+                let v = [(k as f32 - 5.0) * 0.008, 0.03 + i as f32 * 0.008, ((k * 3 % 11) as f32 - 5.0) * 0.008];
+                self.particle(at, v, 8, [0xC89050FF, 0x8A5A2AFF][i as usize % 2], 0.02, 0.02);
+            }
+            if let Some(s) = &self.sounds { s.block(rc_world::block::LEAVES, crate::sound::Kind::Dig, None) }
+        }
+    }
     pub fn eat(&mut self) -> bool {
+        if !self.can_eat() { return false }
         let Some(v) = food_value(self.player.hotbar.held()) else { return false };
-        if self.player.creative || self.player.vit.food >= MAX_FOOD { return false }
         self.player.vit.food = (self.player.vit.food + v).min(MAX_FOOD);
         self.player.hotbar.inv.take_one(self.player.hotbar.sel); self.player.hotbar.sync();
         true

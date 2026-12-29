@@ -33,8 +33,11 @@ pub fn path_to(c: BlockPos, v: BlockPos) -> Vec<(i32, i32)> {
     p.retain(|&(x, z)| (x - v.x).abs() > 1 || (z - v.z).abs() > 1);
     p
 }
+/// `c` cai dentro de uma vila do gerador: já vem pronta, ninguém constrói ali.
+fn in_village(w: &World, c: BlockPos) -> bool { w.seed.is_some_and(|s| rc_world::village::near(s, c.x + 2, c.z + 2).is_some()) }
 /// Terreno plano 5×5 livre em `c`.
 fn flat(w: &World, bl: &Blocks, c: BlockPos) -> bool {
+    if in_village(w, c) { return false }
     // inclui a fileira da porta (z = -1) e a folga do beiral até o telhado
     (-1..5).all(|z| (0..5).all(|x| {
         let ground = w.get(BlockPos::new(c.x + x, c.y - 1, c.z + z));
@@ -267,12 +270,13 @@ impl Person {
     fn job(&self, w: &World, bl: &Blocks, taken: &[BlockPos]) -> Option<BlockPos> {
         let v = self.village?;
         let pit = well_at(v);
+        if in_village(w, pit) { return None }
         let missing = |p: Vec<(BlockPos, u16)>| p.iter().any(|b| free(w.get(b.0)));
         // poço: só começa em terreno plano (ou já começado)
         if missing(well(pit)) && ((1..4).all(|x| (1..4).all(|z| bl.get(w.get(BlockPos::new(pit.x + x, pit.y - 1, pit.z + z))).opaque && (0..4).all(|y| free(w.get(BlockPos::new(pit.x + x, pit.y + y, pit.z + z)))))) || well(pit).iter().any(|b| !free(w.get(b.0)))) { return Some(pit) }
         // casa pronta do gerador tem outro formato: "completar" com o nosso molde era bater blocos nela para sempre
         let ready = |c: BlockPos| [(0, 0), (4, 4), (0, 4)].iter().all(|&(a, b)| w.get(BlockPos::new(c.x + a, c.y - 1, c.z + b)) == COBBLE);
-        taken.iter().copied().find(|&c| (c.x - v.x).abs() < 40 && (c.z - v.z).abs() < 40 && !ready(c) && missing(plan(c)))
+        taken.iter().copied().find(|&c| (c.x - v.x).abs() < 40 && (c.z - v.z).abs() < 40 && !in_village(w, c) && !ready(c) && missing(plan(c)))
     }
     /// Chão a arrumar: água do poço pronto e a rua de terra da própria casa.
     fn ground_task(&self, w: &World) -> Option<(BlockPos, u16)> {
@@ -813,6 +817,8 @@ impl Person {
             return;
         }
         let night = (13000..23000).contains(&(w.time % 24000));
+        // obra antiga (save) marcada dentro de uma vila pronta: abandona
+        if !self.resident && self.timer % 100 == 0 && self.active().is_some_and(|c| in_village(w, c)) { (self.site, self.work, self.built) = (None, None, 0) }
         // casa estragada: confere de tempos em tempos e conserta
         if let Some(c) = self.site.filter(|_| !self.resident && self.work.is_none() && self.done() && self.timer % 200 == 0) {
             if let Some(i) = plan(c).iter().position(|b| free(w.get(b.0))) { self.built = i }

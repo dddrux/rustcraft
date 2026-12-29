@@ -10,7 +10,9 @@ pub const TOWER_CELL: i32 = 160;
 pub const PATH_LEN: i32 = 48;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Biome { Plains, Forest, Desert, Mountains, Birch, Taiga, Swamp, Savanna, Jungle, DarkForest, Snow, /// biomas inspirados em mods: cerejeiras, prado florido e campo de lavanda
-    Cherry, Meadow, Lavender }
+    Cherry, Meadow, Lavender,
+    /// Onde os cacos da lua caíram: poeira, crateras, cristais e nada verde.
+    Shards }
 /// Nível do mar: água preenche as colunas mais baixas que isto.
 pub const SEA: i32 = 62;
 
@@ -165,6 +167,7 @@ impl World {
         if Self::is_flat(seed) { return Biome::Plains }
         let v = |k: u32, s: f32| Self::vnoise(seed ^ k, x as f32 / s, z as f32 / s);
         if Self::mount(seed, x, z) > 0.5 { return Biome::Mountains }
+        if Self::shards(seed, x, z) > 0.5 { return Biome::Shards }
         let rough = |k: u32| (v(k, 11.0) - 0.5) * 0.045;
         let (t, h) = (v(0x51, 200.0) + rough(0x61), v(0x52, 170.0) + rough(0x62));
         if t < 0.27 { Biome::Snow }
@@ -175,6 +178,40 @@ impl World {
         else if v(0x54A, 130.0) < 0.27 && h < 0.53 { Biome::Lavender }
         else if h > 0.53 { let w = v(0x53, 130.0); if w > 0.58 { Biome::DarkForest } else if w < 0.42 { Biome::Birch } else { Biome::Forest } }
         else { Biome::Plains }
+    }
+    /// Peso (0..1) do bioma dos Cacos. Longe do ponto inicial, para o começo do jogo ter madeira.
+    fn shards(seed: u32, x: i32, z: i32) -> f32 {
+        let ramp = |v: f32| v.clamp(0.0, 1.0);
+        let n = Self::vnoise(seed ^ 0xCAC0, x as f32 / 190.0, z as f32 / 190.0);
+        ramp((n - 0.66) / 0.08) * ramp(((x as f32).hypot(z as f32) - 200.0) / 80.0)
+    }
+    /// Cratera da célula 40×40: centro e raio.
+    fn crater(seed: u32, gx: i32, gz: i32) -> (i32, i32, i32) {
+        let r = |k: u32| Self::noise(seed ^ k, gx, gz);
+        (gx * 40 + 12 + (r(0xCAC1) * 16.0) as i32, gz * 40 + 12 + (r(0xCAC2) * 16.0) as i32, 6 + (r(0xCAC3) * 6.0) as i32)
+    }
+    /// Desnível da cratera: fundo côncavo e borda levantada.
+    fn crater_dy(seed: u32, x: i32, z: i32) -> f32 {
+        let (cx, cz, r) = Self::crater(seed, x.div_euclid(40), z.div_euclid(40));
+        let t = ((x - cx) as f32).hypot((z - cz) as f32) / r as f32;
+        if t < 1.0 { -(1.0 - t * t) * r as f32 * 0.5 + t * t * 2.0 } else { (2.0 - (t - 1.0) * 6.0).max(0.0) }
+    }
+    /// Cristais no fundo das crateras, lascas soltas e troncos secos.
+    fn shard_features(seed: u32, c: &mut Chunk, bx: i32, bz: i32) {
+        for x in bx..bx + 16 { for z in bz..bz + 16 {
+            if Self::biome(seed, x, z) != Biome::Shards { continue }
+            let (cx, cz, r) = Self::crater(seed, x.div_euclid(40), z.div_euclid(40));
+            let (dx, dz) = ((x - cx).abs(), (z - cz).abs());
+            let n = Self::noise(seed ^ 0xCAC4, x, z);
+            let (id, len) = if dx + dz == 0 { (MOON_SHARD, r - 2) }
+                else if dx <= 2 && dz <= 2 && n < 0.4 { (MOON_SHARD, 1 + (n * 10.0) as i32) }
+                else if n < 0.004 { (MOON_SHARD, 1 + (n * 500.0) as i32) }
+                else if n > 0.996 { (LOG, 2 + ((n - 0.996) * 700.0) as i32) }
+                else { continue };
+            let h = Self::height(seed, x, z);
+            if h <= SEA { continue }
+            for y in 1..=len { c.set(BlockPos::new(x, h + y, z), id) }
+        } }
     }
     /// Y do bloco mais alto da coluna (x, z): colinas suaves + montanhas.
     /// Torre da célula `(gx, gz)`: centro e altura do chão. Só em terra firme.
@@ -212,10 +249,13 @@ impl World {
         let k = w(0.5, 0.74, v(0x5B, 75.0)) * 3.0;
         h += (k.floor() + w(0.7, 1.0, k - k.floor())) * 7.0 * w(0.6, 0.68, t) * (1.0 - jungle) * (1.0 - mount);
         // pilares de rocha: colunas altas e estreitas, só dentro de regiões próprias
-        let region = w(0.68, 0.78, v(0x5C, 110.0)) * (1.0 - swamp) * (1.0 - hot) * (1.0 - mount);
+        let region = w(0.74, 0.82, v(0x5C, 110.0)) * (1.0 - swamp) * (1.0 - hot) * (1.0 - mount);
         if region > 0.0 { h += w(0.68, 0.76, v(0x5D, 9.0)) * region * (9.0 + v(0x5E, 21.0) * 18.0); }
         let river = (1.0 - w(0.012, 0.055, (v(0xB1, 150.0) - 0.5).abs())) * (1.0 - mount.min(1.0));
         h += (58.0 - h).min(0.0) * river;
+        // Cacos: os rios secaram (chão acima do mar) e o impacto abriu crateras
+        let k = Self::shards(seed, x, z) * (1.0 - mount.min(1.0));
+        if k > 0.0 { h += (68.0 + detail * 3.0 + Self::crater_dy(seed, x, z) - h) * k; }
         h as i32
     }
     /// (altura, bloco do topo, bloco abaixo do topo) da coluna: fundo/praia e deserto = areia, neve, montanha alta = pedra.
@@ -227,12 +267,13 @@ impl World {
         match Self::biome(seed, x, z) {
             _ if h < SEA => (h, if gravel { GRAVEL } else { SAND }, DIRT),
             Biome::Snow => (h, SNOW, DIRT),
+            Biome::Shards => (h, MOON_DUST, STONE),
             Biome::Mountains if h > 108 + edge => (h, SNOW, STONE),
             Biome::Desert => (h, SAND, SAND),
             Biome::Mountains if h > 96 + edge => (h, STONE, STONE),
             Biome::Mountains if h > SEA + 6 && [(2, 0), (-2, 0), (0, 2), (0, -2)].iter().any(|&(a, b)| (Self::height(seed, x + a, z + b) - h).abs() >= 3) => (h, STONE, STONE),
             b if h <= beach && b != Biome::Swamp => (h, SAND, SAND),
-            _ if gravel => (h, GRAVEL, DIRT),
+            b if gravel && (h <= SEA + 2 || b == Biome::Mountains) => (h, GRAVEL, DIRT),
             b if b != Biome::Swamp && h > SEA + 3 && Self::slope(seed, x, z, h) >= 4 => (h, if edge > 1 { COBBLE } else { STONE }, STONE),
             _ => (h, GRASS, DIRT),
         }
@@ -243,7 +284,7 @@ impl World {
     fn slope(seed: u32, x: i32, z: i32, h: i32) -> i32 { [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().map(|&(a, b)| (Self::height(seed, x + a, z + b) - h).abs()).max().unwrap_or(0) }
     /// Altura do tronco se há árvore na coluna (densidade por bioma; só sobre grama).
     fn tree(seed: u32, x: i32, z: i32) -> Option<i32> {
-        let d = match Self::biome(seed, x, z) { Biome::Forest => 0.03, Biome::Plains => 0.003, Biome::Mountains => 0.006, Biome::Desert => 0.0,
+        let d = match Self::biome(seed, x, z) { Biome::Forest => 0.03, Biome::Plains => 0.003, Biome::Mountains => 0.006, Biome::Desert => 0.0, Biome::Shards => 0.0,
             Biome::Birch => 0.028, Biome::Taiga => 0.028, Biome::Swamp => 0.01, Biome::Savanna => 0.005, Biome::Jungle => 0.048, Biome::DarkForest => 0.048, Biome::Snow => 0.008,
             Biome::Cherry => 0.022, Biome::Meadow => 0.0015, Biome::Lavender => 0.001 };
         let n = Self::noise(seed ^ 0x7EE, x, z);
@@ -482,7 +523,7 @@ impl World {
                 Biome::Jungle => (0.35, 0.06, 0.7, &[POPPY, orchid, orange]), Biome::DarkForest => (0.1, 0.02, 0.72, &[allium, POPPY]),
                 Biome::Cherry => (0.1, 0.2, 0.55, &[pink, white, daisy, allium]),
                 Biome::Meadow => (0.2, 0.4, 0.4, &[DANDELION, POPPY, allium, bluet, red, orange, white, pink, daisy, corn]),
-                Biome::Lavender => (0.1, 0.65, 0.3, &[lavender]), Biome::Desert | Biome::Snow => continue };
+                Biome::Lavender => (0.1, 0.65, 0.3, &[lavender]), Biome::Desert | Biome::Snow | Biome::Shards => continue };
             let n = Self::noise(seed ^ 0xF10, x, z);
             let patch = Self::vnoise(seed ^ 0xF11, x as f32 / 7.0, z as f32 / 7.0) > cut;
             if patch && n < flower {
@@ -502,6 +543,7 @@ impl World {
         } }
 
         for x in bx..bx + 16 { for z in bz..bz + 16 { Self::ruins(seed, &mut c, x, z) } }
+        Self::shard_features(seed, &mut c, bx, bz);
         crate::village::build(seed, &mut c, bx, bz);
         c
     }

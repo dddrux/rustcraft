@@ -345,7 +345,7 @@ pub fn is_item(id: u16) -> bool { (ITEM0..ITEM_END).contains(&id) }
 /// Nível de picareta exigido para o bloco dar drop (None = qualquer coisa serve). 0 madeira/ouro, 1 pedra, 2 ferro, 3 diamante.
 pub fn pick_level(id: u16) -> Option<u8> {
     if is_hopper(id) { return Some(0) }
-    match full_of(id) { IRON_ORE => Some(1), GOLD_ORE | DIAMOND_ORE => Some(2), STONE | COBBLE | BRICK | STONE_BRICK | COAL_ORE | FURNACE | FURNACE_LIT | TERRACOTTA => Some(0), _ => None }
+    match full_of(id) { IRON_ORE => Some(1), GOLD_ORE | DIAMOND_ORE => Some(2), STONE | COBBLE | BRICK | STONE_BRICK | COAL_ORE | FURNACE | FURNACE_LIT | TERRACOTTA | MOON_SHARD => Some(0), _ => None }
 }
 /// Quebrar `id` segurando `held` entrega o bloco? Pedra e minério pedem picareta; neve pede pá.
 pub fn can_harvest(held: u16, id: u16) -> bool {
@@ -432,6 +432,8 @@ pub fn vanilla() -> Blocks {
     for (n, t, _) in NEW_FLOWERS { r.register(n, Block { opaque: false, light: 0, hardness: 0.0, tex: t }); }
     r.register("cherry_leaves", Block { opaque: true, light: 0, hardness: 0.2, tex: "leaves_cherry" });
     r.register("terracotta", Block { opaque: true, light: 0, hardness: 1.25, tex: "terracotta" });
+    r.register("moon_dust", Block { opaque: true, light: 0, hardness: 0.5, tex: "moon_dust" });
+    r.register("moon_shard", Block { opaque: true, light: 9, hardness: 1.5, tex: "moon_shard" });
     r
 }
 
@@ -448,6 +450,9 @@ pub const FLOWER0: u16 = LANTERN + 1;
 pub const FLOWERS_N: u16 = 10;
 pub const CHERRY_LEAVES: u16 = FLOWER0 + FLOWERS_N;
 pub const TERRACOTTA: u16 = CHERRY_LEAVES + 1;
+/// Bioma dos Cacos: poeira cinzenta e o caco da lua (brilha).
+pub const MOON_DUST: u16 = TERRACOTTA + 1;
+pub const MOON_SHARD: u16 = TERRACOTTA + 2;
 /// (nome do bloco, textura, nome no jogo), na ordem dos ids.
 pub const NEW_FLOWERS: [(&str, &str, &str); 10] = [("blue_orchid", "flower_blue_orchid", "Orquídea Azul"), ("allium", "flower_allium", "Alho-Silvestre"),
     ("azure_bluet", "flower_houstonia", "Houstônia"), ("red_tulip", "flower_tulip_red", "Tulipa Vermelha"), ("orange_tulip", "flower_tulip_orange", "Tulipa Laranja"),
@@ -455,7 +460,7 @@ pub const NEW_FLOWERS: [(&str, &str, &str); 10] = [("blue_orchid", "flower_blue_
     ("cornflower", "flower_cornflower", "Centáurea"), ("lavender", "flower_lavender", "Lavanda")];
 pub fn is_flower(id: u16) -> bool { id == DANDELION || id == POPPY || (FLOWER0..CHERRY_LEAVES).contains(&id) }
 /// Nível de luz que o bloco emite (0 = nenhum).
-pub fn emits(id: u16) -> u8 { match id { FIRE | GLOWSTONE | LANTERN => 15, FURNACE_LIT => 13, MAGMA => 10, i if is_torch(i) => 14, _ => 0 } }
+pub fn emits(id: u16) -> u8 { match id { FIRE | GLOWSTONE | LANTERN => 15, FURNACE_LIT => 13, MAGMA => 10, MOON_SHARD => 9, i if is_torch(i) => 14, _ => 0 } }
 /// O que o fogo consome: folhas, madeira e derivados, mato, flores e cana.
 pub fn flammable(id: u16) -> bool { matches!(like(id), LEAVES | LOG | PLANKS) && !is_piston(id) && !is_head(id) || id == TALL_GRASS || is_flower(id) || id == CANE }
 pub fn is_bomb(id: u16) -> bool { (BOMB0..BOMB_END).contains(&id) }

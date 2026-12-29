@@ -339,7 +339,7 @@ impl Game {
             Event::Button { btn: 0, down: true } if self.grab && (self.hit_player() || self.hit_zombie() || self.hit_person() || self.hit_chicken()) => { self.attack = false; self.melee_fx(); self.anim.punch(); self.swing_fx(); self.send_swing() }
             Event::Button { btn: 0, down: true } if self.grab && self.dress() => { self.attack = false; self.anim.punch(); self.swing_fx(); self.send_swing() }
             Event::Button { btn: 0, down } => { self.attack = down; if down && self.grab { self.anim.punch(); self.swing_fx() } }
-            Event::Button { btn: 1, down: false } => self.placing = None,
+            Event::Button { btn: 1, down: false } => { self.placing = None; self.anim.eat_t = 0 }
             Event::Button { btn: 2, down: true } if self.grab => self.pick_block(),
             Event::Button { btn: 1, down: true } if self.grab && self.talk_person() => {}
             Event::Button { btn: 1, down: true } => {
@@ -361,7 +361,8 @@ impl Game {
                 else if held == rc_world::block::FLINT_STEEL { self.ignite() }
                 else if held == rc_world::block::BAZOOKA { self.fire_bazooka() }
                 else if held == rc_world::block::MEGA_BAZOOKA { self.fire_mega() }
-                else if self.use_rod() || self.harvest_seaweed() || self.use_mount() || self.use_pet() || self.feed_animal() || self.use_corpse() || self.eat() { self.anim.punch() }
+                else if self.use_rod() || self.harvest_seaweed() || self.use_mount() || self.use_pet() || self.feed_animal() || self.use_corpse() { self.anim.punch() }
+                else if self.start_eating() {}
                 else if [rc_world::block::CHICKEN_EGG, rc_world::block::COW_EGG, rc_world::block::PIG_EGG, rc_world::block::SHEEP_EGG, rc_world::block::CAVY_EGG, rc_world::block::DUCK_EGG, rc_world::block::DOG_EGG, rc_world::block::CAT_EGG, rc_world::block::HORSE_EGG].contains(&held) { self.use_egg() }
                 else if self.player.place(&mut self.world) { self.placing = Some(4); self.anim.punch(); let from = self.heard(); if let Some(s) = &self.sounds { s.block(held, sound::Kind::Place, from) } }
             }
@@ -1041,6 +1042,7 @@ impl Game {
         self.ride_tick();
         self.tick_fishing();
         self.refill_hand();
+        self.tick_eating();
         let hit = self.attack && self.grab && self.player.target(&self.world).is_some();
         let from = self.heard();   // bloco mirado antes de quebrar
         let aimed = self.player.target(&self.world).filter(|_| self.attack).map_or(0, |h| self.world.get(h.pos));
@@ -1064,7 +1066,7 @@ impl Game {
         self.tick_story();
         self.tick_soundscape();
         if broke { if let Some(at) = mined { self.break_fx(aimed, at) } for q in around { if self.world.get(q) == 0 { self.break_fx(aimed, q) } } }
-        if self.player.wet && !was_wet && vy < -0.2 { self.splash(self.player.pos); if let Some(s) = &self.sounds { s.splash() } }
+        if self.player.wet && !was_wet && vy < -0.2 { self.splash(self.player.pos); self.player.soak = ((-vy - 0.2) * 0.45).min(0.55); if let Some(s) = &self.sounds { s.splash() } }
         self.tick_nukes();
         self.tick_bombs();
         self.tick_fire();

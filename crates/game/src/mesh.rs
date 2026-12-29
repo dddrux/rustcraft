@@ -94,7 +94,7 @@ pub(crate) fn tints(w: &World, cp: ChunkPos) -> [u8; 256] {
     let Some(s) = w.seed else { return [0; 256] };
     let (bx, bz) = (cp.x * 16, cp.z * 16);
     let tone = |x: i32, z: i32| match World::biome(s, x, z) {
-        Biome::Plains => 0usize, Biome::Forest => 1, Biome::Snow => 2, Biome::Mountains => 3, Biome::Birch => 4, Biome::Taiga => 5, Biome::Swamp => 6, Biome::Savanna | Biome::Desert => 7, Biome::Jungle => 8, Biome::DarkForest => 9, Biome::Cherry => 4, Biome::Meadow => 0, Biome::Lavender => 3,
+        Biome::Plains => 0usize, Biome::Forest => 1, Biome::Snow => 2, Biome::Mountains => 3, Biome::Birch => 4, Biome::Taiga => 5, Biome::Swamp => 6, Biome::Savanna | Biome::Desert => 7, Biome::Jungle => 8, Biome::DarkForest => 9, Biome::Cherry => 4, Biome::Meadow => 0, Biome::Lavender => 3, Biome::Shards => 7,
     };
     // amostras a cada 4 blocos, alinhadas ao mundo (sem emenda entre chunks)
     let grid: [usize; 225] = std::array::from_fn(|i| tone(bx + (i % 15) as i32 * 4 - 24, bz + (i / 15) as i32 * 4 - 24));

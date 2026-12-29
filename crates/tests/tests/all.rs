@@ -62,7 +62,7 @@ use std::path::Path;
 /// mods + game: mod registra bloco; loop headless termina e roda ticks.
 #[test] fn game_and_mods() {
     let mut g = rc_game::Game::new(&[Box::new(rc_modapi::Example)]);
-    assert_eq!(g.block_count(), rc_world::block::TERRACOTTA as usize + 2);   // +1 do mod de exemplo
+    assert_eq!(g.block_count(), rc_world::block::MOON_SHARD as usize + 2);   // +1 do mod de exemplo
     let mut gfx = rc_gfx::create(16, 16, None);
     g.run(&mut rc_platform::headless::Headless::new(5), gfx.as_mut());
 }
@@ -614,7 +614,7 @@ fn folhas_transparentes() {
 #[test] fn madeiras_lajes_escadas() {
     use rc_world::block::*;
     let bl = vanilla();
-    assert_eq!(bl.len() as u16, rc_world::block::TERRACOTTA + 1);
+    assert_eq!(bl.len() as u16, rc_world::block::MOON_SHARD + 1);
     assert_eq!(bl.id("spruce_log"), Some(WOOD0));
     assert_eq!(bl.id("oak_slab"), Some(SLAB0));
     assert_eq!(bl.id("oak_stairs_0"), Some(STAIR0));
@@ -1966,15 +1966,15 @@ fn biomas_de_mods_e_flores() {
     for x in (-3000..3000).step_by(23) { for z in (-3000..3000).step_by(23) { *seen.entry(World::biome(1337, x, z)).or_insert(0u32) += 1 } }
     for b in [Biome::Cherry, Biome::Meadow, Biome::Lavender, Biome::Plains, Biome::Forest] { assert!(seen.get(&b).is_some_and(|&n| n > 500), "{b:?} {seen:?}") }
     let v = vanilla();
-    for id in FLOWER0..=TERRACOTTA { assert!(rc_gfx::atlas::tile(v.get(id).tex, 0) != 0 && !rc_game::hud::item_name(id).is_empty(), "{id}") }
+    for id in FLOWER0..=MOON_SHARD { assert!(rc_gfx::atlas::tile(v.get(id).tex, 0) != 0 && !rc_game::hud::item_name(id).is_empty(), "{id}") }
     let mut w = World::flat(1);
-    for (i, id) in (FLOWER0..=TERRACOTTA).enumerate() { w.set(rc_core::BlockPos::new(i as i32, 5, 0), id) }
+    for (i, id) in (FLOWER0..=MOON_SHARD).enumerate() { w.set(rc_core::BlockPos::new(i as i32, 5, 0), id) }
     let dir = std::env::temp_dir().join(format!("rc_flores_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     w.save(&dir, 1337, &Default::default()).unwrap();
     let mut back = World::default();
     back.load(&dir, 1337).unwrap();
-    for (i, id) in (FLOWER0..=TERRACOTTA).enumerate() { assert_eq!(back.get(rc_core::BlockPos::new(i as i32, 5, 0)), id) }
+    for (i, id) in (FLOWER0..=MOON_SHARD).enumerate() { assert_eq!(back.get(rc_core::BlockPos::new(i as i32, 5, 0)), id) }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -2083,4 +2083,14 @@ fn agua_com_niveis() {
     p.hotbar.inv.s[ARMOR].wear = 54;
     p.damage(1);
     assert!(p.hotbar.inv.s[ARMOR].is_empty());
+}
+
+#[test]
+fn bioma_dos_cacos() {
+    use rc_core::{BlockPos, ChunkPos}; use rc_world::{block::*, Biome, World};
+    let (x, z) = (-150..150).flat_map(|i| (-150..150).map(move |j| (i * 16 + 8, j * 16 + 8))).filter(|&(x, z)| World::biome(1337, x, z) == Biome::Shards).min_by_key(|&(x, z)| x * x + z * z).expect("sem cacos");
+    let cp = ChunkPos { x: x >> 4, z: z >> 4 };
+    let c = World::gen_chunk(1337, cp);
+    assert!((50..100).any(|y| c.get(BlockPos::new(x, y, z)) == MOON_DUST));
+    println!("cacos em {x} {z}");
 }

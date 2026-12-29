@@ -264,6 +264,8 @@ pub fn item_name(id: u16) -> &'static str {
     if (FLOWER0..CHERRY_LEAVES).contains(&id) { return NEW_FLOWERS[(id - FLOWER0) as usize].2 }
     if id == CHERRY_LEAVES { return "Folhas de Cerejeira" }
     if id == TERRACOTTA { return "Terracota" }
+    if id == rc_world::block::MOON_DUST { return "Poeira dos Cacos" }
+    if id == rc_world::block::MOON_SHARD { return "Caco de Lua" }
     if (LEAF0..LEAF_END).contains(&id) { return ["Folhas de Abeto", "Folhas de Bétula", "Folhas da Selva", "Folhas de Acácia", "Folhas de Carvalho Escuro"][(id - LEAF0) as usize] }
     if id == rc_world::block::MAGMA { return "Bloco de Magma" }
     if id == rc_world::block::FIRE { return "Fogo" }

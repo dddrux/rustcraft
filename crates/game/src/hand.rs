@@ -40,6 +40,11 @@ pub fn hand(p: &Player, eye: V3, s: &Snap, item: u16, bl: &Blocks) -> Batch {
               rot(s.tilt, 0), rot(-s.bank * 2.5, 2), rot((s.age * 0.75).sin() * 6.0 * ((-s.vy - 0.3) * 1.8).clamp(0.0, 1.0) * s.air, 2),
               rot((p.pitch.to_degrees() - s.arm_pitch) * 0.1, 0), rot(lag_yaw * 0.13, 1),
               rot(lag_yaw * 0.05, 2), rot(s.lead * (wu + wd) * 2.5, 2)] { m = mul(&m, &t) }
+    // comendo: o item vem ao centro, perto da boca, e balança a cada mordida
+    if s.eat > 0.01 {
+        let bite = (s.age * PI * 0.5).sin().abs() * 0.05;
+        m = mul(&tr(-0.42 * s.eat, (0.17 + bite) * s.eat, 0.08 * s.eat), &m);
+    }
     let (sp, eq) = (s.swing, 1.0 - s.equip);
     let f1 = sp.sqrt();
     // braços vazios: o direito (se não houver item) e o esquerdo sempre (espelho do direito, sem golpe nem troca)

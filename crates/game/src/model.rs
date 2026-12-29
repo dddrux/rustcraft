@@ -318,6 +318,9 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         ra[0] -= (0.2 + 0.8 * (sp * 2.0 * PI).sin()) * free_arm;
     }
     ra[0] += (1.0 - s.equip) * 0.9 * free_arm;
+    // comendo: mão direita na boca, mastigando
+    let chew = -1.6 + (s.age * PI * 0.5).sin() * 0.15;
+    for (i, t) in [chew, -0.55, 0.0].into_iter().enumerate() { ra[i] += (t - ra[i]) * s.eat * free_arm }
     // bazuca no ombro: direita no cabo (cotovelo bem dobrado), esquerda cruzada segurando por baixo
     let bazooka = matches!(item, rc_world::block::BAZOOKA | rc_world::block::MEGA_BAZOOKA);
     let carry = if bazooka { free_arm * s.equip } else { 0.0 };

@@ -43,8 +43,9 @@ pub struct Player { /// altura de onde saiu o último pulo (None: não pode agar
     /// agachar suave (0..1) no tick atual e no anterior; `alpha` = fração do tick para interpolar
     crouch: f32, crouch_prev: f32, alpha: f32,
     /// mouse ainda não aplicado (câmera suave) e o instante do último quadro; `dip_prev` = `dip` do tick anterior
-    look_acc: [f32; 2], look_t: Option<std::time::Instant>, dip_prev: f32 }
-impl Default for Player { fn default() -> Self { Self { grabs: false, jump_y: None, climb: None, ride: [0.0; 3], vit: Default::default(), wet: false, dropped: None, area: Vec::new(), bonus: None, cane_extra: None, placed: None, placed_hoppers: Vec::new(), felled: Vec::new(), creative: false, dig_cd: 0, dip: 0.0, sens: 1.0, fov_base: 70.0, pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, progress: 0.0, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, pose: 0, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0, crouch: 0.0, crouch_prev: 0.0, alpha: 1.0, look_acc: [0.0; 2], look_t: None, dip_prev: 0.0 } } }
+    look_acc: [f32; 2], look_t: Option<std::time::Instant>, dip_prev: f32, /// impulso de entrada na água, repassado aos poucos a `dip`
+    pub(crate) soak: f32 }
+impl Default for Player { fn default() -> Self { Self { grabs: false, jump_y: None, climb: None, ride: [0.0; 3], vit: Default::default(), wet: false, dropped: None, area: Vec::new(), bonus: None, cane_extra: None, placed: None, placed_hoppers: Vec::new(), felled: Vec::new(), creative: false, dig_cd: 0, dip: 0.0, sens: 1.0, fov_base: 70.0, pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, progress: 0.0, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, pose: 0, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0, crouch: 0.0, crouch_prev: 0.0, alpha: 1.0, look_acc: [0.0; 2], look_t: None, dip_prev: 0.0, soak: 0.0 } } }
 
 impl Player {
     pub fn look(&mut self, dx: f32, dy: f32) {
@@ -362,7 +363,10 @@ impl Player {
         self.prev = self.pos;
         let g = |c: usize| k[c] as i32 as f32;
         self.dip_prev = self.dip;
-        self.dip = if self.dip.abs() < 0.01 { 0.0 } else { self.dip * 0.6 };
+        // na água a câmera afunda e volta devagar, como se a água segurasse a queda
+        let keep = if self.wet { 0.82 } else { 0.6 };
+        self.dip = if self.dip.abs() < 0.01 { 0.0 } else { self.dip * keep } + self.soak * 0.5;
+        self.soak = if self.soak < 0.02 { 0.0 } else { self.soak * 0.5 };
         self.spr_t = self.spr_t.saturating_sub(1); self.fly_t = self.fly_t.saturating_sub(1);
         let mut jump = g(32) > 0.0;
         if jump && !self.jump_prev && self.creative { if self.fly_t == 0 { self.fly_t = 7 } else { self.flying = !self.flying; self.fly_t = 0 } }
