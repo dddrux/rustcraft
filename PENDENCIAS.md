@@ -100,9 +100,9 @@
 - [ ] Conferir no jogo: receitas, organizar, busca digitando, rolagem e lixeira, também com escala de interface 1x/3x (VIS)
 
 ## Pendências novas (29/12/2026)
-- [ ] F5: troca de câmera ainda mais suave.
+- [x] F5: troca de câmera ainda mais suave.
 - [ ] Geração de terreno ainda melhor.
-- [ ] Geração de terreno mais otimizada.
-- [ ] Não dar para perceber os chunks surgindo.
-- [ ] 3ª pessoa: corpo meio transparente quando a câmera estiver perto dele.
+- [x] Geração de terreno mais otimizada (ganho pequeno: ~8%, mundo idêntico).
+- [x] Não dar para perceber os chunks surgindo. (conferir no jogo)
+- [x] 3ª pessoa: corpo meio transparente quando a câmera estiver perto dele.
 - [ ] NPCs batendo nas casas: melhorou (batidas paradas na simulação: 1978 → 873), mas não acabou. Sobram esbarrões em quinas, peitoris e móveis; conferir no jogo.

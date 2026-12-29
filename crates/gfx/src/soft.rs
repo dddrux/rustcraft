@@ -19,7 +19,7 @@ type SV = (f32, f32, f32, [f32; 4]);
 type CV = ([f32; 4], [f32; 4]);
 /// Triângulo pronto para rasterizar.
 #[derive(Clone, Copy)]
-struct T { v: [SV; 3], blend: bool, ztest: bool, tile: u16 }
+struct T { v: [SV; 3], blend: bool, ztest: bool, tile: u16, ghost: bool }
 
 /// float -> inteiro por arredondamento com a soma mágica (|x| < 4M): sem `fldcw`/saturação do `as i32` em x87 (i586). `fl`/`ce` = piso/teto (tolerância 1e-5).
 #[inline(always)] fn fi(x: f32) -> i32 { ((x + 12582912.0).to_bits() as i32).wrapping_sub(0x4B40_0000) }
@@ -60,7 +60,7 @@ fn world_tri(t: [CV; 3], blend: bool, tile: u16, (sw, sh): (f32, f32), out: &mut
         let v = [scr(&o[0]), scr(&o[i - 1]), scr(&o[i])];
         let area = (v[1].0 - v[0].0) * (v[2].1 - v[0].1) - (v[1].1 - v[0].1) * (v[2].0 - v[0].0);
         if !blend && area * CULL_SIGN > 0.0 { continue }
-        out.push(T { v, blend, ztest: true, tile })
+        out.push(T { v, blend, ztest: true, tile, ghost: false })
     }
 }
 
@@ -91,19 +91,21 @@ fn collect(m: &[[f32; 4]; 4], hm: &[[f32; 4]; 4], b: &Batch, bb: Option<&[f32; 6
     let ui = b.pipeline == Pipeline::Ui;
     let blend = matches!(b.pipeline, Pipeline::Ui | Pipeline::Translucent | Pipeline::Water);
     let water = b.pipeline == Pipeline::Water;
-    let cv: Vec<CV> = if ui { vec![] } else { b.vertices.iter().map(|v| { let mut v = *v; if water { v.rgba = water_rgba(v.rgba) } clip(m, &v, if matches!(b.pipeline, Pipeline::Translucent | Pipeline::Entity | Pipeline::Hand) { 1.0 } else { day }) }).collect() };   // 1 transformação por vértice
+    let cv: Vec<CV> = if ui { vec![] } else { b.vertices.iter().map(|v| { let mut v = *v; if water { v.rgba = water_rgba(v.rgba) } clip(m, &v, if matches!(b.pipeline, Pipeline::Translucent | Pipeline::Entity | Pipeline::Ghost | Pipeline::Hand) { 1.0 } else { day }) }).collect() };   // 1 transformação por vértice
+    let first = out.len();
     for t in b.ranges(b.indices.len()).flat_map(|(s, e)| b.indices[s..e].chunks_exact(3)) {
         if ui {
             let g = |k: usize| b.vertices.get(t[k] as usize);
             let (Some(a), Some(c), Some(d)) = (g(0), g(1), g(2)) else { continue };
             let s = |v: &Vertex| (v.pos[0], v.pos[1], 0.0, rgba(v.rgba));
-            out.push(T { v: [s(a), s(c), s(d)], blend, ztest: false, tile: 0 })
+            out.push(T { v: [s(a), s(c), s(d)], blend, ztest: false, tile: 0, ghost: false })
         } else {
             let g = |k: usize| cv.get(t[k] as usize).copied();
             let (Some(a), Some(c), Some(d)) = (g(0), g(1), g(2)) else { continue };
             world_tri([a, c, d], blend, if water { 0 } else { b.vertices[t[0] as usize].tile }, sz, out)
         }
     }
+    if b.pipeline == Pipeline::Ghost { out[first..].iter_mut().for_each(|t| t.ghost = true) }
 }
 
 /// Rasteriza um triângulo na faixa de linhas [ylo, yhi): `color`/`depth` são só as linhas da faixa.
@@ -124,7 +126,7 @@ fn tri(color: &mut [u32], depth: &mut [i32], w: i32, ylo: i32, yhi: i32, t: &T, 
     let k2 = -(k0 + k1);
     let (blend, ztest) = (t.blend, t.ztest);
     let textured = t.tile != 0 && !blend && ztest;
-    let flat = !textured && !blend && a.3 == b.3 && b.3 == c.3;
+    let flat = !t.ghost && !textured && !blend && a.3 == b.3 && b.3 == c.3;
     let k2a = [0, 1, 2].map(|j| k0 * a.3[j] + k1 * b.3[j] + k2 * c.3[j]);   // d(u/w, v/w, 1/w) por pixel em x
     let tb = (t.tile as usize).wrapping_sub(1).wrapping_mul(crate::atlas::STRIDE);
     let q = |k: usize| fi(a.3[k].clamp(0.0, 255.0)) as u32;
@@ -177,8 +179,8 @@ fn tri(color: &mut [u32], depth: &mut [i32], w: i32, ylo: i32, yhi: i32, t: &T, 
                 let (cr, dr) = (&mut cs[i as usize..=e as usize], &mut ds[i as usize..=e as usize]);
                 let mut zi = zfix(z0 + dz * i as f32);
                 let tm = tex.len() - 1;
-                for (px, dp) in cr.iter_mut().zip(dr.iter_mut()) {
-                    if zi < *dp { let c = tex[((((vf >> sh) & msk) << (4 - m)) + ((uf >> sh) & msk)) as usize & tm]; if c >> 24 != 0 { *dp = zi; let l = (lf >> 16) as u32; *px = if l >= 256 { c } else { 0xFF00_0000 | (((c & 0x00FF_00FF) * l >> 8) & 0x00FF_00FF) | (((c & 0x0000_FF00) * l >> 8) & 0x0000_FF00) } } }
+                for (n, (px, dp)) in cr.iter_mut().zip(dr.iter_mut()).enumerate() {
+                    if zi < *dp && !(t.ghost && (row / w as usize + i as usize + n) & 1 == 0) { let c = tex[((((vf >> sh) & msk) << (4 - m)) + ((uf >> sh) & msk)) as usize & tm]; if c >> 24 != 0 { *dp = zi; let l = (lf >> 16) as u32; *px = if l >= 256 { c } else { 0xFF00_0000 | (((c & 0x00FF_00FF) * l >> 8) & 0x00FF_00FF) | (((c & 0x0000_FF00) * l >> 8) & 0x0000_FF00) } } }
                     uf = uf.wrapping_add(duf); vf = vf.wrapping_add(dvf); zi += dzi; lf += dl;
                 }
                 i += n;
@@ -210,7 +212,7 @@ fn tri(color: &mut [u32], depth: &mut [i32], w: i32, ylo: i32, yhi: i32, t: &T, 
             let (idx, fi) = (row + i as usize, i as f32);
             let (w0, w1) = (f0 + k0 * fi, f1 + k1 * fi);
             let z = zfix(c.2 + w0 * (a.2 - c.2) + w1 * (b.2 - c.2));
-            if ztest && z >= depth[idx] { continue }
+            if ztest && z >= depth[idx] || t.ghost && (row / w as usize + i as usize) & 1 == 0 { continue }
             if flat { color[idx] = fc }
             else {
                 let w2 = 1.0 - w0 - w1;
@@ -313,7 +315,7 @@ mod testes {
         let (w, rows) = (900i32, 31i32);
         let v = |x: f32, y: f32| (x, y, 0.5, [200.0, 200.0, 200.0, 255.0]);
         for blend in [false, true] { for ylo in (0..1200).step_by(31) {
-            let t = T { v: [v(-10.0, -10.0), v(-10.0, 4000.0), v(4000.0, -10.0)], blend, ztest: !blend, tile: 0 };
+            let t = T { v: [v(-10.0, -10.0), v(-10.0, 4000.0), v(4000.0, -10.0)], blend, ztest: !blend, tile: 0, ghost: false };
             let (mut c, mut d) = (vec![0u32; (w * rows) as usize], vec![ZMAX; (w * rows) as usize]);
             tri(&mut c, &mut d, w, ylo, ylo + rows, &t, &[]);
             assert!(c.iter().all(|&p| p != 0), "faixa {ylo}: linha sem pintar");

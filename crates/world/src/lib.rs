@@ -6,6 +6,7 @@ pub mod flate;
 pub mod nbt;
 pub mod save;
 pub mod world;
+mod terrain;
 mod ruins;
 pub mod village;
 pub use block::{Block, Blocks};

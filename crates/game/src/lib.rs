@@ -78,7 +78,8 @@ pub struct Game { /// roda de emotes aberta: cursor virtual em relação ao cent
     pub weather: weather::State, nuke: nuke::State, pub zombies: Vec<zombie::Zombie>, pub fallen: Vec<zombie::Fallen>, pub people: Vec<people::Person>, pub dialog: Option<dialog::Dialog>, emote: Option<[f32; 2]>, emote_cam: bool, my_id: u32, bobber: Option<fish::Bobber>, tags: std::collections::HashMap<u32, (String, Option<&'static skin::Skin>)>, nick: String, /// gesto em andamento: (índice do emote, ticks restantes)
     gesture: (usize, u32), tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, guest_ready: bool, binds: Option<binds::Binds>, overlay: Vec<([f32; 4], u32)>, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16, f32, bool)>, sent_at: u64, pub drops: Vec<drops::Item>, pub chickens: Vec<chicken::Chicken>, next_drop: u32, peers: std::collections::HashMap<u32, (Player, Anim)>, flying: Vec<drops::Fly>, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, /// botão direito segurado depois de colocar um bloco: ticks até o próximo
     placing: Option<u8>, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>, occ: Option<std::collections::HashMap<ChunkPos, u16>>, occ_key: Option<([i32; 3], i32)>, pub occlusion: bool, frames: gov::Frames,
-    save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, last_held: (usize, u16), cam_t: std::cell::Cell<CamT>, vr: i32, pub inv_open: bool, pub table: u8, pub chests: std::collections::HashMap<(i32, i32, i32), chest::Slots>, pub(crate) chest: Option<rc_core::BlockPos>, pub furnaces: std::collections::HashMap<(i32, i32, i32), furnace::Furnace>, furnace: Option<rc_core::BlockPos>, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, pub loading: bool, /// relógio dos menus e tempo da quebra da lua (s)
+    save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, last_held: (usize, u16), cam_t: std::cell::Cell<CamT>, vr: i32, /// até onde o terreno já está malhado (alvo, valor suavizado, tick da medida): a névoa não passa daí
+    reach: (f32, f32, u64), pub inv_open: bool, pub table: u8, pub chests: std::collections::HashMap<(i32, i32, i32), chest::Slots>, pub(crate) chest: Option<rc_core::BlockPos>, pub furnaces: std::collections::HashMap<(i32, i32, i32), furnace::Furnace>, furnace: Option<rc_core::BlockPos>, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, pub loading: bool, /// relógio dos menus e tempo da quebra da lua (s)
     clock: f32, intro: f32, slash: u8, slash_side: f32, kick: f32, kick_at: u64, paint: Option<(bool, inv::Inventory, Vec<usize>)>, fs: bool,
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
     named: (usize, u16, u64),
@@ -111,7 +112,7 @@ impl Game {
         player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
-        Self { last_held: (0, 0), cam_t: Default::default(), story: Default::default(), pad: Default::default(), pvp: Default::default(), bombs: Default::default(), fire: Default::default(), fx: Default::default(), weather: Default::default(), nuke: Default::default(), zombies: Vec::new(), fallen: Vec::new(), dialog: None, people: Vec::new(), table: 0, chests: Default::default(), chest: None, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, my_id: 0, bobber: None, tags: Default::default(), nick: String::new(), gesture: (0, 0), tab: 0, music: None, sounds: None, chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, placing: None, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, clock: 0.0, intro: title::BREAK, slash: 0, kick: 0.0, kick_at: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
+        Self { reach: (32.0, 32.0, u64::MAX), last_held: (0, 0), cam_t: Default::default(), story: Default::default(), pad: Default::default(), pvp: Default::default(), bombs: Default::default(), fire: Default::default(), fx: Default::default(), weather: Default::default(), nuke: Default::default(), zombies: Vec::new(), fallen: Vec::new(), dialog: None, people: Vec::new(), table: 0, chests: Default::default(), chest: None, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, my_id: 0, bobber: None, tags: Default::default(), nick: String::new(), gesture: (0, 0), tab: 0, music: None, sounds: None, chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, placing: None, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, clock: 0.0, intro: title::BREAK, slash: 0, kick: 0.0, kick_at: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
             save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), water: Default::default(), redo: Default::default(), hsent: Default::default(), grid: Default::default(), parts: Vec::new() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
@@ -1243,7 +1244,7 @@ impl Game {
         let mut c = self.cam_t.get();
         if c.view != self.view { (c.view, c.start, c.from) = (self.view, now, c.now) }
         let k = ((now - c.start) / CAM_TICKS).clamp(0.0, 1.0);
-        let k = k * k * (3.0 - 2.0 * k);
+        let k = k * k * k * (k * (k * 6.0 - 15.0) + 10.0);   // começa e termina sem tranco
         c.now = std::array::from_fn(|i| c.from[i] + (goal[i] - c.from[i]) * k);
         if k >= 1.0 { c.now = goal; self.cam_t.set(c); return target }
         let (yaw, pitch) = (p.yaw + c.now[0], p.pitch * c.now[1]);
@@ -1331,6 +1332,27 @@ impl Game {
         for dx in -r..=r { for dz in -r..=r { if dx * dx + dz * dz <= r * r { total += 1; done += has.contains(&ChunkPos { x: c.x + dx, z: c.z + dz }) as usize } } }
         (done, total)
     }
+    /// Distância até o chunk mais próximo ainda sem malha. Recua depressa (voando) e avança devagar.
+    fn loaded_reach(&mut self) -> f32 {
+        let now = self.ticks as u64;
+        if self.reach.2 != now && (self.reach.2 == u64::MAX || now % 4 == 0) {
+            let [x, _, z] = self.player.pos;
+            let c = ChunkPos { x: (x / 16.0).floor() as i32, z: (z / 16.0).floor() as i32 };
+            let has: std::collections::HashSet<ChunkPos> = self.mk.iter().chain(self.lodp.keys()).copied().collect();
+            let r = self.vr - 1;   // a borda do raio entra e sai a cada passo
+            let mut best = self.vr as f32 * 16.0;
+            for dx in -r..=r { for dz in -r..=r {
+                let cp = ChunkPos { x: c.x + dx, z: c.z + dz };
+                if dx * dx + dz * dz > r * r || has.contains(&cp) { continue }
+                let (x0, z0) = (cp.x as f32 * 16.0, cp.z as f32 * 16.0);
+                best = best.min((x0 - x).max(x - x0 - 16.0).max(0.0).hypot((z0 - z).max(z - z0 - 16.0).max(0.0)));
+            } }
+            self.reach = (best, self.reach.1, now);
+        }
+        let (to, cur, _) = self.reach;
+        self.reach.1 = cur + (to - cur) * if to < cur { 0.2 } else { 0.03 };
+        self.reach.1
+    }
     pub fn frame(&mut self, gfx: &mut dyn rc_gfx::Backend) {
         self.player.smooth_look();
         self.player.set_cam(self.alpha);
@@ -1392,7 +1414,9 @@ impl Game {
         let lvl = rc_core::settings::perf() as usize;
         let lim = if lvl == 0 { f32::MAX } else { let r = ((self.vr + 2) as f32 * 16.0 + 8.0) * gov::FRAC[lvl]; r * r };   // governador: corta os chunks mais distantes
         let culled = |x0: f32, z0: f32, sz: f32, y1: f32| pl.iter().any(|p| p[0] * if p[0] > 0.0 { x0 + sz } else { x0 } + p[1] * if p[1] > 0.0 { y1 } else { 0.0 } + p[2] * if p[2] > 0.0 { z0 + sz } else { z0 } + p[3] < 0.0);
-        let fend = (self.vr as f32 * 16.0 * gov::FRAC[lvl]).max(32.0);   // névoa acompanha a distância de desenho (inclusive a do governador)
+        // névoa acompanha a distância de desenho (governador) e o que já carregou: chunk novo nasce escondido nela
+        let reach = self.loaded_reach();
+        let fend = (self.vr as f32 * 16.0 * gov::FRAC[lvl]).min(reach).max(32.0);
         // o que está todo dentro da névoa tem a cor do céu: não desenha (só GL e Vulkan aplicam névoa)
         let far = if rc_core::settings::get().fog && matches!(gfx.name(), "gl" | "vulkan") { fend * fend } else { f32::MAX };
         let hidden = |x0: f32, z0: f32, sz: f32| { let (dx, dz) = ((x0 - e[0]).max(e[0] - x0 - sz).max(0.0), (z0 - e[2]).max(e[2] - z0 - sz).max(0.0)); dx * dx + dz * dz > far };
@@ -1549,6 +1573,8 @@ impl Game {
             let dark = shadow::factor(&self.world, &self.blocks, self.player.eye(), sky::light((self.world.time % 24000) as f32) * self.weather.dim());
             shadow::apply(&mut m, dark);
             if self.player.vit.hurt > 0 { for v in &mut m.vertices { v.rgba = v.rgba & 0xFF00_00FF | (v.rgba >> 1) & 0x007F_7F00 } }
+            // câmera colada no corpo (3ª pessoa ou no meio do F5): meio transparente
+            if !self.first_person_now() && self.cam_t.get().now[2] < GHOST_DIST { m.pipeline = rc_gfx::Pipeline::Ghost }
             bs.push(m);
         }
         let corpses = self.corpses();
@@ -1800,7 +1826,9 @@ impl Game {
 
 /// Maior distância (até 4) da câmera de 3ª pessoa antes do 1º ponto bloqueado.
 /// Duração da troca de câmera, em ticks (0,35 s).
-const CAM_TICKS: f32 = 7.0;
+const CAM_TICKS: f32 = 12.0;
+/// Distância da câmera abaixo da qual o próprio corpo fica meio transparente.
+const GHOST_DIST: f32 = 1.7;
 
 #[derive(Clone, Copy)]
 struct CamT { view: u8, start: f32, from: [f32; 3], now: [f32; 3] }

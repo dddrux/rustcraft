@@ -18,7 +18,8 @@ pub struct Vertex { pub pos: [f32; 3], pub uv: [u16; 2], pub rgba: u32, pub tile
 /// Pipelines fixos: poucos estados = poucos trocas = rápido em GPUs fracas.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 /// `Hand`: mão/item em 1ª pessoa — usa `DrawList::hand_proj` (profundidade espremida: sempre na frente do mundo, sem atravessar paredes).
-pub enum Pipeline { Opaque, Cutout, Translucent, Ui, Hand, Water, Entity }
+pub enum Pipeline { Opaque, Cutout, Translucent, Ui, Hand, Water, Entity, /// corpo do jogador meio transparente (pontilhado): câmera colada nele
+    Ghost }
 
 /// Um lote de triângulos já em espaço de mundo. Um lote por seção de chunk (16³).
 /// `id` != 0 = malha estática (chunk): o GL guarda na GPU e não reenvia; mudou a malha = id novo (`Batch::fresh_id`). 0 = reenviada todo quadro (HUD, mão).

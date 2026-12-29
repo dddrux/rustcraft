@@ -138,17 +138,17 @@ impl World {
         (h ^ (h >> 16)) as f32 / u32::MAX as f32
     }
     pub fn vnoise(seed: u32, x: f32, z: f32) -> f32 {
-        let (xi, zi) = (x.floor(), z.floor());
-        let (fx, fz) = (x - xi, z - zi);
+        let (xi, zi) = (floor(x), floor(z));
+        let (fx, fz) = (x - xi as f32, z - zi as f32);
         let (sx, sz) = (fx * fx * (3.0 - 2.0 * fx), fz * fz * (3.0 - 2.0 * fz));
-        let g = |dx, dz| Self::noise(seed, xi as i32 + dx, zi as i32 + dz);
+        let g = |dx, dz| Self::noise(seed, xi + dx, zi + dz);
         let (a, b) = (g(0, 0) + (g(1, 0) - g(0, 0)) * sx, g(0, 1) + (g(1, 1) - g(0, 1)) * sx);
         a + (b - a) * sz
     }
     pub(crate) fn noise3(seed: u32, x: i32, y: i32, z: i32) -> f32 { Self::noise(seed ^ (y as u32).wrapping_mul(0x9E37_79B1), x, z) }
     /// Ruído de valor 3D suave (0..1).
     fn vnoise3(seed: u32, x: f32, y: f32, z: f32) -> f32 {
-        let (xi, yi, zi) = (x.floor(), y.floor(), z.floor());
+        let (xi, yi, zi) = (floor(x) as f32, floor(y) as f32, floor(z) as f32);
         let s = |f: f32| f * f * (3.0 - 2.0 * f);
         let (fx, fy, fz) = (s(x - xi), s(y - yi), s(z - zi));
         let g = |a, b, c| Self::noise3(seed, xi as i32 + a, yi as i32 + b, zi as i32 + c);
@@ -156,8 +156,6 @@ impl World {
         let (p, q) = (l(l(g(0, 0, 0), g(1, 0, 0), fx), l(g(0, 0, 1), g(1, 0, 1), fx), fz), l(l(g(0, 1, 0), g(1, 1, 0), fx), l(g(0, 1, 1), g(1, 1, 1), fx), fz));
         l(p, q, fy)
     }
-    /// Quão montanhoso (0..1, contínuo: altura sem degraus entre biomas).
-    fn mount(seed: u32, x: i32, z: i32) -> f32 { let t = ((Self::vnoise(seed ^ 0x53, x as f32 / 150.0, z as f32 / 150.0) - 0.55) / 0.15).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
     /// O tipo de mundo vai dentro da semente: assim o save e o convidado já o recebem sem formato novo.
     pub fn is_flat(seed: u32) -> bool { seed >> 16 == 0xF1A7 }
     pub fn typed_seed(seed: u32, flat: bool) -> u32 {
@@ -166,7 +164,7 @@ impl World {
     pub fn biome(seed: u32, x: i32, z: i32) -> Biome {
         if Self::is_flat(seed) { return Biome::Plains }
         let v = |k: u32, s: f32| Self::vnoise(seed ^ k, x as f32 / s, z as f32 / s);
-        if Self::mount(seed, x, z) > 0.5 { return Biome::Mountains }
+        if crate::terrain::mountains(seed, x, z) > 0.3 { return Biome::Mountains }
         if Self::shards(seed, x, z) > 0.5 { return Biome::Shards }
         let rough = |k: u32| (v(k, 11.0) - 0.5) * 0.045;
         let (t, h) = (v(0x51, 200.0) + rough(0x61), v(0x52, 170.0) + rough(0x62));
@@ -180,7 +178,7 @@ impl World {
         else { Biome::Plains }
     }
     /// Peso (0..1) do bioma dos Cacos. Longe do ponto inicial, para o começo do jogo ter madeira.
-    fn shards(seed: u32, x: i32, z: i32) -> f32 {
+    pub(crate) fn shards(seed: u32, x: i32, z: i32) -> f32 {
         let ramp = |v: f32| v.clamp(0.0, 1.0);
         let n = Self::vnoise(seed ^ 0xCAC0, x as f32 / 190.0, z as f32 / 190.0);
         ramp((n - 0.66) / 0.08) * ramp(((x as f32).hypot(z as f32) - 200.0) / 80.0)
@@ -191,7 +189,7 @@ impl World {
         (gx * 40 + 12 + (r(0xCAC1) * 16.0) as i32, gz * 40 + 12 + (r(0xCAC2) * 16.0) as i32, 6 + (r(0xCAC3) * 6.0) as i32)
     }
     /// Desnível da cratera: fundo côncavo e borda levantada.
-    fn crater_dy(seed: u32, x: i32, z: i32) -> f32 {
+    pub(crate) fn crater_dy(seed: u32, x: i32, z: i32) -> f32 {
         let (cx, cz, r) = Self::crater(seed, x.div_euclid(40), z.div_euclid(40));
         let t = ((x - cx) as f32).hypot((z - cz) as f32) / r as f32;
         if t < 1.0 { -(1.0 - t * t) * r as f32 * 0.5 + t * t * 2.0 } else { (2.0 - (t - 1.0) * 6.0).max(0.0) }
@@ -199,7 +197,7 @@ impl World {
     /// Cristais no fundo das crateras, lascas soltas e troncos secos.
     fn shard_features(seed: u32, c: &mut Chunk, bx: i32, bz: i32) {
         for x in bx..bx + 16 { for z in bz..bz + 16 {
-            if Self::biome(seed, x, z) != Biome::Shards { continue }
+            if Self::shards(seed, x, z) <= 0.5 || Self::biome(seed, x, z) != Biome::Shards { continue }
             let (cx, cz, r) = Self::crater(seed, x.div_euclid(40), z.div_euclid(40));
             let (dx, dz) = ((x - cx).abs(), (z - cz).abs());
             let n = Self::noise(seed ^ 0xCAC4, x, z);
@@ -224,40 +222,7 @@ impl World {
     }
     pub fn height(seed: u32, x: i32, z: i32) -> i32 { if Self::is_flat(seed) { return 3 } crate::village::level(seed, x, z, Self::raw_height(seed, x, z)) }
     /// Relevo natural, antes de nivelar o terreno das vilas.
-    pub(crate) fn raw_height(seed: u32, x: i32, z: i32) -> i32 {
-        let v = |k: u32, s: f32| Self::vnoise(seed ^ k, x as f32 / s, z as f32 / s);
-        // relevo por bioma: pesos contínuos sobre o mesmo clima de `biome` (sem degraus na divisa)
-        let w = |a: f32, b: f32, t: f32| { let k = ((t - a) / (b - a)).clamp(0.0, 1.0); k * k * (3.0 - 2.0 * k) };
-        let (t, m, detail) = (v(0x51, 200.0), v(0x52, 170.0), Self::vnoise(seed ^ 0x9e37, x as f32 / 14.0, z as f32 / 14.0) - 0.5);
-        let hot = w(0.56, 0.66, t);
-        let swamp = w(0.62, 0.72, m) * (1.0 - hot) * w(0.34, 0.42, t);
-        let (jungle, desert) = (hot * w(0.54, 0.66, m), hot * (1.0 - w(0.38, 0.5, m)));
-        let mount = Self::mount(seed, x, z);
-        // distorção de domínio: vales e cristas serpenteiam em vez de seguir a grade do ruído
-        let (wx, wz) = ((v(0x70, 38.0) - 0.5) * 22.0, (v(0x71, 38.0) - 0.5) * 22.0);
-        let v = |k: u32, s: f32| Self::vnoise(seed ^ k, (x as f32 + wx) / s, (z as f32 + wz) / s);
-        let mut h = 65.0 + (v(0, 60.0) - 0.5) * 16.0 + detail * 5.0;
-        h += (v(0x55, 26.0) - 0.4) * 16.0 * jungle;                       // selva: morros
-        h += (1.0 - (v(0x56, 11.0) - 0.5).abs() * 4.0).max(0.0) * 4.0 * desert;   // deserto: dunas
-        h += (61.8 + detail * 5.0 - h) * swamp;                            // pântano: plano, com poças
-        h += (v(0x57, 340.0) - 0.5) * 12.0 * (1.0 - swamp);
-        h += ((v(0x59, 29.0) - 0.5) * 6.0 + (v(0x5A, 6.0) - 0.5) * 1.6) * (1.0 - swamp);   // ondulações e irregularidade
-        let ridge = 1.0 - (v(0x58, 24.0) - 0.5).abs() * 2.0;
-        h += (v(0x72, 13.0) - 0.5) * 7.0 * mount;   // encostas recortadas
-        h += mount * (6.0 + v(0x54, 28.0) * 44.0 + ridge * ridge * 10.0);
-        // mesas em degraus (terras quentes): platôs de paredão com patamares de 7 blocos
-        let k = w(0.5, 0.74, v(0x5B, 75.0)) * 3.0;
-        h += (k.floor() + w(0.7, 1.0, k - k.floor())) * 7.0 * w(0.6, 0.68, t) * (1.0 - jungle) * (1.0 - mount);
-        // pilares de rocha: colunas altas e estreitas, só dentro de regiões próprias
-        let region = w(0.74, 0.82, v(0x5C, 110.0)) * (1.0 - swamp) * (1.0 - hot) * (1.0 - mount);
-        if region > 0.0 { h += w(0.68, 0.76, v(0x5D, 9.0)) * region * (9.0 + v(0x5E, 21.0) * 18.0); }
-        let river = (1.0 - w(0.012, 0.055, (v(0xB1, 150.0) - 0.5).abs())) * (1.0 - mount.min(1.0));
-        h += (58.0 - h).min(0.0) * river;
-        // Cacos: os rios secaram (chão acima do mar) e o impacto abriu crateras
-        let k = Self::shards(seed, x, z) * (1.0 - mount.min(1.0));
-        if k > 0.0 { h += (68.0 + detail * 3.0 + Self::crater_dy(seed, x, z) - h) * k; }
-        h as i32
-    }
+    pub(crate) fn raw_height(seed: u32, x: i32, z: i32) -> i32 { crate::terrain::height(seed, x, z) }
     /// (altura, bloco do topo, bloco abaixo do topo) da coluna: fundo/praia e deserto = areia, neve, montanha alta = pedra.
     pub(crate) fn column(seed: u32, x: i32, z: i32) -> (i32, u16, u16) {
         let h = Self::height(seed, x, z);
@@ -268,12 +233,17 @@ impl World {
             _ if h < SEA => (h, if gravel { GRAVEL } else { SAND }, DIRT),
             Biome::Snow => (h, SNOW, DIRT),
             Biome::Shards => (h, MOON_DUST, STONE),
-            Biome::Mountains if h > 108 + edge => (h, SNOW, STONE),
+            // montanha: neve no alto e onde não é íngreme, paredões de pedra, cascalho nas encostas, prado alpino abaixo
+            Biome::Mountains if h > SEA + 6 => {
+                let steep = Self::slope(seed, x, z, h);
+                if h > 122 + edge * 2 && steep < 5 { (h, SNOW, STONE) }
+                else if steep >= 4 || h > 112 + edge * 3 { (h, STONE, STONE) }
+                else if gravel && (steep >= 2 || h > 96) { (h, GRAVEL, STONE) }
+                else { (h, GRASS, DIRT) }
+            }
             Biome::Desert => (h, SAND, SAND),
-            Biome::Mountains if h > 96 + edge => (h, STONE, STONE),
-            Biome::Mountains if h > SEA + 6 && [(2, 0), (-2, 0), (0, 2), (0, -2)].iter().any(|&(a, b)| (Self::height(seed, x + a, z + b) - h).abs() >= 3) => (h, STONE, STONE),
             b if h <= beach && b != Biome::Swamp => (h, SAND, SAND),
-            b if gravel && (h <= SEA + 2 || b == Biome::Mountains) => (h, GRAVEL, DIRT),
+            _ if gravel && h <= SEA + 2 => (h, GRAVEL, DIRT),
             b if b != Biome::Swamp && h > SEA + 3 && Self::slope(seed, x, z, h) >= 4 => (h, if edge > 1 { COBBLE } else { STONE }, STONE),
             _ => (h, GRASS, DIRT),
         }
@@ -284,11 +254,11 @@ impl World {
     fn slope(seed: u32, x: i32, z: i32, h: i32) -> i32 { [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().map(|&(a, b)| (Self::height(seed, x + a, z + b) - h).abs()).max().unwrap_or(0) }
     /// Altura do tronco se há árvore na coluna (densidade por bioma; só sobre grama).
     fn tree(seed: u32, x: i32, z: i32) -> Option<i32> {
+        let n = Self::noise(seed ^ 0x7EE, x, z);
+        if n >= 0.05 { return None }   // atalho: 99% das colunas saem aqui sem calcular bioma
         let d = match Self::biome(seed, x, z) { Biome::Forest => 0.03, Biome::Plains => 0.003, Biome::Mountains => 0.006, Biome::Desert => 0.0, Biome::Shards => 0.0,
             Biome::Birch => 0.028, Biome::Taiga => 0.028, Biome::Swamp => 0.01, Biome::Savanna => 0.005, Biome::Jungle => 0.048, Biome::DarkForest => 0.048, Biome::Snow => 0.008,
             Biome::Cherry => 0.022, Biome::Meadow => 0.0015, Biome::Lavender => 0.001 };
-        let n = Self::noise(seed ^ 0x7EE, x, z);
-        if n >= 0.05 { return None }   // atalho: 99% das colunas saem aqui sem calcular bioma
         if crate::village::near(seed, x, z).is_some_and(|v| v.1 < 27.0) { return None }
         let grove = (Self::vnoise(seed ^ 0x7EF, x as f32 / 28.0, z as f32 / 28.0) * 2.6 - 0.3).clamp(0.15, 1.6);
         let d = (d * grove).min(0.049);
@@ -296,12 +266,6 @@ impl World {
         let (lo, var) = match Self::biome(seed, x, z) { Biome::Jungle => (7, 6), Biome::Taiga | Biome::Snow | Biome::Mountains => (6, 5), Biome::Birch => (5, 4), Biome::Savanna => (4, 3), Biome::DarkForest => (5, 3), Biome::Cherry => (5, 2), _ => (4, 4) };
         let v = Self::noise(seed ^ 0x7A11, x, z);
         (n < d && matches!(Self::column(seed, x, z).1, GRASS | SNOW)).then(|| lo + (v * var as f32) as i32 % var + if var == 4 && v > 0.8 { 2 } else { 0 })
-    }
-    /// Minério pelo bloco de pedra (x, y, z): manchas 3D, mais raras e mais fundas conforme o tipo.
-    fn ore(seed: u32, x: i32, y: i32, z: i32) -> Option<u16> {
-        let v = |k: u32, s: f32| Self::vnoise3(seed ^ k, x as f32 / s, y as f32 / s, z as f32 / s);
-        if y < 16 && v(0xD1, 2.0) > 0.9 { Some(DIAMOND_ORE) } else if y < 32 && v(0xD2, 2.0) > 0.9 { Some(GOLD_ORE) }
-        else if y < 64 && v(0xD3, 2.2) > 0.88 { Some(IRON_ORE) } else if y < 100 && v(0xD4, 2.4) > 0.86 { Some(COAL_ORE) } else { None }
     }
     /// Caverna = interseção de dois "túneis" de ruído 3D (finos, achatados na vertical); nunca perto da superfície.
     fn cave(seed: u32, x: i32, y: i32, z: i32) -> bool {
@@ -339,15 +303,25 @@ impl World {
         }
         for x in bx..bx + 16 { for z in bz..bz + 16 {
             let (h, top, sub) = Self::column(seed, x, z);
-            let mesa = h > 70 && matches!(Self::biome(seed, x, z), Biome::Desert | Biome::Savanna);
+            // cavernas e minérios: o ruído 3D é reaproveitado ao subir a coluna (mesmo resultado, bem menos contas)
+            let col = |k: u32, sx: f32, sy: f32| Noise3Col::new(seed ^ k, x as f32 / sx, z as f32 / sx, sy);
+            let mut caves = [col(0xC1, 22.0, 11.0), col(0xC2, 22.0, 11.0)];
+            let mut ores = [col(0xD1, 2.0, 2.0), col(0xD2, 2.0, 2.0), col(0xD3, 2.2, 2.2), col(0xD4, 2.4, 2.4)];
+            let bio = Self::biome(seed, x, z);
+            let mesa = h > 70 && matches!(bio, Biome::Desert | Biome::Savanna);
+            // camadas inclinadas de rocha visíveis nos paredões
+            let tilt = (Self::vnoise(seed ^ 0x57A7, x as f32 / 40.0, z as f32 / 40.0) * 14.0) as i32;
+            let layered = h > 80 && bio == Biome::Mountains;
             for y in 0..=h {
                 let id = if y == 0 || (y < 5 && Self::noise3(seed ^ 0xBED, x, y, z) < 0.7 - y as f32 * 0.14) { BEDROCK }
                     else if y == h { top }
                     else if let Some(s) = Self::strata(y).filter(|_| mesa) { s }
+                    else if layered && y > 72 && y < h && (y + tilt) % 13 < 2 { COBBLE }
                     else if y >= h - 3 { sub }
-                    else if y > 5 && y < h - 4 && Self::cave(seed, x, y, z) { continue }
+                    else if y > 5 && y < h - 4 && (caves[0].at(y) - 0.5).abs() < 0.04 && (caves[1].at(y) - 0.5).abs() < 0.04 { continue }
                     else if y > 5 && y < 14 && y < h - 5 && Self::cave(seed, x, y + 1, z) && Self::noise3(seed ^ 0x1A7A, x, y, z) < 0.3 { MAGMA }
-                    else { Self::ore(seed, x, y, z).unwrap_or(STONE) };
+                    else if y < 16 && ores[0].at(y) > 0.9 { DIAMOND_ORE } else if y < 32 && ores[1].at(y) > 0.9 { GOLD_ORE }
+                    else if y < 64 && ores[2].at(y) > 0.88 { IRON_ORE } else if y < 100 && ores[3].at(y) > 0.86 { COAL_ORE } else { STONE };
                 c.set(BlockPos::new(x, y, z), id);
             }
             for y in h + 1..=SEA { c.set(BlockPos::new(x, y, z), WATER) }
@@ -706,3 +680,31 @@ impl World {
         }
     }
 }
+
+/// Ruído 3D de uma coluna (x, z fixos): guarda os dois planos da célula atual.
+struct Noise3Col { seed: u32, xi: i32, zi: i32, fx: f32, fz: f32, sy: f32, yi: i32, p: f32, q: f32 }
+
+impl Noise3Col {
+    fn new(seed: u32, x: f32, z: f32, sy: f32) -> Self {
+        let s = |f: f32| f * f * (3.0 - 2.0 * f);
+        Self { seed, xi: x.floor() as i32, zi: z.floor() as i32, fx: s(x - x.floor()), fz: s(z - z.floor()), sy, yi: i32::MIN, p: 0.0, q: 0.0 }
+    }
+    fn plane(&self, y: i32) -> f32 {
+        let g = |a, c| World::noise3(self.seed, self.xi + a, y, self.zi + c);
+        let l = |a: f32, b: f32, t: f32| a + (b - a) * t;
+        l(l(g(0, 0), g(1, 0), self.fx), l(g(0, 1), g(1, 1), self.fx), self.fz)
+    }
+    fn at(&mut self, y: i32) -> f32 {
+        let v = y as f32 / self.sy;
+        let yi = floor(v);
+        if yi != self.yi {
+            self.p = if yi == self.yi.wrapping_add(1) { self.q } else { self.plane(yi) };
+            (self.q, self.yi) = (self.plane(yi + 1), yi);
+        }
+        let f = v - yi as f32;
+        self.p + (self.q - self.p) * (f * f * (3.0 - 2.0 * f))
+    }
+}
+
+/// `floor` sem chamada à libm (x86 sem SSE4.1 chama função a cada ruído).
+#[inline] fn floor(x: f32) -> i32 { let i = x as i32; i - (x < i as f32) as i32 }

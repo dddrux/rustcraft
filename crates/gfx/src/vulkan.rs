@@ -419,9 +419,9 @@ impl Backend for Vk {
             let mut pc = [0f32; 28];
             if k == 2 { pc[..16].copy_from_slice(&ident) } else {
                 let mut m = *(if b.pipeline == Pipeline::Hand { &l.hand_proj } else { &l.view_proj }); m[1] = m[1].map(|v| -v); pc[..16].copy_from_slice(&colmajor(&m)) }
-            pc[16] = w as f32; pc[17] = h as f32; pc[18] = (k == 2) as u8 as f32; pc[19] = (k == 0 || b.pipeline == Pipeline::Water) as u8 as f32; pc[20] = (b.pipeline == Pipeline::Cutout) as u8 as f32;
+            pc[16] = w as f32; pc[17] = h as f32; pc[18] = (k == 2) as u8 as f32; pc[19] = (k == 0 || b.pipeline == Pipeline::Water) as u8 as f32; pc[20] = matches!(b.pipeline, Pipeline::Cutout | Pipeline::Ghost) as u8 as f32;
             // mesmas regras do `Gl::state`
-            pc[21] = if matches!(b.pipeline, Pipeline::Ui | Pipeline::Translucent | Pipeline::Entity | Pipeline::Hand) { 1.0 } else { l.day };
+            pc[21] = if matches!(b.pipeline, Pipeline::Ui | Pipeline::Translucent | Pipeline::Entity | Pipeline::Ghost | Pipeline::Hand) { 1.0 } else { l.day };
             let fog = match b.pipeline { Pipeline::Ui | Pipeline::Hand => [0.0; 2], Pipeline::Translucent if l.fog[1] > 0.0 => [180.0, 300.0], _ => l.fog };
             pc[22..24].copy_from_slice(&fog); pc[24..27].copy_from_slice(&l.fog_rgb); pc[27] = mip;
             (d.cmd_push)(f.cmd, self.lay, 0x11, 0, 112, pc.as_ptr() as *const c_void);

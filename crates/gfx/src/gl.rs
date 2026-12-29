@@ -464,6 +464,8 @@ pub fn camera(m: &[[f32; 4]; 4]) -> [f32; 3] {
     std::array::from_fn(|k| { let mut c = a; for i in 0..3 { c[i][k] = -r[i][3] } det(c) / d })
 }
 
+/// Pontilhado 50% (só quando `cut` = 2): transparência sem ordenar nem misturar.
+const STIPPLE: &str = "if (cut > 1.5 && mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0) < 0.5) discard; vec4 o = vc;";
 const DISCARD: &str = "if (cut > 0.5 && S(0.0, i).a < 0.5) discard;";
 
 #[derive(Default)]
@@ -498,13 +500,13 @@ impl Gl {
         unsafe {
             // `discard` no shader desliga o early-Z (caro em GCN antiga): só o programa de recorte o mantém
             let (v, fs) = sources(es, false, (aw, ah));
-            gl.world = gl.program((v.clone(), fs.replace(DISCARD, "")))?; gl.cutout = gl.program((v, fs))?; gl.ui = gl.program(sources(es, true, (aw, ah)))?;
+            gl.world = gl.program((v.clone(), fs.replace(DISCARD, "")))?; gl.cutout = gl.program((v, fs.replace("vec4 o = vc;", STIPPLE)))?; gl.ui = gl.program(sources(es, true, (aw, ah)))?;
             // falha ao compilar a variante = jogo segue sem sombras
             if !es || ext.contains("GL_OES_standard_derivatives") {
                 let (v, fs) = shadowed(sources(es, false, (aw, ah)));
                 let fs = if es { format!("#extension GL_OES_standard_derivatives : enable\n{fs}") } else { fs };
                 let solid = fs.replace(DISCARD, "");
-                match (gl.program((v.clone(), solid.clone())), gl.program((v.clone(), fs)), gl.program(watery((v, solid)))) {
+                match (gl.program((v.clone(), solid.clone())), gl.program((v.clone(), fs.replace("vec4 o = vc;", STIPPLE))), gl.program(watery((v, solid)))) {
                     (Ok(a), Ok(b), Ok(c)) => gl.shadow = Some([a, b, c]),
                     (Err(e), ..) | (_, Err(e), _) | (.., Err(e)) => eprintln!("shaders indisponíveis: {e}"),
                 }
@@ -591,7 +593,7 @@ impl Gl {
         let g = &self.f;
         let ui = pipe == Pipeline::Ui;
         let rt = self.shadow.as_ref().filter(|_| l.fx > 0.0 && !matches!(pipe, Pipeline::Ui | Pipeline::Translucent));
-        let p = match (pipe, rt) { (Pipeline::Cutout, Some(s)) => &s[1], (Pipeline::Water, Some(s)) => &s[2], (_, Some(s)) => &s[0], (Pipeline::Ui, _) => &self.ui, (Pipeline::Cutout, _) => &self.cutout, _ => &self.world };
+        let p = match (pipe, rt) { (Pipeline::Cutout | Pipeline::Ghost, Some(s)) => &s[1], (Pipeline::Water, Some(s)) => &s[2], (_, Some(s)) => &s[0], (Pipeline::Ui, _) => &self.ui, (Pipeline::Cutout | Pipeline::Ghost, _) => &self.cutout, _ => &self.world };
         (g.use_program)(p.id);
         let (blend, ztest) = (matches!(pipe, Pipeline::Ui | Pipeline::Translucent | Pipeline::Water), !ui);
         for (cap, on) in [(0x0BE2, blend), (0x0B71, ztest), (0x0B44, !blend)] { if on { (g.enable)(cap) } else { (g.disable)(cap) } }
@@ -602,19 +604,19 @@ impl Gl {
             let [rain, flash] = l.weather;
             let gray = (ac[0] + ac[1] + ac[2]) / 3.0;   // céu fechado: luz sem cor
             for v in &mut ac { *v += (gray * 0.96 - *v) * rain * 0.7 }
-            (g.uniform_1f)(p.rain, if matches!(pipe, Pipeline::Entity | Pipeline::Hand) { 0.0 } else { rain }); (g.uniform_1f)(p.flash, flash);
+            (g.uniform_1f)(p.rain, if matches!(pipe, Pipeline::Entity | Pipeline::Ghost | Pipeline::Hand) { 0.0 } else { rain }); (g.uniform_1f)(p.flash, flash);
             let c = camera(&l.view_proj);
             (g.uniform_3f)(p.sun, l.sun[0], l.sun[1], l.sun[2]); (g.uniform_3f)(p.sunc, sc[0], sc[1], sc[2]); (g.uniform_3f)(p.ambc, ac[0], ac[1], ac[2]);
             (g.uniform_3f)(p.cam, c[0], c[1], c[2]); (g.uniform_1f)(p.maxh, self.maxh); (g.uniform_1f)(p.time, l.fx);
-            (g.uniform_1f)(p.mobs_on, (self.mobs_on && !matches!(pipe, Pipeline::Entity | Pipeline::Hand)) as u8 as f32);   // mob não sombreia mob (sem manchas)
+            (g.uniform_1f)(p.mobs_on, (self.mobs_on && !matches!(pipe, Pipeline::Entity | Pipeline::Ghost | Pipeline::Hand)) as u8 as f32);   // mob não sombreia mob (sem manchas)
             let (perf, lm) = (rc_core::settings::perf(), &l.lamps);   // governador: menos tochas com sombra
             let n = lm.list.len().min(match perf { 0 | 1 => 6, 2 | 3 => 3, _ => 0 });
             (g.uniform_1f)(p.nlamps, n as f32); (g.uniform_3f)(p.vorg, lm.org[0], lm.org[1], lm.org[2]);
             for (k, v) in lm.list.iter().take(n).enumerate() { (g.uniform_3f)(p.lamps[k], v[0], v[1], v[2]) }
-            let nb = if matches!(pipe, Pipeline::Entity | Pipeline::Hand) { 0 } else { lm.bodies.len().min(6) };
+            let nb = if matches!(pipe, Pipeline::Entity | Pipeline::Ghost | Pipeline::Hand) { 0 } else { lm.bodies.len().min(6) };
             (g.uniform_1f)(p.nbox, nb as f32);
             for (k, b) in lm.bodies.iter().take(nb).enumerate() { (g.uniform_4f)(p.body[k], b[0], b[1], b[2], b[3]); (g.uniform_3f)(p.kind[k], b[4], b[5], b[6]) }
-            (g.uniform_1f)(p.ent, matches!(pipe, Pipeline::Entity | Pipeline::Hand) as u8 as f32);
+            (g.uniform_1f)(p.ent, matches!(pipe, Pipeline::Entity | Pipeline::Ghost | Pipeline::Hand) as u8 as f32);
             (g.uniform_1f)(p.steps, match rc_core::settings::perf() { 0 => 24.0, 1 => 16.0, 2 | 3 => 12.0, _ => 0.0 });   // governador alivia a sombra
         }
         let m = colmajor(if pipe == Pipeline::Hand { &l.hand_proj } else { &l.view_proj });
@@ -624,9 +626,9 @@ impl Gl {
         (g.uniform_3f)(p.fogc, l.fog_rgb[0], l.fog_rgb[1], l.fog_rgb[2]);
         let e = eye_height(&l.view_proj);
         (g.uniform_4f)(p.eye, e[0], e[1], e[2], e[3]);
-        (g.uniform_1f)(p.day, if matches!(pipe, Pipeline::Translucent | Pipeline::Entity | Pipeline::Hand) { 1.0 } else { l.day });
+        (g.uniform_1f)(p.day, if matches!(pipe, Pipeline::Translucent | Pipeline::Entity | Pipeline::Ghost | Pipeline::Hand) { 1.0 } else { l.day });
         (g.uniform_1f)(p.tx, (pipe != Pipeline::Translucent) as u8 as f32);   // soft: translucente nunca usa textura
-        (g.uniform_1f)(p.cut, (pipe == Pipeline::Cutout) as u8 as f32); (g.uniform_1f)(p.mip, mipv);
+        (g.uniform_1f)(p.cut, match pipe { Pipeline::Cutout => 1.0, Pipeline::Ghost => 2.0, _ => 0.0 }); (g.uniform_1f)(p.mip, mipv);
         if pipe == Pipeline::Hand { (g.uniform_2f)(p.fog, 0.0, 0.0) }   // mão sem névoa
         else if pipe == Pipeline::Translucent && l.fog[1] > 0.0 { (g.uniform_2f)(p.fog, 180.0, 300.0) }
         else { (g.uniform_2f)(p.fog, l.fog[0], l.fog[1]) }
@@ -701,7 +703,7 @@ impl Gl {
     unsafe fn cast(&mut self, l: &DrawList) {
         self.mobs_on = false;
         let size = 512.min(self.w).min(self.h);
-        let list = || l.batches.iter().filter(|b| b.pipeline == Pipeline::Entity).chain(l.casters.iter()).filter(|b| !b.vertices.is_empty() && b.indices.len() >= 3);
+        let list = || l.batches.iter().filter(|b| matches!(b.pipeline, Pipeline::Entity | Pipeline::Ghost)).chain(l.casters.iter()).filter(|b| !b.vertices.is_empty() && b.indices.len() >= 3);
         if l.fx <= 0.0 || l.sun[2] <= 0.0 || self.caster.is_none() || rc_core::settings::perf() >= 3 || list().next().is_none() { return }
         let (g, p) = (&self.f, self.caster.as_ref().unwrap());
         (g.viewport)(0, 0, size as i32, size as i32);
