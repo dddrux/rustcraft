@@ -180,7 +180,7 @@ impl Game {
         let mut inv = std::mem::take(&mut self.player.hotbar.inv);
         self.player.hotbar.sync();
         inv.s[crate::inv::OUT] = Default::default();
-        for (k, st) in inv.s.iter().chain([&inv.cursor]).filter(|s| !s.is_empty()).enumerate() {
+        for (k, st) in inv.s.iter().chain([&inv.cursor, &inv.off]).filter(|s| !s.is_empty()).enumerate() {
             let a = k as f32 * 2.4;
             self.spawn_worn(st.id, [p[0], p[1] + 1.0, p[2]], [a.cos() * 0.12, a.sin() * 0.12], 40, st.n, st.wear);
         }

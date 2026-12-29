@@ -179,6 +179,18 @@ pub fn emotes(w: u32, h: u32, sel: Option<usize>, names: &[&str], off: &[bool]) 
 /// Cores dos quadrados da hotbar (a conversa usa as mesmas).
 pub(crate) const SLOT: u32 = 0x00000090; pub(crate) const SELECTED: u32 = 0xC8C8C8FF;
 /// HUD em pixels: mira + hotbar minimalista (9 quadrados 18x18, vão de 2, blocos em 3D).
+/// Quadrado da segunda mão, à esquerda da barra (só aparece com algo nela).
+pub fn off_slot(w: u32, h: u32, id: u16, n: u8, bl: &Blocks) -> Option<Batch> {
+    if id == 0 { return None }
+    let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
+    let (s, x0, y0) = bar(w, h);
+    let (x, y) = (x0 - 22.0 * s, y0 + 2.0 * s);
+    quad(&mut b, x, y, x + 18.0 * s, y + 18.0 * s, SLOT);
+    icon(&mut b, x + s, y + s, s, id, bl);
+    if n > 1 { let t = n.to_string(); put_text(&mut b, x + s * (17.0 - crate::font::width(&t)), y + 9.0 * s, s, &t, 0xFFFFFFFF) }
+    Some(b)
+}
+
 pub fn hud(w: u32, h: u32, sel: usize, items: &[u16; 9], bl: &Blocks) -> Batch {
     let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let (s, x0, y0) = bar(w, h);

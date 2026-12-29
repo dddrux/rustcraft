@@ -25,6 +25,8 @@ pub struct Hit { pub pos: BlockPos, pub prev: BlockPos, pub fy: f32 }
 pub struct World { pub seed: Option<u32>, pub(crate) chunks: HashMap<ChunkPos, Arc<Chunk>>, dirty: HashSet<ChunkPos>, edited: HashSet<ChunkPos>, /// chunks a regravar no próximo save
     pub(crate) saveq: HashSet<ChunkPos>, /// há edições ainda não gravadas
     pub unsaved: bool,
+    /// luz na mão do jogador (bloco, nível); só afeta a malha, não é salva
+    pub held: Option<(BlockPos, u8)>,
     /// editados fora do alcance: ficam só os dados (sem malha) até o jogador voltar
     stash: HashMap<ChunkPos, Arc<Chunk>>, /// edições locais ainda não enviadas pela rede
     pub log: Vec<(BlockPos, u16)>, /// lugares mexidos por `set`, onde areia/cascalho podem ter perdido o apoio
@@ -115,6 +117,7 @@ impl World {
     pub fn snapshot(&self, cp: ChunkPos) -> World {
         let mut s = World::default();
         s.seed = self.seed;
+        s.held = self.held;
         for dx in -1..=1 { for dz in -1..=1 { let k = ChunkPos { x: cp.x + dx, z: cp.z + dz }; if let Some(c) = self.chunks.get(&k) { s.chunks.insert(k, c.clone()); } } }
         // níveis da água corrente (a malha precisa deles para a altura da superfície)
         s.wet = self.wet.iter().filter(|(p, _)| { let c = p.chunk(); (c.x - cp.x).abs() <= 1 && (c.z - cp.z).abs() <= 1 }).map(|(p, r)| (*p, *r)).collect();
@@ -162,6 +165,15 @@ impl World {
         if flat { 0xF1A7_0000 | (seed & 0xFFFF) } else if Self::is_flat(seed) { seed ^ 0x8000_0000 } else { seed }
     }
     pub fn biome(seed: u32, x: i32, z: i32) -> Biome {
+        const N: usize = 64;
+        thread_local! { static C: std::cell::RefCell<Vec<Option<(u32, i32, i32, Biome)>>> = std::cell::RefCell::new(vec![None; N * N]); }
+        let i = (x as usize & (N - 1)) * N + (z as usize & (N - 1));
+        if let Some((s, a, b, v)) = C.with(|c| c.borrow()[i]) { if (s, a, b) == (seed, x, z) { return v } }
+        let v = Self::biome_at(seed, x, z);
+        C.with(|c| c.borrow_mut()[i] = Some((seed, x, z, v)));
+        v
+    }
+    fn biome_at(seed: u32, x: i32, z: i32) -> Biome {
         if Self::is_flat(seed) { return Biome::Plains }
         let v = |k: u32, s: f32| Self::vnoise(seed ^ k, x as f32 / s, z as f32 / s);
         if crate::terrain::mountains(seed, x, z) > 0.3 { return Biome::Mountains }
@@ -516,6 +528,7 @@ impl World {
             for y in 1..=1 + (Self::noise(seed ^ 0xCA4F, x, z) * 3.0) as i32 { c.set(BlockPos::new(x, h + y, z), CANE) }
         } }
 
+        crate::features::build(seed, &mut c, bx, bz);
         for x in bx..bx + 16 { for z in bz..bz + 16 { Self::ruins(seed, &mut c, x, z) } }
         Self::shard_features(seed, &mut c, bx, bz);
         crate::village::build(seed, &mut c, bx, bz);

@@ -85,7 +85,7 @@ pub struct Game { /// roda de emotes aberta: cursor virtual em relação ao cent
     named: (usize, u16, u64),
     pad: pad::PadMap,
     drag: Option<usize>, gen: rc_world::Gen, mesher: mesher::Mesher, inflight: std::collections::HashSet<ChunkPos>, water: std::collections::HashMap<ChunkPos, Batch>, parts: Vec<particles::Particle>, fx: blockfx::Fx, bombs: bombs::State, fire: fire::State, pvp: pvp::State, redo: std::collections::HashSet<ChunkPos>, /// chunk já enviado a cada casa 16x16 do mapa de sombras (bool = estava carregado)
-    hsent: std::collections::HashMap<(i32, i32), (ChunkPos, bool)>, grid: lamps::Grid }
+    hsent: std::collections::HashMap<(i32, i32), (ChunkPos, bool)>, grid: lamps::Grid, held_at: u64 }
 const SEED: u32 = 1337;
 const EMOTES: [&str; 7] = ["Sentar", "Rastejar", "Deitar", "Dormir", "Levantar", "Acenar", "Comemorar"];
 /// Fatia apontada pelo cursor da roda; perto do centro não escolhe nada.
@@ -113,7 +113,7 @@ impl Game {
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
         Self { reach: (32.0, 32.0, u64::MAX), last_held: (0, 0), cam_t: Default::default(), story: Default::default(), pad: Default::default(), pvp: Default::default(), bombs: Default::default(), fire: Default::default(), fx: Default::default(), weather: Default::default(), nuke: Default::default(), zombies: Vec::new(), fallen: Vec::new(), dialog: None, people: Vec::new(), table: 0, chests: Default::default(), chest: None, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, my_id: 0, bobber: None, tags: Default::default(), nick: String::new(), gesture: (0, 0), tab: 0, music: None, sounds: None, chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, placing: None, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, clock: 0.0, intro: title::BREAK, slash: 0, kick: 0.0, kick_at: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
-            save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), water: Default::default(), redo: Default::default(), hsent: Default::default(), grid: Default::default(), parts: Vec::new() }
+            held_at: 0, save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), water: Default::default(), redo: Default::default(), hsent: Default::default(), grid: Default::default(), parts: Vec::new() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
     /// Save ilegível é renomeado para `.bak`, para nunca ser sobrescrito.
@@ -315,6 +315,7 @@ impl Game {
                     }
                     self.player.hotbar.sync();
                 },
+                Event::Key { code: 70, down: true } => if let Some(i) = slot().filter(|&i| i < 36) { self.swap_off(i) },
                 Event::Key { code: 82, down: true } => { invui::sort(&mut self.player.hotbar.inv); self.player.hotbar.sync() }
                 Event::Key { code: c @ 49..=57, down: true } => if let Some(i) = slot() { self.player.hotbar.inv.swap_hotbar(i, (c - 49) as usize); self.player.hotbar.sync() },
                 Event::Key { code: 81, down: true } => if let Some(i) = slot().filter(|&i| i != inv::OUT) {   // Q sobre o slot (Ctrl = pilha)
@@ -370,6 +371,7 @@ impl Game {
             Event::Key { code: c @ 49..=57, down: true } => self.player.hotbar.select((c - 49) as usize),
             Event::Key { code: 16, down: true } if self.dismount() => self.keys[16] = false,
             Event::Key { code: 81, down: true } => self.throw_held(),   // Q
+            Event::Key { code: 70, down: true } => { let sel = self.player.hotbar.sel; self.swap_off(sel) }   // F: segunda mão
             Event::Key { code: 114, down: true } => self.debug = !self.debug,   // F3
             Event::Key { code: 116, down: true } => { self.view = (self.view + 1) % 3; self.emote_cam = false }   // F5: 1ª pessoa / 3ª atrás / 3ª frente
             Event::Scroll(d) => self.player.hotbar.scroll(d),
@@ -917,6 +919,8 @@ impl Game {
             for (i, (a, b)) in HOUSES.into_iter().enumerate() {
                 let c = rc_core::BlockPos::new(vx + a, h + 1, vz + b);
                 let r = (seed ^ (c.x as u32).wrapping_mul(0x9E37_79B9) ^ (c.z as u32).wrapping_mul(0x85EB_CA6B)).wrapping_add(i as u32);
+                // quem mora numa construção especial tem o ofício dela (`trade` = seed / 7 % 5)
+                let r = rc_world::village::trade_of(i).map_or(r, |t| (r % 0x7000_0000) / 35 * 35 + t * 7);
                 let mut p = people::Person::new([c.x as f32 + 2.5, c.y as f32, c.z as f32 + 2.5], r >> 7 & 1 == 0, r);
                 (p.resident, p.site, p.village, p.age) = (true, Some(c), Some(center), people::ADULT);
                 self.people.push(p);
@@ -1220,6 +1224,33 @@ impl Game {
     }
 
     /// Acabou a pilha da mão? Puxa outra igual da mochila.
+    fn swap_off(&mut self, i: usize) {
+        let inv = &mut self.player.hotbar.inv;
+        std::mem::swap(&mut inv.s[i], &mut inv.off);
+        if inv.off.n == 0 { inv.off = Default::default() }
+        self.player.hotbar.sync();
+        self.world.unsaved = true;
+    }
+
+    /// Luz dinâmica (com ou sem shaders): o que brilha em qualquer mão ilumina em volta.
+    /// Refaz só as malhas ao alcance, no máximo a cada 3 ticks.
+    fn update_held_light(&mut self) {
+        let h = &self.player.hotbar;
+        let e = rc_world::block::emits(h.held()).max(rc_world::block::emits(h.inv.off.id));
+        let p = self.player.pos.map(|v| v.floor() as i32);
+        let new = (e > 0 && !self.title).then(|| (rc_core::BlockPos::new(p[0], p[1], p[2]), e));
+        let old = self.world.held;
+        if new == old || (new.is_some() && old.is_some() && self.ticks.wrapping_sub(self.held_at) < 3) { return }
+        (self.world.held, self.held_at) = (new, self.ticks);
+        for (p, e) in old.into_iter().chain(new) {
+            let r = e as i32 - 1;
+            for x in (p.x - r) >> 4..=(p.x + r) >> 4 { for z in (p.z - r) >> 4..=(p.z + r) >> 4 {
+                let cp = ChunkPos { x, z };
+                if self.world.has(cp) && !self.pending.contains(&cp) { self.pending.push(cp) }
+            } }
+        }
+    }
+
     fn refill_hand(&mut self) {
         let h = &mut self.player.hotbar;
         let (sel, was) = self.last_held;
@@ -1359,6 +1390,7 @@ impl Game {
         if self.loading { self.stream() }
         // antes de malhar: o clique coloca o bloco fora do tick, e a malha não pode sair com ele
         if let Some((at, id)) = self.player.placed.take() { self.build_fx(id, at) }
+        self.update_held_light();
         for cp in self.world.take_dirty() { if !self.pending.contains(&cp) { self.pending.push(cp) } }
         let (mut e, yaw, mut pitch) = self.camera();
         let k = self.shake();
@@ -1617,6 +1649,7 @@ impl Game {
             }
         };
         bs.push(hb); bs.push(cb);
+        if self.menu == 0 && !self.title { if let Some(b) = hud::off_slot(self.size.0, self.size.1, self.player.hotbar.inv.off.id, self.player.hotbar.inv.off.n, &self.blocks) { bs.push(b) } }
         if let Some(f) = self.nuke_flash() { bs.push(f) }
         if self.menu == 0 { bs.extend(self.hurt_veil()) }
         let survive = !self.player.creative;
@@ -1916,5 +1949,17 @@ mod colisao_testes {
         g.player.pos = [0.6, 4.0, 0.5];
         g.collide_animals();
         assert!((g.player.pos[0] - 0.5).abs() >= 0.6, "{:?}", g.player.pos);
+    }
+}
+
+#[cfg(test)]
+mod off_tests {
+    #[test]
+    fn segunda_mao_salva() {
+        let mut i = crate::inv::Inventory::default();
+        i.off = crate::inv::Stack { id: rc_world::block::TORCH, n: 5, wear: 0 };
+        let v = crate::inv::Inventory::from_text(&i.to_text(), |_| true);
+        assert_eq!((v.off.id, v.off.n), (rc_world::block::TORCH, 5));
+        assert!(rc_world::block::emits(v.off.id) > 0);
     }
 }

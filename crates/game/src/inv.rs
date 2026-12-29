@@ -107,13 +107,14 @@ fn smelt_xp(id: u16) -> u32 {
 pub fn drop_of(id: u16) -> Option<u16> { match id { AIR | BEDROCK | rc_world::block::FIRE => None, i if rc_world::block::is_leaves(i) => None, STONE => Some(COBBLE), rc_world::block::COAL_ORE => Some(rc_world::block::COAL), rc_world::block::DIAMOND_ORE => Some(rc_world::block::DIAMOND), rc_world::block::SNOW => Some(rc_world::block::SNOWBALL), GRASS => Some(DIRT), rc_world::block::FARMLAND => Some(DIRT), i if is_log(i) => Some(log_base(i)), i if is_slab(i) => Some(i - (i - SLAB0) % 2), i if is_stair(i) => Some(i - (i - STAIR0) % 8 + 2), i if is_torch(i) => Some(TORCH), i if rc_world::block::is_furniture(i) => Some(rc_world::block::furniture_base(i)), FURNACE_LIT => Some(FURNACE), i if rc_world::block::is_hopper(i) => Some(rc_world::block::HOPPER0), i if rc_world::block::is_piston(i) => Some(rc_world::block::PISTON), i if rc_world::block::is_head(i) => None, i => Some(i) } }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Inventory { pub s: [Stack; N], pub cursor: Stack, pub furnace: bool, pub wide: bool, /// XP da fornalha ainda não entregue, em décimos de ponto
+pub struct Inventory { pub s: [Stack; N], /// segunda mão
+    pub off: Stack, pub cursor: Stack, pub furnace: bool, pub wide: bool, /// XP da fornalha ainda não entregue, em décimos de ponto
     pub xp_tenths: u32, /// slots abertos em `CH..` (0 = nenhum baú/funil)
     pub open: usize }
 
 impl Default for Inventory {
     /// Sobrevivência começa sem nada (como no vanilla).
-    fn default() -> Self { Self { s: [Stack::default(); N], cursor: Stack::default(), furnace: false, wide: false, xp_tenths: 0, open: 0 } }
+    fn default() -> Self { Self { s: [Stack::default(); N], off: Stack::default(), cursor: Stack::default(), furnace: false, wide: false, xp_tenths: 0, open: 0 } }
 }
 
 impl Inventory {
@@ -124,10 +125,16 @@ impl Inventory {
         i
     }
     /// `inv.txt`: uma linha "slot id quantidade" por pilha.
-    pub fn to_text(&self) -> String { self.s.iter().enumerate().filter(|(i, s)| *i < CRAFT && !s.is_empty()).map(|(i, s)| if s.wear > 0 { format!("{i} {} {} {}\n", s.id, s.n, s.wear) } else { format!("{i} {} {}\n", s.id, s.n) }).collect() }
+    pub fn to_text(&self) -> String { let o = self.off; let off = if o.is_empty() { String::new() } else { format!("off {} {} {}\n", o.id, o.n, o.wear) }; off + &self.s.iter().enumerate().filter(|(i, s)| *i < CRAFT && !s.is_empty()).map(|(i, s)| if s.wear > 0 { format!("{i} {} {} {}\n", s.id, s.n, s.wear) } else { format!("{i} {} {}\n", s.id, s.n) }).collect::<String>() }
     pub fn from_text(t: &str, valid: impl Fn(u16) -> bool) -> Self {
         let mut v = Self::default();
         for l in t.lines() {
+            if let Some(r) = l.strip_prefix("off ") {
+                let mut w = r.split(' ').map(|x| x.parse::<u16>().ok().unwrap_or(0));
+                let (id, n, wear) = (w.next().unwrap_or(0), w.next().unwrap_or(0), w.next().unwrap_or(0));
+                if n > 0 && valid(id) { v.off = Stack { id, n: n.min(max_of(id) as u16) as u8, wear } }
+                continue
+            }
             let mut w = l.split(' ').map(|x| x.parse::<u16>().ok());
             if let (Some(Some(i)), Some(Some(id)), Some(Some(n))) = (w.next(), w.next(), w.next()) { if (i as usize) < CRAFT && valid(id) { v.s[i as usize] = Stack { id, n: n.min(max_of(id) as u16) as u8, wear: w.next().flatten().unwrap_or(0) } } }
         }

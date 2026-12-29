@@ -15,7 +15,7 @@
 - [ ] Melhorar mobs
 - [ ] IA dos bichos (brain.rs): ajustar no jogo frequência de pasto, brincadeira, curiosidade e susto (VIS); medo/confiança não vão para o save; beber água e abrigo da chuva; desviar obstáculos com rota (hoje só vira/pula)
 - [ ] Tela para trocar skin/apelido no menu (hoje é `/skin` e `/nick`); skin PNG própria não vai pela rede
-- [ ] Vilas: construções especiais (ferreiro, igreja, celeiro), plantas e tamanhos de casa diferentes
+- [ ] Vilas: plantas e tamanhos de casa diferentes; conferir igreja, ferraria e celeiro no jogo (patch 287, VIS)
 - [ ] Terra arada: colisão segue bloco cheio (só o visual é 2/16 mais baixo)
 
 ## Conferir no jogo (patch 285)
@@ -106,3 +106,8 @@
 - [x] Não dar para perceber os chunks surgindo. (conferir no jogo)
 - [x] 3ª pessoa: corpo meio transparente quando a câmera estiver perto dele.
 - [ ] NPCs batendo nas casas: melhorou (batidas paradas na simulação: 1978 → 873), mas não acabou. Sobram esbarrões em quinas, peitoris e móveis; conferir no jogo.
+
+## Continuação (patch 288)
+- [ ] Conferir no jogo os marcos de bioma (VIS); marcos para os demais biomas
+- [ ] Corrigir os testes mesh_greedy e occlusion_nao_muda_a_imagem (já falhavam antes do patch 287)
+- [ ] NPCs: esbarrões em quinas, peitoris e móveis

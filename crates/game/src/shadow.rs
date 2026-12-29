@@ -8,6 +8,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 /// o modelo vai no pipeline `Entity`, em que o desenho não aplica o dia de novo.
 pub fn factor(w: &World, bl: &Blocks, p: [f32; 3], day: f32) -> f32 {
     let (sky, torch) = cached(w, bl, p.map(|v| v.floor() as i32), day);
+    let held = w.held.map_or(0, |(h, e)| e as i32 - (h.x - p[0].floor() as i32).abs() - (h.y - p[1].floor() as i32).abs() - (h.z - p[2].floor() as i32).abs());
+    let torch = torch.max(held);
     (bright(sky) * day).max(bright(torch)).min(1.0)
 }
 

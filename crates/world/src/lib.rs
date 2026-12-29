@@ -8,6 +8,7 @@ pub mod save;
 pub mod world;
 mod terrain;
 mod ruins;
+mod features;
 pub mod village;
 pub use block::{Block, Blocks};
 pub use chunk::Chunk;

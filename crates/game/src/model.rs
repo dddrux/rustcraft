@@ -318,6 +318,8 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         ra[0] -= (0.2 + 0.8 * (sp * 2.0 * PI).sin()) * free_arm;
     }
     ra[0] += (1.0 - s.equip) * 0.9 * free_arm;
+    let off = if held.is_some() { p.hotbar.inv.off.id } else { 0 };
+    if off != 0 { la[0] -= 0.9 * free_arm }   // ergue a segunda mão para o item aparecer
     // comendo: mão direita na boca, mastigando
     let chew = -1.6 + (s.age * PI * 0.5).sin() * 0.15;
     for (i, t) in [chew, -0.55, 0.0].into_iter().enumerate() { ra[i] += (t - ra[i]) * s.eat * free_arm }
@@ -443,6 +445,16 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         let e = e + (-0.2 - 1.4 * pull - e) * cw;
         let tf = |v: V3| world(&c, rp, ra, bend(ap(&m, v).map(|x| x * 16.0), 4.0, e));
         block_item(&mut b, &tf, item, bl, &|_, n| { let l = level(n); if l > 0.99 { 0 } else if l > 0.7 { 1 } else if l > 0.6 { 2 } else { 3 } });
+    }
+    // segunda mão: mesmo desenho, no braço esquerdo
+    if let Some((_, bl)) = held.filter(|_| off != 0 && !bazooka) {
+        let disp = if is_flat(off) { [tr(0.0, 3.0 / 16.0, 1.0 / 16.0), ID, ID, sc(0.55)] } else { [tr(0.0, 2.5 / 16.0, 0.0), grot(75.0, 0), grot(45.0, 1), sc(0.375)] };
+        let mut m = ID;
+        for t in [grot(-90.0, 0), grot(180.0, 1), tr(-1.0 / 16.0, 0.125, -0.625)].into_iter().chain(disp).chain([tr(-0.5, -0.5, -0.5)]) { m = mul(&m, &t) }
+        let e = elbow(la[0]); let e = e + (elbow_e - e) * w_e;
+        let e = e + (-0.2 - 1.4 * pull - e) * cw;
+        let tf = |v: V3| world(&c, lp, la, bend(ap(&m, v).map(|x| x * 16.0), 4.0, e));
+        block_item(&mut b, &tf, off, bl, &|_, n| { let l = level(n); if l > 0.99 { 0 } else if l > 0.7 { 1 } else if l > 0.6 { 2 } else { 3 } });
     }
     // corpo inteiro: inclina em torno do quadril, sobe/desce no passo e afunda ao pousar
     // 2 subidas por ciclo (pernas se cruzando) e o peso vai para o lado da perna de apoio

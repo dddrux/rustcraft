@@ -56,7 +56,7 @@ fn spread(l: &mut [u8], solid: &[bool], cut: &[u8], mut q: std::collections::Vec
 /// Luz das tochas (nível 14, -1 por bloco); vazio = nenhuma tocha por perto.
 fn torchlight(w: &World, bl: &Blocks, cp: ChunkPos, h: usize) -> Vec<u8> {
     let near = (-1..=1).any(|dx| (-1..=1).any(|dz| w.has_torch(ChunkPos { x: cp.x + dx, z: cp.z + dz })));
-    if !near { return vec![] }
+    if !near && w.held.is_none() { return vec![] }
     let near = Near::new(w, cp);
     let (mut l, mut solid, mut q) = (vec![0u8; 48 * 48 * h], vec![false; 48 * 48 * h], std::collections::VecDeque::new());
     let mut cut = vec![0u8; 48 * 48 * h];
@@ -66,6 +66,17 @@ fn torchlight(w: &World, bl: &Blocks, cp: ChunkPos, h: usize) -> Vec<u8> {
         solid[i] = y == 0 || (id != 0 && !rc_world::block::is_leaves(id) && bl.get(id).opaque);
         let e = rc_world::block::emits(id); if e > 0 { l[i] = e; q.push_back((x, y, z)) }
     } } }
+    // luz na mão: uma fonte que anda com o jogador
+    if let Some((p, e)) = w.held {
+        let (x, z) = (p.x - cp.x * 16 + 16, p.z - cp.z * 16 + 16);
+        let y = (p.y + 1).clamp(0, h as i32 - 1);
+        let e = (e as i32 - (p.y + 1 - y).abs()).max(0) as u8;
+        if (0..48).contains(&x) && (0..48).contains(&z) && e > 0 {
+            let (x, y, z) = (x as usize, y as usize, z as usize);
+            let i = (y * 48 + z) * 48 + x;
+            if e > l[i] { l[i] = e; q.push_back((x, y, z)) }
+        }
+    }
     spread(&mut l, &solid, &cut, q, h);
     l
 }

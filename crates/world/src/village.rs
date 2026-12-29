@@ -11,6 +11,13 @@ const EDGE: f32 = 34.0;
 /// Cantos das casas em relação ao centro.
 pub const HOUSES: [(i32, i32); 14] = [(-15, -13), (-8, -14), (4, -14), (11, -13), (-22, 3), (18, 3), (-15, 9), (-7, 11), (3, 11), (11, 9), (-22, -7), (18, -7), (-9, 18), (5, 18)];
 
+/// Construções especiais (índice em `HOUSES`), na mesma planta 5x5.
+pub const CHURCH: usize = 2;
+pub const FORGE: usize = 5;
+pub const BARN: usize = 7;
+/// Ofício (`Person::trade`) de quem mora na construção especial: guarda, minerador, lavrador.
+pub fn trade_of(i: usize) -> Option<u32> { match i { CHURCH => Some(2), FORGE => Some(4), BARN => Some(3), _ => None } }
+
 /// Casas ao norte da rua principal têm a porta em +z.
 fn faces_south(hz: i32) -> bool { hz < -2 }
 
@@ -86,12 +93,12 @@ pub(crate) fn build(seed: u32, c: &mut Chunk, bx: i32, bz: i32) {
         }
         for (i, (hx, hz)) in HOUSES.into_iter().enumerate() {
             let pick = (World::noise(seed ^ 0x7113, vx + hx, vz + hz) * 997.0) as u16;
-            let wall = [PLANKS, WOOD0 + 3, WOOD0 + 7, STONE_BRICK][pick as usize % 4];
+            let wall = match i { CHURCH => STONE_BRICK, FORGE => COBBLE, BARN => BRICK, _ => [PLANKS, WOOD0 + 3, WOOD0 + 7, STONE_BRICK][pick as usize % 4] };
             let post = [LOG, WOOD0, WOOD0 + 16][(pick / 4) as usize % 3];
             let m = [1u16, 5, 3, 4, 7, 0][(pick / 12 + i as u16) as usize % 6]; // material do telhado (ordem de STAIR_MATS)
             let (stair, slab) = (STAIR0 + m * 8, SLAB0 + if m == 7 { 16 } else { m * 2 });
             // formas diferentes: térrea ou alta, telhado de duas águas ou terraço com mureta
-            let shape = (pick / 7) % 4;
+            let shape = match i { CHURCH | BARN => 1, FORGE => 2, _ => (pick / 7) % 4 };
             let (top, flat) = (if shape == 1 || shape == 3 { 4 } else { 3 }, shape >= 2);
             let back = faces_south(hz);
             let mz = |z: i32| if back { 4 - z } else { z };   // espelha porta e móveis
@@ -123,18 +130,45 @@ pub(crate) fn build(seed: u32, c: &mut Chunk, bx: i32, bz: i32) {
                 }
             }
             }
-            // porta (fechada, do lado da rua)
-            let side = if back { 2 } else { 3 };
-            set(hx + 2, 1, hz + mz(0), DOOR0 + side);
-            set(hx + 2, 2, hz + mz(0), DOOR0 + 8 + side);
-            set(hx + 1, 1, hz + mz(1), TORCH);
-            set(hx + 1, 1, hz + mz(3), SOFA0 + if back { 3 } else { 2 });
-            set(hx + 2, 1, hz + mz(3), TABLE);
-            set(hx + 3, 1, hz + mz(3), CHAIR0);
-            // canteiros na frente
-            for (k, x) in [0, 4].into_iter().enumerate() {
-                set(hx + x, 0, hz + mz(-1), GRASS);
-                set(hx + x, 1, hz + mz(-1), FLOWER0 + (pick + k as u16 * 3) % FLOWERS_N);
+            if i == BARN {
+                // celeiro: portão largo sempre aberto, baú e fardos de trigo ao fundo
+                for x in 1..=3 { for y in 1..=2 { set(hx + x, y, hz + mz(0), AIR) } }
+                set(hx + 1, 1, hz + mz(3), CHEST);
+                set(hx + 3, 1, hz + mz(3), PLANKS);
+                set(hx + 1, 3, hz + mz(1), TORCH);
+            } else {
+                // porta (fechada, do lado da rua)
+                let side = if back { 2 } else { 3 };
+                set(hx + 2, 1, hz + mz(0), DOOR0 + side);
+                set(hx + 2, 2, hz + mz(0), DOOR0 + 8 + side);
+                set(hx + 1, 1, hz + mz(1), TORCH);
+                set(hx + 1, 1, hz + mz(3), SOFA0 + if back { 3 } else { 2 });
+                set(hx + 2, 1, hz + mz(3), TABLE);
+                set(hx + 3, 1, hz + mz(3), CHAIR0);
+                // canteiros na frente
+                for (k, x) in [0, 4].into_iter().enumerate() {
+                    set(hx + x, 0, hz + mz(-1), GRASS);
+                    set(hx + x, 1, hz + mz(-1), FLOWER0 + (pick + k as u16 * 3) % FLOWERS_N);
+                }
+            }
+            match i {
+                CHURCH => {
+                    // torre do sino sobre a entrada, com agulha e luz no alto
+                    for y in top + 3..=top + 8 { for x in 1..=3 { for z in 0..3 {
+                        let (rim, corner) = (x != 2 || z != 1, x != 2 && z != 1);
+                        if rim && (y < top + 6 || corner) { set(hx + x, y, hz + mz(z), STONE_BRICK) }
+                    } } }
+                    set(hx + 2, top + 7, hz + mz(1), GLOWSTONE);
+                    for x in 1..=3 { for z in 0..3 { set(hx + x, top + 9, hz + mz(z), slab) } }
+                    for y in top + 9..=top + 11 { set(hx + 2, y, hz + mz(1), STONE_BRICK) }
+                }
+                FORGE => {
+                    // ferraria: fornalha, brasa no chão e chaminé alta
+                    set(hx + 3, 1, hz + mz(1), FURNACE);
+                    set(hx + 3, 0, hz + mz(2), MAGMA);
+                    for y in 1..=top + 4 { set(hx + 4, y, hz + mz(4), if y > top + 2 { BRICK } else { COBBLE }) }
+                }
+                _ => {}
             }
         }
     } }
