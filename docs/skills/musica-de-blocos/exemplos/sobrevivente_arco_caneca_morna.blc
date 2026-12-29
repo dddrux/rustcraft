@@ -1,0 +1,41 @@
+arco: 0:-13 .18:-9 .42:-4 .62:0 .74:0 .88:-7 1:-18
+title: Caneca Morna
+bpm: 72
+meter: 3
+key: A major
+seed: 23
+mic: 0.75
+dark: 0.62
+reverb: 0.36
+
+motivo a = r:.5 C#5:.5@48 G#5:2@58
+motivo b = F#5:1@50 E5:.5@42 B4:1.5@48
+motivo c = r:1 A4:.5@42 B4:.5@46 E5:1@52
+
+secao A
+acordes: Amaj7 | Dmaj7/A | Amaj7 | Dmaj7 | C#m7 | F#m9
+mao: valsa
+piano: $a | $b | r:3 | $c | r:.5 E5:1.5@52 B4:1@42 | G#4:3@40
+
+secao B
+acordes: Bm9 | C#m7 | Dmaj7 | Dm6 | Amaj9
+mao: valsa
+baixo: hold
+piano: r:1 C#5:1@48 D5:1@52 | $b | r:.5 C#5:1@46 A5:1.5@58 | r:1 F5:2@52 | B4:3@44
+
+secao C
+acordes: Dmaj7 | Amaj7 | Dmaj7 | Esus4 | Amaj9
+pad: hold
+piano: $a | r:3 | r:1 F#5:.5@44 C#5:1.5@48 | r:3 | B4:3@38
+triangulo: r:3 | r:3 | r:3 | r:2 E6:1@30 | r:3
+
+
+secao D
+acordes: Bm9 | C#m7 | Dmaj7 | Dm6 | Amaj9
+mao: valsa
+baixo: hold
+piano: r:1 C#5:1@48 D5:1@52 | $b | r:.5 C#5:1@46 A5:1.5@58 | r:1 F5:2@52 | B4:3@44
+pad: hold
+cordas: D4:3@34 | E4:3@36 | F#4:3@40 | F4:3@38 | E4:3@34
+
+forma: A-mao A-mao A B-baixo A D D A C-triangulo

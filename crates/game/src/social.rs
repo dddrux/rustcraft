@@ -39,7 +39,9 @@ pub fn line(id: u32) -> String {
 impl Game {
     pub(crate) fn set_tag(&mut self, id: u32, kind: &str, seed: &str, nick: &str) {
         let s = match (kind, seed.parse::<u32>()) { ("f" | "m", Ok(seed)) => remote_skin(kind == "f", seed), _ => None };
-        self.tags.insert(id, (clean(nick), s));
+        let old = self.tags.insert(id, (clean(nick), s));
+        // convidado trocou de apelido: os bichos dele continuam dele
+        if let Some((old, _)) = old.filter(|_| !self.guest()) { if old != clean(nick) { self.rename_owner(&old, &clean(nick)) } }
     }
 
     /// Nomes como placas viradas para a câmera (`yaw`, `pitch`).

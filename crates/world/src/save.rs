@@ -177,6 +177,7 @@ impl World {
         let mut j = World::default();
         j.time = self.time;
         (j.chunks, j.saveq) = (self.chunks.clone(), std::mem::take(&mut self.saveq));
+        j.wet = self.wet.clone();   // sem isto o autosave gravava `agua.txt` vazio
         self.unsaved = false;
         j
     }
@@ -263,5 +264,16 @@ impl World {
         }).collect();
         self.check = self.wet.keys().copied().collect();
         Ok(sp)
+    }
+}
+
+#[cfg(test)]
+mod agua_autosave {
+    use super::*;
+    #[test] fn a_copia_do_autosave_leva_o_nivel_da_agua() {
+        let mut w = World::default();
+        let p = rc_core::BlockPos::new(1, 2, 3);
+        w.wet.insert(p, 4);
+        assert_eq!(w.take_save().wet.get(&p), Some(&4));
     }
 }

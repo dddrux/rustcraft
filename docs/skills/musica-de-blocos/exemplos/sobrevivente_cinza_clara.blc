@@ -1,0 +1,36 @@
+title: Cinza Clara
+bpm: 57
+key: G major
+seed: 67
+mic: 0.65
+dark: 0.7
+reverb: 0.44
+
+motivo a = r:.5 D4:1@50 B4:2.5@56
+motivo b = A4:1.5@50 F#4:.5@40 D4:2@44
+motivo c = r:1 B4:.5@46 C#5:.5@50 F#4:2@48
+
+secao A
+acordes: Gmaj9 | Cmaj7/G | Gmaj9 | Em9 | Cmaj7
+mao: esparso
+piano: $a | r:4 | $b | r:4 | $c
+
+secao B
+acordes: Cmaj7#11 | Bm7 | Am9 | Gmaj9 | Cmaj7 | D7sus4
+mao: rolar
+baixo: hold
+cordas: E4:4@36 | D4:4@38 | E4:4@42 | F#4:4@40 | G4:4@38 | A4:4@34
+piano: $c | $b | r:4 | $a | r:2 E5:1@44 B4:1@50 | r:.5 A4:1.5@48 G4:2@42
+
+secao C
+acordes: Ebmaj7 | Gmaj9 | Ebmaj7 | Cm6 | Gmaj9
+pad: hold
+moog: Eb2:4@40 | G1:4 | Eb2:4 | C2:4 | G1:4
+mellotron: r:4 | $a | r:4 | Eb4:2@44 A4:2@42 | F#4:4@36
+
+secao F
+acordes: Cmaj7 | Cm6 | Gmaj9
+pad: hold
+piano: r:1 B4:1@42 E4:2@40 | r:2 Eb4:2@40 | A4:4@32
+
+forma: A+longe A B pausa:2 A-mao C+p C B-cordas A-mao F+pp

@@ -1,13 +1,10 @@
 # PENDÊNCIAS (só o que falta; atualizar a cada patch; histórico em patches/INDEX.md)
 
 ## Pedido de 27/12 (o que falta)
-- [ ] Macho e fêmea também em boi, porco, ovelha e porquinho (há em galinha, pato, cachorro e gato)
-- [ ] Cachorro e gato: o domesticado segue o jogador mais próximo (não há dono por nome) e convidado não domestica; pato: nado com pose própria
 - [ ] Montaria: testar garupa em 2 PCs; cavalo com nado melhor; descer no gamepad/celular (VIS)
 - [ ] Pesca e água: alga colhida rebrota só ao reabrir o jogo; capturar os peixes que nadam, mais espécies; boia e vara visíveis para os outros no multiplayer (VIS)
-- [ ] Renderizador por software trava com janela 900x500 (`soft.rs:199`, já era assim no projeto original): não reproduzida em 28/12 (mundo, menus, várias horas); precisa do passo a passo
 - [ ] Itens 3D: os sem modelo próprio são o desenho 2D em relevo; modelar melhor os principais (ver "Itens 3D (lotes)")
-- [ ] Ferramentas e armaduras: conferir no jogo barra de desgaste, escudos, couro vestido e tempo de quebra (VIS); desgaste e armadura do convidado em 2 PCs; fornalha não salva desgaste de item posto nela; isqueiro e vara de pesca não gastam
+- [ ] Ferramentas e armaduras: conferir no jogo barra de desgaste, escudos, couro vestido e tempo de quebra (VIS); desgaste e armadura do convidado em 2 PCs
 - [ ] Encantamento: só ferramentas, um efeito por tipo; faltam armaduras, níveis e mais efeitos; encantada não entra no catálogo do criativo
 - [ ] Progressão: a história em capítulos já existe (HISTORIA.md); faltam árvore de melhorias e recompensas além de XP
 - [ ] História: só o anfitrião acompanha (convidado não tem capítulos); não existe em mundo plano (sem minério) nem no criativo; falta jogar do começo ao fim para ajustar a dificuldade
@@ -20,6 +17,12 @@
 - [ ] Tela para trocar skin/apelido no menu (hoje é `/skin` e `/nick`); skin PNG própria não vai pela rede
 - [ ] Vilas: construções especiais (ferreiro, igreja, celeiro), plantas e tamanhos de casa diferentes
 - [ ] Terra arada: colisão segue bloco cheio (só o visual é 2/16 mais baixo)
+
+## Conferir no jogo (patch 285)
+- [ ] Dono em 2 PCs com /nick diferentes (apelidos iguais valem como o mesmo dono); pose do pato nadando e mergulhando; corrente de água depois de reabrir (VIS)
+
+## Conferir no jogo (patch 284)
+- [ ] Chifres/úbere/presas/cílios dos 4 bichos em movimento; LB/RB com controle real; janela 900x500 no PC (VIS)
 
 ## Conferir no jogo (patch 251)
 - [ ] NPCs não batem mais nas casas; câmera nos emotes (deitar/dormir, F5); olhos fechados dormindo; vagalumes, borboletas, pássaros; nome em 2 PCs (VIS)
@@ -42,7 +45,7 @@
 - [ ] Vaca e porco mais quadrados e realistas, bocas melhores
 
 ## Mecânicas
-- [ ] Água: o nível da corrente não é salvo (volta como fonte ao recarregar); textura de correnteza; conferir no jogo (VIS)
+- [ ] Água: textura de correnteza; conferir no jogo (VIS)
 - [ ] Lava líquida (há só o bloco de magma, fundo das cavernas)
 
 ## Clima e desastres (`game/src/weather.rs`)
@@ -95,4 +98,3 @@
 
 ## Inventário (patch 245)
 - [ ] Conferir no jogo: receitas, organizar, busca digitando, rolagem e lixeira, também com escala de interface 1x/3x (VIS)
-- [ ] Gamepad não rola o catálogo nem o livro de receitas

@@ -1,0 +1,40 @@
+title: Ultima Brasa
+bpm: 56
+key: C major
+seed: 53
+mic: 0.65
+dark: 0.72
+reverb: 0.44
+
+motivo a = r:.5 G4:1@50 E5:2.5@56
+motivo b = D5:1.5@50 B4:.5@40 G4:2@44
+motivo c = r:1 E5:.5@46 F#5:.5@50 B4:2@48
+
+secao A
+acordes: Cmaj9 | Fmaj7/C | Cmaj9 | Am9 | Fmaj7
+mao: esparso
+piano: $a | r:4 | $b | r:4 | $c
+
+secao B
+acordes: Fmaj7#11 | Em7 | Dm9 | Cmaj9 | Fmaj7 | Gsus4
+mao: rolar
+baixo: hold
+cordas: A4:4@36 | G4:4@38 | A4:4@42 | B4:4@40 | C5:4@38 | D5:4@34
+piano: $c | $b | r:4 | $a | r:2 A4:1@44 E5:1@50 | r:.5 D5:1.5@48 C5:2@42
+
+secao P
+acordes: Am9 | Am9 | Fmaj7
+pulsar: E4:8@44 | C4:4@40
+
+secao C
+acordes: Abmaj7 | Cmaj9 | Abmaj7 | Fm6 | Cmaj9
+pad: hold
+moog: Ab1:4@40 | C2:4 | Ab1:4 | F2:4 | C2:4
+mellotron: r:4 | $a | r:4 | Ab4:2@44 D5:2@42 | B4:4@36
+
+secao F
+acordes: Fmaj7 | Fm6 | Cmaj9
+pad: hold
+piano: r:1 E5:1@42 A4:2@40 | r:2 Ab4:2@40 | D5:4@32
+
+forma: A+longe A B pausa:2 P+p C+p C B-cordas A-mao F+pp

@@ -5,14 +5,39 @@ use super::*;
 /// Bits livres da pelagem (vão para o save e para a rede).
 pub const TAMED_BIT: u32 = 1 << 21; pub const SIT_BIT: u32 = 1 << 22;
 
+/// Diz a cada bicho com dono onde ele está. `players` = (apelido, posição); apelidos repetidos: o mais perto.
+pub fn aim(list: &mut [Chicken], players: &[(&str, [f32; 3])]) {
+    for c in list.iter_mut().filter(|c| !c.owner.is_empty()) {
+        let d = |p: &[f32; 3]| (p[0] - c.pos[0]).hypot(p[2] - c.pos[2]);
+        c.owner_at = players.iter().filter(|p| p.0 == c.owner).map(|p| p.1).min_by(|a, b| d(a).total_cmp(&d(b)));
+    }
+}
+
 impl Chicken {
+    /// Primeira comida domestica (vira de `who`); depois, sem comida, o dono manda sentar ou seguir.
+    /// `None` = nada a fazer; `Some(false)` = é de outra pessoa.
+    pub fn pet_act(&mut self, who: &str, food: bool) -> Option<bool> {
+        if !matches!(self.kind, 8 | 9) || self.dead > 0 { return None }
+        if !self.tamed() {
+            if !food { return None }
+            self.coat |= TAMED_BIT;
+            self.owner = who.into();
+        } else {
+            if food { return None }   // comida: segue para a reprodução
+            if !self.owner.is_empty() && self.owner != who { return Some(false) }
+            self.coat ^= SIT_BIT;
+        }
+        Some(true)
+    }
     pub fn tamed(&self) -> bool { matches!(self.kind, 8 | 9) && self.coat & TAMED_BIT != 0 }
     pub fn told_to_sit(&self) -> bool { self.tamed() && self.coat & SIT_BIT != 0 }
     /// Domesticado: fica sentado ou vai atrás do jogador mais próximo; longe demais, reaparece ao lado dele.
     pub(super) fn follow_owner(&mut self, players: &[([f32; 3], u16)]) {
         if self.told_to_sit() { (self.moving, self.sit, self.peck, self.panic, self.timer, self.night) = (false, 40, 0, 0, 10, false); return }
         let d = |p: [f32; 3]| (p[0] - self.pos[0]).hypot(p[2] - self.pos[2]);
-        let Some(to) = players.iter().map(|p| p.0).min_by(|a, b| d(*a).total_cmp(&d(*b))) else { return };
+        // com dono, só vai atrás dele (fora do jogo: fica por conta própria)
+        let to = if self.owner.is_empty() { players.iter().map(|p| p.0).min_by(|a, b| d(*a).total_cmp(&d(*b))) } else { self.owner_at };
+        let Some(to) = to else { return };
         self.night = false;
         let far = d(to);
         if far > 24.0 { self.pos = [to[0] + 1.0, to[1] + 0.2, to[2] + 1.0]; self.prev = self.pos; return }
@@ -164,6 +189,10 @@ mod tests {
         g.player.hotbar.sync();
         assert!(g.use_pet() && g.chickens[0].tamed() && g.player.hotbar.held() == 0);
         let far = [([0.5f32, 4.0, 12.5], 0u16)];
+        assert_eq!(g.chickens[0].owner, crate::social::my_nick());
+        let me = crate::social::my_nick();
+        // outro jogador bem perto não rouba o bicho: ele vai para o dono
+        chicken::aim(&mut g.chickens, &[("Outro", [0.5, 4.0, -1.0]), (&me, far[0].0)]);
         chicken::think(&mut g.chickens, &far, &[]);
         let before = g.chickens[0].pos[2];
         for _ in 0..30 { chicken::think(&mut g.chickens, &far, &[]); let w = &g.world; g.chickens[0].tick(&|p| (w.get(rc_core::BlockPos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32)) != 0, false)) }
@@ -172,5 +201,36 @@ mod tests {
         let at = g.chickens[0].pos;
         for _ in 0..30 { chicken::think(&mut g.chickens, &far, &[]); let w = &g.world; g.chickens[0].tick(&|p| (w.get(rc_core::BlockPos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32)) != 0, false)) }
         assert!((g.chickens[0].pos[2] - at[2]).abs() < 0.3);
+    }
+
+    #[test]
+    fn so_o_dono_manda_e_o_dono_vai_para_o_save() {
+        let mut g = Game::new(&[]);
+        g.world = rc_world::World::flat(1);
+        g.chickens.clear();
+        g.chickens.push(Chicken::of(9, [0.5, 4.0, 2.5], 2));
+        assert_eq!(g.chickens[0].pet_act("Ana", true), Some(true));
+        assert_eq!(g.chickens[0].pet_act("Beto", false), Some(false));
+        assert!(!g.chickens[0].told_to_sit());
+        assert_eq!(g.chickens[0].pet_act("Ana", false), Some(true));
+        assert!(g.chickens[0].told_to_sit());
+        let t = g.animals_text();
+        g.load_animals(&t);
+        assert_eq!((g.chickens[0].owner.as_str(), g.chickens[0].tamed()), ("Ana", true));
+        g.load_animals("9 0.5 4 2.5 7\n");   // save antigo: sem dono
+        assert!(g.chickens[0].owner.is_empty());
+        // convidado domestica pelo pedido `PT` (só perto e com a comida na mão)
+        g.chickens = vec![Chicken::of(8, [0.5, 4.0, 2.5], 2)];
+        g.set_tag(5, "-", "0", "Caio");
+        g.others.insert(5, ([0.5, 4.0, 30.5], 0.0, rc_world::block::RAW_CHICKEN, 0.0, false));
+        g.pet_msg(5, 0);
+        assert!(!g.chickens[0].tamed());
+        g.others.insert(5, ([0.5, 4.0, 0.5], 0.0, rc_world::block::RAW_CHICKEN, 0.0, false));
+        g.pet_msg(5, 0);
+        assert!(g.chickens[0].tamed() && g.chickens[0].owner == "Caio");
+        g.rename_owner("Caio", "Davi");   // Caio ainda conectado: nada muda
+        assert_eq!(g.chickens[0].owner, "Caio");
+        g.set_tag(5, "-", "0", "Davi");
+        assert_eq!(g.chickens[0].owner, "Davi");
     }
 }

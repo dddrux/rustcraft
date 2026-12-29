@@ -1,0 +1,51 @@
+# exemplo de FORMA (arco longo). Não reutilizar notas nem harmonia.
+title: Poeira no Parapeito
+bpm: 55
+key: F major
+seed: 47
+mic: 0.6
+dark: 0.75
+reverb: 0.42
+
+motivo n = r:.5 C5:1@52 G5:2.5@58
+motivo o = E5:1.5@50 D5:.5@40 A4:2@46
+motivo q = r:1 A4:.5@46 Bb4:.5@48 F5:2@56
+
+secao I
+acordes: Fmaj9 | Bbmaj7/F | Fmaj9 | Dm9 | Bbmaj7
+pad: hold
+piano: r:4 | $n | r:4 | r:2 E5:2@40 | r:4
+
+secao A
+acordes: Fmaj7 | C/E | Dm7 | Dm7/C | Bbmaj7 | Am7 | Gm9 | C7sus4
+mao: rolar
+baixo: hold
+piano: $n | $o | r:4 | $q | r:2 D5:2@48 | r:.5 E5:1@52 C5:2.5@44 | r:4 | r:2 G4:1@40 D5:1@46
+
+secao V
+acordes: Bbmaj7 | Am7 | Gm9 | Bbm6 | Fmaj9/A
+mao: rolar
+baixo: hold
+brilho: r:4 | C6:8 | F6:8
+piano: $q | $o | r:1 F5:1@56 A5:2@62 | r:.5 G5:1.5@54 Db5:2@50 | C5:4@42
+
+secao P
+acordes: Dm9 | Dm9 | Bbmaj7 | Bbmaj7 | C7sus4
+pulsar: A4:8@48 | F4:8@44 G4:4@50
+
+secao C
+acordes: Fmaj9 | Am7 | Bbmaj9 | Gm9 | Fmaj9/A | Bbmaj7
+mao: batida
+pad: hold
+moog: F2:4@46 | A1:4 | Bb1:4 | G1:4 | A1:4 | Bb1:4
+suave: $n | r:4 | $q | r:4 | $o | r:4
+orgao: [A4 E5]:8@34 | [A4 D5]:8 | [A4 E5]:4 | [A4 D5]:4
+dedilhado.2: C5:.5@44 A4:.5@32 E5:.5@38 A4:.5@30 C5:.5@40 A4:.5@32 E5:.5@36 A4:.5@30 | E5:.5@44 C5:.5@32 G5:.5@38 C5:.5@30 E5:.5@40 C5:.5@32 G5:.5@36 C5:.5@30 | D5:.5@44 Bb4:.5@32 F5:.5@38 Bb4:.5@30 D5:.5@40 Bb4:.5@32 F5:.5@36 Bb4:.5@30 | D5:.5@44 Bb4:.5@32 F5:.5@38 Bb4:.5@30 D5:.5@40 Bb4:.5@32 F5:.5@36 Bb4:.5@30 | C5:.5@44 A4:.5@32 E5:.5@38 A4:.5@30 C5:.5@40 A4:.5@32 E5:.5@36 A4:.5@30 | D5:.5@44 Bb4:.5@32 F5:.5@38 Bb4:.5@30 D5:.5@40 Bb4:.5@32 F5:.5@36 Bb4:.5@30
+dedilhado: r:4 | r:2 C5:.5@44 E5:1.5 | r:4 | r:2 D5:.5@42 F5:1.5 | r:4 | r:3 A5:1@36
+
+secao F
+acordes: Gm9 | Bbm6 | Fmaj9
+pad: hold
+piano: r:1 D5:1@44 A4:2@40 | r:2 Db5:2@42 | E5:4@34
+
+forma: I+ppp I+pp A+p-baixo A V pausa:2 P+p C-suave-orgao C pausa:2 C+f pausa:2 C-mao F+p F+pp-piano

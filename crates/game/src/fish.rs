@@ -34,6 +34,7 @@ impl Game {
                 if self.player.hotbar.inv.give(item) { self.player.hotbar.sync() }
                 else { self.spawn(item, self.player.pos, [0.0; 2], 10, 1) }
                 self.splash(b.pos);
+                self.player.wear_slot(self.player.hotbar.sel, 1);   // só gasta quando pesca algo
             }
             None => {
                 let Some(pos) = self.water_ahead() else { return false };
@@ -102,5 +103,15 @@ mod testes {
         g.ticks = 1;
         assert!(g.use_rod() && g.bobber.is_none());
         assert!(g.player.hotbar.inv.s.iter().any(|s| s.id == RAW_FISH && s.n == 1));
+        // a pesca gasta 1 uso; bater/cavar com a vara não gasta; no 65º uso ela quebra
+        assert_eq!(g.player.hotbar.inv.s[0].wear, 1);
+        g.player.wear_held(2);
+        assert_eq!(g.player.hotbar.inv.s[0].wear, 1);
+        g.player.wear_slot(0, 64);
+        assert!(g.player.hotbar.inv.s[0].is_empty());
+        g.player.hotbar.inv.s[0] = crate::inv::Stack { id: rc_world::block::FLINT_STEEL, n: 1, wear: 0 };
+        g.player.hotbar.sync();
+        g.ignite();
+        assert_eq!(g.player.hotbar.inv.s[0].wear, 1);
     }
 }

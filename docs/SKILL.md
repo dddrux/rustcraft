@@ -36,6 +36,7 @@ GL (`gl.rs`, padrão Linux/Windows) e Soft (`soft.rs`, portátil e referência) 
 | save do mundo | `world/src/save.rs` (+`nbt.rs`, `flate.rs`), `Game::open_save`/`save` |
 | empacotador `.epe` | `tools/mkepe` |
 | mods / mobs / som | `modapi` / `entity` / `audio` |
+| música nova | skill `docs/skills/musica-de-blocos/SKILL.md` (ler antes); saída OGG em `assets/music/` |
 
 ## 6. Fatos
 - 20 TPS fixo, render livre, câmera interpolada. Constantes vanilla 1.12.2 (andar 4.317, correr 5.612, pulo 1.25, degrau 0.6).

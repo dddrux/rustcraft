@@ -236,3 +236,6 @@
 | 281 | game/gfx | zumbis arrombam porta e folhagem, cortam caminho, desempacam, busca de rota maior, só cercam por onde dá; textura própria das portas (janela, almofadas, dobradiças, puxador) | compila; testes passam (VIS) |
 | 282 | game | história discreta: sem caixa de objetivo; título breve e legendas; diário (J ou /historia); dica após 5 min parado; poeira à noite, sino distante, pensamentos; moradores comentam o capítulo | compila; testes passam (VIS) |
 | 283 | game | imersão sonora: pássaros (coro ao amanhecer), grilos, coruja, pingos de caverna, silêncio com zumbi perto; coração e bordas escurecidas com pouca vida | compila; testes passam (VIS) |
+| 284 | game/gfx/world | macho e fêmea em boi, porco, ovelha e porquinho; corrige trava do render por software (linhas ímpares >= 256, ex.: 900x500); isqueiro e vara gastam; fornalha salva desgaste; LB/RB rola listas | 229 passam; VIS |
+| 285 | game/world | cão e gato com dono por apelido (salvo) e convidado domestica; pato com pose de nado e mergulho; autosave não apaga mais o nível da água | 231 passam; VIS |
+| 286 | game/assets | músicas antigas trocadas pelas 5 novas (lista única); skill musica-de-blocos em docs/skills | 232 passam; apagar assets/music/{menu,game,cave}; ouvir no jogo (VIS) |

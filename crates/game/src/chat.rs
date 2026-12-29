@@ -95,7 +95,10 @@ impl Game {
             ("nick", 1) => {
                 let n = crate::social::clean(a[0]);
                 if n.is_empty() { return Err(usage()) }
+                let old = crate::social::my_nick();
                 std::fs::write("nick.txt", &n).map_err(|e| e.to_string())?;
+                if !self.guest() { self.rename_owner(&old, &n) }
+                self.nick = n.clone();
                 self.print(WHITE, format!("Seu apelido agora é {n}"));
             }
             ("tecla", 1 | 2) => {

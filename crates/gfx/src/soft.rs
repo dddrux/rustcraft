@@ -112,7 +112,8 @@ fn tri(color: &mut [u32], depth: &mut [i32], w: i32, ylo: i32, yhi: i32, t: &T, 
     let [a, b, c] = t.v;
     let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
     if area.abs() < 1e-6 { return }
-    let (ymin, ymax) = (fl(a.1.min(b.1).min(c.1).max(ylo as f32)), ce(a.1.max(b.1).max(c.1).min(yhi as f32)));
+    // `fl`/`ce` erram por 1 em inteiros ímpares >= 256: o limite da faixa é reaplicado em inteiro
+    let (ymin, ymax) = (fl(a.1.min(b.1).min(c.1).max(ylo as f32)).max(ylo), ce(a.1.max(b.1).max(c.1).min(yhi as f32)).min(yhi));
     if ymin >= ymax { return }
     let (xmin, xmax) = (fl(a.0.min(b.0).min(c.0).max(0.0)), ce(a.0.max(b.0).max(c.0).min(w as f32)).min(w));
     if xmin >= xmax { return }
@@ -301,5 +302,21 @@ impl Backend for Soft {
         });
         if std::env::var_os("RC_PROF").is_some() { eprintln!("collect {:?} bin {:?} raster {:?} tris_in {} tris_out {}", t1, t2 - t1, t0.elapsed() - t2, l.batches.iter().map(|b| b.indices.len() / 3).sum::<usize>(), self.tris.len()) }
         l.batches.iter().map(|b| b.ranges(b.indices.len()).map(|(s, e)| (e - s) / 3).sum::<usize>()).sum::<usize>()
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    /// Faixas que começam/terminam em linha ímpar >= 256 (ex.: janela 900x500) estouravam o buffer.
+    #[test] fn faixa_alta_impar_nao_estoura() {
+        let (w, rows) = (900i32, 31i32);
+        let v = |x: f32, y: f32| (x, y, 0.5, [200.0, 200.0, 200.0, 255.0]);
+        for blend in [false, true] { for ylo in (0..1200).step_by(31) {
+            let t = T { v: [v(-10.0, -10.0), v(-10.0, 4000.0), v(4000.0, -10.0)], blend, ztest: !blend, tile: 0 };
+            let (mut c, mut d) = (vec![0u32; (w * rows) as usize], vec![ZMAX; (w * rows) as usize]);
+            tri(&mut c, &mut d, w, ylo, ylo + rows, &t, &[]);
+            assert!(c.iter().all(|&p| p != 0), "faixa {ylo}: linha sem pintar");
+        } }
     }
 }

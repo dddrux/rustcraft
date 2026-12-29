@@ -75,7 +75,7 @@ type HudKey = (u32, u32, usize, [u16; 9], [u8; 9], bool, bool);
 pub const UNFOCUSED_FPS: u32 = 10;
 pub struct Game { /// roda de emotes aberta: cursor virtual em relação ao centro
     story: story::Story,
-    pub weather: weather::State, nuke: nuke::State, pub zombies: Vec<zombie::Zombie>, pub fallen: Vec<zombie::Fallen>, pub people: Vec<people::Person>, pub dialog: Option<dialog::Dialog>, emote: Option<[f32; 2]>, emote_cam: bool, my_id: u32, bobber: Option<fish::Bobber>, tags: std::collections::HashMap<u32, (String, Option<&'static skin::Skin>)>, /// gesto em andamento: (índice do emote, ticks restantes)
+    pub weather: weather::State, nuke: nuke::State, pub zombies: Vec<zombie::Zombie>, pub fallen: Vec<zombie::Fallen>, pub people: Vec<people::Person>, pub dialog: Option<dialog::Dialog>, emote: Option<[f32; 2]>, emote_cam: bool, my_id: u32, bobber: Option<fish::Bobber>, tags: std::collections::HashMap<u32, (String, Option<&'static skin::Skin>)>, nick: String, /// gesto em andamento: (índice do emote, ticks restantes)
     gesture: (usize, u32), tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, guest_ready: bool, binds: Option<binds::Binds>, overlay: Vec<([f32; 4], u32)>, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16, f32, bool)>, sent_at: u64, pub drops: Vec<drops::Item>, pub chickens: Vec<chicken::Chicken>, next_drop: u32, peers: std::collections::HashMap<u32, (Player, Anim)>, flying: Vec<drops::Fly>, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, /// botão direito segurado depois de colocar um bloco: ticks até o próximo
     placing: Option<u8>, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>, occ: Option<std::collections::HashMap<ChunkPos, u16>>, occ_key: Option<([i32; 3], i32)>, pub occlusion: bool, frames: gov::Frames,
     save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, last_held: (usize, u16), cam_t: std::cell::Cell<CamT>, vr: i32, pub inv_open: bool, pub table: u8, pub chests: std::collections::HashMap<(i32, i32, i32), chest::Slots>, pub(crate) chest: Option<rc_core::BlockPos>, pub furnaces: std::collections::HashMap<(i32, i32, i32), furnace::Furnace>, furnace: Option<rc_core::BlockPos>, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, pub loading: bool, /// relógio dos menus e tempo da quebra da lua (s)
@@ -111,7 +111,7 @@ impl Game {
         player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
-        Self { last_held: (0, 0), cam_t: Default::default(), story: Default::default(), pad: Default::default(), pvp: Default::default(), bombs: Default::default(), fire: Default::default(), fx: Default::default(), weather: Default::default(), nuke: Default::default(), zombies: Vec::new(), fallen: Vec::new(), dialog: None, people: Vec::new(), table: 0, chests: Default::default(), chest: None, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, my_id: 0, bobber: None, tags: Default::default(), gesture: (0, 0), tab: 0, music: None, sounds: None, chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, placing: None, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, clock: 0.0, intro: title::BREAK, slash: 0, kick: 0.0, kick_at: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
+        Self { last_held: (0, 0), cam_t: Default::default(), story: Default::default(), pad: Default::default(), pvp: Default::default(), bombs: Default::default(), fire: Default::default(), fx: Default::default(), weather: Default::default(), nuke: Default::default(), zombies: Vec::new(), fallen: Vec::new(), dialog: None, people: Vec::new(), table: 0, chests: Default::default(), chest: None, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, my_id: 0, bobber: None, tags: Default::default(), nick: String::new(), gesture: (0, 0), tab: 0, music: None, sounds: None, chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, placing: None, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, clock: 0.0, intro: title::BREAK, slash: 0, kick: 0.0, kick_at: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
             save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), water: Default::default(), redo: Default::default(), hsent: Default::default(), grid: Default::default(), parts: Vec::new() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
@@ -785,30 +785,46 @@ impl Game {
         self.print(0xC080FFFF, format!("A luz entrou: {name}."));
         self.world.unsaved = true;
     }
-    /// Botão direito em cão ou gato: a primeira comida domestica; depois, sem comida na mão, manda sentar ou seguir.
+    /// Botão direito em cão ou gato: a primeira comida domestica; depois, sem comida na mão, o dono manda sentar ou seguir.
     fn use_pet(&mut self) -> bool {
-        if self.guest() { return false }
         let held = self.player.hotbar.held();
         let p = &self.player;
         let (eye, dir) = ([p.pos[0], p.pos[1] + p.eye_h(), p.pos[2]], p.dir());
-        let near = self.chickens.iter_mut().filter(|c| c.dead == 0).filter_map(|c| c.ray(eye, dir).filter(|&t| t < 3.5).map(|t| (t, c))).min_by(|a, b| a.0.total_cmp(&b.0));
-        let Some((_, c)) = near.filter(|x| matches!(x.1.kind, 8 | 9)) else { return false };
+        let near = self.chickens.iter().enumerate().filter(|(_, c)| c.dead == 0).filter_map(|(i, c)| c.ray(eye, dir).filter(|&t| t < 3.5).map(|t| (t, i))).min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, i)) = near else { return false };
+        let c = &self.chickens[i];
+        if !matches!(c.kind, 8 | 9) { return false }
+        let (name, pos, tamed) = (if c.kind == 8 { "cachorro" } else { "gato" }, c.pos, c.tamed());
         let food = chicken::likes(c.kind, held);
-        let (name, pos) = (if c.kind == 8 { "cachorro" } else { "gato" }, c.pos);
-        if !c.tamed() {
-            if !food { return false }
-            c.coat |= chicken::TAMED_BIT;
+        if food == tamed { return false }
+        if self.guest() {   // o anfitrião decide; a comida sai daqui
+            if let Some(n) = &mut self.net { n.send(&format!("PT {i}"), None) }
+        } else if self.chickens[i].pet_act(&social::my_nick(), food) == Some(false) {
+            let owner = self.chickens[i].owner.clone();
+            self.print(0xAAAAAAFF, format!("Este {name} é de {owner}."));
+            return true;
+        } else { self.world.unsaved = true }
+        if !tamed {
             if !self.player.creative { self.player.hotbar.inv.take_one(self.player.hotbar.sel); self.player.hotbar.sync() }
             self.sparks([pos[0], pos[1] + 0.8, pos[2]], false);
             self.print(0x55FF55FF, format!("Agora o {name} é seu. Botão direito: sentar ou seguir."));
-        } else {
-            if food { return false }   // comida: segue para a reprodução
-            c.coat ^= chicken::SIT_BIT;
-            let sit = c.told_to_sit();
+        } else if !self.guest() {
+            let sit = self.chickens[i].told_to_sit();
             self.print(0xAAAAAAFF, format!("O {name} {}.", if sit { "sentou e vai esperar" } else { "vai com você" }));
         }
-        self.world.unsaved = true;
         true
+    }
+    /// Pedido `PT` de um convidado (só o anfitrião): vale o que ele tem na mão e precisa estar perto.
+    pub(crate) fn pet_msg(&mut self, from: u32, i: usize) {
+        let (Some(o), Some(tag), Some(c)) = (self.others.get(&from), self.tags.get(&from), self.chickens.get_mut(i)) else { return };
+        if (o.0[0] - c.pos[0]).hypot(o.0[2] - c.pos[2]) > 6.0 { return }
+        let food = chicken::likes(c.kind, o.2);
+        if c.pet_act(&tag.0, food) == Some(true) { self.world.unsaved = true }
+    }
+    /// Troca de apelido: os bichos acompanham, a não ser que outra pessoa ainda use o nome antigo.
+    pub(crate) fn rename_owner(&mut self, old: &str, new: &str) {
+        if old.is_empty() || new.is_empty() || self.tags.values().any(|t| t.0 == old) { return }
+        for c in self.chickens.iter_mut().filter(|c| c.owner == old) { c.owner = new.into() }
     }
     /// Alga na mira: colhe o talo (rebrota na próxima vez que o jogo abrir).
     fn harvest_seaweed(&mut self) -> bool {
@@ -929,6 +945,8 @@ impl Game {
         if self.guest() {
             for c in &mut self.chickens {
                 c.follow();
+                let wet = self.world.get(rc_core::BlockPos::new(c.pos[0].floor() as i32, (c.pos[1] + 0.2).floor() as i32, c.pos[2].floor() as i32)) == rc_world::block::WATER;
+                c.float(wet);
                 if let (Some(hurt), Some(s)) = (c.voice.take(), &self.sounds) { let d = (c.pos[0] - self.player.pos[0]).hypot(c.pos[2] - self.player.pos[2]); if c.kind < 3 || c.kind == 7 { s.cluck(hurt, d) } else if c.kind < 5 { s.cattle(c.kind == 3, hurt, d) } else { s.call(c.kind, hurt, d) } }
             }
             return
@@ -944,6 +962,11 @@ impl Game {
         let held = self.player.hotbar.held();
         let seen: Vec<([f32; 3], u16)> = players.iter().enumerate().map(|(i, p)| (*p, if i == 0 { held } else { 0 })).collect();
         let foes: Vec<[f32; 3]> = self.zombies.iter().filter(|z| z.hp > 0).map(|z| z.body.pos).collect();
+        if self.chickens.iter().any(|c| !c.owner.is_empty()) {
+            if self.nick.is_empty() || self.ticks % 20 == 0 { self.nick = social::my_nick() }
+            let named: Vec<(&str, [f32; 3])> = std::iter::once((self.nick.as_str(), me)).chain(self.others.iter().filter_map(|(id, o)| self.tags.get(id).map(|t| (t.0.as_str(), o.0)))).collect();
+            chicken::aim(&mut self.chickens, &named);
+        }
         chicken::think(&mut self.chickens, &seen, &foes);
         let active: Vec<bool> = self.chickens.iter().map(|c| players.iter().any(|p| (c.pos[0] - p[0]).hypot(c.pos[2] - p[2]) < 48.0)).collect();
         for (c, &on) in self.chickens.iter_mut().zip(&active) { if on { c.tick(&at) } else { c.freeze() } }
@@ -962,6 +985,8 @@ impl Game {
         let mut puffs = vec![];
         let mut gear = vec![];
         for c in &mut self.chickens {
+            let wet = at([c.pos[0], c.pos[1] + 0.2, c.pos[2]]).1;
+            c.float(wet);
             if let (Some(hurt), Some(s)) = (c.voice.take(), &self.sounds) { let d = (c.pos[0] - me[0]).hypot(c.pos[2] - me[2]); if c.kind < 3 || c.kind == 7 { s.cluck(hurt, d) } else if c.kind < 5 { s.cattle(c.kind == 3, hurt, d) } else { s.call(c.kind, hurt, d) } }
             if c.dead >= 24 && (c.saddled() || c.kind == 11) { gear.push((c.pos, if c.kind == 11 { rc_world::block::BOAT_ITEM } else { rc_world::block::SADDLE })) }
             if c.dead >= 24 { puffs.push((c.pos, c.kind, c.baby > 0)) }

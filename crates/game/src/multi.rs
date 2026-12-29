@@ -48,6 +48,7 @@ impl Game {
                     self.set_tag(id, kind, seed, nick);
                     if n.is_host() { n.send(&format!("N {id} {kind} {seed} {}", crate::social::clean(nick)), Some(from)) }
                 },
+                ["PT", i] => if let (true, Ok(i)) = (n.is_host(), i.parse::<usize>()) { self.pet_msg(from, i) },
                 ["ID", id] => if let (false, Ok(id)) = (n.is_host(), id.parse::<u32>()) { self.my_id = id },
                 ["MT" | "MD" | "MI", ..] => if n.is_host() { self.net = Some(n); self.mount_msg(from, &w); n = self.net.take().unwrap() },
                 ["S", seed] => if let (false, Ok(seed)) = (n.is_host(), seed.parse::<u32>()) { if seed != self.seed { self.reset_world(seed) } self.people.clear(); self.chickens.clear(); self.load_guest() },   // as pessoas vêm do anfitrião

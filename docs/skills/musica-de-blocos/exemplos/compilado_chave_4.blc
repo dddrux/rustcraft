@@ -1,0 +1,40 @@
+title: Sal na Janela
+arco: 0:-13 .18:-9 .42:-4 .62:0 .74:0 .88:-7 1:-18
+bpm: 64
+meter: 3
+key: D major
+seed: 107
+dark: 0.66
+reverb: 0.4
+motivo a = r:.5 F#4:.5@46 C#5:2@56
+motivo b = B4:1@50 A4:.5@42 E4:1.5@46
+motivo c = r:1 D5:.5@46 E5:.5@50 F#5:1@48
+
+secao A
+acordes: Dmaj7 | Gmaj7/D | Dmaj7 | Bm9 | Gmaj7
+mao: valsa
+piano: $a | r:3 | $b | r:3 | $c
+
+secao B
+acordes: Em9 | F#m7 | Gmaj7#11 | Dmaj9 | Gmaj7 | Asus4
+mao: valsa
+baixo: hold
+cordas: G3:3@34 | A3:3@34 | B3:3@34 | C#4:3@34 | D4:3@34 | E4:3@34
+piano: $c | $b | r:3 | $a | r:1 B4:1@44 F#5:1@50 | r:.5 E5:1.5@48 D5:1@42
+
+secao C
+acordes: Bbmaj7 | Dmaj9 | Bbmaj7 | Gm6 | Dmaj9
+pad: hold
+moog: Bb1:3@38 | D2:3@38 | Bb1:3@38 | G1:3@38 | D2:3@38
+piano: r:3 | $a | r:3 | r:1 Bb4:1@44 E5:1@42 | C#5:3@34
+
+secao D
+acordes: Em9 | F#m7 | Gmaj7#11 | Dmaj9 | Gmaj7 | Asus4
+mao: valsa
+baixo: hold
+cordas: G3:3@34 | A3:3@34 | B3:3@34 | C#4:3@34 | D4:3@34 | E4:3@34
+pad: hold
+moog: E2:3@38 | F#2:3@38 | G1:3@38 | D2:3@38 | G1:3@38 | A1:3@38
+piano: $c | $b | r:3 | $a | r:1 B4:1@44 F#5:1@50 | r:.5 E5:1.5@48 D5:1@42
+
+forma: A-mao A B-cordas-baixo A B D D A-mao C

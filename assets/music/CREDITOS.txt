@@ -1,0 +1,4 @@
+Faixas originais feitas com a skill docs/skills/musica-de-blocos.
+A skill usa amostras CC BY 3.0 que exigem crédito ao publicar:
+- Salamander Grand Piano V3, de Alexander Holm (https://archive.org/details/SalamanderGrandPianoV3)
+- FluidR3 GM, de Frank Wen (via github.com/gleitz/midi-js-soundfonts)

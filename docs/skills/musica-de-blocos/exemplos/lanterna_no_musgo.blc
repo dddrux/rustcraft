@@ -1,0 +1,37 @@
+# exemplo de FORMATO. Não reutilize motivo nem harmonia em peças novas.
+title: Lanterna no Musgo
+bpm: 72
+meter: 3
+key: Eb lydian
+seed: 11
+dark: 0.55
+
+motivo p = r:.5 D5:1@54 Bb4:1.5@48
+motivo q = A4:2@58 r:.5 F4:.5@44
+
+secao I
+acordes: Ebmaj7 | F/Eb | Ebmaj7 | F/Eb | Ebmaj9
+pad: hold
+mao: esparso
+sino: r:3 | r:3 | r:2 D6:1@40 | r:3 | r:3
+
+secao A
+acordes: Ebmaj7 | F/Eb | Dm7 | Gm9 | Cm9 | F/Eb
+mao: valsa
+pad: hold
+piano: $p | $q | r:1 C5:.5@50 D5:1.5@60 | F5:2.5@64 D5:.5@46 | Eb5:1.5@55 D5:1.5@47 | A4:3@42
+
+secao B
+acordes: Bmaj7 | Bmaj7 | Gm7 | Abm6 | Ebmaj9/G
+mao: brotar
+baixo: hold
+cordas: [F#4 A#4]:6@45 [F4 Bb4]:3@50 [F4 Cb5]:3@52 [F4 Bb4]:3@40
+piano: r:1 A#5:2@52 | r:.5 F#5:1@48 C#5:1.5@56 | D5:3@50 | r:1 F5:1@58 Eb5:1@48 | r:3
+
+secao C
+acordes: Ebmaj7 | F/Eb | Dm7 | Gm9 | Ebmaj9
+mao: rolar
+pad: hold
+vidro: $p^2 | $q | r:3 | r:1 A4:.5@40 Bb4:1.5@46 | D5:3@38
+
+forma: I A A-pad B I-sino A C B-cordas A-mao I-mao

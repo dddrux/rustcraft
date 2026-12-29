@@ -127,7 +127,10 @@ impl Player {
         if st.wear >= max { *st = Default::default(); self.hotbar.sync() }
     }
     /// Desgaste da ferramenta na mão.
-    pub fn wear_held(&mut self, cost: u16) { self.wear_slot(self.hotbar.sel, cost) }
+    pub fn wear_held(&mut self, cost: u16) {
+        // isqueiro e vara só gastam no próprio uso (`wear_slot` direto), não ao bater ou cavar
+        if !matches!(self.hotbar.held(), rc_world::block::FLINT_STEEL | rc_world::block::FISHING_ROD) { self.wear_slot(self.hotbar.sel, cost) }
+    }
     /// Queda, afogamento e fome ignoram a armadura.
     pub fn damage_raw(&mut self, n: i32) { if !self.creative && n > 0 { self.vit.health = (self.vit.health - n).max(0); self.vit.hurt = 10 } }
     /// 1 tick, depois do movimento.

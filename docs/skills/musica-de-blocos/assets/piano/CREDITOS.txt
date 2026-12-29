@@ -1,0 +1,4 @@
+Salamander Grand Piano V3, de Alexander Holm, licença CC BY 3.0.
+https://archive.org/details/SalamanderGrandPianoV3
+OGG obtidos do pacote npm @audio-samples/piano-velocity4 (subconjunto das notas).
+Ao publicar música feita com estas amostras, manter este crédito.

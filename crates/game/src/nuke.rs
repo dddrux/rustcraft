@@ -42,6 +42,7 @@ impl Game {
     pub(crate) fn ignite(&mut self) {
         let Some(h) = self.player.target(&self.world) else { return };
         self.anim.punch();
+        self.player.wear_slot(self.player.hotbar.sel, 1);
         if let Some(s) = &self.sounds { s.click() }
         if self.world.get(h.pos) == NUKE && !self.guest() && self.nuke.bombs.len() < 16 {
             self.world.set(h.pos, AIR);

@@ -1,0 +1,40 @@
+title: Luz no Curral
+arco: 0:-13 .18:-9 .42:-4 .62:0 .74:0 .88:-7 1:-18
+bpm: 68
+meter: 3
+key: A major
+seed: 109
+dark: 0.66
+reverb: 0.4
+motivo a = r:.5 C#5:.5@48 B5:2@56
+motivo b = G#5:1@50 E5:.5@42 B4:1.5@46
+motivo c = r:1 A4:1@46 F#5:1@50
+
+secao A
+acordes: Amaj7 | Dmaj7/A | Amaj7 | F#m9 | Dmaj7
+mao: valsa
+piano: $a | r:3 | $b | r:3 | $c
+
+secao B
+acordes: Bm9 | C#m7 | Dmaj7#11 | Amaj9 | Dmaj7 | Esus4
+mao: valsa
+baixo: hold
+cordas: D4:3@34 | E4:3@34 | F#4:3@34 | G#4:3@34 | A4:3@34 | B4:3@34
+piano: $c | $b | r:3 | $a | r:1 F#5:1@44 C#6:1@46 | r:.5 B5:1.5@46 A5:1@42
+
+secao C
+acordes: Fmaj7 | Amaj9 | Fmaj7 | Dm6 | Amaj9
+pad: hold
+moog: F2:3@38 | A1:3@38 | F2:3@38 | D2:3@38 | A1:3@38
+piano: r:3 | $a | r:3 | r:1 F4:1@44 B4:1@42 | G#4:3@34
+
+secao D
+acordes: Bm9 | C#m7 | Dmaj7#11 | Amaj9 | Dmaj7 | Esus4
+mao: valsa
+baixo: hold
+cordas: D4:3@34 | E4:3@34 | F#4:3@34 | G#4:3@34 | A4:3@34 | B4:3@34
+pad: hold
+moog: B1:3@38 | C#2:3@38 | D2:3@38 | A1:3@38 | D2:3@38 | E2:3@38
+piano: $c | $b | r:3 | $a | r:1 F#5:1@44 C#6:1@46 | r:.5 B5:1.5@46 A5:1@42
+
+forma: A-mao A B-cordas-baixo A B D D A-mao C

@@ -107,21 +107,25 @@ impl Game {
         if let Err(e) = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(dir.join("inv.txt"), self.inventory_text())) { eprintln!("falha ao salvar o inventário: {e}") }
         if let Err(e) = std::fs::write(dir.join("furnaces.txt"), self.furnaces_text()) { eprintln!("falha ao salvar as fornalhas: {e}") }
         if let Err(e) = std::fs::write(dir.join("chests.txt"), self.chests_text()) { eprintln!("falha ao salvar os baús: {e}") }
-        // animais vivos: "tipo x y z"
-        let animals: String = self.chickens.iter().filter(|c| c.dead == 0).map(|c| format!("{} {} {} {} {}\n", c.kind, c.pos[0], c.pos[1], c.pos[2], c.coat)).collect();
-        if let Err(e) = std::fs::write(dir.join("animals.txt"), animals) { eprintln!("falha ao salvar os animais: {e}") }
+                if let Err(e) = std::fs::write(dir.join("animals.txt"), self.animals_text()) { eprintln!("falha ao salvar os animais: {e}") }
         let people: String = self.people.iter().map(|p| p.to_line() + "\n").collect();
         if let Err(e) = std::fs::write(dir.join("pessoas.txt"), people) { eprintln!("falha ao salvar as pessoas: {e}") }
         let text: String = self.drops.iter().map(|d| format!("{} {} {} {} {} {} {}\n", d.item, d.pos[0], d.pos[1], d.pos[2], d.age, d.n, d.wear)).collect();
         if let Err(e) = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(dir.join("drops.txt"), text)) { eprintln!("falha ao salvar os itens: {e}") }
     }
-    fn load_animals(&mut self, text: &str) {
+    /// Animais vivos: `tipo x y z pelagem [@dono]`.
+    pub(crate) fn animals_text(&self) -> String {
+        self.chickens.iter().filter(|c| c.dead == 0).map(|c| format!("{} {} {} {} {}{}\n", c.kind, c.pos[0], c.pos[1], c.pos[2], c.coat,
+            if c.owner.is_empty() { String::new() } else { format!(" @{}", c.owner) })).collect()
+    }
+    pub(crate) fn load_animals(&mut self, text: &str) {
         self.chickens.clear();
         for (i, l) in text.lines().take(96).enumerate() {
             let v: Vec<f32> = l.split(' ').filter_map(|w| w.parse().ok()).filter(|n: &f32| n.is_finite()).collect();
             if let [k, x, y, z, ref rest @ ..] = v[..] { if k >= 0.0 && k < 12.0 {
                 let mut c = crate::chicken::Chicken::of(k as u8, [x, y, z], (i as u32 + 1).wrapping_mul(2654435761));
                 if let Some(&coat) = rest.first() { c.coat = coat as u32 }   // save antigo não tem
+                if let Some(o) = l.split(' ').find_map(|w| w.strip_prefix('@')) { c.owner = crate::social::clean(o) }
                 self.chickens.push(c)
             } }
         }

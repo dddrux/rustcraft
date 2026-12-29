@@ -69,15 +69,32 @@ impl Game {
         if let Some(f) = self.furnace.and_then(|p| self.furnaces.get(&(p.x, p.y, p.z))) { self.player.hotbar.inv.s[FIN..FIN + 3].copy_from_slice(&f.s) }
     }
     pub(crate) fn furnaces_text(&self) -> String {
-        self.furnaces.iter().map(|(k, f)| format!("{} {} {} {} {} {} {} {} {} {} {} {}\n", k.0, k.1, k.2, f.burn, f.max, f.cook, f.s[0].id, f.s[0].n, f.s[1].id, f.s[1].n, f.s[2].id, f.s[2].n)).collect()
+        self.furnaces.iter().map(|(k, f)| format!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n", k.0, k.1, k.2, f.burn, f.max, f.cook, f.s[0].id, f.s[0].n, f.s[1].id, f.s[1].n, f.s[2].id, f.s[2].n, f.s[0].wear, f.s[1].wear, f.s[2].wear)).collect()
     }
     pub(crate) fn load_furnaces(&mut self, t: &str) {
         self.furnaces.clear();
         for l in t.lines() {
             let v: Vec<i64> = l.split(' ').filter_map(|x| x.parse().ok()).collect();
-            if v.len() != 12 { continue }
-            let s = std::array::from_fn(|i| { let s = Stack { id: v[6 + i * 2] as u16, n: (v[7 + i * 2] as u8).min(MAX), wear: 0 }; if s.is_empty() || !self.valid(s.id, [0.0; 3]) { Stack::default() } else { s } });
+            if v.len() != 12 && v.len() != 15 { continue }
+            let s = std::array::from_fn(|i| { let s = Stack { id: v[6 + i * 2] as u16, n: (v[7 + i * 2] as u8).min(MAX), wear: v.get(12 + i).map_or(0, |&w| w as u16) }; if s.is_empty() || !self.valid(s.id, [0.0; 3]) { Stack::default() } else { s } });
             self.furnaces.insert((v[0] as i32, v[1] as i32, v[2] as i32), Furnace { s, burn: v[3] as u32, max: v[4] as u32, cook: v[5] as u32 });
         }
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    #[test] fn save_guarda_o_desgaste_e_le_o_formato_antigo() {
+        let mut g = Game::new(&[]);
+        let id = rc_world::block::ITEM0 + 5;   // ferramenta com desgaste
+        let mut f = Furnace::default();
+        f.s[0] = Stack { id, n: 1, wear: 37 };
+        g.furnaces.insert((1, 2, 3), f);
+        let t = g.furnaces_text();
+        g.load_furnaces(&t);
+        assert_eq!(g.furnaces[&(1, 2, 3)], f);
+        g.load_furnaces("1 2 3 0 0 0 0 0 0 0 0 0\n");
+        assert_eq!(g.furnaces.len(), 1);
     }
 }

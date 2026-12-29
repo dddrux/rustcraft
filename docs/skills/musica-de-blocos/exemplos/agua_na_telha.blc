@@ -1,0 +1,34 @@
+# exemplo de FORMATO (longa em duas partes). Não reutilizar o material.
+title: Agua na Telha
+bpm: 63
+key: D major
+seed: 29
+mic: 0.7
+dark: 0.55
+
+motivo g = r:1.5 A4:.5@50 E5:2@60
+motivo h = C#5:1.5@52 B4:.5@42 F#4:2@46
+motivo z = r:.5 F#5:1@48 E5:.5@40 B4:2@52
+
+secao A
+acordes: Gmaj7 | Dadd9/F# | Em9 | Dmaj9
+mao: rolar
+piano: $g | $h | r:2 G4:.5@42 B4:1.5@50 | E5:3@55 r:1
+
+secao B
+acordes: Gmaj7 | Dadd9/F# | Bm9 | A7sus4 | Gmaj7
+mao: rolar
+baixo: hold
+cordas: D5:8@40 C#5:4@45 D5:4@42 B4:4@36
+piano: $z | $g | r:2 D5:.5@48 C#5:1.5@55 | r:4 | r:4
+triangulo: r:4 | r:4 | r:4 | r:3 A6:1@34 | r:4
+
+secao C
+acordes: Bbmaj7 | Dmaj9 | Bbmaj7 | Gm6 | Dmaj9
+pad: hold
+orgao: [D4 A4]:4@40 | [C#4 A4]:4 | [D4 A4]:4 | [D4 Bb4]:4 | [C#4 A4]:4
+moog: Bb1:4@48 | D2:4 | Bb1:4 | G1:4 | D2:4
+suave: r:4 | $g*2 | D5:3@46 r:1 | E5:4@40
+dedilhado: r:2 F4:.5@40 A4:1.5 | r:4 | r:2 D5:.5@38 A4:1.5 | r:4 | r:3 F#5:1@32
+
+forma: A+longe A B A-mao pausa:6 C C-suave B-cordas A+longe

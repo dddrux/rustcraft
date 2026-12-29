@@ -1,0 +1,4 @@
+cordas, dedilhado (harpa), mellotron (flauta), sino (celesta), vidro (piano elétrico):
+FluidR3 GM (Frank Wen), via github.com/gleitz/midi-js-soundfonts, CC BY 3.0.
+piano: ver piano/CREDITOS.txt. Ao publicar música, manter os créditos.
+voz, violao, synth_a: Bart Massey, CC0 (arquivos de exemplo de curso da Portland State University).

@@ -1,6 +1,7 @@
 //! Gamepad -> os mesmos eventos de teclado/mouse que o jogo já entende.
 //! Jogo: analógicos andam/olham, A pula, B agacha, X inventário, Y solta, LB/RB hotbar, RT quebra, LT usa,
-//! Start pausa, Back câmera, L3 corre. Menus/inventário: analógico ou direcional move o ponteiro, A clica, X botão direito, B volta.
+//! Start pausa, Back câmera, L3 corre. Menus/inventário: analógico ou direcional move o ponteiro, A clica, X botão direito, B volta,
+//! LB/RB ou analógico direito rolam.
 use rc_platform::{gamepad::PadState, Event};
 
 const DEAD: f32 = 0.25;
@@ -27,6 +28,8 @@ impl PadMap {
             add(b(4), Event::Scroll(1)); add(b(5), Event::Scroll(-1));
         } else {
             add(b(0), btn(0)); add(b(2), btn(1)); add(b(1), key(ESC));
+            // LB/RB ou analógico direito: rolam catálogo, receitas e listas (1 passo por toque)
+            add(b(4) || ax(4) < -0.5, Event::Scroll(1)); add(b(5) || ax(4) > 0.5, Event::Scroll(-1));
         }
         let mut out = Vec::new();
         // ponteiro primeiro, para o clique cair no lugar certo
@@ -46,5 +49,20 @@ impl PadMap {
         for &e in &now { if !self.held.contains(&e) { out.push(e) } }
         self.held = now;
         out
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    #[test] fn lb_rb_e_analogico_direito_rolam_no_inventario_um_passo_por_toque() {
+        let mut m = PadMap::default();
+        let mut run = |buttons: u32, ry: f32| { let mut s = PadState::default(); s.buttons = buttons; s.axes[4] = ry; m.events(s, false, [0; 10], (0.0, 0.0), (854, 480), 0.05) };
+        assert_eq!(run(1 << 5, 0.0), vec![Event::Scroll(-1)]);
+        assert_eq!(run(1 << 5, 0.0), vec![]);
+        run(0, 0.0);
+        assert_eq!(run(1 << 4, 0.0), vec![Event::Scroll(1)]);
+        run(0, 0.0);
+        assert_eq!(run(0, 1.0), vec![Event::Scroll(-1)]);
     }
 }

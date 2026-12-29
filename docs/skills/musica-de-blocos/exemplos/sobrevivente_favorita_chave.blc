@@ -1,0 +1,44 @@
+tape: 0
+arco: 0:-13 .18:-9 .42:-4 .62:0 .74:0 .88:-7 1:-18
+title: Chave no Prego
+bpm: 68
+meter: 3
+key: C major
+seed: 71
+mic: 0
+dark: 0.66
+reverb: 0.4
+
+motivo a = r:.5 E4:.5@48 D5:2@57
+motivo b = B4:1@50 G4:.5@42 D4:1.5@46
+motivo c = r:1 C5:.5@46 D5:.5@50 G4:1@48
+
+secao A
+acordes: Cmaj7 | Fmaj7/C | Cmaj7 | Am9 | Fmaj7
+mao: valsa
+piano: $a | r:3 | $b | r:3 | $c
+
+secao B
+acordes: Dm9 | Em7 | Fmaj7#11 | Cmaj9 | Fmaj7 | Gsus4
+mao: valsa
+baixo: hold
+cordas: F4:3@36 | G4:3@38 | A4:3@42 | B4:3@40 | C5:3@38 | D5:3@34
+piano: $c | $b | r:3 | $a | r:1 A4:1@44 E5:1@50 | r:.5 D5:1.5@48 C5:1@42
+
+secao C
+acordes: Abmaj7 | Cmaj9 | Abmaj7 | Fm6 | Cmaj9
+pad: hold
+moog: Ab1:3@38 | C2:3 | Ab1:3 | F2:3 | C2:3
+piano: r:3 | $a | r:3 | r:1 Ab4:1@44 D5:1@42 | B4:3@34
+
+
+secao D
+acordes: Dm9 | Em7 | Fmaj7#11 | Cmaj9 | Fmaj7 | Gsus4
+mao: valsa
+baixo: hold
+cordas: F4:3@36 | G4:3@38 | A4:3@42 | B4:3@40 | C5:3@38 | D5:3@34
+piano: $c | $b | r:3 | $a | r:1 A4:1@44 E5:1@50 | r:.5 D5:1.5@48 C5:1@42
+pad: hold
+moog: D2:3@38 | E2:3 | F2:3 | C2:3 | F2:3 | G1:3
+
+forma: A-mao A B-cordas-baixo A B D D A-mao C

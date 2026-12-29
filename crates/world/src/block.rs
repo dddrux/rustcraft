@@ -328,6 +328,7 @@ pub fn armor_of(id: u16) -> Option<(usize, usize)> {
 }
 /// Usos até quebrar, como no 1.12.2 (0 = não gasta).
 pub fn max_wear(id: u16) -> u16 {
+    if id == FLINT_STEEL || id == FISHING_ROD { return 65 }
     if let Some((m, p)) = armor_of(id) { return [[165, 240, 225, 195], [77, 112, 105, 91], [363, 528, 495, 429], [55, 80, 75, 65]][m][p] }
     let id = base_tool(id);
     let mat = if is_hammer(id) { (id - HAMMER0) as usize } else if (ITEM0..CHICKEN_EGG).contains(&id) { ((id - ITEM0) / 5) as usize } else { return 0 };
