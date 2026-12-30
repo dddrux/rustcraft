@@ -3,7 +3,7 @@ use rc_platform::Platform;
 
 #[test] #[ignore] fn arena_igual_ao_caminho_antigo() {
     let mut s = rc_core::settings::get(); s.view = 8; s.lod = false; s.auto = false; s.aa = 0; rc_core::settings::set(s);
-    let mut x = rc_platform::x11::X11::open("t", 640, 360).unwrap();
+    let x = rc_platform::x11::X11::open("t", 640, 360).unwrap();
     assert!(x.gl_ready(), "sem contexto GL");
     let load = |n: &str| x.gl_proc(n);
     let mut gl = rc_gfx::gl::Gl::new(640, 360, &load).unwrap();

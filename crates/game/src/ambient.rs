@@ -163,8 +163,11 @@ pub fn batch(w: &World, eye: [f32; 3], t: f32, day: u64, rain: bool, light: &dyn
     b
 }
 
-/// Cardumes e algas: só onde há água com fundo (aparecem em qualquer hora e com chuva).
-thread_local!(static HARVESTED: std::cell::RefCell<std::collections::HashSet<(i32, i32)>> = Default::default());
+// Cardumes e algas: só onde há água com fundo (aparecem em qualquer hora e com chuva).
+thread_local!(static HARVESTED: std::cell::RefCell<std::collections::HashMap<(i32, i32), std::time::Instant>> = Default::default());
+/// Tempo até o talo colhido voltar (não vai para o save: reabrir o jogo também traz de volta).
+const REGROW: std::time::Duration = std::time::Duration::from_secs(600);
+fn cut(col: (i32, i32)) -> bool { HARVESTED.with(|s| s.borrow().get(&col).is_some_and(|t| t.elapsed() < REGROW)) }
 
 /// Há talo de alga na célula `(gx, gz)` da grade de 4×4? Devolve a coluna.
 fn stalk(gx: i32, gz: i32) -> Option<(i32, i32)> {
@@ -180,7 +183,10 @@ pub(crate) fn harvest(w: &World, eye: [f32; 3], dir: [f32; 3]) -> bool {
         let cell = (q[0].div_euclid(4), q[2].div_euclid(4));
         // o talo sai do fundo: só conta perto dele
         let near_floor = (1..=3).any(|d| w.get(BlockPos::new(q[0], q[1] - d, q[2])) != WATER);
-        if near_floor && stalk(cell.0, cell.1) == Some((q[0], q[2])) && HARVESTED.with(|s| s.borrow_mut().insert((q[0], q[2]))) { return true }
+        if near_floor && stalk(cell.0, cell.1) == Some((q[0], q[2])) && !cut((q[0], q[2])) {
+            HARVESTED.with(|s| s.borrow_mut().insert((q[0], q[2]), std::time::Instant::now()));
+            return true
+        }
     }
     false
 }
@@ -199,7 +205,7 @@ fn water_life(w: &World, eye: [f32; 3], t: f32, b: &mut Batch, light: &dyn Fn([f
         let ph = (h >> 12 & 255) as f32 * 0.1;
         let (first, k_luz) = (b.vertices.len(), light([x as f32 + 0.5, top as f32 + 0.5, z as f32 + 0.5]) * (1.0 - depth.min(8) as f32 * 0.04));
         if h % 2 == 0 {
-            if HARVESTED.with(|s| s.borrow().contains(&(x, z))) { continue }
+            if cut((x, z)) { continue }
             // alga: talo de pedaços que balançam mais quanto mais alto
             let n = (depth * 3 - 1).min(4 + (h >> 20 & 3) as i32);
             for k in 0..n {

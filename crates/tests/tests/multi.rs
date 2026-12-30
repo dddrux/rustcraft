@@ -24,7 +24,7 @@ fn convidado_recebe_blocos() {
     // drops: o convidado pede, o anfitrião cria e entrega
     let run = |h: &mut Game, c: &mut Game, n: u32| for _ in 0..n { std::thread::sleep(std::time::Duration::from_millis(10)); h.tick(); c.tick(); h.net_tick(); c.net_tick() };
     h.player.pos = [100.0, 200.0, 100.0];
-    c.spawn_drop(4, [3.5, 120.0, 3.5]);
+    c.spawn_drop(4, [3.5, 92.0, 3.5]);   // baixo: de 120 o convidado morria da queda e largava o item
     run(&mut h, &mut c, 5);
     assert_eq!((h.drops.len(), c.drops.len()), (1, 1), "drop nos dois");
     for _ in 0..40 {

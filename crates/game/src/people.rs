@@ -36,8 +36,23 @@ pub fn path_to(c: BlockPos, v: BlockPos) -> Vec<(i32, i32)> {
 /// `c` cai dentro de uma vila do gerador: já vem pronta, ninguém constrói ali.
 fn in_village(w: &World, c: BlockPos) -> bool { w.seed.is_some_and(|s| rc_world::village::near(s, c.x + 2, c.z + 2).is_some()) }
 /// Terreno plano 5×5 livre em `c`.
+/// Bloco que só aparece onde alguém construiu.
+fn man_made(id: u16) -> bool { is_planks(id) || is_door(id) || is_slab(id) || is_stair(id) || is_furniture(id) || matches!(id, COBBLE | BRICK | STONE_BRICK) }
+/// Há no terreno de `c` uma construção que não é o nosso molde (casa de outro formato, do jogador, ruína)?
+/// Folga de 3 blocos: andaime ou bloco solto não conta.
+fn occupied(w: &World, c: BlockPos) -> bool {
+    let mine: std::collections::HashSet<(i32, i32, i32)> = plan(c).iter().map(|b| (b.0.x, b.0.y, b.0.z)).collect();
+    let mut other = 0;
+    for x in 0..5 { for z in 0..5 { for h in 0..4 {
+        let q = (c.x + x, c.y + h, c.z + z);
+        if man_made(w.get(BlockPos::new(q.0, q.1, q.2))) && !mine.contains(&q) { other += 1 }
+    } } }
+    other > 3
+}
 fn flat(w: &World, bl: &Blocks, c: BlockPos) -> bool {
     if in_village(w, c) { return false }
+    // parede encostada no lote: já mora alguém ali
+    if (-1..6).any(|x| (-1..6).any(|z| (0..4).any(|h| man_made(w.get(BlockPos::new(c.x + x, c.y + h, c.z + z)))))) { return false }
     // inclui a fileira da porta (z = -1) e a folga do beiral até o telhado
     (-1..5).all(|z| (0..5).all(|x| {
         let ground = w.get(BlockPos::new(c.x + x, c.y - 1, c.z + z));
@@ -276,7 +291,7 @@ impl Person {
         if missing(well(pit)) && ((1..4).all(|x| (1..4).all(|z| bl.get(w.get(BlockPos::new(pit.x + x, pit.y - 1, pit.z + z))).opaque && (0..4).all(|y| free(w.get(BlockPos::new(pit.x + x, pit.y + y, pit.z + z)))))) || well(pit).iter().any(|b| !free(w.get(b.0)))) { return Some(pit) }
         // casa pronta do gerador tem outro formato: "completar" com o nosso molde era bater blocos nela para sempre
         let ready = |c: BlockPos| [(0, 0), (4, 4), (0, 4)].iter().all(|&(a, b)| w.get(BlockPos::new(c.x + a, c.y - 1, c.z + b)) == COBBLE);
-        taken.iter().copied().find(|&c| (c.x - v.x).abs() < 40 && (c.z - v.z).abs() < 40 && !in_village(w, c) && !ready(c) && missing(plan(c)))
+        taken.iter().copied().find(|&c| (c.x - v.x).abs() < 40 && (c.z - v.z).abs() < 40 && !in_village(w, c) && !ready(c) && !occupied(w, c) && missing(plan(c)))
     }
     /// Chão a arrumar: água do poço pronto e a rua de terra da própria casa.
     fn ground_task(&self, w: &World) -> Option<(BlockPos, u16)> {
@@ -745,6 +760,17 @@ impl Person {
     }
 
     /// Anda até `goal` pelo caminho calculado; pula degraus e nada para não afundar.
+    /// Primeiro rumo, o mais perto de `yaw`, em que o corpo cabe um passo adiante; se nenhum couber, o próprio `yaw`.
+    fn around(&mut self, w: &World, bl: &Blocks, yaw: f32) -> f32 {
+        let p = self.body.pos;
+        let found = [0.0f32, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05].into_iter().find(|a| {
+            let (s, c) = (yaw + a).sin_cos();
+            self.body.pos = [p[0] - s * 0.25, p[1] + 0.01, p[2] + c * 0.25];
+            self.body.fits(w, bl, 1.8)
+        });
+        self.body.pos = p;
+        yaw + found.unwrap_or(0.0)
+    }
     fn walk(&mut self, w: &mut World, bl: &Blocks, go: bool, reach: f32) {
         let mut keys = [false; 256];
         keys[32] = self.body.wet;
@@ -785,10 +811,20 @@ impl Person {
                 self.stuck = 0;
             }
             let (tx, ty, tz) = self.path.first().map_or((self.goal[0], p[1], self.goal[1]), |c| (c[0] as f32 + 0.5, c[1] as f32, c[2] as f32 + 0.5));
+            // porta aberta encosta num dos lados: mira no meio do vão que sobra
+            let (mut tx, mut tz) = (tx, tz);
+            if let Some(&c) = self.path.first().filter(|c| door(c)) {
+                let q = BlockPos::new(c[0], c[1], c[2]);
+                let b = w.boxes_at(q, w.get(q)).0[0];
+                if b[3] - b[0] < 0.5 { tx += if b[0] < 0.5 { -0.09 } else { 0.09 } }
+                if b[5] - b[2] < 0.5 { tz += if b[2] < 0.5 { -0.09 } else { 0.09 } }
+            }
             self.body.yaw = (p[0] - tx).atan2(tz - p[2]);
             keys[87] = true;
             keys[17] = self.trait_(3, 4) != 0 && (self.goal[0] - p[0]).hypot(self.goal[1] - p[2]) > 4.0 + self.trait_(4, 12) as f32;   // corre quando está longe
             self.body.pitch = 0.0;
+            // quina, batente ou móvel à frente (sem ser degrau para subir): desvia antes de raspar
+            if self.body.ground && ty <= p[1] + 0.6 { self.body.yaw = self.around(w, bl, self.body.yaw); }
             let moved = (p[0] - self.body.prev[0]).hypot(p[2] - self.body.prev[2]);
             // só pula para subir degrau, ou se ficou um tempo empurrando; nunca de cara numa parede alta
             self.still = if self.body.ground && moved < 0.02 { self.still + 1 } else { 0 };
@@ -827,7 +863,7 @@ impl Person {
         }
         let night = (13000..23000).contains(&(w.time % 24000));
         // obra antiga (save) marcada dentro de uma vila pronta: abandona
-        if !self.resident && self.timer % 100 == 0 && self.active().is_some_and(|c| in_village(w, c)) { (self.site, self.work, self.built) = (None, None, 0) }
+        if !self.resident && self.timer % 100 == 0 && self.active().is_some_and(|c| in_village(w, c) || self.village.map(well_at) != Some(c) && occupied(w, c)) { (self.site, self.work, self.built) = (None, None, 0) }
         // casa estragada: confere de tempos em tempos e conserta
         if let Some(c) = self.site.filter(|_| !self.resident && self.work.is_none() && self.done() && self.timer % 200 == 0) {
             if let Some(i) = plan(c).iter().position(|b| free(w.get(b.0))) { self.built = i }
@@ -1067,5 +1103,20 @@ mod door_tests {
         for _ in 0..300 { p.timer += 1; let go = (p.body.pos[2] - 8.5).abs() > 0.8; p.walk(&mut w, &bl, go, 0.8); }
         assert!(p.body.pos[2] > 6.0, "{:?}", p.body.pos);
         assert_eq!(w.get(door), DOOR0 + 3, "porta ficou aberta");
+    }
+}
+#[cfg(test)]
+mod site_tests {
+    use super::*;
+    #[test] fn nao_escolhe_nem_conserta_onde_ja_tem_construcao() {
+        let bl = rc_world::block::vanilla();
+        let mut w = World::flat(3);
+        let c = BlockPos::new(0, 4, 0);
+        assert!(flat(&w, &bl, c) && !occupied(&w, c));
+        for (q, id) in plan(c) { w.set(q, id) }
+        assert!(!flat(&w, &bl, c) && !occupied(&w, c), "a própria casa não é de outro");
+        let mut w = World::flat(3);
+        for x in 1..4 { for y in 4..6 { w.set(BlockPos::new(x, y, 2), COBBLE) } }
+        assert!(!flat(&w, &bl, c) && occupied(&w, c));
     }
 }

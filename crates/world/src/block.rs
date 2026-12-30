@@ -205,6 +205,7 @@ pub fn boxes(id: u16) -> ([[f32; 6]; 6], usize) {
         for a in 0..3 { if a != axis { b[0][a] = 0.5 - half; b[0][a + 3] = 0.5 + half } }
         return (b, 1)
     }
+    if id == FARMLAND { b[0][4] = 14.0 / 16.0; return (b, 1) }   // colisão igual ao visual
     if is_slab(id) { if (id - SLAB0) % 2 == 0 { b[0][4] = 0.5 } else { b[0][1] = 0.5 } return (b, 1) }
     if !is_stair(id) { return (b, 1) }
     let v = (id - STAIR0) % 8;

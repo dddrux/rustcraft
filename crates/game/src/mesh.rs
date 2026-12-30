@@ -3,7 +3,7 @@
 use crate::hud::PAL;
 use rc_core::{BlockPos, ChunkPos};
 use rc_gfx::{atlas, Batch, Pipeline, Vertex};
-use rc_world::{Biome, Chunk, block::{GRASS, WATER, boxes, boxes_in, is_log, is_plant, is_shaped, is_torch, log_axis, LEAVES, WALL_TORCHES}, Blocks, World};
+use rc_world::{Biome, Chunk, block::{GRASS, WATER, boxes, boxes_in, is_log, is_plant, is_shaped, is_torch, log_axis, WALL_TORCHES}, Blocks, World};
 
 /// Os 3x3 chunks em volta, buscados uma vez só: ler bloco não passa mais pelo HashMap.
 struct Near<'a>([Option<&'a Chunk>; 9], ChunkPos);

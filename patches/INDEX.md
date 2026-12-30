@@ -241,3 +241,7 @@
 | 286 | game/assets | músicas antigas trocadas pelas 5 novas (lista única); skill musica-de-blocos em docs/skills | 232 passam; apagar assets/music/{menu,game,cave}; ouvir no jogo (VIS) |
 | 287 | world/game | patch-287.zip (após o 286): vilas ganham igreja com torre do sino, ferraria com chaminé e fornalha e celeiro com portão largo; morador com o ofício da construção (guarda, minerador, lavrador) | 135 passam; 2 falhas já existiam (mesh_greedy, occlusion); VIS (chunks novos) |
 | 288 | world | patch-288.zip (após o 287): marcos por bioma (espigões de neve, troncos secos e agulhas de terracota no deserto, agulhas de rocha na savana); cache de bioma na geração; exemplo genbench | 135 passam (2 falhas antigas); 576 chunks 778→708 ms; VIS (chunks novos) |
+| 289 | tests | patch-289.zip (após o 288): mesh_greedy deixa de contar a água (tem malha própria); falha da ocultação investigada e anotada em PENDENCIAS | 1 falha antiga (occlusion) |
+| 290 | game | NPCs desviam de quinas e miram no vão livre da porta aberta; simulação (4 vilas, 320 viagens): raspões 5014→3990, ticks parados 711→475 | 1 falha antiga (occlusion); VIS |
+| 291 | game | NPCs não escolhem lote encostado em construção nem completam o molde sobre casa de outro formato (+ teste) | 212 passam; 1 falha antiga (occlusion); VIS |
+| 292 | world/game/tests | patch-292.zip (após o 291): colisão da terra arada na altura do visual; alga colhida rebrota em 10 min; teste convidado_recebe_blocos corrigido (queda matava o convidado) | falha antiga (occlusion); VIS |

@@ -52,7 +52,7 @@ pub(crate) fn skin_px(part: &'static Part, over: bool, cx: f32, top: f32) -> imp
 /// Escala `q` em torno de `c`: a camada de cima fica um pouco para fora, na mesma grade de pixels.
 pub(crate) fn grow(q: V3, c: V3, k: V3) -> V3 { std::array::from_fn(|i| c[i] + (q[i] - c[i]) * k[i]) }
 
-/// Caixa pintada pixel a pixel (1 px do modelo), fundindo vizinhos da mesma cor. `col(face, centro)`.
+// Caixa pintada pixel a pixel (1 px do modelo), fundindo vizinhos da mesma cor. `col(face, centro)`.
 thread_local!(static LOD: std::cell::Cell<([f32; 3], f32)> = const { std::cell::Cell::new(([0.0; 3], f32::MAX)) });
 /// Detalhe dos mobs: além de `near` blocos de `cam` cada quad junta 2x2 pixels; além do dobro, 4x4. `f32::MAX` desliga.
 pub(crate) fn set_lod(cam: [f32; 3], near: f32) { LOD.with(|l| l.set((cam, near))) }

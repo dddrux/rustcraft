@@ -2,7 +2,7 @@
 
 ## Pedido de 27/12 (o que falta)
 - [ ] Montaria: testar garupa em 2 PCs; cavalo com nado melhor; descer no gamepad/celular (VIS)
-- [ ] Pesca e água: alga colhida rebrota só ao reabrir o jogo; capturar os peixes que nadam, mais espécies; boia e vara visíveis para os outros no multiplayer (VIS)
+- [ ] Pesca e água: capturar os peixes que nadam, mais espécies; boia e vara visíveis para os outros no multiplayer (VIS)
 - [ ] Itens 3D: os sem modelo próprio são o desenho 2D em relevo; modelar melhor os principais (ver "Itens 3D (lotes)")
 - [ ] Ferramentas e armaduras: conferir no jogo barra de desgaste, escudos, couro vestido e tempo de quebra (VIS); desgaste e armadura do convidado em 2 PCs
 - [ ] Encantamento: só ferramentas, um efeito por tipo; faltam armaduras, níveis e mais efeitos; encantada não entra no catálogo do criativo
@@ -16,7 +16,9 @@
 - [ ] IA dos bichos (brain.rs): ajustar no jogo frequência de pasto, brincadeira, curiosidade e susto (VIS); medo/confiança não vão para o save; beber água e abrigo da chuva; desviar obstáculos com rota (hoje só vira/pula)
 - [ ] Tela para trocar skin/apelido no menu (hoje é `/skin` e `/nick`); skin PNG própria não vai pela rede
 - [ ] Vilas: plantas e tamanhos de casa diferentes; conferir igreja, ferraria e celeiro no jogo (patch 287, VIS)
-- [ ] Terra arada: colisão segue bloco cheio (só o visual é 2/16 mais baixo)
+
+## Conferir no jogo (patch 292)
+- [ ] Andar sobre terra arada (sem travar na borda); alga rebrota após 10 min (VIS)
 
 ## Conferir no jogo (patch 285)
 - [ ] Dono em 2 PCs com /nick diferentes (apelidos iguais valem como o mesmo dono); pose do pato nadando e mergulhando; corrente de água depois de reabrir (VIS)
@@ -109,5 +111,6 @@
 
 ## Continuação (patch 288)
 - [ ] Conferir no jogo os marcos de bioma (VIS); marcos para os demais biomas
-- [ ] Corrigir os testes mesh_greedy e occlusion_nao_muda_a_imagem (já falhavam antes do patch 287)
-- [ ] NPCs: esbarrões em quinas, peitoris e móveis
+- [ ] Ocultação de chunks muda a imagem (teste occlusion_nao_muda_a_imagem): some terreno/caverna visível. Sem a regra de direção em `occlusion.rs` a diferença cai quase a zero, mas o corte na superfície cai de ~12% para ~2%; revisitar seção por face de entrada não resolveu
+  - Investigado (292): a diferença vem só do corte de terreno (com `m.skip = 0` dá 0 pixels). Regra de direção "só se afasta da câmera", revisitando por face de entrada: continua 334/60 px. Em yaw 1.6 faltam seções y=3 (48..63) a ~7 chunks em -x, e as ligações ali não mostram caminho. Ligações conferidas contra o mundo (mesmo método, 0 de 1121 seções divergentes): suspeita agora é buraco no desenho (face faltando ou fresta) por onde se vê a caverna; comparar as imagens com e sem ocultação
+- [ ] NPCs: ainda raspam em portas e pedregulho (patch 290 cortou ~20%); conferir no jogo (VIS)

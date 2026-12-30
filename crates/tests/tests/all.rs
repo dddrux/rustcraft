@@ -159,11 +159,11 @@ use std::path::Path;
         let mut faces = 0;
         for y in 0..w.chunk_top(cp) { for z in 0..16 { for x in 0..16 {
             let p = BlockPos::new(cx * 16 + x, y, cz * 16 + z);
-            if w.get(p) == 0 || rc_world::block::is_plant(w.get(p)) { continue }
-            let agua = w.get(p) == rc_world::block::WATER;
+            // água tem malha própria (`mesh::water`), fora desta
+            if w.get(p) == 0 || w.get(p) == rc_world::block::WATER || rc_world::block::is_plant(w.get(p)) { continue }
             for (dx, dy, dz) in [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)] {
                 let n = BlockPos::new(p.x + dx, p.y + dy, p.z + dz);
-                if !(n.y < 0 || agua && w.get(n) == rc_world::block::WATER || (!rc_world::block::is_leaves(w.get(n)) && bl.get(w.get(n)).opaque)) { faces += 1 }
+                if !(n.y < 0 || (!rc_world::block::is_leaves(w.get(n)) && bl.get(w.get(n)).opaque)) { faces += 1 }
             }
         } } }
         assert_eq!(area as usize, faces, "chunk {cx},{cz}");
@@ -2093,4 +2093,10 @@ fn bioma_dos_cacos() {
     let c = World::gen_chunk(1337, cp);
     assert!((50..100).any(|y| c.get(BlockPos::new(x, y, z)) == MOON_DUST));
     println!("cacos em {x} {z}");
+}
+
+#[test]
+fn terra_arada_colide_na_altura_do_visual() {
+    use rc_world::block::{boxes, FARMLAND};
+    assert_eq!(boxes(FARMLAND).0[0][4], 14.0 / 16.0);
 }

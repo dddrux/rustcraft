@@ -830,7 +830,7 @@ impl Game {
         if old.is_empty() || new.is_empty() || self.tags.values().any(|t| t.0 == old) { return }
         for c in self.chickens.iter_mut().filter(|c| c.owner == old) { c.owner = new.into() }
     }
-    /// Alga na mira: colhe o talo (rebrota na próxima vez que o jogo abrir).
+    /// Alga na mira: colhe o talo (rebrota depois de 10 min).
     fn harvest_seaweed(&mut self) -> bool {
         let p = &self.player;
         let eye = [p.pos[0], p.pos[1] + p.eye_h(), p.pos[2]];

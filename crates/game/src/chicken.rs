@@ -117,7 +117,7 @@ impl Chicken {
         let (s, c) = (self.prev_yaw + ((self.yaw - self.prev_yaw + 3.1416).rem_euclid(6.2832) - 3.1416) * t).sin_cos();
         let cow = self.kind == 3;
         let (hide, spot, nose, hoof, inner) = if cow { (0x3E2A20FF, 0xE8E4DCFF, 0xD8A8A0FF, 0x2A201AFF, 0xC89890FF) } else { (0xEEA2A8FF, 0xE08C96FF, 0xD07080FF, 0x8A4A50FF, 0xC86878FF) };
-        let (leg, wide, long, high, hw): (f32, f32, f32, f32, f32) = if cow { (10.0, 6.0, 10.0, 10.0, 4.0) } else { (5.0, 5.0, 7.0, 8.0, 4.0) };
+        let (leg, wide, long, high, _): (f32, f32, f32, f32, f32) = if cow { (10.0, 6.0, 10.0, 10.0, 4.0) } else { (5.0, 5.0, 7.0, 8.0, 4.0) };
         let top = leg + high;
         let age = self.age as f32 + t + (self.coat % 97) as f32;   // cada bicho no seu compasso
         let go = l(self.prev_gait, self.gait);
@@ -162,7 +162,6 @@ impl Chicken {
         // cada peça cresce um tiquinho mais que a anterior: nunca há duas faces no mesmo plano (z-fighting)
         let mut grow = 0.0f32;
         let mut part = |min: V3, max: V3, joint: Joint, col: &dyn Fn(V3) -> u32| { grow += 0.005; crate::model::paint(b, min.map(|v| v - grow), max.map(|v| v + grow), &|p| tf(joint(p)), &lit, &|_, p| tone(grain(col(p), p))) };
-        let still = |p: V3| p;
         // gestos de quem está parado: sacudir o corpo, mugir/grunhir e raspar o chão
         let still_k = (1.0 - go * 2.0).clamp(0.0, 1.0) * (self.dead == 0) as u8 as f32;
         let window = |period: f32, len: f32| { let u = age % period; if u < len { (u / len * std::f32::consts::PI).sin() * still_k } else { 0.0 } };
@@ -485,7 +484,6 @@ impl Chicken {
         let cattle = self.kind >= 3 && self.kind != 7;   // pato anda como galinha
         let line = match self.kind { 3 => 0.8, 4 | 5 => 0.5, 6 => 0.15, 8 | 9 => 0.4, _ => 0.35 };   // linha de boiar pelo tamanho
         let water = at([self.pos[0], self.pos[1] + 0.2, self.pos[2]]).1;   // nadando
-        let deep = at([self.pos[0], self.pos[1] + line, self.pos[2]]).1;   // abaixo da linha de boiar
         let firm = self.ground || water;   // no ar não muda de ideia
         (self.hurt, self.peck, self.panic) = (self.hurt.saturating_sub(1), self.peck.saturating_sub(1), self.panic.saturating_sub(1));
         if self.dead > 0 { self.dead += 1; self.moving = false; self.peck = 0 }
