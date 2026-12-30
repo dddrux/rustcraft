@@ -11,7 +11,7 @@ const ZMAX: i32 = 1 << 30;
 const CULL_SIGN: f32 = 1.0;   // sinal da área (tela, y p/ baixo) das faces de TRÁS
 
 /// Backend por software (z-buffer + triângulos gouraud), multithread: transformação por lote e rasterização por faixas de linhas.
-pub struct Soft { pub w: u32, pub h: u32, pub color: Vec<u32>, pub depth: Vec<i32>, pool: Pool, slots: Vec<Mutex<Vec<T>>>, tris: Vec<T>, bins: Vec<Vec<u32>>, bbox: std::collections::HashMap<u64, [f32; 6]> }
+pub struct Soft { pub w: u32, pub h: u32, pub color: Vec<u32>, pub depth: Vec<i32>, pool: Pool, slots: Vec<Mutex<Vec<T>>>, bins: Vec<Vec<(u32, u32)>>, bbox: std::collections::HashMap<u64, [f32; 6]> }
 
 /// Vértice já em tela: x, y (pixels), z (0..1), cor RGBA 0..255 — ou, se texturizado, (u/w, v/w, 1/w, 0) com u, v em texels.
 type SV = (f32, f32, f32, [f32; 4]);
@@ -37,7 +37,7 @@ fn threads() -> usize {
 fn clip(m: &[[f32; 4]; 4], v: &Vertex, day: f32) -> CV {
     let p = [v.pos[0], v.pos[1], v.pos[2], 1.0];
     let attr = if v.tile != 0 { [v.uv[0] as f32 / 16.0, v.uv[1] as f32 / 16.0, { let (r, g) = ((v.rgba >> 24) as f32, ((v.rgba >> 16) & 255) as f32); if r != g { (r * day).max(g) } else { r * day } }, 0.0] } else { let c = rgba(v.rgba); [c[0] * day, c[1] * day, c[2] * day, c[3]] };
-    (std::array::from_fn(|r| (0..4).map(|j| m[r][j] * p[j]).sum()), attr)
+    (std::array::from_fn(|r| m[r][0] * p[0] + m[r][1] * p[1] + m[r][2] * p[2] + m[r][3]), attr)
 }
 
 /// Descarta fora do frustum, recorta no plano near (w > NEAR), descarta faces de trás e empilha o leque em `out`.
@@ -91,7 +91,12 @@ fn collect(m: &[[f32; 4]; 4], hm: &[[f32; 4]; 4], b: &Batch, bb: Option<&[f32; 6
     let ui = b.pipeline == Pipeline::Ui;
     let blend = matches!(b.pipeline, Pipeline::Ui | Pipeline::Translucent | Pipeline::Water);
     let water = b.pipeline == Pipeline::Water;
-    let cv: Vec<CV> = if ui { vec![] } else { b.vertices.iter().map(|v| { let mut v = *v; if water { v.rgba = water_rgba(v.rgba) } clip(m, &v, if matches!(b.pipeline, Pipeline::Translucent | Pipeline::Entity | Pipeline::Ghost | Pipeline::Hand) { 1.0 } else { day }) }).collect() };   // 1 transformação por vértice
+    let day = if matches!(b.pipeline, Pipeline::Translucent | Pipeline::Entity | Pipeline::Ghost | Pipeline::Hand) { 1.0 } else { day };
+    let mut cv: Vec<Option<CV>> = if ui { vec![] } else { vec![None; b.vertices.len()] };
+    let mut vert = |i: u32| -> Option<CV> {
+        let slot = cv.get_mut(i as usize)?;
+        Some(*slot.get_or_insert_with(|| { let mut v = b.vertices[i as usize]; if water { v.rgba = water_rgba(v.rgba) } clip(m, &v, day) }))
+    };
     let first = out.len();
     for t in b.ranges(b.indices.len()).flat_map(|(s, e)| b.indices[s..e].chunks_exact(3)) {
         if ui {
@@ -100,8 +105,7 @@ fn collect(m: &[[f32; 4]; 4], hm: &[[f32; 4]; 4], b: &Batch, bb: Option<&[f32; 6
             let s = |v: &Vertex| (v.pos[0], v.pos[1], 0.0, rgba(v.rgba));
             out.push(T { v: [s(a), s(c), s(d)], blend, ztest: false, tile: 0, ghost: false })
         } else {
-            let g = |k: usize| cv.get(t[k] as usize).copied();
-            let (Some(a), Some(c), Some(d)) = (g(0), g(1), g(2)) else { continue };
+            let (Some(a), Some(c), Some(d)) = (vert(t[0]), vert(t[1]), vert(t[2])) else { continue };
             world_tri([a, c, d], blend, if water { 0 } else { b.vertices[t[0] as usize].tile }, sz, out)
         }
     }
@@ -229,7 +233,7 @@ fn tri(color: &mut [u32], depth: &mut [i32], w: i32, ylo: i32, yhi: i32, t: &T, 
 
 impl Soft {
     pub fn new(w: u32, h: u32) -> Self {
-        let mut s = Self { w: 0, h: 0, color: vec![], depth: vec![], pool: Pool::new(0), slots: vec![], tris: vec![], bins: vec![], bbox: Default::default() };
+        let mut s = Self { w: 0, h: 0, color: vec![], depth: vec![], pool: Pool::new(0), slots: vec![], bins: vec![], bbox: Default::default() };
         s.set_size(w, h); s
     }
     /// Redimensiona reaproveitando buffers e threads (arrastar a janela não recria o pool a cada evento).
@@ -264,7 +268,6 @@ impl Backend for Soft {
             let mut o = slots[i].lock().unwrap(); o.clear(); collect(&l.view_proj, &l.hand_proj, b, bbox.get(&b.id), sz, l.day, &mut o);
         });
         let t1 = t0.elapsed();
-        self.tris.clear();
         // opacos/recortados da frente p/ trás (o z-test descarta o que está atrás sem texturizar); translúcidos, UI e mão mantêm a ordem original, por último
         let mut ord: Vec<(f32, usize)> = vec![];
         for (i, m) in self.slots.iter_mut().take(l.batches.len()).enumerate() {
@@ -276,33 +279,31 @@ impl Backend for Soft {
         ord.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
         // 1º lote translúcido = fundo (céu): vai antes de tudo
         let back = l.batches.first().is_some_and(|b| b.pipeline == Pipeline::Translucent) as usize;
-        if back == 1 { self.tris.extend_from_slice(self.slots[0].get_mut().unwrap()) }
-        for &(_, i) in &ord { self.tris.extend_from_slice(self.slots[i].get_mut().unwrap()) }
-        for (i, m) in self.slots.iter_mut().take(l.batches.len()).enumerate().skip(back) {
-            if !matches!(l.batches[i].pipeline, Pipeline::Opaque | Pipeline::Cutout) { self.tris.extend_from_slice(m.get_mut().unwrap()) }
-        }
+        let mut order: Vec<usize> = (0..back).chain(ord.iter().map(|o| o.1)).collect();
+        order.extend((back..l.batches.len()).filter(|&i| !matches!(l.batches[i].pipeline, Pipeline::Opaque | Pipeline::Cutout)));
+        let views: Vec<&[T]> = self.slots.iter_mut().map(|m| &m.get_mut().unwrap()[..]).collect();
         // fase 2: separa os triângulos por faixa de linhas (cada faixa só vê os seus, na ordem de desenho)
         let bh = (self.h as usize / (nt * 4)).clamp(8, 32);
         let nb = (self.h as usize).div_ceil(bh);
         self.bins.resize_with(nb, Vec::new); self.bins.iter_mut().for_each(Vec::clear);
-        for (i, t) in self.tris.iter().enumerate() {
+        for (slot, i, t) in order.iter().flat_map(|&s| views[s].iter().enumerate().map(move |(i, t)| (s, i, t))) {
             let ys = t.v.map(|v| v.1);
             let (y0, y1) = (ys[0].min(ys[1]).min(ys[2]).floor(), ys[0].max(ys[1]).max(ys[2]).ceil().min(self.h as f32));
             if !(y0.is_finite() && y1.is_finite()) || y1 <= y0.max(0.0) { continue }
-            for band in (y0.max(0.0) as usize / bh)..=((y1 as usize - 1) / bh).min(nb - 1) { self.bins[band].push(i as u32) }
+            for band in (y0.max(0.0) as usize / bh)..=((y1 as usize - 1) / bh).min(nb - 1) { self.bins[band].push((slot as u32, i as u32)) }
         }
         let t2 = t0.elapsed();
         // fase 3: faixas disputadas por todas as threads (balanceia céu barato x terreno caro)
         let bands: Vec<_> = self.color.chunks_mut(bh * w).zip(self.depth.chunks_mut(bh * w)).enumerate().map(|(i, (c, d))| ((i * bh) as i32, c, d)).collect();
         let it = Mutex::new(bands.into_iter().enumerate());
-        let (tris, bins, atlas) = (&self.tris, &self.bins, crate::atlas::pixels());
+        let (views, bins, atlas) = (&views, &self.bins, crate::atlas::pixels());
         pool.run(&|| loop {
             let Some((bi, (ylo, c, d))) = it.lock().unwrap().next() else { break };
             let rows = (c.len() / w) as i32;
             c.fill(SKY); d.fill(ZMAX);
-            for &ti in &bins[bi] { tri(c, d, w as i32, ylo, ylo + rows, &tris[ti as usize], atlas) }
+            for &(s, i) in &bins[bi] { tri(c, d, w as i32, ylo, ylo + rows, &views[s as usize][i as usize], atlas) }
         });
-        if std::env::var_os("RC_PROF").is_some() { eprintln!("collect {:?} bin {:?} raster {:?} tris_in {} tris_out {}", t1, t2 - t1, t0.elapsed() - t2, l.batches.iter().map(|b| b.indices.len() / 3).sum::<usize>(), self.tris.len()) }
+        if std::env::var_os("RC_PROF").is_some() { eprintln!("collect {:?} bin {:?} raster {:?} tris_in {} tris_out {}", t1, t2 - t1, t0.elapsed() - t2, l.batches.iter().map(|b| b.indices.len() / 3).sum::<usize>(), views.iter().map(|v| v.len()).sum::<usize>()) }
         l.batches.iter().map(|b| b.ranges(b.indices.len()).map(|(s, e)| (e - s) / 3).sum::<usize>()).sum::<usize>()
     }
 }

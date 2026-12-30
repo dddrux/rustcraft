@@ -79,7 +79,7 @@ pub struct Game { /// roda de emotes aberta: cursor virtual em relação ao cent
     story: story::Story,
     pub weather: weather::State, nuke: nuke::State, pub zombies: Vec<zombie::Zombie>, pub fallen: Vec<zombie::Fallen>, pub people: Vec<people::Person>, pub dialog: Option<dialog::Dialog>, emote: Option<[f32; 2]>, emote_cam: bool, my_id: u32, bobber: Option<fish::Bobber>, tags: std::collections::HashMap<u32, (String, Option<&'static skin::Skin>)>, nick: String, /// gesto em andamento: (índice do emote, ticks restantes)
     gesture: (usize, u32), tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, guest_ready: bool, binds: Option<binds::Binds>, overlay: Vec<([f32; 4], u32)>, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16, f32, bool)>, sent_at: u64, pub drops: Vec<drops::Item>, pub chickens: Vec<chicken::Chicken>, next_drop: u32, peers: std::collections::HashMap<u32, (Player, Anim)>, flying: Vec<drops::Fly>, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, /// botão direito segurado depois de colocar um bloco: ticks até o próximo
-    placing: Option<u8>, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>, occ: Option<std::collections::HashMap<ChunkPos, u16>>, occ_key: Option<([i32; 3], i32)>, pub occlusion: bool, frames: gov::Frames,
+    placing: Option<u8>, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>, clouds: Option<([i32; 7], Batch)>, occ: Option<std::collections::HashMap<ChunkPos, u16>>, occ_key: Option<([i32; 3], i32)>, pub occlusion: bool, frames: gov::Frames,
     save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, last_held: (usize, u16), cam_t: std::cell::Cell<CamT>, vr: i32, /// até onde o terreno já está malhado (alvo, valor suavizado, tick da medida): a névoa não passa daí
     reach: (f32, f32, u64), pub inv_open: bool, pub table: u8, pub chests: std::collections::HashMap<(i32, i32, i32), chest::Slots>, pub(crate) chest: Option<rc_core::BlockPos>, pub furnaces: std::collections::HashMap<(i32, i32, i32), furnace::Furnace>, furnace: Option<rc_core::BlockPos>, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, pub loading: bool, /// relógio dos menus e tempo da quebra da lua (s)
     clock: f32, intro: f32, slash: u8, slash_side: f32, kick: f32, kick_at: u64, paint: Option<(bool, inv::Inventory, Vec<usize>)>, fs: bool,
@@ -114,7 +114,7 @@ impl Game {
         player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
-        Self { reach: (32.0, 32.0, u64::MAX), last_held: (0, 0), cam_t: Default::default(), story: Default::default(), pad: Default::default(), pvp: Default::default(), bombs: Default::default(), fire: Default::default(), fx: Default::default(), weather: Default::default(), nuke: Default::default(), zombies: Vec::new(), fallen: Vec::new(), dialog: None, people: Vec::new(), table: 0, chests: Default::default(), chest: None, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, my_id: 0, bobber: None, tags: Default::default(), nick: String::new(), gesture: (0, 0), tab: 0, music: None, sounds: None, chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, placing: None, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, clock: 0.0, intro: title::BREAK, slash: 0, kick: 0.0, kick_at: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
+        Self { reach: (32.0, 32.0, u64::MAX), last_held: (0, 0), cam_t: Default::default(), story: Default::default(), pad: Default::default(), pvp: Default::default(), bombs: Default::default(), fire: Default::default(), fx: Default::default(), weather: Default::default(), nuke: Default::default(), zombies: Vec::new(), fallen: Vec::new(), dialog: None, people: Vec::new(), table: 0, chests: Default::default(), chest: None, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, my_id: 0, bobber: None, tags: Default::default(), nick: String::new(), gesture: (0, 0), tab: 0, music: None, sounds: None, chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, placing: None, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, clouds: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, clock: 0.0, intro: title::BREAK, slash: 0, kick: 0.0, kick_at: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
             held_at: 0, save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), water: Default::default(), redo: Default::default(), hsent: Default::default(), grid: Default::default(), parts: Vec::new() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
@@ -1579,16 +1579,30 @@ impl Game {
         self.nuke_batches(&mut bs);
         if let Some(b) = self.bomb_batch() { bs.push(b) }
         self.weather_batches(e, &mut bs);
-        let mut cl = clouds::mesh(e, self.ticks as f32 + self.alpha, self.weather.wet);
-        // à noite as nuvens ficam bem escuras, azuladas e um pouco mais transparentes
+        // nuvens: a malha só é refeita a cada 4 ticks, 1 bloco andado ou mudança de luz; no resto reusa a da GPU (mesma imagem)
+        let mut cloud_id = 0;
         let day = ((sky::light((self.world.time % 24000) as f32) - 0.10) / 0.90).clamp(0.0, 1.0);
-        for v in &mut cl.vertices {
-            let a = ((v.rgba & 255) as f32 * (0.65 + 0.35 * day)) as u32;
-            v.rgba = weather::darken(v.rgba, self.weather.cloud_light());
-            v.rgba = (((v.rgba >> 24) as f32 * (0.11 + 0.89 * day)) as u32) << 24
-                | ((((v.rgba >> 16) & 255) as f32 * (0.12 + 0.88 * day)) as u32) << 16 | ((((v.rgba >> 8) & 255) as f32 * (0.17 + 0.83 * day)) as u32) << 8 | a;
+        let t = self.ticks / 4 * 4;
+        let ck = [t as i32, e[0].floor() as i32, e[1].floor() as i32, e[2].floor() as i32, (self.weather.wet * 64.0) as i32, (self.weather.cloud_light() * 128.0) as i32, (day * 128.0) as i32];
+        if !rc_core::settings::PI3 {
+            let cl = match self.clouds.take() {
+                Some((k, b)) if k == ck => b,
+                old => {
+                    if let Some((_, b)) = old { self.dead.push(b.id) }
+                    let mut cl = clouds::mesh(e, t as f32, self.weather.wet);
+                    cl.id = Batch::fresh_id();
+                for v in &mut cl.vertices {
+                    let a = ((v.rgba & 255) as f32 * (0.65 + 0.35 * day)) as u32;
+                    v.rgba = weather::darken(v.rgba, self.weather.cloud_light());
+                    v.rgba = (((v.rgba >> 24) as f32 * (0.11 + 0.89 * day)) as u32) << 24
+                        | ((((v.rgba >> 16) & 255) as f32 * (0.12 + 0.88 * day)) as u32) << 16 | ((((v.rgba >> 8) & 255) as f32 * (0.17 + 0.83 * day)) as u32) << 8 | a;
+                }
+                    cl
+                }
+            };
+            cloud_id = cl.id;
+            bs.push(cl);   // volta para self.clouds depois de desenhado
         }
-        if !rc_core::settings::PI3 { bs.push(cl) }
         let now = (self.world.time % 24000) as f32;
         if rc_core::settings::get().fog && gfx.name() != "gl" && !Player::submerged(&self.world, e) {
             let ground = |x: i32, z: i32| {
@@ -1691,7 +1705,8 @@ impl Game {
         let (dim, mut dome) = (self.weather.dim(), sky::mesh(e, time));
         for v in &mut dome.vertices { v.rgba = self.weather.tint_rgba(v.rgba) }
         self.weather.overcast(&mut dome, e, time);
-        bs.insert(0, dome);   // o céu vem primeiro
+        dome.hide = rc_gfx::SKY;
+        bs.insert(0, dome);   // o céu vem primeiro (o GL adia p/ depois do terreno)
         let mut sun = [0.0; 3];
         let mut fx = 0.0;
         if st.shadows && gfx.wants_heights() {
@@ -1732,6 +1747,7 @@ impl Game {
         let gone = |b: &mut Batch| if b.id != 0 && !b.vertices.is_empty() && gfx.resident(b.id) { b.vertices = Vec::new(); b.indices = Vec::new() };
         if let Some((_, h, c)) = &mut self.hudc { gone(h); gone(c) }
         for (c, mut b) in wk.into_iter().zip(list.batches.drain(wat_at..wat_at + wat_n)) { gone(&mut b); self.water.insert(c, b); }
+        if let Some(i) = list.batches.iter().position(|b| cloud_id != 0 && b.id == cloud_id) { self.clouds = Some((ck, list.batches.remove(i))); }
         let mut it = list.batches.into_iter();
         for i in vis { let mut b = it.next().unwrap(); gone(&mut b); self.meshes[i] = b }
         for k in rkeys { let mut b = it.next().unwrap(); gone(&mut b); self.reg.insert(k, b); }

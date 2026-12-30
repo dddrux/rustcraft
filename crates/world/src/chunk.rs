@@ -15,6 +15,11 @@ impl Chunk {
         if y >= H { return 0 }
         self.sections[y >> 4].as_ref().map_or(0, |s| s[(y & 15) << 8 | z << 4 | x])
     }
+    /// Linha de 16 blocos em x (`None` = só ar): cópia em bloco para o mesher.
+    pub fn row(&self, y: usize, z: usize) -> Option<&[u16]> {
+        let i = (y & 15) << 8 | z << 4;
+        self.sections.get(y >> 4)?.as_ref().map(|s| &s[i..i + 16])
+    }
     pub fn set(&mut self, p: BlockPos, id: u16) {
         let (x, y, z) = p.local();
         if y >= H { return }

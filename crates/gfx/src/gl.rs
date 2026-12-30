@@ -195,6 +195,7 @@ float ray(highp vec3 p, vec3 d, float len){
 float march(vec3 q){
   float d = sun.x >= 0.0 ? 1.0 : -1.0; float k = sun.y / max(abs(sun.x), 0.001);
   float cell = floor(q.x); float z = (floor(q.z) + 0.5) / 256.0; float t = 0.0; float lit = 1.0;
+  if (q.y >= floor(texture2D(hm, vec2((cell + 0.5) / 256.0, z)).b*255.0 + 0.5)) return 1.0;   // nada no caminho chega a esta altura
   for (int i = 0; i < 24; i++) {
     float y = q.y + t*k; if (y >= maxh || float(i) >= steps) break;
     vec2 h = texture2D(hm, vec2((cell + 0.5) / 256.0, z)).rg;
@@ -316,6 +317,21 @@ void main(){";
     let f = f.replacen("void main(){", code, 1).replace("  if (fog.y > 0.0)", light)
         .replace("o.rgb = mix(o.rgb, fogc, far); }", "float g = max(dot(normalize(wp - cam).xy, sun.xy), 0.0); g *= g; g *= g*g; o.rgb = mix(o.rgb, fogc + sunc*(g*sun.z*0.6), far); }");
     (v, f)
+}
+
+/// Canal azul do mapa de alturas (256×256, em toro): abaixo dessa altura o raio do sol **pode** bater em algo; dela para
+/// cima é luz na certa, e o shader responde com uma leitura em vez de andar 24 passos. `east` = sol para +x, `k` = subida por bloco.
+pub fn sun_bound(map: &mut [u8], east: bool, k: f32) {
+    for row in map.chunks_exact_mut(256 * 4) {
+        let top = |row: &[u8], x: usize| row[x * 4] as f32 + if row[x * 4 + 1] >= 64 { 0.5 } else { 0.0 };
+        let mut far = 0.0f32;   // maior altura daqui em diante, já descontada a subida do raio
+        for i in (0..512).rev() {   // duas voltas: o mapa é um toro
+            let x = if east { i % 256 } else { 255 - i % 256 };
+            let h = top(row, x);
+            if i < 256 { row[x * 4 + 2] = h.max(far).ceil().min(255.0) as u8 }
+            far = h.max(far - k);
+        }
+    }
 }
 
 /// Água do shader (sobre `shadowed`). `scr` = cópia da tela antes da água: dela saem a refração e o reflexo. O raio
@@ -478,7 +494,7 @@ pub struct Gl { /// gerador de quadros: programa de reprojeção, linhas da homo
     /// programas do shader (opaco, recorte, água); vazio = GPU não suporta
     shadow: Option<[Prog; 3]>, flare: Option<Prog>, /// cópia da tela (reflexo, refração e raios) e o tamanho dela
     scr: u32, scr_size: (u32, u32), /// mapa de sombra dos mobs: programa, textura, lado e se vale neste quadro
-    caster: Option<Prog>, vox: u32, mob_tex: u32, mob_size: u32, mobs_on: bool, hm: u32, maxh: f32, f: F, w: u32, h: u32, world: Prog, cutout: Prog, ui: Prog, vbo: u32, ibo: u32, tex: u32, u32_idx: bool, idx: Vec<u16>, cache: std::collections::HashMap<u64, (u32, u32, u64, i32, bool)>, frame: u64, pub info: String,
+    caster: Option<Prog>, vox: u32, mob_tex: u32, mob_size: u32, mobs_on: bool, hm: u32, hmap: Vec<u8>, hkey: (bool, i32), hdirty: bool, maxh: f32, f: F, w: u32, h: u32, world: Prog, cutout: Prog, ui: Prog, vbo: u32, ibo: u32, tex: u32, u32_idx: bool, idx: Vec<u16>, cache: std::collections::HashMap<u64, (u32, u32, u64, i32, bool)>, frame: u64, pub info: String,
     multi: Option<Multi>, pages: Vec<Option<Page>>, slots: std::collections::HashMap<u64, Slot>, /// false = caminho antigo (p/ comparar)
     pub arena: bool, /// chamadas de desenho do último quadro
     pub draws: usize }
@@ -493,7 +509,7 @@ impl Gl {
         let major: u32 = ver.trim_start_matches("OpenGL ES ").chars().next().and_then(|c| c.to_digit(10)).unwrap_or(0);
         if major < 2 { return Err(format!("OpenGL {ver}: precisa de 2.0+ / ES 2.0+")) }
         let (aw, ah, img) = crate::atlas::grid_mips();
-        let mut gl = Gl { warp: None, fg_tex: 0, fg_size: (0, 0), fg_vp: None, fg_gen: false, warp_d: None, fg_dtex: 0, fg_depth: false, w, h, world: Prog::default(), cutout: Prog::default(), ui: Prog::default(), shadow: None, flare: None, scr: 0, scr_size: (0, 0), caster: None, vox: 0, mob_tex: 0, mob_size: 0, mobs_on: false, hm: 0, maxh: 0.0,
+        let mut gl = Gl { hmap: vec![0; 256 * 256 * 4], hkey: (false, 0), hdirty: true, warp: None, fg_tex: 0, fg_size: (0, 0), fg_vp: None, fg_gen: false, warp_d: None, fg_dtex: 0, fg_depth: false, w, h, world: Prog::default(), cutout: Prog::default(), ui: Prog::default(), shadow: None, flare: None, scr: 0, scr_size: (0, 0), caster: None, vox: 0, mob_tex: 0, mob_size: 0, mobs_on: false, hm: 0, maxh: 0.0,
             vbo: 0, ibo: 0, tex: 0, u32_idx: !es || ext.contains("GL_OES_element_index_uint"), idx: vec![], cache: Default::default(), frame: 0,
             multi: { let p = load("glMultiDrawElements"); (!p.is_null() && !es).then(|| unsafe { std::mem::transmute::<*const c_void, Multi>(p) }) },
             pages: vec![], slots: Default::default(), arena: true, draws: 0, info: format!("{} | {}", s(0x1F01), ver), f };
@@ -617,7 +633,7 @@ impl Gl {
             (g.uniform_1f)(p.nbox, nb as f32);
             for (k, b) in lm.bodies.iter().take(nb).enumerate() { (g.uniform_4f)(p.body[k], b[0], b[1], b[2], b[3]); (g.uniform_3f)(p.kind[k], b[4], b[5], b[6]) }
             (g.uniform_1f)(p.ent, matches!(pipe, Pipeline::Entity | Pipeline::Ghost | Pipeline::Hand) as u8 as f32);
-            (g.uniform_1f)(p.steps, match rc_core::settings::perf() { 0 => 24.0, 1 => 16.0, 2 | 3 => 12.0, _ => 0.0 });   // governador alivia a sombra
+            (g.uniform_1f)(p.steps, if rc_core::settings::get().shlite { 0.0 } else { match rc_core::settings::perf() { 0 => 24.0, 1 => 16.0, 2 | 3 => 12.0, _ => 0.0 } });   // governador alivia a sombra
         }
         let m = colmajor(if pipe == Pipeline::Hand { &l.hand_proj } else { &l.view_proj });
         (g.uniform_m4)(p.m, 1, 0, m.as_ptr());
@@ -700,11 +716,25 @@ impl Gl {
     }
 
     /// Desenha os mobs vistos do sol num canto da tela e copia para a textura 3 (antes de limpar o quadro; sem FBO).
+    /// Sobe o mapa de alturas com o limite de sombra (`sun_bound`); só refaz se o mapa ou a inclinação do sol mudarem.
+    unsafe fn bound(&mut self, l: &DrawList) {
+        if self.shadow.is_none() || l.fx <= 0.0 { return }
+        // inclinação arredondada para baixo (1/32): o limite fica um pouco acima do exato, nunca abaixo
+        let k = (l.sun[1] / l.sun[0].abs().max(0.001)).clamp(0.0, 256.0);
+        let key = (l.sun[0] >= 0.0, (k * 32.0) as i32);
+        if !self.hdirty && key == self.hkey { return }
+        (self.hdirty, self.hkey) = (false, key);
+        sun_bound(&mut self.hmap, key.0, key.1 as f32 / 32.0);
+        let g = &self.f;
+        (g.active_texture)(0x84C1);
+        (g.tex_sub)(0x0DE1, 0, 0, 0, 256, 256, 0x1908, 0x1401, self.hmap.as_ptr() as *const c_void);
+        (g.active_texture)(0x84C0);
+    }
     unsafe fn cast(&mut self, l: &DrawList) {
         self.mobs_on = false;
         let size = 512.min(self.w).min(self.h);
         let list = || l.batches.iter().filter(|b| matches!(b.pipeline, Pipeline::Entity | Pipeline::Ghost)).chain(l.casters.iter()).filter(|b| !b.vertices.is_empty() && b.indices.len() >= 3);
-        if l.fx <= 0.0 || l.sun[2] <= 0.0 || self.caster.is_none() || rc_core::settings::perf() >= 3 || list().next().is_none() { return }
+        if l.fx <= 0.0 || l.sun[2] <= 0.0 || self.caster.is_none() || rc_core::settings::perf() >= 3 || rc_core::settings::get().shlite || list().next().is_none() { return }
         let (g, p) = (&self.f, self.caster.as_ref().unwrap());
         (g.viewport)(0, 0, size as i32, size as i32);
         (g.disable)(0x809D); (g.disable)(0x0BE2); (g.disable)(0x0B44); (g.enable)(0x0B71); (g.depth_mask)(1);
@@ -799,12 +829,16 @@ impl Gl {
     unsafe fn flush(&mut self, runs: &mut Vec<Run>, l: &DrawList, mipv: f32) {
         runs.sort_by_key(|r| r.pipe == Pipeline::Cutout);
         let mut last = None;
+        let mut cur: Option<(Pipeline, i32, i32)> = None;   // estado e uniforms só quando o pipeline muda
         for r in runs.drain(..) {
             let p = self.pages[r.page].as_ref().unwrap();
             let g = &self.f;
-            let prog = self.state(r.pipe, l, mipv);
+            let (ps, org) = match cur {
+                Some((pipe, ps, org)) if pipe == r.pipe => (ps, org),
+                _ => { let prog = self.state(r.pipe, l, mipv); let (ps, org) = (prog.ps, prog.org); cur = Some((r.pipe, ps, org)); (ps, org) }
+            };
             let o = arena::origin(p.region);
-            (g.uniform_1f)(prog.ps, arena::SCALE); (g.uniform_3f)(prog.org, o[0], o[1], o[2]);
+            (g.uniform_1f)(ps, arena::SCALE); (g.uniform_3f)(org, o[0], o[1], o[2]);
             if last != Some(r.page) {
                 last = Some(r.page);
                 (g.bind_buffer)(0x8892, p.vbo); (g.bind_buffer)(0x8893, p.ibo);
@@ -840,12 +874,9 @@ impl Backend for Gl {
     fn shadow_heights(&mut self, cx: i32, cz: i32, h: &[u8]) {
         assert_eq!(h.len(), 1024);
         for c in h.chunks_exact(4) { self.maxh = self.maxh.max(c[0] as f32 + 1.0) }
-        let g = &self.f;
-        unsafe {
-            (g.active_texture)(0x84C1);
-            (g.tex_sub)(0x0DE1, 0, cx.rem_euclid(16) * 16, cz.rem_euclid(16) * 16, 16, 16, 0x1908, 0x1401, h.as_ptr() as *const c_void);
-            (g.active_texture)(0x84C0);
-        }
+        let (ox, oz) = (cx.rem_euclid(16) as usize * 16, cz.rem_euclid(16) as usize * 16);
+        for (row, src) in h.chunks_exact(64).enumerate() { let at = ((oz + row) * 256 + ox) * 4; self.hmap[at..at + 64].copy_from_slice(src) }
+        self.hdirty = true;   // sobe junto com o limite de sombra, no próximo quadro
     }
     fn shadow_voxels(&mut self, y: usize, rgba: &[u8]) {
         assert!(y < 32 && rgba.len() == 64 * 64 * 4);
@@ -883,7 +914,7 @@ impl Backend for Gl {
         self.fg_gen = gen.is_some();
         if !fg || !has_world { self.fg_vp = None }
         unsafe {
-            if gen.is_none() { self.cast(l) }
+            if gen.is_none() { self.bound(l); self.cast(l) }
             let g = &self.f;
             (g.viewport)(0, 0, self.w as i32, self.h as i32);
             if st.aa > 0 && perf < 4 { (g.enable)(0x809D) } else { (g.disable)(0x809D) }   // MSAA liga/desliga na hora (mais amostras só após reiniciar)
@@ -897,7 +928,14 @@ impl Backend for Gl {
             self.draws = 0;
             let (mut grabbed, mut flared) = (l.fx <= 0.0 || self.shadow.is_none(), gen.is_some());
             let mut kept = gen.is_some() || !(fg || scaled) || !has_world;
-            for b in &l.batches {
+            // céu depois de tudo que é opaco e antes do que mistura cor: só os pixels que sobraram são pintados (mesma imagem)
+            let mut order: Vec<&Batch> = l.batches.iter().collect();
+            if order.first().is_some_and(|b| b.hide & crate::SKY != 0) {
+                let sky = order.remove(0);
+                let at = order.iter().position(|b| matches!(b.pipeline, Pipeline::Translucent | Pipeline::Water | Pipeline::Hand | Pipeline::Ui)).unwrap_or(order.len());
+                order.insert(at, sky);
+            }
+            for b in order {
                 if gen.is_some() && !matches!(b.pipeline, Pipeline::Hand | Pipeline::Ui) { continue }
                 // malhas de chunk (têm seções) vão para a arena
                 if self.arena && self.u32_idx && !b.secs.is_empty() && matches!(b.pipeline, Pipeline::Opaque | Pipeline::Cutout) {
@@ -919,9 +957,15 @@ impl Backend for Gl {
                 if !hit && (b.vertices.is_empty() || b.indices.len() < 3) { continue }
                 let (n, short) = match self.cache.get(&b.id).filter(|_| hit) { Some(e) => (e.3 as usize, e.4), None => (b.indices.len() / 3 * 3, b.vertices.len() <= 65535) };
                 if !short && !self.u32_idx { continue }
-                if last != Some(b.pipeline) {   // estado e uniforms só mudam quando o pipeline muda
-                    last = Some(b.pipeline);
-                    self.state(b.pipeline, l, mipv);
+                let sky = b.hide & crate::SKY != 0;
+                if sky || last != Some(b.pipeline) {   // estado e uniforms só mudam quando o pipeline muda
+                    last = (!sky).then_some(b.pipeline);
+                    let p = self.state(b.pipeline, l, mipv);
+                    if sky {   // empurra o céu p/ a profundidade máxima (z = w)
+                        let mut m = colmajor(&l.view_proj);
+                        for c in 0..4 { m[c * 4 + 2] = m[c * 4 + 3] }
+                        (self.f.uniform_m4)(p.m, 1, 0, m.as_ptr());
+                    }
                 }
                 (g.bind_buffer)(0x8892, self.vbo); (g.bind_buffer)(0x8893, self.ibo);
                 let (vlen, ty) = ((b.vertices.len() * 24) as isize, if short { 0x1403 } else { 0x1405 });
@@ -948,7 +992,9 @@ impl Backend for Gl {
                 (g.attrib_ptr)(3, 1, 0x1403, 0, stride, o[3] as *const c_void);
                 if !cached { up_idx(&mut self.idx, 0x88E0) }
                 let size = if short { 2 } else { 4 };
+                if sky { (g.depth_func)(0x0203) }   // LEQUAL: passa onde nada foi desenhado
                 for (s, e) in b.ranges(n) { (g.draw_elements)(4, (e - s) as i32, ty, (s * size) as *const c_void); tris += (e - s) / 3; self.draws += 1; }
+                if sky { (g.depth_func)(0x0201) }
             }
             self.flush(&mut runs, l, mipv);
             if !flared { self.flare(l) }
@@ -960,6 +1006,19 @@ impl Backend for Gl {
 
 #[cfg(test)]
 mod framegen_test {
+    #[test]
+    fn limite_de_sombra_nunca_fica_abaixo_do_raio() {
+        let mut m = vec![0u8; 256 * 4];
+        for x in 0..256 { m[x * 4] = ((x * 37 + x * x * 11) % 90) as u8; m[x * 4 + 1] = if x % 5 == 0 { 255 } else { 0 } }
+        for (east, k) in [(true, 0.0), (true, 0.4), (false, 0.4), (false, 3.0)] {
+            super::sun_bound(&mut m, east, k);
+            for x in 0..256 { for i in 0..24 {
+                let c = if east { (x + i) % 256 } else { (x + 256 - i) % 256 };
+                let h = m[c * 4] as f32 + if m[c * 4 + 1] > 0 { 0.5 } else { 0.0 };
+                assert!(m[x * 4 + 2] as f32 >= h - k * (i as f32 - 1.0).max(0.0), "{east} {k} {x} {i}");
+            } }
+        }
+    }
     #[test]
     fn andar_de_lado_desloca_o_que_esta_perto() {
         let old = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, -1.0, -0.2], [0.0, 0.0, -1.0, 0.0]];

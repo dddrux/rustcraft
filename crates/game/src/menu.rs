@@ -35,7 +35,7 @@ pub fn label(i: usize, s: &Settings) -> String {
         25 => format!("Resolução 3D: {}%", s.res3d),
         24 => format!("Quadros 2x: {}", on(s.framegen)),
         23 => format!("Mostrar FPS: {}", on(s.show_fps)),
-        22 => format!("Shaders 16x: {}", on(s.shadows)),
+        22 => format!("Shaders 16x: {}", if s.shadows && s.shlite { "Leve" } else { on(s.shadows) }),
         14 => format!("Névoa: {}", on(s.fog)),
         13 => format!("LOD distante: {}", on(s.lod)),
         12 => format!("Desempenho auto: {}", on(s.auto)),

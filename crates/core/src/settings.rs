@@ -29,6 +29,7 @@ pub struct Settings {
     pub invert: bool,    // inverte o eixo Y do mouse
     pub show_fps: bool,  // contador de FPS no canto da tela (sem F3, ex.: Android)
     pub shadows: bool,   // shaders 16x (GL): sombra suave, luz de sol/céu, água com reflexo; vale na hora
+    pub shlite: bool,    // shaders leves: mesma luz, sem a sombra do sol e sem o reflexo do terreno na água
     pub aa: u8,          // * MSAA do GL: 0 (off), 2, 4 ou 8 amostras (cai para o maior suportado)
     pub res3d: u8,      // resolução do mundo 3D em % (só OpenGL/WebGL)
     pub framegen: bool, // gerador de quadros 2x (só OpenGL/WebGL)
@@ -47,7 +48,7 @@ impl Settings {
     }
 }
 impl Default for Settings {
-    fn default() -> Self { Self { gfx: Gfx::Auto, vsync: false, scale: 1, threads: 0, fps: 0, view: 6, fov: 70, sens: 100, gui: 0, sfx: 100, music: 50, fullscreen: false, aa: 4, fog: true, lod: false, auto: false, mips: true, icons3d: true, shadows: false, show_fps: false, bob: true, invert: false, framegen: false, res3d: 100 } }
+    fn default() -> Self { Self { shlite: false, gfx: Gfx::Auto, vsync: false, scale: 1, threads: 0, fps: 0, view: 6, fov: 70, sens: 100, gui: 0, sfx: 100, music: 50, fullscreen: false, aa: 4, fog: true, lod: false, auto: false, mips: true, icons3d: true, shadows: false, show_fps: false, bob: true, invert: false, framegen: false, res3d: 100 } }
 }
 
 pub const FPS_STEPS: [u16; 6] = [0, 30, 60, 120, 144, 240];
@@ -73,6 +74,7 @@ impl Settings {
             "mips" => self.mips = v.trim() == "true" || v.trim() == "1",
             "icons3d" => self.icons3d = v.trim() == "true" || v.trim() == "1",
             "shadows" => self.shadows = v.trim() == "true" || v.trim() == "1",
+            "shlite" => self.shlite = v.trim() == "true" || v.trim() == "1",
             "show_fps" => self.show_fps = v.trim() == "true" || v.trim() == "1",
             "bob" => self.bob = v.trim() == "true" || v.trim() == "1",
             "invert" => self.invert = v.trim() == "true" || v.trim() == "1",
@@ -89,7 +91,7 @@ impl Settings {
     pub fn parse(text: &str) -> Self { let mut s = Self::default(); for l in text.lines() { if let Some((k, v)) = l.split_once(':') { s.set_kv(k, v) } } s }
     pub fn to_text(&self) -> String {
         let g = GFX.iter().find(|g| g.1 == self.gfx).unwrap().0;
-        format!("gfx:{g}\nvsync:{}\nscale:{}\nthreads:{}\nfps:{}\nview:{}\nfov:{}\nsens:{}\nfullscreen:{}\naa:{}\nmips:{}\nicons3d:{}\nauto:{}\nlod:{}\nfog:{}\nmusic:{}\nbob:{}\ninvert:{}\nsfx:{}\ngui:{}\nshadows:{}\nshow_fps:{}\nframegen:{}\nres3d:{}\n", self.vsync, self.scale, self.threads, self.fps, self.view, self.fov, self.sens, self.fullscreen, self.aa, self.mips, self.icons3d, self.auto, self.lod, self.fog, self.music, self.bob, self.invert, self.sfx, self.gui, self.shadows, self.show_fps, self.framegen, self.res3d)
+        format!("gfx:{g}\nvsync:{}\nscale:{}\nthreads:{}\nfps:{}\nview:{}\nfov:{}\nsens:{}\nfullscreen:{}\naa:{}\nmips:{}\nicons3d:{}\nauto:{}\nlod:{}\nfog:{}\nmusic:{}\nbob:{}\ninvert:{}\nsfx:{}\ngui:{}\nshadows:{}\nshow_fps:{}\nframegen:{}\nres3d:{}\nshlite:{}\n", self.vsync, self.scale, self.threads, self.fps, self.view, self.fov, self.sens, self.fullscreen, self.aa, self.mips, self.icons3d, self.auto, self.lod, self.fog, self.music, self.bob, self.invert, self.sfx, self.gui, self.shadows, self.show_fps, self.framegen, self.res3d, self.shlite)
     }
     /// Sobrescritas `RC_*` (só nesta sessão).
     fn env(&mut self) {
@@ -122,7 +124,8 @@ impl Settings {
             17 => self.invert = !self.invert,
             19 => self.gui = (self.gui as i32 + dir).rem_euclid(5) as u8,
             18 => self.sfx = (self.sfx as i32 + dir * 10).clamp(0, 100) as u8,
-            22 => self.shadows = !self.shadows,
+            // Sim → Leve → Não
+            22 => (self.shadows, self.shlite) = match (self.shadows, self.shlite) { (true, false) => (true, true), (true, true) => (false, false), _ => (true, false) },
             23 => self.show_fps = !self.show_fps,
             24 => self.framegen = !self.framegen,
             25 => cyc(&mut self.res3d, &[100, 85, 70, 50], dir),

@@ -44,6 +44,9 @@ impl Batch {
     }
  pub fn fresh_id() -> u64 { static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1); N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) } }
 
+/// Marca em `Batch::hide` (bits 0..5 são direções): é o céu; o GL o desenha depois do terreno.
+pub const SKY: u8 = 0x80;
+
 #[derive(Default)]
 /// `day` = brilho do céu (1 = meio-dia); escurece Opaque, Cutout e Hand (GL e Vulkan).
 /// `fog` = [início, fim] da névoa de distância em blocos (fim <= 0 desliga); só GL e Vulkan aplicam.
