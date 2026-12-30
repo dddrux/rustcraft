@@ -263,6 +263,24 @@ pub(crate) fn wear_bars(w: u32, h: u32, slots: &[crate::inv::Stack]) -> Batch {
     b
 }
 
+/// Nomes das variações novas.
+fn new_name(id: u16) -> &'static str {
+    use rc_world::block::*;
+    static N: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    &N.get_or_init(|| {
+        let wood = ["Cerejeira", "Mangue", "Carvalho Pálido"];
+        let rock = ["Granito", "Granito Polido", "Diorito", "Diorito Polido", "Andesito", "Andesito Polido", "Arenito", "Pedregulho Musgoso"];
+        let mat = [rock[0], rock[1], rock[2], rock[3], rock[4], rock[5], rock[6], rock[7], "Tijolos Musgosos", "Tijolos de Pedregulho", wood[0], wood[1], wood[2]];
+        (WOOD1..NEW_END).map(|id| if is_slab(id) { format!("Laje de {}", mat[((id - SLAB1) / 2) as usize]) }
+            else if is_stair(id) { format!("Escada de {}", mat[((id - STAIR1) / 8) as usize]) }
+            else if is_log(id) { format!("Tronco de {}", wood[((id - WOOD1) / 4) as usize]) }
+            else if is_planks(id) { format!("Tábuas de {}", wood[((id - WOOD1) / 4) as usize]) }
+            else if is_leaves(id) { format!("Folhas de {}", wood[(id - LEAF1) as usize + 1]) }
+            else if id == MOSSY_BRICK { "Tijolos Musgosos".into() } else if id == CALCITE { "Calcita".into() }
+            else { rock[(id - ROCK0) as usize].into() }).collect()
+    })[(id - WOOD1) as usize]
+}
+
 /// Nome exibido do item (em português); "" para vazio.
 pub fn item_name(id: u16) -> &'static str {
     use rc_world::block::*;
@@ -333,6 +351,7 @@ pub fn item_name(id: u16) -> &'static str {
     if is_torch(id) { return "Tocha" }
     if rc_world::block::is_furniture(id) { use rc_world::block::*; return match furniture_base(id) { TABLE => "Mesa", CHAIR0 => "Cadeira", SOFA0 => "Sofá", TRAP0 => "Alçapão de Carvalho", _ => "Porta de Carvalho" } }
     if id == LOG || id == LOG_X || id == LOG_Z { return "Tronco de Carvalho" }
+    if (rc_world::block::WOOD1..rc_world::block::NEW_END).contains(&id) { return new_name(id) }
     if id >= WOOD0 && id < BLOCKS_END {
         static N: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
         return &N.get_or_init(|| {

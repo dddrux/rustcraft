@@ -2,7 +2,7 @@
 use crate::nuke::{batch, cube};
 use crate::Game;
 use rc_core::BlockPos;
-use rc_gfx::{Batch, Pipeline};
+use rc_gfx::{Batch, Pipeline, Vertex};
 use rc_world::block::*;
 use rc_world::{Biome, World};
 /// Nível do mar (o mesmo do gerador).
@@ -77,8 +77,63 @@ impl State {
     }
 }
 pub(crate) fn darken(c: u32, k: f32) -> u32 { [24, 16, 8].iter().fold(c & 255, |o, &s| o | (((c >> s & 255) as f32 * k) as u32) << s) }
-/// Frio o bastante para nevar no lugar de chover.
-fn cold(b: Biome, y: f32) -> bool { matches!(b, Biome::Snow | Biome::Taiga) || y >= 100.0 }
+/// Bioma frio o bastante para nevar no lugar de chover.
+fn cold(b: Biome) -> bool { matches!(b, Biome::Snow | Biome::Taiga) }
+/// Célula da grade de frio (blocos). A faixa em que chove e neva junto mede ~3 células.
+const CELL: i32 = 10;
+/// Fração de neve (0 = só chuva, 1 = só neve) em volta do jogador: biomas amostrados numa grade e suavizados,
+/// para a fronteira virar uma faixa larga com os dois ao mesmo tempo. Bem mais barato que um bioma por coluna.
+struct Mix { x0: i32, z0: i32, side: usize, v: Vec<f32> }
+impl Mix {
+    fn new(seed: u32, cx: i32, cz: i32, r: i32) -> Self {
+        let (x0, z0) = ((cx - r).div_euclid(CELL), (cz - r).div_euclid(CELL));
+        let side = (2 * r / CELL + 3) as usize;
+        let raw: Vec<bool> = (0..(side + 2) * (side + 2)).map(|i| {
+            let (x, z) = (x0 - 1 + (i % (side + 2)) as i32, z0 - 1 + (i / (side + 2)) as i32);
+            cold(World::biome(seed, x * CELL, z * CELL))
+        }).collect();
+        let v = (0..side * side).map(|i| {
+            let (x, z) = (i % side, i / side);
+            (0..9).filter(|k| raw[(z + k / 3) * (side + 2) + x + k % 3]).count() as f32 / 9.0
+        }).collect();
+        Self { x0, z0, side, v }
+    }
+    fn at(&self, x: f32, z: f32) -> f32 {
+        let max = (self.side - 2) as f32;
+        let (fx, fz) = ((x / CELL as f32 - self.x0 as f32).clamp(0.0, max), (z / CELL as f32 - self.z0 as f32).clamp(0.0, max));
+        let (i, j) = ((fx as usize).min(self.side - 2), (fz as usize).min(self.side - 2));
+        let (a, b, k) = (fx - i as f32, fz - j as f32, j * self.side + i);
+        let top = self.v[k] + (self.v[k + 1] - self.v[k]) * a;
+        let low = self.v[k + self.side] + (self.v[k + self.side + 1] - self.v[k + self.side]) * a;
+        top + (low - top) * b
+    }
+}
+/// Nos picos a neve entra aos poucos com a altura (só neve a partir de 104).
+fn peak(y: f32) -> f32 { ((y - 92.0) / 12.0).clamp(0.0, 1.0) }
+/// Faixa voltada para a câmera, de `a` (cauda) a `b` (cabeça), com meia largura `w`; a cauda some em degradê.
+fn streak(out: &mut Batch, e: [f32; 3], a: [f32; 3], b: [f32; 3], w: f32, tail: u32, head: u32) {
+    let (dx, dz) = (b[0] - e[0], b[2] - e[2]);
+    let k = w / dx.hypot(dz).max(0.01);
+    let (sx, sz) = (-dz * k, dx * k);
+    let q = out.vertices.len() as u32;
+    for (p, s, rgba) in [(a, -1.0, tail), (a, 1.0, tail), (b, 1.0, head), (b, -1.0, head)] {
+        out.vertices.push(Vertex { pos: [p[0] + sx * s, p[1], p[2] + sz * s], uv: [0; 2], rgba, tile: 0 });
+    }
+    out.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3]);
+}
+/// Floco: losango de frente para a câmera (4 vértices; o cubo gastava 24).
+fn flake(out: &mut Batch, e: [f32; 3], c: [f32; 3], r: f32, rgba: u32) {
+    let d: [f32; 3] = std::array::from_fn(|i| c[i] - e[i]);
+    let h = d[0].hypot(d[2]).max(0.01);
+    let len = h.hypot(d[1]).max(0.01);
+    let right = [-d[2] / h * r, 0.0, d[0] / h * r];
+    let up = [-d[0] * d[1] / (h * len) * r, h / len * r, -d[2] * d[1] / (h * len) * r];
+    let q = out.vertices.len() as u32;
+    for (a, b) in [(-1.0, 0.0), (0.0, -1.0), (1.0, 0.0), (0.0, 1.0)] {
+        out.vertices.push(Vertex { pos: std::array::from_fn(|i| c[i] + right[i] * a + up[i] * b), uv: [0; 2], rgba, tile: 0 });
+    }
+    out.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3]);
+}
 /// Meia largura do tsunami, em blocos.
 const LANES: i32 = 30;
 /// O que tornado e tsunami arrancam (baús e fornalhas nunca).
@@ -273,16 +328,18 @@ impl Game {
         self.tick_meteors();
     }
 
-    pub(crate) fn snowing(&self) -> bool {
+    /// Fração de neve onde o jogador está: som, pingos e chão molhado passam de um ao outro aos poucos.
+    pub(crate) fn snow_mix(&self) -> f32 {
         let p = self.player.pos;
-        cold(World::biome(self.seed, p[0].floor() as i32, p[2].floor() as i32), p[1])
+        Mix::new(self.seed, p[0].floor() as i32, p[2].floor() as i32, CELL).at(p[0], p[2]).max(peak(p[1]))
     }
     fn tick_snow(&mut self) {
-        if self.weather.wet > 0.5 && self.snowing() {
+        if self.weather.wet > 0.5 {
             for _ in 0..3 {
                 let [x, z] = self.around(0.0, 32.0);
                 let (x, z) = (x.floor() as i32, z.floor() as i32);
                 let Some(y) = self.surface(x, z, 200) else { continue };
+                if !cold(World::biome(self.seed, x, z)) && peak(y as f32) < 0.5 { continue }
                 let p = BlockPos::new(x, y, z);
                 if self.world.get(p) == GRASS && self.weather.frozen.len() < 4000 { self.world.set(p, SNOW); self.weather.frozen.push(p) }
             }
@@ -293,19 +350,20 @@ impl Game {
     fn weather_sounds(&self) {
         let Some(s) = &self.sounds else { return };
         let (w, p, t) = (&self.weather, self.player.pos, self.ticks as u32);
+        let rainy = 1.0 - self.snow_mix();
         if t % 3 == 0 {
             // abafado debaixo de teto, quase mudo no fundo de cavernas
             let (cut, k) = match self.roof() { None => (1.0, 1.0), Some(h) if h < 8.0 => (0.14, 0.7), Some(_) => (0.06, 0.25) };
-            let wet = if self.snowing() { 0.0 } else { w.wet * k };
+            let wet = w.wet * k * rainy;
             let (light, heavy) = if w.sky == Sky::Storm { (0.35, 0.9) } else { (0.75, 0.12) };
             let gale = if w.sky == Sky::Storm { w.wet * k * 0.55 } else { 0.0 };
             if !cfg!(target_arch = "wasm32") || t % 21 == 0 { s.rain(wet * light, wet * heavy, gale, cut) }
         }
         // pingos soltos por perto: muitos a céu aberto, poucos sob um teto baixo, nenhum no fundo
-        if w.wet > 0.2 && !self.snowing() {
+        if w.wet * rainy > 0.2 {
             let gap = match self.roof() { None if w.sky == Sky::Storm => 2, None => 3, Some(h) if h < 8.0 => 9, _ => 0 };
             let r = (t.wrapping_mul(2_654_435_761) ^ t >> 3).wrapping_mul(0x9E37_79B9);
-            if gap != 0 && t % gap == 0 { s.drip(w.wet * (0.12 + (r & 255) as f32 / 255.0 * 0.3), r) }
+            if gap != 0 && t % gap == 0 { s.drip(w.wet * rainy * (0.12 + (r & 255) as f32 / 255.0 * 0.3), r) }
         }
         // trovoada distante, sem raio à vista
         if w.sky == Sky::Storm && t % 440 == 220 { s.thunder(75.0, ((t / 440 % 5) as f32 - 2.0) * 0.3, self.roof().is_some(), t / 440) }
@@ -733,30 +791,28 @@ impl Game {
         if w.wet > 0.05 {
             let (cx, cz) = (e[0].floor() as i32, e[2].floor() as i32);
             let storm = w.sky == Sky::Storm;
-            let n: i32 = if storm { 32 } else { 28 };
+            let n: i32 = if storm { 30 } else { 26 };
+            let mix = Mix::new(self.seed, cx, cz, n);
             let look = self.player.dir();
             // chuva e neve pegam a luz da hora: escuras à noite e na tempestade, alaranjadas no entardecer
             let day = (self.world.time % 24000) as f32 + self.alpha;
             let lum = if w.flash > 0 { 1.0 } else { (crate::sky::light(day) * (0.4 + 0.6 * w.dim())).max(0.14) };
             let sky = crate::sky::fog_color(day, self.player.yaw);
-            let peak = sky.iter().fold(0.01f32, |m, &v| m.max(v));
-            let tint: [f32; 3] = std::array::from_fn(|i| lum * (0.6 + 0.4 * sky[i] / peak));
+            let top_sky = sky.iter().fold(0.01f32, |m, &v| m.max(v));
+            let tint: [f32; 3] = std::array::from_fn(|i| lum * (0.6 + 0.4 * sky[i] / top_sky));
             let lit = |c: u32| (0..3).fold(c & 255, |o, i| { let sh = 24 - i as u32 * 8; o | (((c >> sh & 255) as f32 * tint[i]) as u32) << sh });
+            let (tail, head, splash, white) = (lit(0x6A88B800), lit(0xC4D8F800), lit(0x9CB8E000), lit(0xFAFCFF00));
             // inclinação: o vento oscila em rajadas (duas ondas somadas, para não parecer um pêndulo)
             let gust = (t * 0.031).sin() * 0.6 + (t * 0.0127 + 1.7).sin() * 0.4;
             let wind = if storm { 0.32 + gust * 0.14 } else { 0.08 + gust * 0.05 };
             for x in cx - n..=cx + n { for z in cz - n..=cz + n {
-                let h = (x.wrapping_mul(73_856_093) ^ z.wrapping_mul(19_349_663)) as u32;
-                let near = (1.25 - (x as f32 + 0.5 - e[0]).hypot(z as f32 + 0.5 - e[2]) / n as f32).clamp(0.0, 1.0);
-                if near <= 0.0 { continue }
                 let (ox, oz) = (x as f32 + 0.5 - e[0], z as f32 + 0.5 - e[2]);
-                // em primeira pessoa, pula o que está atrás da câmera
-                if self.view == 0 && ox * look[0] + oz * look[2] < -3.0 { continue }
-                let away = ox.hypot(oz).max(0.01);
-                // chuva ou neve conforme o bioma desta coluna, não o do jogador
-                let snow = cold(World::biome(self.seed, x, z), e[1]);
+                let away = ox.hypot(oz);
+                let near = (1.25 - away / n as f32).clamp(0.0, 1.0);
+                // fora do alcance ou, em 1ª pessoa, atrás da câmera
+                if near <= 0.0 || (self.view == 0 && ox * look[0] + oz * look[2] < -3.0) { continue }
                 let far = away > 12.0;
-                if (snow && away > 14.0) || (away > 18.0 && (x + z) & 1 != 0) { continue }
+                if away > 18.0 && (x + z) & 1 != 0 { continue }
                 let slot = &w.tops.0[((x & 63) << 6 | (z & 63)) as usize];
                 let (tx, tz, at, mut y) = slot.get();
                 if (tx, tz) != (x, z) || (self.ticks as u32).wrapping_sub(at) > 5 {
@@ -764,47 +820,53 @@ impl Game {
                     slot.set((x, z, self.ticks as u32, y));
                 }
                 let top = (y >= 0).then(|| y as f32 + 1.0);
-                let drops = if snow || far { 1 } else if storm { 6 } else { 4 };
-                // cortinas de chuva: faixas mais densas que atravessam o terreno com o vento
+                let h = (x.wrapping_mul(73_856_093) ^ z.wrapping_mul(19_349_663)) as u32;
+                let cold = mix.at(x as f32 + 0.5, z as f32 + 0.5).max(peak(top.unwrap_or(0.0)));
+                let drops: u32 = if far { 2 } else if storm { 6 } else { 4 };
+                // cortinas: faixas mais densas que atravessam o terreno com o vento
                 let sheet = 0.62 + 0.38 * (x as f32 * 0.19 + z as f32 * 0.11 - t * if storm { 0.11 } else { 0.05 }).sin() * (z as f32 * 0.07 - t * 0.023).cos();
+                let mut rained = false;
                 for k in 0..drops {
-                    let h = h.wrapping_add((k as u32).wrapping_mul(0x9E37_79B9)).wrapping_mul(2_654_435_761);
-                    let speed = if snow { 0.12 } else { (if storm { 1.45 } else { 1.05 }) * (0.7 + (h >> 24 & 31) as f32 * 0.02) };
+                    let h = h.wrapping_add(k.wrapping_mul(0x9E37_79B9)).wrapping_mul(2_654_435_761);
+                    // cada gota escolhe o que é: na faixa de mistura as duas caem lado a lado
+                    let snow = ((h >> 4 & 1023) as f32) < cold * 1024.0;
+                    let speed = if snow { 0.11 + (h >> 24 & 7) as f32 * 0.008 } else { (if storm { 1.45 } else { 1.05 }) * (0.7 + (h >> 24 & 31) as f32 * 0.02) };
                     let y = e[1] + 12.0 - (t * speed + (h % 2000) as f32 * 0.01) % 20.0;
-                    // debaixo de teto não chove
+                    rained |= !snow;
+                    // debaixo de teto não cai nada
                     if top.is_some_and(|top| y < top) { continue }
-                    let (mut px, pz) = (x as f32 + (h >> 8 & 15) as f32 / 16.0, z as f32 + (h >> 12 & 15) as f32 / 16.0);
-                    px -= (y - e[1]) * wind;
+                    let (mut px, mut pz) = (x as f32 + (h >> 8 & 15) as f32 / 16.0, z as f32 + (h >> 12 & 15) as f32 / 16.0);
+                    px -= (y - e[1]) * wind * if snow { 0.6 } else { 1.0 };
+                    let dist = (px - e[0]).hypot(pz - e[2]);
                     if snow {
-                        px += (t * 0.08 + (h % 63) as f32 * 0.1).sin() * 0.3;
-                        cube(&mut glass, [px, y, pz], [0.045; 3], lit(0xF4F8FF00) | (w.wet * 230.0) as u32);
-                    } else if (px - e[0]).hypot(pz - e[2]) > 1.3 {   // rente à câmera o risco vira um borrão
-                        // gota voxel, igual ao respingo: cubinho na ponta e, de perto, outro mais claro em cima
-                        let close = ((px - e[0]).hypot(pz - e[2]) / 3.0).clamp(0.1, 1.0);
-                        let a = (w.wet * near * close * sheet * (120 + (h >> 17 & 127)) as f32) as u32;
-                        drop_cube(&mut glass, e, [px, y, pz], [0.028; 3], lit(0x3C5A8C00) | a.min(255));
-                        if !far {
-                            let gap = speed * 0.12; // gota rápida estica mais
-                            drop_cube(&mut glass, e, [px - wind * gap, y + gap, pz], [0.022; 3], lit(0x5878AA00) | (a / 2).min(255));
-                        }
+                        let sway = t * 0.07 + (h % 63) as f32 * 0.1;
+                        px += sway.sin() * 0.35;
+                        pz += (sway * 0.8).cos() * 0.25;
+                        if dist < 1.5 { continue }
+                        let a = (w.wet * near.max(0.35) * 245.0) as u32;
+                        // de longe o floco cresce um pouco para não sumir
+                        flake(&mut glass, e, [px, y, pz], 0.055 + (h >> 20 & 7) as f32 * 0.006 + dist * 0.0022, white | a);
+                    } else if dist > 1.3 {   // rente à câmera o risco vira um borrão
+                        let close = (dist / 3.0).clamp(0.1, 1.0);
+                        let a = ((w.wet * near * close * sheet * (150 + (h >> 17 & 105)) as f32) as u32).min(255);
+                        let len = speed * 0.55;
+                        streak(&mut glass, e, [px - wind * len, y + len, pz], [px, y, pz], if far { 0.022 } else { 0.014 }, tail, head | a);
                     }
                 }
-                // respingo: anel que abre e some onde a gota bate
-                if snow || away > 20.0 { continue }
+                // respingo: onde a gota bate, anel baixo e cubinhos que saltam em arco
+                if !rained || far { continue }
                 let Some(top) = top.filter(|&y| y < e[1] + 8.0) else { continue };
                 let phase = (t + (h % 97) as f32) / 9.0;
                 let (age, s) = (phase.fract(), h.wrapping_add((phase as u32).wrapping_mul(0x2545_F491)).wrapping_mul(2_654_435_761));
+                if age >= 0.6 || ((s >> 3 & 255) as f32) < cold * 256.0 { continue }
                 let (px, pz) = (x as f32 + 0.15 + (s >> 8 & 15) as f32 / 22.0, z as f32 + 0.15 + (s >> 16 & 15) as f32 / 22.0);
-                // respingo voxel: um bloquinho achatado no impacto e cubinhos que saltam em arco
-                if age >= 0.6 || far { continue }
                 let k = age / 0.6;
-                let a = (w.wet * (1.0 - k * k) * 235.0) as u32;
-                if k < 0.3 { drop_cube(&mut glass, e, [px, top + 0.015, pz], [0.07, 0.015, 0.07], lit(0x3C5A8C00) | a) }
-                for j in 0..4u32 {
-                    let ang = (s >> (j * 5) & 31) as f32 * 0.196 + j as f32 * 1.57;
+                let a = (w.wet * (1.0 - k * k) * 210.0) as u32;
+                if k < 0.3 { flake(&mut glass, e, [px, top + 0.02, pz], 0.07, splash | a / 2) }
+                for j in 0..3u32 {
+                    let ang = (s >> (j * 5) & 31) as f32 * 0.196 + j as f32 * 2.1;
                     let reach = k * (0.18 + (s >> (j * 3) & 7) as f32 * 0.02);
-                    let q = [px + ang.cos() * reach, top + 0.03 + k * (1.0 - k) * 0.7, pz + ang.sin() * reach];
-                    drop_cube(&mut glass, e, q, [0.028; 3], if j & 1 == 0 { lit(0x3C5A8C00) } else { lit(0x5878AA00) } | a);
+                    flake(&mut glass, e, [px + ang.cos() * reach, top + 0.04 + k * (1.0 - k) * 0.7, pz + ang.sin() * reach], 0.03, splash | a);
                 }
             } }
         }
@@ -858,27 +920,16 @@ impl Game {
         }
     }
 }
-/// Cubo da chuva: só as 3 faces voltadas para o olho (metade da geometria, mesma aparência voxel).
-fn drop_cube(b: &mut Batch, eye: [f32; 3], c: [f32; 3], h: [f32; 3], col: u32) {
-    for a in 0..3 {
-        let s = if eye[a] > c[a] { 1.0 } else { -1.0 };
-        let (u, v) = ((a + 1) % 3, (a + 2) % 3);
-        let pts = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(du, dv)| {
-            let mut p = c;
-            p[a] += s * h[a]; p[u] += du * h[u]; p[v] += dv * h[v];
-            p
-        });
-        let k = [0.82, 0.9, 0.62, 1.0, 0.72, 0.78][a * 2 + (s > 0.0) as usize];
-        let mut out = [0.0; 3];
-        out[a] = s;
-        crate::model::quad(b, pts, [[0; 2]; 4], 0, crate::mesh::shade(col, k), out);
-    }
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test] fn snow_where_cold() { assert!(cold(Biome::Snow, 70.0) && cold(Biome::Plains, 120.0) && !cold(Biome::Desert, 70.0)) }
+    #[test] fn snow_where_cold() { assert!(cold(Biome::Snow) && !cold(Biome::Desert) && peak(120.0) == 1.0 && peak(70.0) == 0.0) }
+    #[test] fn mix_is_smooth() {
+        let m = Mix::new(7, 0, 0, 200);
+        let v: Vec<f32> = (-200..200).map(|x| m.at(x as f32, 0.0)).collect();
+        assert!(v.iter().all(|f| (0.0..=1.0).contains(f)) && v.windows(2).all(|w| (w[0] - w[1]).abs() < 0.12));
+    }
     #[test] fn protected_blocks_survive() {
         for id in [AIR, BEDROCK, CHEST, FURNACE] { assert!(!breakable(id) && !loose(id)) }
         assert!(breakable(STONE) && loose(LOG) && !loose(STONE));

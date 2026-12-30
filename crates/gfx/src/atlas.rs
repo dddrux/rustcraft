@@ -3,7 +3,7 @@
 use std::sync::OnceLock;
 
 /// Nomes = `Block::tex` (textures/blocks/<nome>.png). `grass_side` é escolhido pelo mesher nas laterais da grama.
-pub const NAMES: [&str; 319] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
+pub const NAMES: [&str; 340] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
     "sand", "gravel", "log_oak", "log_oak_top", "leaves_oak", "brick", "coal_ore", "iron_ore", "gold_ore", "diamond_ore", "tallgrass", "flower_dandelion", "flower_rose", "torch",
     "planks_spruce", "planks_birch", "planks_jungle", "planks_acacia", "planks_big_oak",
     "log_spruce", "log_birch", "log_jungle", "log_acacia", "log_big_oak",
@@ -13,6 +13,8 @@ pub const NAMES: [&str; 319] = ["stone", "dirt", "grass_top", "grass_side", "cob
     "pena_branca", "pena_cinza", "pena_amarela", "pena_marrom", "pena_escura", "pena_laranja", "pena_verde", "carrot_0", "carrot_1", "carrot_2", "potato_0", "potato_1", "potato_2", "nuke_side", "nuke_top", "reeds", "hopper", "piston_side", "piston_top", "piston_bottom", "bomb_0", "bomb_1", "bomb_2", "bomb_3", "bomb_4", "fire", "glowstone", "sea_lantern",
     "flower_blue_orchid", "flower_allium", "flower_houstonia", "flower_tulip_red", "flower_tulip_orange", "flower_tulip_white", "flower_tulip_pink", "flower_oxeye_daisy", "flower_cornflower", "flower_lavender", "leaves_cherry", "terracotta",
     "door_top", "door_bottom", "moon_dust", "moon_shard",
+    "planks_cherry", "planks_mangrove", "planks_pale", "log_cherry", "log_mangrove", "log_pale", "log_cherry_top", "log_mangrove_top", "log_pale_top", "leaves_mangrove", "leaves_pale",
+    "granite", "polished_granite", "diorite", "polished_diorite", "andesite", "polished_andesite", "sandstone", "mossy_cobblestone", "mossy_stonebrick", "calcite",
 ];
 /// Porta de carvalho: moldura, janela com grade em cima, duas almofadas em relevo embaixo, dobradiças e puxador.
 fn door(top: bool) -> art::Tex {
@@ -44,12 +46,31 @@ fn door(top: bool) -> art::Tex {
     }
     t
 }
+/// Pedras novas: grãos, polidas com borda, arenito em camadas e musgo sobre pedregulho/tijolo.
+fn rock(name: &str) -> Option<[u32; 256]> {
+    let grain = |c: [u32; 3]| -> [u32; 256] { std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); c[match (x * 7 + y * 13 + x * y * 5) % 11 { 0 | 1 => 1, 2 => 2, _ => 0 }] | 0xFF00_0000 }) };
+    let flat = |mut t: [u32; 256]| { for (i, c) in t.iter_mut().enumerate() { let (x, y) = (i % 16, i / 16); if x == 0 || y == 0 { *c = shade(*c, 1.15) | 0xFF00_0000 } else if x == 15 || y == 15 { *c = shade(*c, 0.7) | 0xFF00_0000 } } t };
+    const G: [u32; 3] = [0x9A6B57, 0x7A4F40, 0xB98D7A];
+    const D: [u32; 3] = [0xC4C4C4, 0x8E8E90, 0xEDEDED];
+    const N: [u32; 3] = [0x86878A, 0x6C6D70, 0x9C9C9C];
+    let moss = |mut t: [u32; 256]| { for (i, c) in t.iter_mut().enumerate() { let (x, y) = (i % 16, i / 16); if ((x / 2) * 5 + (y / 2) * 3 + x / 5) % 7 < 2 { *c = if (x + y) % 3 == 0 { 0xFF4E6E2C } else { 0xFF64863A } } } t };
+    Some(match name {
+        "granite" => grain(G), "polished_granite" => flat(grain(G)),
+        "diorite" => grain(D), "polished_diorite" => flat(grain(D)),
+        "andesite" => grain(N), "polished_andesite" => flat(grain(N)),
+        "calcite" => grain([0xDFE0DA, 0xC9CAC4, 0xF0F0EA]),
+        "sandstone" => std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); if y == 3 || y == 12 { 0xFFC2AE74 } else if (x * 5 + y * 3) % 13 == 0 { 0xFFCDB97E } else { 0xFFDBCB95 } }),
+        "mossy_cobblestone" => moss(base("cobblestone")?),
+        "mossy_stonebrick" => moss(base("stonebrick")?),
+        _ => return None,
+    })
+}
 /// Textura do topo de um tronco.
 pub fn top_of(log: &str) -> &'static str { if log == "nuke_side" { return "nuke_top" } if log == "crafting_table_side" { return "crafting_table_top" } if log.starts_with("furnace_front") { return "furnace_top" } NAMES.iter().position(|&n| n.strip_suffix("_top") == Some(log)).map_or("log_oak_top", |i| NAMES[i]) }
 
 /// Madeiras: as texturas do carvalho repintadas (cor média alvo da casca e da tábua).
 fn wood(name: &str) -> Option<[u32; 256]> {
-    const W: [(&str, u32, u32); 5] = [("spruce", 0x6B4F30, 0x3A2817), ("birch", 0xC3B077, 0xD9D9D3), ("jungle", 0xA87654, 0x564519), ("acacia", 0xAD5D32, 0x69625A), ("big_oak", 0x432B14, 0x33261A)];
+    const W: [(&str, u32, u32); 8] = [("cherry", 0xE3A9A0, 0x3B2230), ("mangrove", 0x773A31, 0x544326), ("pale", 0xE3DDD8, 0x6A6360), ("spruce", 0x6B4F30, 0x3A2817), ("birch", 0xC3B077, 0xD9D9D3), ("jungle", 0xA87654, 0x564519), ("acacia", 0xAD5D32, 0x69625A), ("big_oak", 0x432B14, 0x33261A)];
     let (kind, rest) = name.strip_prefix("planks_").map(|r| (0, r)).or_else(|| name.strip_prefix("log_").map(|r| (1, r)))?;
     let (kind, rest) = match rest.strip_suffix("_top") { Some(r) => (2, r), None => (kind, rest) };
     let &(_, plank, bark) = W.iter().find(|w| w.0 == rest)?;
@@ -157,13 +178,14 @@ pub fn base(name: &str) -> Option<[u32; 256]> {
         if n == "leaves_oak" { c = (c >> 1 & 0x7F7F7F) + (c >> 3 & 0x1F1F1F) + (c >> 4 & 0x0F0F0F) }   // ~69%
         return Some(tint(base(n)?, c, n == "grass_side")) }
     if let Some(t) = wood(name) { return Some(t) }
+    if let Some(t) = rock(name) { return Some(t) }
     if let Some(t) = art::new_flower(name) { return Some(t) }
     if name == "moon_dust" { return Some(std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); match (x * 11 + y * 7 + x * y * 3) % 13 { 0 => 0xFFB4B6C4, 1 | 2 | 3 => 0xFF6E707C, _ => 0xFF85878F } })) }
     if name == "moon_shard" { return Some(std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); if (x + y * 2) % 9 == 0 { 0xFFFFFFFF } else if (x * 3 + 16 - y) % 11 < 3 { 0xFF8FA8E8 } else if (x + y) % 5 == 0 { 0xFFE6ECFF } else { 0xFFB9C8F4 } })) }
     if name == "terracotta" { return Some(std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); match (x * 7 + y * 13 + x * y) % 11 { 0 => 0xFF8A4E31, 1 | 2 => 0xFFA9633D, _ => 0xFF9C5A38 } })) }
     if name == "leaves_cherry" { let mut t = base("leaves_oak")?; for (i, c) in t.iter_mut().enumerate().filter(|c| *c.1 >> 24 != 0) {
         let g = *c >> 8 & 255; *c = 0xFF00_0000 | if (i * 37 + i / 16 * 11) % 29 < 3 { 0x00FFF0F5 } else if g > 110 { 0x00F6B4CF } else if g > 75 { 0x00E58FB4 } else { 0x00B96A8E } } return Some(t) }
-    if let Some(&(_, c)) = [("leaves_spruce", 0x2E5434), ("leaves_birch", 0x5C7A3A), ("leaves_jungle", 0x2E8A1C), ("leaves_acacia", 0x76801F), ("leaves_big_oak", 0x25501A)].iter().find(|l| l.0 == name) {
+    if let Some(&(_, c)) = [("leaves_spruce", 0x2E5434), ("leaves_birch", 0x5C7A3A), ("leaves_jungle", 0x2E8A1C), ("leaves_acacia", 0x76801F), ("leaves_big_oak", 0x25501A), ("leaves_mangrove", 0x3F6B22), ("leaves_pale", 0x8A938A)].iter().find(|l| l.0 == name) {
         return Some(tint(base("leaves_oak")?, c, false))
     }
     if name == "door_top" || name == "door_bottom" { return Some(door(name == "door_top")) }

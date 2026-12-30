@@ -20,6 +20,8 @@ const LEAF_LAST: u16 = crate::block::LEAF_END - 1;
 fn vanilla_of(id: u16) -> (u8, u8) {
     use crate::block::*;
     if let Some(&v) = BASE.get(id as usize) { return v }
+    // variações novas: ids 219..228 (livres neste jogo), 16 por id
+    if (WOOD1..NEW_END).contains(&id) { let k = id - WOOD1; return (219 + (k / 16) as u8, (k % 16) as u8) }
     // galhos: uma cerca do 1.12.2 por espécie; o data guarda eixo e grossura
     if id == MAGMA { return (213, 0) }
     if id == crate::block::FIRE { return (51, 0) }
@@ -61,6 +63,7 @@ fn vanilla_of(id: u16) -> (u8, u8) {
     ([53, 134, 135, 136, 163, 164, 67, 108][((id - STAIR0) / 8) as usize], ((id - STAIR0) % 8) as u8)
 }
 fn from_vanilla(id: u16, data: u8) -> u16 {
+    if (219..=228).contains(&id) { let n = crate::block::WOOD1 + (id - 219) * 16 + data as u16; return if n < crate::block::NEW_END { n } else { 0 } }
     if id == 60 { return crate::block::FARMLAND }
     if id == 64 { return crate::block::DOOR0 + data as u16 }
     if id == 96 { return crate::block::TRAP0 + data as u16 }

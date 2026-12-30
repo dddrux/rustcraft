@@ -62,7 +62,7 @@ use std::path::Path;
 /// mods + game: mod registra bloco; loop headless termina e roda ticks.
 #[test] fn game_and_mods() {
     let mut g = rc_game::Game::new(&[Box::new(rc_modapi::Example)]);
-    assert_eq!(g.block_count(), rc_world::block::MOON_SHARD as usize + 2);   // +1 do mod de exemplo
+    assert_eq!(g.block_count(), rc_world::block::NEW_END as usize + 1);   // +1 do mod de exemplo
     let mut gfx = rc_gfx::create(16, 16, None);
     g.run(&mut rc_platform::headless::Headless::new(5), gfx.as_mut());
 }
@@ -614,7 +614,7 @@ fn folhas_transparentes() {
 #[test] fn madeiras_lajes_escadas() {
     use rc_world::block::*;
     let bl = vanilla();
-    assert_eq!(bl.len() as u16, rc_world::block::MOON_SHARD + 1);
+    assert_eq!(bl.len() as u16, rc_world::block::NEW_END);
     assert_eq!(bl.id("spruce_log"), Some(WOOD0));
     assert_eq!(bl.id("oak_slab"), Some(SLAB0));
     assert_eq!(bl.id("oak_stairs_0"), Some(STAIR0));
@@ -2100,4 +2100,25 @@ fn bioma_dos_cacos() {
 fn terra_arada_colide_na_altura_do_visual() {
     use rc_world::block::{boxes, FARMLAND};
     assert_eq!(boxes(FARMLAND).0[0][4], 14.0 / 16.0);
+}
+
+#[test]
+fn variacoes_novas() {
+    use rc_world::block::*;
+    let bl = vanilla();
+    for id in WOOD1..NEW_END { assert!(rc_gfx::atlas::tile(bl.get(id).tex, 0) != 0 && !rc_game::hud::item_name(id).is_empty(), "{id}") }
+    for m in MATS1 { let (s, e) = (slab_for(m).unwrap(), stair_for(m).unwrap()); assert!(is_slab(s) && is_stair(e) && full_of(s) == m && full_of(e) == m); assert_eq!(rc_game::inv::drop_of(s + 1), Some(s)); assert_eq!(rc_game::inv::drop_of(e + 5), Some(e)) }
+    assert_eq!(bl.id("cherry_log"), Some(WOOD1));
+    assert_eq!(bl.id("pale_oak_stairs_7"), Some(NEW_END - 1));
+    assert!(is_log(WOOD1 + 1) && log_axis(WOOD1 + 1) == 0 && log_base(WOOD1 + 6) == WOOD1 + 4);
+    let at = |i: usize| rc_core::BlockPos::new((i % 16) as i32, 5 + (i / 16) as i32, 0);
+    let mut w = rc_world::World::flat(1);
+    for (i, id) in (WOOD1..NEW_END).enumerate() { w.set(at(i), id) }
+    let dir = std::env::temp_dir().join(format!("rc_var_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    w.save(&dir, 1337, &Default::default()).unwrap();
+    let mut back = rc_world::World::default();
+    back.load(&dir, 1337).unwrap();
+    for (i, id) in (WOOD1..NEW_END).enumerate() { assert_eq!(back.get(at(i)), id) }
+    let _ = std::fs::remove_dir_all(&dir);
 }

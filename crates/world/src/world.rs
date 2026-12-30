@@ -262,6 +262,11 @@ impl World {
     }
     /// Camada colorida dos paredões em terras quentes (None = pedra normal).
     fn strata(y: i32) -> Option<u16> { if y <= 66 { return None } match y % 9 { 0 | 1 | 4 => Some(TERRACOTTA), 6 => Some(SAND), _ => None } }
+    /// Pedra do subsolo: bolsões de granito, diorito, andesito e calcita.
+    fn rock(seed: u32, x: i32, y: i32, z: i32) -> u16 {
+        let n = Self::noise3(seed ^ 0x57CE, (x + (y & 1)).div_euclid(5), y.div_euclid(4), (z + (y >> 1 & 1)).div_euclid(5));
+        if n < 0.04 { GRANITE } else if n < 0.08 { DIORITE } else if n < 0.12 { ANDESITE } else if n < 0.13 && y > 48 { CALCITE } else { STONE }
+    }
     /// Maior desnível para os 4 vizinhos a 1 bloco.
     fn slope(seed: u32, x: i32, z: i32, h: i32) -> i32 { [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().map(|&(a, b)| (Self::height(seed, x + a, z + b) - h).abs()).max().unwrap_or(0) }
     /// Altura do tronco se há árvore na coluna (densidade por bioma; só sobre grama).
@@ -333,7 +338,7 @@ impl World {
                     else if y > 5 && y < h - 4 && (caves[0].at(y) - 0.5).abs() < 0.04 && (caves[1].at(y) - 0.5).abs() < 0.04 { continue }
                     else if y > 5 && y < 14 && y < h - 5 && Self::cave(seed, x, y + 1, z) && Self::noise3(seed ^ 0x1A7A, x, y, z) < 0.3 { MAGMA }
                     else if y < 16 && ores[0].at(y) > 0.9 { DIAMOND_ORE } else if y < 32 && ores[1].at(y) > 0.9 { GOLD_ORE }
-                    else if y < 64 && ores[2].at(y) > 0.88 { IRON_ORE } else if y < 100 && ores[3].at(y) > 0.86 { COAL_ORE } else { STONE };
+                    else if y < 64 && ores[2].at(y) > 0.88 { IRON_ORE } else if y < 100 && ores[3].at(y) > 0.86 { COAL_ORE } else { Self::rock(seed, x, y, z) };
                 c.set(BlockPos::new(x, y, z), id);
             }
             for y in h + 1..=SEA { c.set(BlockPos::new(x, y, z), WATER) }
@@ -343,7 +348,7 @@ impl World {
             let Some(th) = Self::tree(seed, x, z) else { continue };
             let h = Self::height(seed, x, z);
             let bio = Self::biome(seed, x, z);
-            let log = match bio { Biome::Taiga | Biome::Snow | Biome::Mountains => WOOD0, Biome::Birch => WOOD0 + 4, Biome::Jungle => WOOD0 + 8, Biome::Savanna => WOOD0 + 12, Biome::DarkForest | Biome::Cherry => WOOD0 + 16, Biome::Forest if Self::noise(seed ^ 0x313, x, z) < 0.18 => WOOD0 + 4, _ => LOG };
+            let log = match bio { Biome::Taiga | Biome::Snow | Biome::Mountains => WOOD0, Biome::Birch => WOOD0 + 4, Biome::Jungle => WOOD0 + 8, Biome::Savanna => WOOD0 + 12, Biome::DarkForest if Self::vnoise(seed ^ 0xBA1E, x as f32 / 96.0, z as f32 / 96.0) > 0.6 => WOOD1 + 8, Biome::DarkForest => WOOD0 + 16, Biome::Cherry => WOOD1, Biome::Swamp => WOOD1 + 4, Biome::Forest if Self::noise(seed ^ 0x313, x, z) < 0.18 => WOOD0 + 4, _ => LOG };
             let top = h + th;
             let leaf = if bio == Biome::Cherry { CHERRY_LEAVES } else { crate::block::leaves_of(log) };
             let conifer = matches!(bio, Biome::Taiga | Biome::Snow | Biome::Mountains);

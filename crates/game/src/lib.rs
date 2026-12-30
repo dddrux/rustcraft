@@ -1731,7 +1731,7 @@ impl Game {
                 lamps.bodies = bodies;
             }
         }
-        let weather = [if self.snowing() { 0.0 } else { self.weather.wet }, (self.weather.flash() as f32 / 12.0).min(1.0)];
+        let weather = [self.weather.wet * (1.0 - self.snow_mix()), (self.weather.flash() as f32 / 12.0).min(1.0)];
         let mut list = DrawList { view_proj: vp, hand_proj: hand::hand_proj(&vph), batches: bs, fog, fog_rgb: if under { [0.05, 0.1, 0.3] } else { self.weather.tint(sky::fog_color(time, yaw)) }, day: sky::light(time) * dim, sun, fx, casters, lamps, weather };
         if !self.overlay.is_empty() {   // controles de toque: só neste quadro (não entram no cache do HUD)
             let mut b = rc_gfx::Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: rc_gfx::Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };

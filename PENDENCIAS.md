@@ -30,6 +30,10 @@
 - [ ] NPCs não batem mais nas casas; câmera nos emotes (deitar/dormir, F5); olhos fechados dormindo; vagalumes, borboletas, pássaros; nome em 2 PCs (VIS)
 - [ ] Água do canal da horta não aparece na captura sem janela (já era assim antes): conferir
 
+## Conferir no jogo (patch 300)
+- [ ] Texturas das pedras/madeiras novas, árvores de cerejeira/mangue/pálido (só em chunks novos), bolsões no subsolo, receitas e catálogo do criativo (VIS)
+- [ ] Árvores novas sem galhos finos; formatos de copa próprios; portas e móveis das madeiras novas
+
 ## Construções
 - [ ] Mais variações de casas e estruturas (há torre de pedra)
 - [ ] Mais decorações (há mesa, cadeira, sofá, porta e alçapão)
@@ -49,7 +53,7 @@
 ## Clima e desastres (`game/src/weather.rs`)
 - [ ] Conferir no jogo: chuva apagando fogo, galinhas/zumbis queimando, raio incendiando (VIS)
 - [ ] Multijogador: testar em 2 PCs; convidado não vê os destroços do tornado; `/weather` e `/desastre` só no anfitrião (VIS)
-- [ ] Poças no Soft/Vulkan; neve acumulada em camadas (hoje a grama vira bloco de neve); neve coberta derrete só na mesma sessão; som da chuva e neve no chão seguem o bioma do jogador (VIS)
+- [ ] Poças no Soft/Vulkan; neve acumulada em camadas (hoje a grama vira bloco de neve); neve coberta derrete só na mesma sessão; conferir mistura chuva/neve na fronteira e partículas novas em GPU real (VIS)
 - [ ] Tsunami: o mar recuar antes da onda; a água seguir o relevo (hoje faixas retas); autosave pode guardar a água se fechar à força; medir FPS (VIS)
 - [ ] Fogo: textura animada; luz por pixel (Shaders 16x); fumaça e som (VIS)
 

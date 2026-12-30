@@ -267,7 +267,8 @@ vec3 wetted(vec3 col, vec3 n, float w, float tl){
   float pool = smoothstep(0.50, 0.66, noise(p.xz*0.33))*w;
   vec3 V = normalize(cam - p); vec3 R = reflect(-V, n); float m = 1.0 - clamp(dot(n, V), 0.0, 1.0); float fr = m*m*m*m;
   vec3 sky = mix(fogc, fogc*vec3(0.55, 0.70, 1.0), clamp(R.y, 0.0, 1.0));
-  col = mix(col, sky, clamp(w*(0.05 + 0.45*fr) + pool*(0.25 + 0.55*fr), 0.0, 0.85)) + drop(p.xz*2.0).z*pool*0.16;
+  col = mix(col, sky, clamp(w*(0.05 + 0.45*fr) + pool*(0.25 + 0.55*fr), 0.0, 0.85)) ;
+  if (pool > 0.01) col += drop(p.xz*2.0).z*pool*0.16;   // anel só onde há poça
   for (int i = 0; i < 6; i++) {
     if (float(i) >= nlamps) break;
     vec3 d = lamps[i] - p; float len = length(d); float s = max(dot(R, d/len), 0.0);

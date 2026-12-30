@@ -32,8 +32,8 @@ fn shaped(c: &[u16], w: usize) -> Stack {
     // bancada: 3 iguais em linha → 6 lajes; formato de escada (e espelhado) → 4 escadas
     if w == 3 && c.iter().all(|&i| i == 0 || i == m) {
         let rows: [u8; 3] = std::array::from_fn(|y| (0..3).fold(0, |a, x| a << 1 | (g[y][x] == m) as u8));
-        if rows == [7, 0, 0] { if let Some(k) = SLAB_MATS.iter().position(|&x| x == m) { return Stack { id: SLAB0 + k as u16 * 2, n: 6, wear: 0 } } }
-        if rows == [4, 6, 7] || rows == [1, 3, 7] { if let Some(k) = STAIR_MATS.iter().position(|&x| x == m) { return Stack { id: STAIR0 + k as u16 * 8 + 2, n: 4, wear: 0 } } }
+        if rows == [7, 0, 0] { if let Some(id) = rc_world::block::slab_for(m) { return Stack { id, n: 6, wear: 0 } } }
+        if rows == [4, 6, 7] || rows == [1, 3, 7] { if let Some(id) = rc_world::block::stair_for(m) { return Stack { id, n: 4, wear: 0 } } }
     }
     let is = |rows: [&str; 3], m: u16| (0..3).all(|y| rows[y].bytes().enumerate().all(|(x, p)| match p {
         b'm' => if is_planks(m) { is_planks(g[y][x]) } else { g[y][x] == m }, b's' => g[y][x] == STICK, _ => g[y][x] == 0 }));
@@ -71,6 +71,11 @@ fn recipe(g: &[u16]) -> Stack {
     if g == [rc_world::block::CANE] { return Stack { id: rc_world::block::SUGAR, n: 1, wear: 0 } }
     if g.len() == 8 && g.iter().all(|&i| i == COBBLE) { return Stack { id: FURNACE, n: 1, wear: 0 } }
     if g.len() == 4 && g.iter().all(|&i| i == COBBLE) { return Stack { id: rc_world::block::STONE_BRICK, n: 4, wear: 0 } }
+    // polidas (2x2), arenito (2x2 de areia) e musgosas (pedra + folha)
+    { use rc_world::block::*;
+        if g.len() == 4 && g.iter().all(|&i| i == g[0]) { if let Some(b) = match g[0] { GRANITE | DIORITE | ANDESITE => Some(g[0] + 1), SAND => Some(SANDSTONE), _ => None } { return Stack { id: b, n: if b == SANDSTONE { 1 } else { 4 }, wear: 0 } } }
+        if g.len() == 2 && g.iter().any(|&i| is_leaves(i)) { for (a, b) in [(COBBLE, MOSSY_COBBLE), (STONE_BRICK, MOSSY_BRICK)] { if g.contains(&a) { return Stack { id: b, n: 1, wear: 0 } } } }
+    }
     for (item, block) in [(rc_world::block::SNOWBALL, rc_world::block::SNOW), (rc_world::block::BRICK_ITEM, BRICK)] {
         if g.len() == 4 && g.iter().all(|&i| i == item) { return Stack { id: block, n: 1, wear: 0 } }
     }
@@ -86,8 +91,8 @@ fn recipe(g: &[u16]) -> Stack {
     let base = |i| is_planks(i) || i == STICK;   // graveto como no vanilla; tábua continua valendo
     if let [a, b] = *g { if fuel(a) && base(b) || fuel(b) && base(a) { return Stack { id: TORCH, n: 4, wear: 0 } } }
     if g.len() >= 2 && g.iter().all(|&i| i == g[0]) {
-        if g.len() == 2 { if let Some(m) = SLAB_MATS.iter().position(|&x| x == g[0]) { return Stack { id: SLAB0 + m as u16 * 2, n: 4, wear: 0 } } }
-        if g.len() == 3 { if let Some(m) = STAIR_MATS.iter().position(|&x| x == g[0]) { return Stack { id: STAIR0 + m as u16 * 8 + 2, n: 4, wear: 0 } } }
+        if g.len() == 2 { if let Some(id) = rc_world::block::slab_for(g[0]) { return Stack { id, n: 4, wear: 0 } } }
+        if g.len() == 3 { if let Some(id) = rc_world::block::stair_for(g[0]) { return Stack { id, n: 4, wear: 0 } } }
     }
     Stack::default()
 }
@@ -373,11 +378,14 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
 pub const SURVIVAL: usize = 4;
 /// (nome, ícone, itens). A aba `SURVIVAL` mostra o inventário comum.
 const TOOL_IDS: [u16; 45] = { let mut a = [rc_world::block::FLINT_STEEL; 45]; let mut i = 0; while i < 37 { a[i] = if i < 25 { ITEM0 + i as u16 } else { rc_world::block::ARMOR0 + (i - 25) as u16 }; i += 1 } a[38] = rc_world::block::BAZOOKA; a[39] = rc_world::block::MEGA_BAZOOKA; let mut k = 0; while k < 5 { a[40 + k] = rc_world::block::HAMMER0 + k as u16; k += 1 } a };   // ferramentas e armaduras
-const WOOD_IDS: [u16; 27] = [29, 33, 37, 41, 45, 26, 30, 34, 38, 42, 46, 48, 50, 52, 54, 56, 58, 60, 62, 66, 74, 82, 90, 98, 106, 114, 122];
+const WOOD_IDS: [u16; 59] = { use rc_world::block::{SLAB1, STAIR1, WOOD1};
+    let old = [29, 33, 37, 41, 45, 26, 30, 34, 38, 42, 46, 48, 50, 52, 54, 56, 58, 60, 62, 66, 74, 82, 90, 98, 106, 114, 122]; let mut a = [0; 59]; let mut i = 0; while i < 27 { a[i] = old[i]; i += 1 }
+    let mut k = 0; while k < 3 { a[27 + k * 2] = WOOD1 + k as u16 * 4; a[28 + k * 2] = WOOD1 + k as u16 * 4 + 3; k += 1 }
+    let mut k = 0; while k < 13 { a[33 + k] = SLAB1 + k as u16 * 2; a[46 + k] = STAIR1 + k as u16 * 8 + 2; k += 1 } a };
 const TABS: [(&str, u16, &[u16]); 7] = [
-    ("Blocos", BRICK, &[STONE, GRASS, DIRT, COBBLE, PLANKS, BEDROCK, SAND, GRAVEL, LOG, BRICK, rc_world::block::STONE_BRICK, rc_world::block::SNOW, rc_world::block::MOON_DUST, rc_world::block::MOON_SHARD, rc_world::block::WATER, rc_world::block::CRAFT_TABLE, rc_world::block::FURNACE, rc_world::block::NUKE, rc_world::block::BOMB0, rc_world::block::BOMB0 + 1, rc_world::block::BOMB0 + 2, rc_world::block::BOMB0 + 3, rc_world::block::BOMB0 + 4, rc_world::block::CHEST, rc_world::block::HOPPER0, rc_world::block::PISTON, rc_world::block::CANE, rc_world::block::GLOWSTONE, rc_world::block::LANTERN, rc_world::block::TERRACOTTA]),
+    ("Blocos", BRICK, &[STONE, GRASS, DIRT, COBBLE, PLANKS, BEDROCK, SAND, GRAVEL, LOG, BRICK, rc_world::block::STONE_BRICK, rc_world::block::SNOW, rc_world::block::MOON_DUST, rc_world::block::MOON_SHARD, rc_world::block::WATER, rc_world::block::CRAFT_TABLE, rc_world::block::FURNACE, rc_world::block::NUKE, rc_world::block::BOMB0, rc_world::block::BOMB0 + 1, rc_world::block::BOMB0 + 2, rc_world::block::BOMB0 + 3, rc_world::block::BOMB0 + 4, rc_world::block::CHEST, rc_world::block::HOPPER0, rc_world::block::PISTON, rc_world::block::CANE, rc_world::block::GLOWSTONE, rc_world::block::LANTERN, rc_world::block::TERRACOTTA, rc_world::block::ROCK0, rc_world::block::ROCK0 + 1, rc_world::block::ROCK0 + 2, rc_world::block::ROCK0 + 3, rc_world::block::ROCK0 + 4, rc_world::block::ROCK0 + 5, rc_world::block::ROCK0 + 6, rc_world::block::ROCK0 + 7, rc_world::block::MOSSY_BRICK, rc_world::block::CALCITE]),
     ("Ferramentas", ITEM0 + 21, &TOOL_IDS),
-    ("Enfeites", POPPY, &[rc_world::block::TABLE, rc_world::block::CHAIR0, rc_world::block::SOFA0, rc_world::block::DOOR0, rc_world::block::TRAP0, TORCH, LEAVES, rc_world::block::LEAF0, rc_world::block::LEAF0 + 1, rc_world::block::LEAF0 + 2, rc_world::block::LEAF0 + 3, rc_world::block::LEAF0 + 4, TALL_GRASS, DANDELION, POPPY, rc_world::block::FLOWER0 + 0, rc_world::block::FLOWER0 + 1, rc_world::block::FLOWER0 + 2, rc_world::block::FLOWER0 + 3, rc_world::block::FLOWER0 + 4, rc_world::block::FLOWER0 + 5, rc_world::block::FLOWER0 + 6, rc_world::block::FLOWER0 + 7, rc_world::block::FLOWER0 + 8, rc_world::block::FLOWER0 + 9, rc_world::block::CHERRY_LEAVES]),
+    ("Enfeites", POPPY, &[rc_world::block::TABLE, rc_world::block::CHAIR0, rc_world::block::SOFA0, rc_world::block::DOOR0, rc_world::block::TRAP0, TORCH, LEAVES, rc_world::block::LEAF0, rc_world::block::LEAF0 + 1, rc_world::block::LEAF0 + 2, rc_world::block::LEAF0 + 3, rc_world::block::LEAF0 + 4, TALL_GRASS, DANDELION, POPPY, rc_world::block::FLOWER0 + 0, rc_world::block::FLOWER0 + 1, rc_world::block::FLOWER0 + 2, rc_world::block::FLOWER0 + 3, rc_world::block::FLOWER0 + 4, rc_world::block::FLOWER0 + 5, rc_world::block::FLOWER0 + 6, rc_world::block::FLOWER0 + 7, rc_world::block::FLOWER0 + 8, rc_world::block::FLOWER0 + 9, rc_world::block::CHERRY_LEAVES, rc_world::block::LEAF1, rc_world::block::LEAF1 + 1]),
     ("Materiais", DIAMOND_ORE, &[rc_world::block::LEATHER, rc_world::block::LEATHER_ARMOR0, rc_world::block::LEATHER_ARMOR0 + 1, rc_world::block::LEATHER_ARMOR0 + 2, rc_world::block::LEATHER_ARMOR0 + 3, COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, rc_world::block::STICK, rc_world::block::WHEAT, rc_world::block::BEETROOT, rc_world::block::CARROT, rc_world::block::POTATO, rc_world::block::BREAD, rc_world::block::DUCK_MEAT, rc_world::block::COOKED_DUCK, rc_world::block::RAW_FISH, rc_world::block::COOKED_FISH, rc_world::block::SEAWEED, rc_world::block::HORSE_MEAT, rc_world::block::COOKED_HORSE, ITEM0 + 26, ITEM0 + 27, ITEM0 + 28, ITEM0 + 29, ITEM0 + 30, ITEM0 + 31, ITEM0 + 32, ITEM0 + 33, ITEM0 + 34, ITEM0 + 35, ITEM0 + 36, ITEM0 + 37, ITEM0 + 38, ITEM0 + 39, ITEM0 + 40, ITEM0 + 41, ITEM0 + 42, ITEM0 + 43, ITEM0 + 44, ITEM0 + 45, ITEM0 + 46, ITEM0 + 47, ITEM0 + 48, ITEM0 + 49, ITEM0 + 50, ITEM0 + 51, ITEM0 + 52, ITEM0 + 53, ITEM0 + 54, rc_world::block::MUTTON, rc_world::block::COOKED_MUTTON, rc_world::block::CAVY_MEAT, rc_world::block::COOKED_CAVY, rc_world::block::SNOWBALL, rc_world::block::CLAY_BALL, rc_world::block::BRICK_ITEM, rc_world::block::COAL, rc_world::block::DIAMOND, rc_world::block::FLINT, rc_world::block::PAPER, rc_world::block::SUGAR]),
     ("Mochila", PLANKS, &[]),
     ("Madeiras e escadas", STAIR0 + 2, &WOOD_IDS),
