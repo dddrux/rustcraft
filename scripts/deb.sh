@@ -21,7 +21,8 @@ ln -sfn /usr/share/rustcraft/assets assets
 exec /usr/lib/rustcraft/rc-client "$@"
 X
 chmod 755 "$tmp/usr/bin/rustcraft"
-printf '[Desktop Entry]\nType=Application\nName=Rustcraft\nExec=rustcraft\nCategories=Game;\nTerminal=false\n' > "$tmp/usr/share/applications/rustcraft.desktop"
+install -Dm644 assets/icon/icon.png "$tmp/usr/share/icons/hicolor/256x256/apps/rustcraft.png"
+printf '[Desktop Entry]\nType=Application\nName=Rustcraft\nExec=rustcraft\nIcon=rustcraft\nCategories=Game;\nTerminal=false\n' > "$tmp/usr/share/applications/rustcraft.desktop"
 printf 'Package: rustcraft\nVersion: 0.1.%s\nArchitecture: %s\nMaintainer: dddrux <auto@rustcraft.local>\nSection: games\nPriority: optional\nDepends: libc6, curl\nRecommends: pkexec | policykit-1\nDescription: Rustcraft, jogo de blocos em Rust\n' "${RC_VERSION:-0}" "$arch" > "$tmp/DEBIAN/control"
 dpkg-deb --root-owner-group -Zxz --build "$tmp" "$out/rustcraft-$id.deb" >/dev/null
 echo "  deb: $out/rustcraft-$id.deb"

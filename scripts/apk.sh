@@ -30,7 +30,7 @@ cat > "$tmp/AndroidManifest.xml" <<'X'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.rustcraft.client" android:versionCode="1" android:versionName="0.1">
   <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="33"/>
   <uses-permission android:name="android.permission.INTERNET"/>
-  <application android:label="Rustcraft" android:hasCode="false" android:extractNativeLibs="true">
+  <application android:label="Rustcraft" android:icon="@mipmap/ic_launcher" android:hasCode="false" android:extractNativeLibs="true">
     <activity android:name="android.app.NativeActivity" android:exported="true"
         android:screenOrientation="sensorLandscape"
         android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
@@ -47,7 +47,10 @@ X
 
 sed -i "s/versionCode=\"1\"/versionCode=\"${RC_VERSION:-1}\"/; s/versionName=\"0.1\"/versionName=\"0.1.${RC_VERSION:-0}\"/" "$tmp/AndroidManifest.xml"
 
-"$aapt2" link -o "$tmp/base.apk" --manifest "$tmp/AndroidManifest.xml" -I "$jar" -A "$tmp/a"
+mkdir -p "$tmp/res/mipmap-xxxhdpi"; cp assets/icon/icon.png "$tmp/res/mipmap-xxxhdpi/ic_launcher.png"
+"$aapt2" compile --dir "$tmp/res" -o "$tmp/res.zip"
+
+"$aapt2" link -o "$tmp/base.apk" "$tmp/res.zip" --manifest "$tmp/AndroidManifest.xml" -I "$jar" -A "$tmp/a"
 ( cd "$tmp/l" && zip -q -r ../base.apk lib )
 "$zipalign" -f -p 4 "$tmp/base.apk" "$tmp/aligned.apk"
 ks=$HOME/.android/debug.keystore

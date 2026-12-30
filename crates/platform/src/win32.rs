@@ -12,6 +12,7 @@ type Hwnd = isize;
 
 #[link(name = "user32")] extern "system" {
     fn RegisterClassW(c: *const WndClass) -> u16;
+    fn LoadIconW(inst: isize, id: usize) -> isize;
     fn CreateWindowExW(ex: u32, cls: *const u16, title: *const u16, style: u32, x: i32, y: i32, w: i32, h: i32, parent: Hwnd, menu: isize, inst: isize, param: *mut c_void) -> Hwnd;
     fn DefWindowProcW(h: Hwnd, m: u32, w: usize, l: isize) -> isize;
     fn PeekMessageW(m: *mut Msg, h: Hwnd, min: u32, max: u32, remove: u32) -> i32;
@@ -183,7 +184,8 @@ impl Win32 {
         unsafe {
             let inst = GetModuleHandleW(std::ptr::null());
             let cls = wide("RcWindow");
-            let wc = WndClass { style: 0, proc_: wndproc, cls_extra: 0, wnd_extra: 0, inst, icon: 0, cursor: LoadCursorW(0, 32512), bg: 0, menu: std::ptr::null(), name: cls.as_ptr() };
+            let wc = WndClass { style: 0, proc_: wndproc, cls_extra: 0, wnd_extra: 0, inst, icon: LoadIconW(inst, 1),   // recurso 1: ver bins/client/build.rs
+                 cursor: LoadCursorW(0, 32512), bg: 0, menu: std::ptr::null(), name: cls.as_ptr() };
             RegisterClassW(&wc);                                    // falha se já registrada: inofensivo
             let t = wide(title);
             let top = CreateWindowExW(0, cls.as_ptr(), t.as_ptr(), STYLE, 100, 100, w as i32 + 2 * EDGE, h as i32 + BAR + EDGE, 0, 0, inst, std::ptr::null_mut());
