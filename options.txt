@@ -13,13 +13,13 @@ icons3d:true
 auto:false
 lod:false
 fog:true
-music:80
+music:20
 bob:true
 invert:false
 sfx:100
 gui:3
-shadows:true
+shadows:false
 show_fps:false
 framegen:false
 res3d:100
-shlite:true
+shlite:false
