@@ -75,7 +75,7 @@ git clone https://github.com/dddrux/rustcraft.git && cd rustcraft
 
 > Os scripts `run`, `build` e `patch` chamam `autocommit.sh`, que faz commit e push. Leia-o antes de usar num fork.
 
-`./build.sh --all` compila tudo e publica a release pelo `gh` com o que tiver compilado. iOS só compila no macOS. Detalhes em [docs/UPDATE.md](docs/UPDATE.md).
+`./build.sh` publica pelo `gh` a release do que tiver compilado (`RC_PUBLISH=0` não publica). iOS só compila no macOS. Detalhes em [docs/UPDATE.md](docs/UPDATE.md).
 
 ## 🧩 Para quem desenvolve
 

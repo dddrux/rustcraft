@@ -78,7 +78,7 @@ impl State {
 }
 pub(crate) fn darken(c: u32, k: f32) -> u32 { [24, 16, 8].iter().fold(c & 255, |o, &s| o | (((c >> s & 255) as f32 * k) as u32) << s) }
 /// Bioma frio o bastante para nevar no lugar de chover.
-fn cold(b: Biome) -> bool { matches!(b, Biome::Snow | Biome::Taiga) }
+fn cold(b: Biome) -> bool { matches!(b, Biome::Snow | Biome::Taiga | Biome::GiantTaiga) }
 /// Célula da grade de frio (blocos). A faixa em que chove e neva junto mede ~3 células.
 const CELL: i32 = 10;
 /// Fração de neve (0 = só chuva, 1 = só neve) em volta do jogador: biomas amostrados numa grade e suavizados,
@@ -121,6 +121,71 @@ fn streak(out: &mut Batch, e: [f32; 3], a: [f32; 3], b: [f32; 3], w: f32, tail: 
     }
     out.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3]);
 }
+/// Fita virada para a câmera entre `a` e `b`, com meia largura `ra` -> `rb`.
+fn beam(out: &mut Batch, e: [f32; 3], a: [f32; 3], b: [f32; 3], ra: f32, rb: f32, rgba: u32) {
+    let d: [f32; 3] = std::array::from_fn(|i| b[i] - a[i]);
+    let v: [f32; 3] = std::array::from_fn(|i| a[i] - e[i]);
+    let n = [d[1] * v[2] - d[2] * v[1], d[2] * v[0] - d[0] * v[2], d[0] * v[1] - d[1] * v[0]];
+    let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(0.001);
+    let q = out.vertices.len() as u32;
+    for (p, r) in [(a, -ra), (a, ra), (b, rb), (b, -rb)] {
+        out.vertices.push(Vertex { pos: std::array::from_fn(|i| p[i] + n[i] / len * r), uv: [0; 2], rgba, tile: 0 });
+    }
+    out.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3]);
+}
+
+/// Número em -1..1 (xorshift): a forma do raio depende só de onde ele cai, igual para anfitrião e convidados.
+fn jitter(s: &mut u32) -> f32 {
+    *s ^= *s << 13; *s ^= *s >> 17; *s ^= *s << 5;
+    (*s & 0xFFFF) as f32 / 32767.5 - 1.0
+}
+
+/// Caminho quebrado de `a` até `b` por deslocamento do ponto médio (2^niveis trechos).
+fn jagged(a: [f32; 3], b: [f32; 3], niveis: u32, amp: f32, s: &mut u32) -> Vec<[f32; 3]> {
+    let (mut pts, mut amp) = (vec![a, b], amp);
+    for _ in 0..niveis {
+        let mut next = Vec::with_capacity(pts.len() * 2);
+        for w in pts.windows(2) {
+            let m = [(w[0][0] + w[1][0]) * 0.5 + jitter(s) * amp, (w[0][1] + w[1][1]) * 0.5 + jitter(s) * amp * 0.3, (w[0][2] + w[1][2]) * 0.5 + jitter(s) * amp];
+            next.extend([w[0], m]);
+        }
+        next.push(b);
+        (pts, amp) = (next, amp * 0.55);
+    }
+    pts
+}
+
+/// Raio: tronco quebrado com galhos, em três camadas (halo, brilho, núcleo), piscando em `left` = 9..1.
+fn bolt(out: &mut Batch, e: [f32; 3], p: [f32; 3], left: u8) {
+    // dois clarões (descarga e retorno) e o esvanecer
+    let k = [0.0, 0.12, 0.25, 0.45, 0.7, 1.0, 0.9, 0.2, 0.75, 1.0][left.min(9) as usize];
+    let mut s = (p[0].to_bits() ^ p[2].to_bits().rotate_left(16) ^ p[1].to_bits()) | 1;
+    let top = [p[0] + jitter(&mut s) * 14.0, p[1] + 75.0, p[2] + jitter(&mut s) * 14.0];
+    let trunk = jagged(top, p, 6, 9.0, &mut s);
+    let mut paths = vec![(trunk.clone(), 1.0f32)];
+    for i in (8..56).step_by(7) {
+        let a = trunk[i];
+        let fall = 9.0 + (jitter(&mut s) + 1.0) * 6.0;
+        let end = [a[0] + jitter(&mut s) * 16.0, (a[1] - fall).max(p[1] + 2.0), a[2] + jitter(&mut s) * 16.0];
+        paths.push((jagged(a, end, 4, 3.5, &mut s), 0.45));
+    }
+    // (meia largura, cor RGB, alfa): do halo para o núcleo
+    for (r, rgb, alpha) in [(1.3f32, 0x6A5CFF00u32, 34.0f32), (0.45, 0x9CB4FF00, 110.0), (0.13, 0xFFFFFF00, 255.0)] {
+        for (path, width) in &paths {
+            let n = (path.len() - 1) as f32;
+            for (i, w) in path.windows(2).enumerate() {
+                // galhos afinam até a ponta; o tronco quase não
+                let thin = |j: f32| r * width * (1.0 - j / n * if *width < 1.0 { 0.85 } else { 0.25 });
+                beam(out, e, w[0], w[1], thin(i as f32), thin(i as f32 + 1.0), rgb | (alpha * k) as u32);
+            }
+        }
+    }
+    // clarão no ponto de impacto
+    for (r, a) in [(3.5f32, 40.0f32), (1.8, 90.0), (0.7, 220.0)] {
+        flake(out, e, [p[0], p[1] + 0.3, p[2]], r, 0xD8E0FF00 | (a * k) as u32);
+    }
+}
+
 /// Floco: losango de frente para a câmera (4 vértices; o cubo gastava 24).
 fn flake(out: &mut Batch, e: [f32; 3], c: [f32; 3], r: f32, rgba: u32) {
     let d: [f32; 3] = std::array::from_fn(|i| c[i] - e[i]);
@@ -870,17 +935,7 @@ impl Game {
                 }
             } }
         }
-        if let Some((p, _)) = w.bolt {
-            let mut off = [0.0f32; 2];
-            for i in 0..24 {
-                let q = [p[0] + off[0], p[1] + i as f32 * 3.0 + 1.5, p[2] + off[1]];
-                cube(&mut glass, q, [0.35, 1.6, 0.35], 0xF4F8FFFF);
-                cube(&mut glass, q, [0.9, 1.6, 0.9], 0x8090FF50);
-                // galhos
-                if i % 5 == 2 { for k in 1..6 { let k = k as f32; cube(&mut glass, [q[0] + k * if i % 2 == 0 { 1.1 } else { -1.1 }, q[1] - k * 1.2, q[2] + k * 0.5], [0.18, 0.7, 0.18], 0xD8E0FFE0) } }
-                off[0] += ((i * 7 % 5) as f32 - 2.0) * 0.35; off[1] += ((i * 11 % 5) as f32 - 2.0) * 0.35;
-            }
-        }
+        if let Some((p, left)) = w.bolt { bolt(&mut glass, e, p, left) }
         if let Some((p, ..)) = w.tornado {
             for &(color, h, a, _) in &w.debris {
                 let (r, a) = (1.2 + h * 0.25, a + t * 0.3);
@@ -915,7 +970,7 @@ impl Game {
         for b in [solid, glass] { if !b.vertices.is_empty() { out.push(b) } }
         if w.flash > 0 {
             let mut f = batch(Pipeline::Ui);
-            crate::hud::quad(&mut f, 0.0, 0.0, self.size.0 as f32, self.size.1 as f32, if w.hot { 0xFF801000 } else { 0xF0F4FF00 } | w.flash as u32 * 20);
+            crate::hud::quad(&mut f, 0.0, 0.0, self.size.0 as f32, self.size.1 as f32, if w.hot { 0xFF801000 } else { 0xF0F4FF00 } | w.flash as u32 * if w.bolt.is_some() { 7 } else { 20 });   // com raio à vista, clarão fraco para não lavar o desenho
             out.push(f);
         }
     }

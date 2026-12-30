@@ -12,7 +12,9 @@ pub const PATH_LEN: i32 = 48;
 pub enum Biome { Plains, Forest, Desert, Mountains, Birch, Taiga, Swamp, Savanna, Jungle, DarkForest, Snow, /// biomas inspirados em mods: cerejeiras, prado florido e campo de lavanda
     Cherry, Meadow, Lavender,
     /// Onde os cacos da lua caíram: poeira, crateras, cristais e nada verde.
-    Shards }
+    Shards,
+    GiantTaiga, OldBirch, FlowerForest, PaleGarden, Mangrove, Oasis, Badlands, /// pastagens enormes de trigo
+    WheatFields }
 /// Nível do mar: água preenche as colunas mais baixas que isto.
 pub const SEA: i32 = 62;
 
@@ -179,14 +181,15 @@ impl World {
         if crate::terrain::mountains(seed, x, z) > 0.3 { return Biome::Mountains }
         if Self::shards(seed, x, z) > 0.5 { return Biome::Shards }
         let rough = |k: u32| (v(k, 11.0) - 0.5) * 0.045;
-        let (t, h) = (v(0x51, 200.0) + rough(0x61), v(0x52, 170.0) + rough(0x62));
+        let (t, h) = (v(0x51, 340.0) + rough(0x61), v(0x52, 290.0) + rough(0x62));
         if t < 0.27 { Biome::Snow }
-        else if t < 0.37 { Biome::Taiga }
-        else if t > 0.6 { if h < 0.45 { Biome::Desert } else if h < 0.58 { Biome::Savanna } else { Biome::Jungle } }
+        else if t < 0.37 { if v(0x55, 240.0) > 0.58 { Biome::GiantTaiga } else { Biome::Taiga } }
+        else if t > 0.6 { if h < 0.45 { let w = v(0x56, 200.0); if w > 0.62 { Biome::Badlands } else if w < 0.3 { Biome::Oasis } else { Biome::Desert } } else if h < 0.58 { Biome::Savanna } else if h > 0.71 { Biome::Mangrove } else { Biome::Jungle } }
         else if h > 0.67 { Biome::Swamp }
-        else if v(0x54A, 130.0) > 0.66 { if h > 0.5 { Biome::Cherry } else { Biome::Meadow } }
-        else if v(0x54A, 130.0) < 0.27 && h < 0.53 { Biome::Lavender }
-        else if h > 0.53 { let w = v(0x53, 130.0); if w > 0.58 { Biome::DarkForest } else if w < 0.42 { Biome::Birch } else { Biome::Forest } }
+        else if v(0x59, 380.0) > 0.6 { Biome::WheatFields }
+        else if v(0x54A, 220.0) > 0.66 { if h > 0.5 { Biome::Cherry } else { Biome::Meadow } }
+        else if v(0x54A, 220.0) < 0.27 && h < 0.53 { Biome::Lavender }
+        else if h > 0.5 { let w = v(0x53, 220.0); if w > 0.6 { if v(0xBA1E, 160.0) > 0.58 { Biome::PaleGarden } else { Biome::DarkForest } } else if w < 0.4 { if v(0x57, 180.0) > 0.55 { Biome::OldBirch } else { Biome::Birch } } else if v(0x58, 160.0) > 0.63 { Biome::FlowerForest } else { Biome::Forest } }
         else { Biome::Plains }
     }
     /// Peso (0..1) do bioma dos Cacos. Longe do ponto inicial, para o começo do jogo ter madeira.
@@ -254,9 +257,13 @@ impl World {
                 else { (h, GRASS, DIRT) }
             }
             Biome::Desert => (h, SAND, SAND),
+            Biome::Badlands => (h, Self::strata(h).unwrap_or(TERRACOTTA), TERRACOTTA),
+            Biome::Oasis if Self::vnoise(seed ^ 0x0A515, x as f32 / 11.0, z as f32 / 11.0) < 0.5 => (h, SAND, SAND),
             b if h <= beach && b != Biome::Swamp => (h, SAND, SAND),
             _ if gravel && h <= SEA + 2 => (h, GRAVEL, DIRT),
             b if b != Biome::Swamp && h > SEA + 3 && Self::slope(seed, x, z, h) >= 4 => (h, if edge > 1 { COBBLE } else { STONE }, STONE),
+            // trigal em terreno quase plano, cortado por trilhas de grama sinuosas
+            Biome::WheatFields if Self::slope(seed, x, z, h) <= 1 && (Self::vnoise(seed ^ 0x7717, x as f32 / 23.0, z as f32 / 23.0) - 0.5).abs() > 0.025 => (h, FARMLAND, DIRT),
             _ => (h, GRASS, DIRT),
         }
     }
@@ -275,14 +282,15 @@ impl World {
         if n >= 0.05 { return None }   // atalho: 99% das colunas saem aqui sem calcular bioma
         let d = match Self::biome(seed, x, z) { Biome::Forest => 0.03, Biome::Plains => 0.003, Biome::Mountains => 0.006, Biome::Desert => 0.0, Biome::Shards => 0.0,
             Biome::Birch => 0.028, Biome::Taiga => 0.028, Biome::Swamp => 0.01, Biome::Savanna => 0.005, Biome::Jungle => 0.048, Biome::DarkForest => 0.048, Biome::Snow => 0.008,
-            Biome::Cherry => 0.022, Biome::Meadow => 0.0015, Biome::Lavender => 0.001 };
+            Biome::Cherry => 0.022, Biome::Meadow => 0.0015, Biome::Lavender => 0.001,
+            Biome::GiantTaiga => 0.018, Biome::OldBirch => 0.028, Biome::FlowerForest => 0.012, Biome::PaleGarden => 0.045, Biome::Mangrove => 0.04, Biome::Oasis => 0.014, Biome::Badlands => 0.003, Biome::WheatFields => 0.0006 };
         if crate::village::near(seed, x, z).is_some_and(|v| v.1 < 27.0) { return None }
         let grove = (Self::vnoise(seed ^ 0x7EF, x as f32 / 28.0, z as f32 / 28.0) * 2.6 - 0.3).clamp(0.15, 1.6);
         let d = (d * grove).min(0.049);
         // altura mínima e variação por tipo; 1 em 5 carvalhos é grande
-        let (lo, var) = match Self::biome(seed, x, z) { Biome::Jungle => (7, 6), Biome::Taiga | Biome::Snow | Biome::Mountains => (6, 5), Biome::Birch => (5, 4), Biome::Savanna => (4, 3), Biome::DarkForest => (5, 3), Biome::Cherry => (5, 2), _ => (4, 4) };
+        let (lo, var) = match Self::biome(seed, x, z) { Biome::Jungle => (7, 6), Biome::Taiga | Biome::Snow | Biome::Mountains => (6, 5), Biome::Birch => (5, 4), Biome::Savanna => (4, 3), Biome::DarkForest => (5, 3), Biome::Cherry => (5, 2), Biome::GiantTaiga => (13, 6), Biome::OldBirch => (8, 4), Biome::Mangrove => (6, 3), Biome::Oasis => (6, 3), Biome::Badlands => (3, 3), Biome::PaleGarden => (5, 3), _ => (4, 4) };
         let v = Self::noise(seed ^ 0x7A11, x, z);
-        (n < d && matches!(Self::column(seed, x, z).1, GRASS | SNOW)).then(|| lo + (v * var as f32) as i32 % var + if var == 4 && v > 0.8 { 2 } else { 0 })
+        (n < d && { let top = Self::column(seed, x, z).1; matches!(top, GRASS | SNOW) || Self::biome(seed, x, z) == Biome::Badlands && Self::height(seed, x, z) > SEA }).then(|| lo + (v * var as f32) as i32 % var + if var == 4 && v > 0.8 { 2 } else { 0 })
     }
     /// Caverna = interseção de dois "túneis" de ruído 3D (finos, achatados na vertical); nunca perto da superfície.
     fn cave(seed: u32, x: i32, y: i32, z: i32) -> bool {
@@ -325,7 +333,7 @@ impl World {
             let mut caves = [col(0xC1, 22.0, 11.0), col(0xC2, 22.0, 11.0)];
             let mut ores = [col(0xD1, 2.0, 2.0), col(0xD2, 2.0, 2.0), col(0xD3, 2.2, 2.2), col(0xD4, 2.4, 2.4)];
             let bio = Self::biome(seed, x, z);
-            let mesa = h > 70 && matches!(bio, Biome::Desert | Biome::Savanna);
+            let mesa = h > 70 && matches!(bio, Biome::Desert | Biome::Savanna) || bio == Biome::Badlands;
             // camadas inclinadas de rocha visíveis nos paredões
             let tilt = (Self::vnoise(seed ^ 0x57A7, x as f32 / 40.0, z as f32 / 40.0) * 14.0) as i32;
             let layered = h > 80 && bio == Biome::Mountains;
@@ -348,7 +356,8 @@ impl World {
             let Some(th) = Self::tree(seed, x, z) else { continue };
             let h = Self::height(seed, x, z);
             let bio = Self::biome(seed, x, z);
-            let log = match bio { Biome::Taiga | Biome::Snow | Biome::Mountains => WOOD0, Biome::Birch => WOOD0 + 4, Biome::Jungle => WOOD0 + 8, Biome::Savanna => WOOD0 + 12, Biome::DarkForest if Self::vnoise(seed ^ 0xBA1E, x as f32 / 96.0, z as f32 / 96.0) > 0.6 => WOOD1 + 8, Biome::DarkForest => WOOD0 + 16, Biome::Cherry => WOOD1, Biome::Swamp => WOOD1 + 4, Biome::Forest if Self::noise(seed ^ 0x313, x, z) < 0.18 => WOOD0 + 4, _ => LOG };
+            let log = match bio { Biome::Taiga | Biome::Snow | Biome::Mountains => WOOD0, Biome::Birch => WOOD0 + 4, Biome::Jungle => WOOD0 + 8, Biome::Savanna => WOOD0 + 12, Biome::PaleGarden => WOOD1 + 8, Biome::DarkForest => WOOD0 + 16, Biome::GiantTaiga => WOOD0, Biome::OldBirch => WOOD0 + 4, Biome::Mangrove => WOOD1 + 4, Biome::Oasis => WOOD0 + 8, Biome::Badlands => WOOD0 + 12, Biome::FlowerForest if Self::noise(seed ^ 0x313, x, z) < 0.45 => WOOD0 + 4, Biome::Cherry => WOOD1, Biome::Swamp => WOOD1 + 4, Biome::Forest if Self::noise(seed ^ 0x313, x, z) < 0.18 => WOOD0 + 4, _ => LOG };
+            if Self::special_tree(&mut c, seed, cp, (x, h, z), th, bio, log) { continue }
             let top = h + th;
             let leaf = if bio == Biome::Cherry { CHERRY_LEAVES } else { crate::block::leaves_of(log) };
             let conifer = matches!(bio, Biome::Taiga | Biome::Snow | Biome::Mountains);
@@ -450,7 +459,8 @@ impl World {
             let bio = Self::biome(seed, x, z);
             let (bush, rock, log) = match bio { Biome::Jungle => (0.045, 0.0, WOOD0 + 8), Biome::DarkForest => (0.022, 0.001, WOOD0 + 16), Biome::Forest => (0.016, 0.001, LOG), Biome::Birch => (0.012, 0.0, WOOD0 + 4),
                 Biome::Taiga => (0.009, 0.003, WOOD0), Biome::Swamp => (0.01, 0.0, LOG), Biome::Savanna => (0.006, 0.002, WOOD0 + 12), Biome::Plains => (0.004, 0.0007, LOG), Biome::Meadow => (0.006, 0.0, WOOD0 + 4),
-                Biome::Cherry => (0.008, 0.0, LOG), Biome::Lavender => (0.002, 0.0, LOG), Biome::Mountains => (0.0, 0.006, LOG), _ => (0.0, 0.0, LOG) };
+                Biome::Cherry => (0.008, 0.0, LOG), Biome::Lavender => (0.002, 0.0, LOG), Biome::Mountains => (0.0, 0.006, LOG),
+                Biome::FlowerForest => (0.012, 0.0, LOG), Biome::PaleGarden => (0.012, 0.0, WOOD1 + 8), Biome::Mangrove => (0.035, 0.0, WOOD1 + 4), Biome::GiantTaiga => (0.014, 0.004, WOOD0), _ => (0.0, 0.0, LOG) };
             let stone = n < rock;
             if !stone && (top != GRASS || n >= rock + bush) { continue }
             if stone {
@@ -502,6 +512,9 @@ impl World {
         for x in bx..bx + 16 { for z in bz..bz + 16 {
             let (h, top, _) = Self::column(seed, x, z);
             let above = BlockPos::new(x, h + 1, z);
+            if top == FARMLAND && c.get(BlockPos::new(x, h, z)) == FARMLAND && c.get(above) == AIR && !crate::village::near(seed, x, z).is_some_and(|v| v.1 < 26.0) {
+                c.set(above, if Self::noise(seed ^ 0x7216, x, z) < 0.08 { CROP0 + 1 } else { CROP_RIPE });
+            }
             if top != GRASS || c.get(BlockPos::new(x, h, z)) != GRASS || c.get(above) != AIR { continue }
             let f = |i: u16| FLOWER0 + i;
             let (orchid, allium, bluet, red, orange, white, pink, daisy, corn, lavender) = (f(0), f(1), f(2), f(3), f(4), f(5), f(6), f(7), f(8), f(9));
@@ -514,7 +527,11 @@ impl World {
                 Biome::Jungle => (0.35, 0.06, 0.7, &[POPPY, orchid, orange]), Biome::DarkForest => (0.1, 0.02, 0.72, &[allium, POPPY]),
                 Biome::Cherry => (0.1, 0.2, 0.55, &[pink, white, daisy, allium]),
                 Biome::Meadow => (0.2, 0.4, 0.4, &[DANDELION, POPPY, allium, bluet, red, orange, white, pink, daisy, corn]),
-                Biome::Lavender => (0.1, 0.65, 0.3, &[lavender]), Biome::Desert | Biome::Snow | Biome::Shards => continue };
+                Biome::Lavender => (0.1, 0.65, 0.3, &[lavender]), Biome::GiantTaiga => (0.2, 0.03, 0.72, &[bluet, corn]), Biome::OldBirch => (0.16, 0.1, 0.68, &[daisy, white, allium]),
+                Biome::FlowerForest => (0.14, 0.5, 0.42, &[DANDELION, POPPY, allium, bluet, red, orange, white, pink, daisy, corn, lavender]),
+                Biome::PaleGarden => (0.12, 0.02, 0.72, &[white]), Biome::Mangrove => (0.25, 0.05, 0.7, &[orchid]), Biome::Oasis => (0.3, 0.1, 0.62, &[orange, red, DANDELION]),
+                Biome::WheatFields => (0.25, 0.05, 0.72, &[corn, POPPY, daisy]),
+                Biome::Desert | Biome::Snow | Biome::Shards | Biome::Badlands => continue };
             let n = Self::noise(seed ^ 0xF10, x, z);
             let patch = Self::vnoise(seed ^ 0xF11, x as f32 / 7.0, z as f32 / 7.0) > cut;
             if patch && n < flower {

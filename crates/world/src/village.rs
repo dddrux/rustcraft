@@ -30,7 +30,7 @@ pub fn village_at(seed: u32, gx: i32, gz: i32) -> Option<(i32, i32, i32)> {
     let v = (0..4).find_map(|t| {
         let at = |k: u32| 40 + (World::noise(seed ^ k ^ (t << 8), gx, gz) * (CELL - 80) as f32) as i32;
         let (x, z) = (gx * CELL + at(0x7111), gz * CELL + at(0x7112));
-        if matches!(World::biome(seed, x, z), Biome::Mountains | Biome::Swamp | Biome::Jungle | Biome::Desert | Biome::Shards) { return None }
+        if matches!(World::biome(seed, x, z), Biome::Mountains | Biome::Swamp | Biome::Jungle | Biome::Desert | Biome::Shards | Biome::Mangrove | Biome::Badlands | Biome::Oasis) { return None }
         let h = World::raw_height(seed, x, z);
         let ok = |dx: i32, dz: i32| { let y = World::raw_height(seed, x + dx, z + dz); y > SEA && (y - h).abs() <= 5 };
         (h > SEA + 1 && h < 100 && [(18, 0), (-18, 0), (0, 18), (0, -18), (13, 13), (-13, -13), (13, -13), (-13, 13)].iter().all(|&(a, b)| ok(a, b))).then_some((x, h, z))

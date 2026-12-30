@@ -2,7 +2,7 @@
 use crate::Game;
 use rc_core::{BlockPos, ChunkPos};
 use rc_gfx::{atlas, Batch, Pipeline, Vertex};
-use rc_world::{block::{is_shaped, CHEST, CHEST_BOX}, World};
+use rc_world::{block::{boxes_in, is_flower, is_plant, is_shaped, is_torch, CHEST, CHEST_BOX, FIRE, TALL_GRASS, WALL_TORCHES, WATER}, World};
 
 const RISE: u32 = 5;   // ticks saindo da face
 const HOLD: u32 = 4;   // cobre o bloco enquanto a malha nova não chega
@@ -17,15 +17,20 @@ fn lid_angle(k: f32, opening: bool) -> f32 {
     e * 1.75
 }
 
-struct Rise { p: BlockPos, id: u16, tint: u8, light: [u32; 6], age: u32, axis: usize, low: bool }
-struct Piece { pos: [f32; 3], prev: [f32; 3], vel: [f32; 3], rot: [f32; 2], spin: [f32; 2], age: u32, life: u32, id: u16, tint: u8, light: [u32; 6], cell: [u8; 3] }
+struct Rise { p: BlockPos, id: u16, tint: u8, light: [u32; 6], age: u32, axis: usize, low: bool, parts: Vec<Part> }
+struct Piece { pos: [f32; 3], prev: [f32; 3], vel: [f32; 3], rot: [f32; 2], spin: [f32; 2], age: u32, life: u32, id: u16, tint: u8, light: [u32; 6], size: [f32; 3], off: [f32; 3], span: [f32; 3] }
+/// Caixa do modelo em coordenadas do bloco: centro, tamanho, trecho da textura e giro em Y.
+#[derive(Clone, Copy)]
+struct Part { c: [f32; 3], size: [f32; 3], off: [f32; 3], span: [f32; 3], yaw: f32 }
+/// Plantas e tochas crescem do chão em vez de sair da face.
+fn grows(id: u16) -> bool { is_plant(id) || is_torch(id) }
 #[derive(Default)]
-pub(crate) struct Fx { rise: Vec<Rise>, pieces: Vec<Piece>, lids: Vec<Lid> }
+pub(crate) struct Fx { rise: Vec<Rise>, pieces: Vec<Piece>, lids: Vec<Lid>, pub(crate) stalks: Vec<crate::bend::Stalk> }
 
 impl Fx {
     /// Tira da cópia que vai para a malha os blocos que ainda estão surgindo.
-    pub(crate) fn hide(&self, snap: &mut World) { for r in self.rise.iter().filter(|r| r.age < RISE) { snap.set(r.p, 0) } for l in self.lids.iter().filter(|l| l.done == 0) { snap.set(l.p, 0) } }
-    pub(crate) fn any(&self) -> bool { !self.rise.is_empty() || !self.pieces.is_empty() || !self.lids.is_empty() }
+    pub(crate) fn hide(&self, snap: &mut World) { for r in self.rise.iter().filter(|r| r.age < RISE) { snap.set(r.p, 0) } for l in self.lids.iter().filter(|l| l.done == 0) { snap.set(l.p, 0) } for s in self.stalks.iter().filter(|s| s.done == 0) { snap.set(s.p, 0) } }
+    pub(crate) fn any(&self) -> bool { !self.rise.is_empty() || !self.pieces.is_empty() || !self.lids.is_empty() || !self.stalks.is_empty() }
 }
 
 /// Caixa texturizada: mostra o trecho `off..off+span` do bloco; `rot` = giro em Y e em X.
@@ -62,9 +67,26 @@ impl Game {
             if !self.pending.contains(&cp) { self.pending.push(cp) }
         }
     }
-    /// Bloco colocado: cubos surgem; formas especiais mantêm o efeito antigo.
+    fn has_model(&self, id: u16) -> bool { id != 0 && id != WATER && id != FIRE && atlas::tile(self.blocks.get(id).tex, 0) != 0 }
+    /// Formato real do bloco (lajes, escadas, móveis, plantas em X, tocha ou cubo).
+    fn parts(&self, id: u16, p: BlockPos) -> Vec<Part> {
+        let of = |b: [f32; 6]| { let size = [b[3] - b[0], b[4] - b[1], b[5] - b[2]]; Part { c: std::array::from_fn(|k| (b[k] + b[k + 3]) / 2.0), size, off: [b[0], b[1], b[2]], span: size, yaw: 0.0 } };
+        if is_plant(id) {
+            let (dx, dz, tall) = if id == TALL_GRASS || is_flower(id) { crate::mesh::plant_jitter(p.x, p.z) } else { (0.0, 0.0, 1.0) };
+            return [1.0f32, -1.0].map(|s| Part { c: [0.5 + dx, tall / 2.0, 0.5 + dz], size: [1.0, tall, 0.004], off: [0.0, 0.0, 0.5], span: [1.0, 1.0, 0.004], yaw: s * std::f32::consts::FRAC_PI_4 }).to_vec()
+        }
+        if is_torch(id) {
+            let mut t = of([0.4375, 0.0, 0.4375, 0.5625, 0.625, 0.5625]);
+            if let Some(w) = WALL_TORCHES.iter().find(|w| w.0 == id) { t.c = [t.c[0] - w.1[0] as f32 * 0.27, t.c[1] + 0.2, t.c[2] - w.1[2] as f32 * 0.27] }
+            return vec![t]
+        }
+        if !is_shaped(id) { return vec![of([0.0, 0.0, 0.0, 1.0, 1.0, 1.0])] }
+        let (bx, n) = boxes_in(id, |dx, dz| self.world.get(BlockPos::new(p.x + dx, p.y, p.z + dz)));
+        bx[..n].iter().map(|&b| of(b)).collect()
+    }
+    /// Bloco colocado: o modelo surge da face (plantas e tochas brotam).
     pub(crate) fn build_fx(&mut self, id: u16, p: BlockPos) {
-        if !self.is_cube(id) { return self.place_fx(id, p) }
+        if !self.has_model(id) { return }
         let tint = self.tint_at(p);
         let light = crate::mesh::face_light(&self.world, &self.blocks, p);
         // sai do bloco de apoio: o vizinho sólido que está na direção do olhar
@@ -75,26 +97,39 @@ impl Game {
             let look = d[a] * s as f32;
             if look > best && self.blocks.get(self.world.get(BlockPos::new(n[0], n[1], n[2]))).opaque { (axis, low, best) = (a, s < 0, look) }
         } }
-        self.fx.rise.push(Rise { p, id, tint, light, age: 0, axis, low });
+        let light = if grows(id) { [light.into_iter().max().unwrap_or(0); 6] } else { light };
+        let parts = self.parts(id, p);
+        self.fx.rise.push(Rise { p, id, tint, light, age: 0, axis, low, parts });
     }
-    /// Bloco quebrado: 27 pedaços que estouram, giram, quicam e encolhem.
+    /// Bloco quebrado: o próprio modelo se parte em pedaços que estouram, giram, quicam e encolhem.
     pub(crate) fn break_fx(&mut self, id: u16, p: BlockPos) {
-        if !self.is_cube(id) { return self.burst(id, p) }
+        if !self.has_model(id) { return self.burst(id, p) }
         let tint = self.tint_at(p);
         let light = crate::mesh::face_light(&self.world, &self.blocks, p);
         // os pedaços giram: todas as faces usam a face mais clara (as encostadas em vizinhos dariam preto)
         let light = [light.into_iter().max().unwrap_or(0); 6];
-        for i in 0..27u32 {
-            let h = (i + 1).wrapping_mul(2_654_435_761) ^ (self.ticks as u32).wrapping_mul(1_013_904_223);
-            let r = |k: u32| (h.wrapping_mul(k * 2 + 1).wrapping_mul(1_664_525) >> 24) as f32 / 255.0 - 0.5;
-            let cell = [(i % 3) as u8, (i / 9) as u8, (i / 3 % 3) as u8];
-            let o = cell.map(|k| (k as f32 - 1.0) / 3.0);
-            let pos = [p.x as f32 + 0.5 + o[0], p.y as f32 + 0.5 + o[1], p.z as f32 + 0.5 + o[2]];
-            let vel = [o[0] * 0.22 + r(1) * 0.05, o[1] * 0.12 + 0.1 + r(2) * 0.08, o[2] * 0.22 + r(3) * 0.05];
-            if self.fx.pieces.len() >= 270 { self.fx.pieces.remove(0); }
-            self.fx.pieces.push(Piece { pos, prev: pos, vel, rot: [0.0; 2], spin: [r(4) * 0.5, r(5) * 0.7], age: 0, life: 20 + ((r(6) + 0.5) * 14.0) as u32, id, tint, light, cell });
-            // um pouco de pó junto
-            if let Some(color) = self.texel(id, h) { self.particle(pos, [r(7) * 0.15, r(8) * 0.12 + 0.04, r(9) * 0.15], 9, color, 0.03, 0.02) }
+        let mut i = 0u32;
+        for part in self.parts(id, p) {
+            let n: [usize; 3] = if is_plant(id) { [3, 3, 1] } else if is_torch(id) { [2, 3, 2] } else { part.size.map(|s| ((s * 3.0).round() as usize).clamp(1, 3)) };
+            let (sin, cos) = part.yaw.sin_cos();
+            for j in 0..n[0] * n[1] * n[2] {
+                let cell = [j % n[0], j / n[0] % n[1], j / (n[0] * n[1])];
+                i += 1;
+                let h = i.wrapping_mul(2_654_435_761) ^ (self.ticks as u32).wrapping_mul(1_013_904_223);
+                let r = |k: u32| (h.wrapping_mul(k * 2 + 1).wrapping_mul(1_664_525) >> 24) as f32 / 255.0 - 0.5;
+                let d: [f32; 3] = std::array::from_fn(|k| ((cell[k] as f32 + 0.5) / n[k] as f32 - 0.5) * part.size[k]);
+                let local = [part.c[0] + d[0] * cos + d[2] * sin, part.c[1] + d[1], part.c[2] + d[2] * cos - d[0] * sin];
+                let o = local.map(|v| v - 0.5);
+                let pos = [p.x as f32 + local[0], p.y as f32 + local[1], p.z as f32 + local[2]];
+                let vel = [o[0] * 0.22 + r(1) * 0.05, o[1] * 0.12 + 0.1 + r(2) * 0.08, o[2] * 0.22 + r(3) * 0.05];
+                if self.fx.pieces.len() >= 270 { self.fx.pieces.remove(0); }
+                let size = std::array::from_fn(|k| part.size[k] / n[k] as f32);
+                let off = std::array::from_fn(|k| part.off[k] + part.span[k] * cell[k] as f32 / n[k] as f32);
+                let span = std::array::from_fn(|k| part.span[k] / n[k] as f32);
+                self.fx.pieces.push(Piece { pos, prev: pos, vel, rot: [part.yaw, 0.0], spin: [r(4) * 0.5, r(5) * 0.7], age: 0, life: 20 + ((r(6) + 0.5) * 14.0) as u32, id, tint, light, size, off, span });
+                // um pouco de pó junto
+                if i % 2 == 0 { if let Some(color) = self.texel(id, h) { self.particle(pos, [r(7) * 0.15, r(8) * 0.12 + 0.04, r(9) * 0.15], 9, color, 0.03, 0.02) } }
+            }
         }
     }
     /// Um pedaço solto do bloco voando (destroços de explosão).
@@ -104,7 +139,7 @@ impl Game {
         let n = self.fx.pieces.len() as u32;
         let cell = [(n % 3) as u8, (n / 3 % 3) as u8, (n / 9 % 3) as u8];
         let spin = [vel[0] + 0.2, vel[2] + 0.3];
-        self.fx.pieces.push(Piece { pos, prev: pos, vel, rot: [0.0; 2], spin, age: 0, life: 30 + n % 20, id, tint: self.tint_at(BlockPos::new(pos[0] as i32, pos[1] as i32, pos[2] as i32)), light: [u32::MAX; 6], cell });
+        self.fx.pieces.push(Piece { pos, prev: pos, vel, rot: [0.0; 2], spin, age: 0, life: 30 + n % 20, id, tint: self.tint_at(BlockPos::new(pos[0] as i32, pos[1] as i32, pos[2] as i32)), light: [u32::MAX; 6], size: [1.0 / 3.0; 3], off: cell.map(|k| k as f32 / 3.0), span: [1.0 / 3.0; 3] });
     }
     pub(crate) fn tick_blockfx(&mut self) {
         let mut redo = vec![];
@@ -179,20 +214,47 @@ impl Game {
         for r in &self.fx.rise {
             let t = ((r.age as f32 + self.alpha) / RISE as f32).min(1.0);
             let e = 1.0 - (1.0 - t).powi(3);   // sai rápido e freia no fim
-            let (mut c, mut size, mut off, mut span) = ([r.p.x as f32 + 0.5, r.p.y as f32 + 0.5, r.p.z as f32 + 0.5], [1.002; 3], [0.0; 3], [1.0; 3]);
-            c[r.axis] += if r.low { e - 1.0 } else { 1.0 - e } * 0.5;
-            size[r.axis] = e * 1.002;
-            span[r.axis] = e;
-            if r.low { off[r.axis] = 1.0 - e }   // a textura desliza junto, sem esticar
-            cube(&mut b, r.id, self.blocks.get(r.id).tex, r.tint, &r.light, c, size, [0.0; 2], off, span);
+            for part in &r.parts {
+                let (mut c, mut size, mut off, mut span) = (part.c, part.size, part.off, part.span);
+                if grows(r.id) {
+                    c[1] *= e; size[0] *= e; size[1] *= e;
+                } else {
+                    // desliza da face de apoio, cortando o que ainda está "dentro" dela
+                    let a = r.axis;
+                    let shift = if r.low { e - 1.0 } else { 1.0 - e };
+                    let lo = part.off[a] + shift;
+                    let (from, to) = (lo.max(0.0), (lo + part.size[a]).min(1.0));
+                    if to <= from { continue }
+                    (c[a], size[a], off[a], span[a]) = ((from + to) / 2.0, to - from, part.off[a] + from - lo, to - from);
+                    size = size.map(|v| v + 0.002);
+                }
+                let c = [r.p.x as f32 + c[0], r.p.y as f32 + c[1], r.p.z as f32 + c[2]];
+                cube(&mut b, r.id, self.blocks.get(r.id).tex, r.tint, &r.light, c, size, [part.yaw, 0.0], off, span);
+            }
         }
         for l in &self.fx.lids { self.chest_mesh(&mut b, l) }
+        self.stalk_mesh(&mut b);
         for q in &self.fx.pieces {
             let c = std::array::from_fn(|i| q.prev[i] + (q.pos[i] - q.prev[i]) * self.alpha);
             let fade = ((q.life as f32 - q.age as f32 - self.alpha) / (q.life as f32 * 0.4)).clamp(0.0, 1.0);
             let rot = std::array::from_fn(|i| q.rot[i] + q.spin[i] * self.alpha);
-            cube(&mut b, q.id, self.blocks.get(q.id).tex, q.tint, &q.light, c, [0.31 * fade; 3], rot, q.cell.map(|k| k as f32 / 3.0), [1.0 / 3.0; 3]);
+            cube(&mut b, q.id, self.blocks.get(q.id).tex, q.tint, &q.light, c, q.size.map(|v| v * 0.93 * fade), rot, q.off, q.span);
         }
         b
+    }
+}
+#[cfg(test)]
+mod testes {
+    use super::*;
+    #[test] fn modelos_quebram_em_3d() {
+        use rc_world::block::{SLAB0, SLAB1, STAIR0, STAIR1, TORCH};
+        let mut g = Game::new(&[]);
+        for id in [SLAB0, SLAB1, STAIR0, STAIR1, TALL_GRASS, TORCH, CHEST] {
+            g.fx.pieces.clear(); g.fx.rise.clear();
+            g.break_fx(id, BlockPos::new(1, 70, 1));
+            g.build_fx(id, BlockPos::new(1, 70, 1));
+            assert!(!g.fx.pieces.is_empty() && g.fx.rise.len() == 1, "{id}");
+            assert!(!g.blockfx_batch().vertices.is_empty(), "{id}");
+        }
     }
 }

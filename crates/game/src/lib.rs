@@ -53,6 +53,7 @@ pub mod player;
 mod particles;
 pub mod invui;
 pub mod pad;
+mod bend;
 mod blockfx;
 mod bombs;
 mod fire;
@@ -1083,6 +1084,7 @@ impl Game {
         self.tick_mega();
         if !rc_core::settings::PI3 { self.tick_particles(); }
         self.tick_blockfx();
+        self.tick_bend();
         self.slash = self.slash.saturating_sub(1);
         self.kick = if self.kick < 0.004 { 0.0 } else { self.kick * 0.68 };
         let p = &self.player;

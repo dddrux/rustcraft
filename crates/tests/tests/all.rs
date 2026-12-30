@@ -1964,7 +1964,8 @@ fn inventario_receitas_organizar_busca() {
 fn biomas_de_mods_e_flores() {
     use rc_world::{block::*, Biome, World};
     let mut seen = std::collections::HashMap::new();
-    for x in (-3000..3000).step_by(23) { for z in (-3000..3000).step_by(23) { *seen.entry(World::biome(1337, x, z)).or_insert(0u32) += 1 } }
+    for x in (-6000..6000).step_by(37) { for z in (-6000..6000).step_by(37) { *seen.entry(World::biome(1337, x, z)).or_insert(0u32) += 1 } }
+    for b in [Biome::WheatFields, Biome::GiantTaiga, Biome::OldBirch, Biome::FlowerForest, Biome::PaleGarden, Biome::Mangrove, Biome::Oasis, Biome::Badlands] { assert!(seen.get(&b).is_some_and(|&n| n > 100), "{b:?} {seen:?}") }
     for b in [Biome::Cherry, Biome::Meadow, Biome::Lavender, Biome::Plains, Biome::Forest] { assert!(seen.get(&b).is_some_and(|&n| n > 500), "{b:?} {seen:?}") }
     let v = vanilla();
     for id in FLOWER0..=MOON_SHARD { assert!(rc_gfx::atlas::tile(v.get(id).tex, 0) != 0 && !rc_game::hud::item_name(id).is_empty(), "{id}") }
@@ -2121,4 +2122,18 @@ fn variacoes_novas() {
     back.load(&dir, 1337).unwrap();
     for (i, id) in (WOOD1..NEW_END).enumerate() { assert_eq!(back.get(at(i)), id) }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// world: cada bioma novo com árvore própria gera chunks com troncos.
+#[test]
+fn biomas_novos_tem_arvores() {
+    use rc_world::{block::is_log, Biome::*, World};
+    use rc_core::{BlockPos, ChunkPos};
+    for b in [GiantTaiga, OldBirch, FlowerForest, PaleGarden, Mangrove, Oasis, Badlands] {
+        let cps = (-200..200).flat_map(|i| (-200..200).map(move |j| (i, j)))
+            .filter(|&(i, j)| [(0, 0), (15, 0), (0, 15), (15, 15), (8, 8)].iter().all(|&(a, c)| World::biome(1337, i * 16 + a, j * 16 + c) == b)).take(300);
+        let found = cps.into_iter().any(|(i, j)| { let c = World::gen_chunk(1337, ChunkPos { x: i, z: j });
+            (0..16).any(|x| (0..16).any(|z| (63..150).any(|y| is_log(c.get(BlockPos::new(i * 16 + x, y, j * 16 + z)))))) });
+        assert!(found, "{b:?}");
+    }
 }

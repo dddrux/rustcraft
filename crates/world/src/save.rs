@@ -106,7 +106,8 @@ fn chunk_bytes(c: &Chunk, k: ChunkPos, seed: u32, now: i64) -> Vec<u8> {
             ("BlockLight", Tag::Bytes(vec![0; 2048])), ("SkyLight", Tag::Bytes(vec![0xFF; 2048]))]));
     }
     let biomes = (0..256).map(|i| match World::biome(seed, k.x * 16 + (i & 15), k.z * 16 + (i >> 4)) {
-        crate::Biome::Plains => 1, crate::Biome::Desert => 2, crate::Biome::Mountains => 3, crate::Biome::Forest => 4, crate::world::Biome::Birch => 27, crate::world::Biome::Taiga => 5, crate::world::Biome::Swamp => 6, crate::world::Biome::Savanna => 35, crate::world::Biome::Jungle => 21, crate::world::Biome::DarkForest => 29, crate::world::Biome::Snow => 12, crate::Biome::Shards => 1, crate::Biome::Cherry => 4, crate::Biome::Meadow | crate::Biome::Lavender => 1 }).collect();
+        crate::Biome::Plains => 1, crate::Biome::Desert => 2, crate::Biome::Mountains => 3, crate::Biome::Forest => 4, crate::world::Biome::Birch => 27, crate::world::Biome::Taiga => 5, crate::world::Biome::Swamp => 6, crate::world::Biome::Savanna => 35, crate::world::Biome::Jungle => 21, crate::world::Biome::DarkForest => 29, crate::world::Biome::Snow => 12, crate::Biome::Shards => 1, crate::Biome::Cherry => 4, crate::Biome::Meadow | crate::Biome::Lavender => 1,
+        crate::Biome::GiantTaiga => 32, crate::Biome::OldBirch => 155, crate::Biome::FlowerForest => 132, crate::Biome::PaleGarden => 29, crate::Biome::Mangrove => 6, crate::Biome::Oasis => 17, crate::Biome::Badlands => 37, crate::Biome::WheatFields => 1 }).collect();
     let level = compound([("xPos", Tag::Int(k.x)), ("zPos", Tag::Int(k.z)), ("LastUpdate", Tag::Long(0)), ("LightPopulated", Tag::Byte(0)),
         ("TerrainPopulated", Tag::Byte(1)), ("V", Tag::Byte(1)), ("InhabitedTime", Tag::Long(0)), ("Biomes", Tag::Bytes(biomes)),
         ("HeightMap", Tag::Ints(heights)), ("Sections", Tag::List(10, secs)), ("Entities", Tag::List(10, vec![])), ("TileEntities", Tag::List(10, vec![]))]);

@@ -250,3 +250,7 @@
 | 299 | gfx/game | patch-299.zip (após o 295, reúne 296-298): desempenho sem mudar a imagem: estado GL só quando o pipeline muda; malha das nuvens reaproveitada na GPU; céu desenhado depois do terreno | 206 passam; falha antiga (occlusion); GPU real: VIS |
 | 300 | world/gfx/game | patch-300.zip (após o 299): madeiras cerejeira, mangue e carvalho pálido (com árvores), 10 pedras novas, 13 lajes e 13 escadas; bolsões de pedra no subsolo | 1 falha antiga (occlusion); VIS |
 | 301 | game/gfx | patch-301.zip: chuva e neve juntas em faixa de transição (som, pingos, chão molhado e neve no chão graduais); partículas com 4 vértices (antes 24); poça no shader só calcula anel onde há poça | testes: só falha antiga (occlusion); GPU real: VIS |
+| 302 | game | patch-302.zip (após o 301): animação 3D de quebrar/colocar também em lajes, escadas, móveis, baú, plantas, tochas, vidro e folhas; magma, terra arada, galhos e lavouras maduras no criativo | 1 falha antiga (occlusion) |
+| 303 | world/game | patch-303.zip (após o 302): 7 biomas (taiga gigante, bétulas altas, floresta florida, jardim pálido, manguezal, oásis, terras áridas) e 6 árvores novas (pinheiro gigante, bétula alta, palmeira, árvore seca, mangue, salgueiro) | 1 falha antiga (occlusion) |
+| 304 | world/game | patch-304.zip (após o 303): biomas maiores, Campos de Trigo (trigais com trilhas), plantações/capim/flores se dobram quando o jogador ou zumbi passa | 1 falha antiga (occlusion) |
+| 305 | tudo | patch-305.zip: reúne 302, 303 e 304 num só (aplicar direto após o 301) | 1 falha antiga (occlusion) |

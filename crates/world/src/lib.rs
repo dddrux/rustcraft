@@ -1,4 +1,5 @@
 //! Mundo: blocos, chunks, mundo, raycast (futuro: luz, geração, save Anvil 1.12.2).
+mod trees;
 pub mod block;
 pub mod chunk;
 pub mod gen;

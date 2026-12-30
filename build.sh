@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Uso: ./build.sh               abre o menu (escolha 1 número, vários: "1 7 9", faixa: "9-12", ou 0 = todas)
 #      ./build.sh win64 pi3-32  direto pelo nome ou número   |  --all  |  --list
-# Todas as plataformas (0/--all) publicam a release no GitHub (docs/UPDATE.md). Linux também gera .deb.
+# Toda build que der certo publica a release no GitHub; RC_PUBLISH=0 não publica (docs/UPDATE.md). Linux também gera .deb.
 # Saída: dist/<id>/ . Um alvo que falha não interrompe os outros; o resumo sai no final.
 set -uo pipefail
 cd "$(dirname "$0")"
@@ -168,9 +168,8 @@ done
 echo
 echo "prontos: ${OK[*]:-nenhum}"
 (( ${#OK[@]} )) && ./autocommit.sh "build ${OK[*]} $(date '+%F %T')"
-# publica quando todas as plataformas foram pedidas (RC_PUBLISH=1 força, 0 impede)
-TODAS=0; (( $(printf '%s\n' "${SEL[@]}" | sort -u | wc -l) == N )) && TODAS=1
-if (( ${#OK[@]} )) && [[ ${RC_PUBLISH:-$TODAS} == 1 ]]; then
+# publica o que compilou, seja 1 plataforma ou todas (RC_PUBLISH=0 impede)
+if (( ${#OK[@]} )) && [[ ${RC_PUBLISH:-1} == 1 ]]; then
   ./scripts/release.sh "${OK[@]}" || { echo "release não publicada (motivo acima)" >&2; exit 1; }
 fi
 (( ${#RUIM[@]} )) && { echo "falharam: ${RUIM[*]} (motivo acima)" >&2; exit 1; }

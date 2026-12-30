@@ -2,7 +2,7 @@
 //! `build.sh` grava RC_VERSION e RC_ALVO no binário; sem eles (cargo run, testes) nada acontece.
 
 const REPO: &str = "https://github.com/dddrux/rustcraft/releases";
-const API: &str = "https://api.github.com/repos/dddrux/rustcraft/releases?per_page=10";
+const API: &str = "https://api.github.com/repos/dddrux/rustcraft/releases?per_page=30";
 
 /// Maior versão entre as releases que têm o arquivo `name`: uma release só de Linux não afeta as outras plataformas.
 fn newest(json: &str, name: &str) -> Option<u64> {
@@ -30,7 +30,9 @@ mod os {
     use rc_platform::jni;
     pub fn update(current: u64, id: &str) {
         let name = format!("rustcraft-{id}.apk");
-        let Some(new) = jni::get(super::API).and_then(|j| super::newest(&j, &name)) else { return };
+        let Some(new) = jni::get(super::API).and_then(|j| super::newest(&j, &name)) else {
+            return eprintln!("atualização: nada para {name} (sem rede, limite da API do GitHub ou sem release)");
+        };
         if new <= current { return }
         let url = format!("{}/download/v{new}/{name}", super::REPO);
         super::notify(if jni::open_url(&url) { format!("Atualização v{new}: abra o APK baixado para instalar") } else { format!("Atualização v{new} disponível: {url}") });
@@ -66,7 +68,9 @@ mod os {
         let deb = cfg!(target_os = "linux") && exe.starts_with("/usr");
         let ext = if deb { "deb" } else if cfg!(windows) { "zip" } else { "tar.gz" };
         let name = format!("rustcraft-{id}.{ext}");
-        let Some(new) = curl(&["--max-time", "15", "--compressed", super::API]).and_then(|j| super::newest(&j, &name)) else { return };
+        let Some(new) = curl(&["--max-time", "30", super::API]).and_then(|j| super::newest(&j, &name)) else {
+            return eprintln!("atualização: nada para {name} (sem rede, limite da API do GitHub ou sem release)");
+        };
         if new <= current { return }
         // pasta do .deb é do sistema: baixa no temporário; a portátil baixa ao lado do jogo
         let work = if deb { std::env::temp_dir().join(format!("rustcraft-{}", std::process::id())) } else { dir.join(".update") };

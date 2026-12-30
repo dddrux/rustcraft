@@ -47,18 +47,6 @@ impl Game {
         (c >> 24 != 0).then(|| shade(c << 8 | 255, 0.8 + noise(n, 7) * 0.35))
     }
     /// 4x4x4 pedacinhos de tamanhos variados que saltam a partir do centro do bloco.
-    /// Bloco colocado: um contorno de cubinhos estala nas 12 arestas e some.
-    pub(crate) fn place_fx(&mut self, id: u16, p: BlockPos) {
-        for i in 0..48u32 {
-            let n = i.wrapping_add((self.ticks as u32).wrapping_mul(31));
-            let Some(color) = self.texel(id, n) else { continue };
-            let (axis, edge, t) = ((i / 16) as usize, i / 4 % 4, (i % 4) as f32 / 3.0);
-            let mut o = [t; 3];
-            o[(axis + 1) % 3] = (edge & 1) as f32; o[(axis + 2) % 3] = (edge >> 1) as f32;
-            let v = o.map(|k| (k - 0.5) * 0.07);
-            self.particle([p.x as f32 + o[0], p.y as f32 + o[1], p.z as f32 + o[2]], v, 5 + (noise(n, 5) * 4.0) as u32, shade(color, 1.35), 0.035, 0.0);
-        }
-    }
     /// Lascas que saltam da face enquanto se minera.
     pub(crate) fn chips(&mut self, id: u16, p: BlockPos) {
         let c = [p.x as f32 + 0.5, p.y as f32 + 0.5, p.z as f32 + 0.5];

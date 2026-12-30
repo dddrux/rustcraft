@@ -124,7 +124,16 @@ fn gray(l: u8) -> u32 { l as u32 * 0x0101_0100 | 255 }
 /// Tom de grama/folha de cada coluna do chunk (índice z*16+x; 0 = planície ou mundo sem semente).
 /// Degradê: mede a mistura de biomas num raio de 24 blocos e passa de um tom ao outro pelo meio-tom, em manchas.
 /// Deslocamento (±0.14 em x/z) e altura (0.7..1.05) de uma planta: fixos por coluna.
-fn plant_jitter(x: i32, z: i32) -> (f32, f32, f32) {
+/// Deslocamento, altura e planos de uma planta (a malha e a dobra ao passar usam o mesmo formato).
+pub(crate) fn plant_shape(id: u16, x: i32, z: i32) -> (f32, f32, f32, &'static [[f32; 4]]) {
+    let (dx, dz, tall) = if id == rc_world::block::TALL_GRASS || rc_world::block::is_flower(id) { plant_jitter(x, z) } else { (0.0, 0.0, 1.0) };
+    // capim: 3 planos em estrela; lavoura: 4 em grade (#); resto: X
+    let planes: &[[f32; 4]] = if id == rc_world::block::TALL_GRASS { &[[0.08, 0.5, 0.92, 0.5], [0.29, 0.14, 0.71, 0.86], [0.71, 0.14, 0.29, 0.86]] }
+        else if rc_world::block::is_crop(id) { &[[0.0, 0.25, 1.0, 0.25], [0.0, 0.75, 1.0, 0.75], [0.25, 0.0, 0.25, 1.0], [0.75, 0.0, 0.75, 1.0]] }
+        else { &[[0.15, 0.15, 0.85, 0.85], [0.15, 0.85, 0.85, 0.15]] };
+    (dx, dz, tall, planes)
+}
+pub(crate) fn plant_jitter(x: i32, z: i32) -> (f32, f32, f32) {
     let mut h = (x as u32).wrapping_mul(73_856_093) ^ (z as u32).wrapping_mul(19_349_663);
     h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
     h ^= h >> 16;
@@ -136,6 +145,7 @@ pub(crate) fn tints(w: &World, cp: ChunkPos) -> [u8; 256] {
     let (bx, bz) = (cp.x * 16, cp.z * 16);
     let tone = |x: i32, z: i32| match World::biome(s, x, z) {
         Biome::Plains => 0usize, Biome::Forest => 1, Biome::Snow => 2, Biome::Mountains => 3, Biome::Birch => 4, Biome::Taiga => 5, Biome::Swamp => 6, Biome::Savanna | Biome::Desert => 7, Biome::Jungle => 8, Biome::DarkForest => 9, Biome::Cherry => 4, Biome::Meadow => 0, Biome::Lavender => 3, Biome::Shards => 7,
+        Biome::GiantTaiga => 5, Biome::OldBirch => 4, Biome::FlowerForest => 1, Biome::PaleGarden => 2, Biome::Mangrove => 6, Biome::Oasis => 8, Biome::Badlands => 7, Biome::WheatFields => 7,
     };
     // amostras a cada 4 blocos, alinhadas ao mundo (sem emenda entre chunks)
     let grid: [usize; 225] = std::array::from_fn(|i| tone(bx + (i % 15) as i32 * 4 - 24, bz + (i / 15) as i32 * 4 - 24));
@@ -307,14 +317,8 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
         b.pipeline = Pipeline::Cutout;
         let tile = atlas::tile(atlas::tinted(bl.get(id).tex, tints[(z - 1) * 16 + x - 1] as usize), 0);
         let (ox, oy, oz) = ((cp.x * 16) as f32 + x as f32 - 1.0, y as f32 - 1.0, (cp.z * 16) as f32 + z as f32 - 1.0);
-        let (ox, oz, tall) = if id == rc_world::block::TALL_GRASS || rc_world::block::is_flower(id) {
-            let (dx, dz, h) = plant_jitter(ox as i32, oz as i32);
-            (ox + dx, oz + dz, h)
-        } else { (ox, oz, 1.0) };
-        // capim: 3 planos em estrela; lavoura: 4 em grade (#); resto: X
-        let planes: &[[f32; 4]] = if id == rc_world::block::TALL_GRASS { &[[0.08, 0.5, 0.92, 0.5], [0.29, 0.14, 0.71, 0.86], [0.71, 0.14, 0.29, 0.86]] }
-            else if rc_world::block::is_crop(id) { &[[0.0, 0.25, 1.0, 0.25], [0.0, 0.75, 1.0, 0.75], [0.25, 0.0, 0.25, 1.0], [0.75, 0.0, 0.75, 1.0]] }
-            else { &[[0.15, 0.15, 0.85, 0.85], [0.15, 0.85, 0.85, 0.15]] };
+        let (dx, dz, tall, planes) = plant_shape(id, ox as i32, oz as i32);
+        let (ox, oz) = (ox + dx, oz + dz);
         for &[x0, z0, x1, z1] in planes {
             let q = b.vertices.len() as u32;
             for (px, py, pz, u, v) in [(x0, 0.0, z0, 4, 252), (x1, 0.0, z1, 252, 252), (x1, 1.0, z1, 252, 4), (x0, 1.0, z0, 4, 4)] {
