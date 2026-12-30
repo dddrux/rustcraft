@@ -22,3 +22,4 @@ shadows:true
 show_fps:false
 framegen:false
 res3d:100
+shlite:false
