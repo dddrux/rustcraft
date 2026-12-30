@@ -1,9 +1,11 @@
-//! Cúmulos com volume em y=128 (tufos 3D), andando para oeste; névoa rasteira para soft/Vulkan.
+//! Cúmulos em fatias de ruído a partir de y=128 e cirros no alto, andando para oeste; névoa rasteira para soft/Vulkan.
 use rc_gfx::{Batch, Pipeline, Vertex};
 
-const CELL: f32 = 56.0;   // uma nuvem (no máximo) por célula
-const Y: f32 = 128.0;
-const R: i32 = 5;   // raio em células
+const Y: f32 = 128.0;        // base reta dos cúmulos
+const STEP: f32 = 7.0;       // lado da célula da grade
+const M: i32 = 41;           // raio em células
+const SLICES: usize = 8;     // fatias empilhadas que dão o volume
+const THICK: f32 = 3.4;      // altura entre fatias
 
 fn rnd(x: i32, z: i32) -> f32 {
     let mut h = (x as u32).wrapping_mul(374761393) ^ (z as u32).wrapping_mul(668265263);
@@ -20,67 +22,81 @@ fn noise(x: f32, z: f32, p: f32) -> f32 {
     let b = g(i, k + 1) + (g(i + 1, k + 1) - g(i, k + 1)) * fx;
     a + (b - a) * fz
 }
+/// Ruído em oitavas; cada uma é girada para não aparecer a grade.
+fn fbm(x: f32, z: f32) -> f32 {
+    let (mut x, mut z, mut sum) = (x, z, 0.0);
+    for (p, w) in [(110.0, 0.52), (47.0, 0.26), (22.0, 0.15), (11.0, 0.07)] {
+        sum += noise(x, z, p) * w;
+        (x, z) = (x * 0.8 - z * 0.6 + 37.0, x * 0.6 + z * 0.8 + 91.0);
+    }
+    sum
+}
 fn mix(a: [f32; 3], b: [f32; 3], k: f32) -> [f32; 3] { std::array::from_fn(|i| a[i] + (b[i] - a[i]) * k) }
 fn unit(x: f32) -> f32 { x.clamp(0.0, 1.0) }
+fn smooth(x: f32) -> f32 { let t = unit(x); t * t * (3.0 - 2.0 * t) }
+fn rgba(c: [f32; 3], a: f32) -> u32 { (c[0] as u32) << 24 | (c[1] as u32) << 16 | (c[2] as u32) << 8 | (unit(a) * 255.0) as u32 }
 
-/// Um tufo: centro, raio e altura relativa dentro da nuvem (0 base, 1 topo).
-struct Puff { at: [f32; 3], r: f32, h: f32, a: f32 }
-
-/// Tufos da nuvem da célula (i, k): maiores e mais altos no miolo, base reta.
-fn cloud(i: i32, k: i32, wet: f32, out: &mut Vec<Puff>) {
-    let cover = noise(i as f32, k as f32, 3.0) * 0.6 + rnd(i, k) * 0.4;
-    let size = unit((cover - 0.42 + 0.3 * wet) * 3.0);
-    if size <= 0.0 { return }
-    let r = |n: i32| rnd(i * 31 + n, k * 17 - n);
-    let (ox, oz, y) = ((i as f32 + r(1)) * CELL, (k as f32 + r(2)) * CELL, Y + r(3) * 10.0);
-    let (len, wide) = (18.0 + 30.0 * size, 12.0 + 18.0 * size);
-    for n in 0..4 + (size * 6.0) as i32 {
-        let (u, v) = (r(10 + n * 4) * 2.0 - 1.0, r(11 + n * 4) * 2.0 - 1.0);
-        let core = unit(1.0 - (u * u + v * v) * 0.6);
-        let rad = 8.0 + (6.0 + 7.0 * r(12 + n * 4)) * core * (0.5 + size);
-        let h = core * r(13 + n * 4);
-        out.push(Puff { at: [ox + u * len, y + rad * 0.35 + h * 16.0 * size, oz + v * wide], r: rad, h, a: 0.62 + 0.25 * wet });
-    }
+/// Uma camada: grade presa ao vento; só sobem os quadrados que têm nuvem.
+fn layer(b: &mut Batch, (x0, z0): (i32, i32), off: f32, y: impl Fn(usize) -> f32, col: &[u32]) {
+    let n = (2 * M + 1) as usize;
+    let mut map = vec![u32::MAX; n * n];
+    for z in 0..n - 1 { for x in 0..n - 1 {
+        let c = [z * n + x, z * n + x + 1, (z + 1) * n + x + 1, (z + 1) * n + x];
+        if c.iter().all(|&i| col[i] & 255 == 0) { continue }
+        let q = c.map(|i| {
+            if map[i] == u32::MAX {
+                map[i] = b.vertices.len() as u32;
+                let pos = [(x0 + (i % n) as i32) as f32 * STEP - off, y(i), (z0 + (i / n) as i32) as f32 * STEP];
+                b.vertices.push(Vertex { pos, uv: [0, 0], rgba: col[i], tile: 0 });
+            }
+            map[i]
+        });
+        b.indices.extend([q[0], q[1], q[2], q[0], q[2], q[3]]);
+    } }
 }
 
-/// Cúmulos com volume: tufos macios virados para a câmera, com paralaxe, topo claro e base sombreada.
+/// Cúmulos com volume (base plana e cinzenta, topo em domo e claro) e cirros finos no alto.
 /// `wet` (0..1) cobre e escurece o céu.
 pub fn mesh(eye: [f32; 3], ticks: f32, wet: f32) -> Batch {
     let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Translucent, vertices: vec![], indices: vec![], id: 0 };
     let off = ticks * 0.03;
-    let (cx, cz) = (((eye[0] + off) / CELL).floor() as i32, (eye[2] / CELL).floor() as i32);
-    let mut puffs = Vec::with_capacity(1024);
-    for k in cz - R..=cz + R { for i in cx - R..=cx + R { cloud(i, k, wet, &mut puffs) } }
-    for p in &mut puffs { p.at[0] -= off }
-    let d2 = |p: &Puff| (0..3).map(|n| (p.at[n] - eye[n]) * (p.at[n] - eye[n])).sum::<f32>();
-    puffs.sort_by(|a, b| d2(b).total_cmp(&d2(a)));   // de trás para a frente
-    let dirs: [[f32; 2]; 8] = std::array::from_fn(|n| { let (s, c) = (n as f32 * std::f32::consts::FRAC_PI_4).sin_cos(); [c, s] });
-    for p in puffs {
-        let f: [f32; 3] = std::array::from_fn(|n| p.at[n] - eye[n]);
-        let fade = unit((R as f32 * CELL - f[0].hypot(f[2])) / 90.0);
-        if fade <= 0.0 { continue }
-        let flat = f[0].hypot(f[2]);
-        let len = flat.hypot(f[1]).max(0.001);
-        let right = if flat > 0.001 { [-f[2] / flat, 0.0, f[0] / flat] } else { [1.0, 0.0, 0.0] };
-        let up = [(right[1] * f[2] - right[2] * f[1]) / len, (right[2] * f[0] - right[0] * f[2]) / len, (right[0] * f[1] - right[1] * f[0]) / len];
-        let up = if up[1] < 0.0 { up.map(|v| -v) } else { up };
-        let base = p.at[1] - p.r * 0.45;
-        let first = b.vertices.len() as u32;
-        let mut put = |x: f32, y: f32, a: f32| {
-            let mut pos: [f32; 3] = std::array::from_fn(|n| p.at[n] + (right[n] * x + up[n] * y * 0.8) * p.r);
-            pos[1] = pos[1].max(base);
-            let lit = unit(0.45 + y * 0.45 + p.h * 0.45);
-            let c = mix(mix([168.0, 180.0, 208.0], [255.0, 253.0, 250.0], lit), mix([78.0, 85.0, 104.0], [190.0, 196.0, 210.0], lit), wet);
-            b.vertices.push(Vertex { pos, uv: [0, 0], rgba: (c[0] as u32) << 24 | (c[1] as u32) << 16 | (c[2] as u32) << 8 | (a * fade * 255.0) as u32, tile: 0 });
-        };
-        put(0.0, 0.0, p.a);
-        for d in dirs { put(d[0] * 0.55, d[1] * 0.55, p.a * 0.75) }
-        for d in dirs { put(d[0] * 0.95, d[1] * 0.95, 0.0) }
-        for n in 0..8 {
-            let (i, j) = (first + 1 + n, first + 1 + (n + 1) % 8);
-            b.indices.extend([first, i, j, i, i + 8, j + 8, i, j + 8, j]);
-        }
+    let (x0, z0) = (((eye[0] + off) / STEP).floor() as i32 - M, (eye[2] / STEP).floor() as i32 - M);
+    let n = (2 * M + 1) as usize;
+    let thr = 0.49 - 0.22 * wet;
+    // por ponto: espessura da nuvem (0..1), luz vinda do lado do sol e sumiço na beirada
+    let pts: Vec<(f32, f32, f32, f32, f32)> = (0..n * n).map(|i| {
+        let (x, z) = ((x0 + (i % n) as i32) as f32 * STEP, (z0 + (i / n) as i32) as f32 * STEP);
+        let d = fbm(x, z);
+        let body = (d - thr) / 0.15;
+        let shade = if body > -0.2 { unit(0.6 + (d - fbm(x + 14.0, z + 6.0)) * 4.0) } else { 0.6 };
+        let dist = (x - off - eye[0]).hypot(z - eye[2]);
+        (body, shade, smooth((M as f32 * STEP - dist) / 90.0), x, z)
+    }).collect();
+    let below = eye[1] < Y + THICK * SLICES as f32 * 0.5;
+    // cirros: fiapos esticados pelo vento
+    let cirrus: Vec<u32> = pts.iter().map(|&(_, _, fade, x, z)| {
+        let v = noise(x * 0.28 + 500.0, z, 34.0) * 0.65 + noise(x * 0.4, z + 300.0, 13.0) * 0.35;
+        rgba([236.0, 241.0, 252.0], smooth((v - 0.55) / 0.3) * fade * 0.32 * (1.0 - wet))
+    }).collect();
+    if below { layer(&mut b, (x0, z0), off, |_| Y + 85.0, &cirrus) }
+    for k in 0..SLICES {
+        // sempre da fatia mais distante do olho para a mais próxima
+        let s = if below { SLICES - 1 - k } else { k };
+        let h = s as f32 / (SLICES - 1) as f32;
+        let col: Vec<u32> = pts.iter().map(|&(body, shade, fade, x, z)| {
+            // cada fatia tem borda própria, desfiada (sem degraus iguais empilhados)
+            let fray = if body > -0.3 { (noise(x + s as f32 * 19.0, z - s as f32 * 7.0, 17.0) - 0.5) * 0.7 } else { 0.0 };
+            let cover = smooth((body + fray - h * 0.85) * 2.2);
+            let thin = 1.0 - smooth(body);   // bordas finas deixam a luz atravessar
+            let lit = unit(h * 0.75 + (shade - 0.5) * 0.9 + thin * 0.35);
+            let fair = mix([146.0, 158.0, 184.0], [255.0, 252.0, 246.0], lit);
+            let storm = mix([72.0, 78.0, 94.0], [176.0, 183.0, 198.0], lit);
+            rgba(mix(fair, storm, wet), cover * fade * (0.44 + 0.12 * wet))
+        }).collect();
+        // a base é reta; o topo ondula um pouco com a espessura
+        layer(&mut b, (x0, z0), off, |i| Y + s as f32 * THICK + unit(pts[i].0) * h * 7.0 + if s > 0 { (noise(pts[i].3, pts[i].4 + s as f32 * 31.0, 23.0) - 0.5) * 6.0 } else { 0.0 }, &col);
     }
+    if !below { layer(&mut b, (x0, z0), off, |_| Y + 85.0, &cirrus) }
     b
 }
 
@@ -126,9 +142,9 @@ pub fn mist(eye: [f32; 3], ticks: f32, strength: f32, rgb: [f32; 3], ground: imp
 mod tests {
     #[test] fn nuvens_leves_e_com_volume() {
         let m = super::mesh([0.0, 70.0, 0.0], 0.0, 0.0);
-        assert!(!m.vertices.is_empty() && m.vertices.len() < 20_000);
+        assert!(!m.vertices.is_empty() && m.vertices.len() < 70_000);
         assert!(m.indices.iter().all(|&i| (i as usize) < m.vertices.len()));
         let (lo, hi) = m.vertices.iter().fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(v.pos[1]), b.max(v.pos[1])));
-        assert!(hi - lo > 20.0);
+        assert!(hi - lo > 20.0, "{lo} {hi}");
     }
 }

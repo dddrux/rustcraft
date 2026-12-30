@@ -254,3 +254,4 @@
 | 303 | world/game | patch-303.zip (após o 302): 7 biomas (taiga gigante, bétulas altas, floresta florida, jardim pálido, manguezal, oásis, terras áridas) e 6 árvores novas (pinheiro gigante, bétula alta, palmeira, árvore seca, mangue, salgueiro) | 1 falha antiga (occlusion) |
 | 304 | world/game | patch-304.zip (após o 303): biomas maiores, Campos de Trigo (trigais com trilhas), plantações/capim/flores se dobram quando o jogador ou zumbi passa | 1 falha antiga (occlusion) |
 | 305 | tudo | patch-305.zip: reúne 302, 303 e 304 num só (aplicar direto após o 301) | 1 falha antiga (occlusion) |
+| 306 | game | patch-306.zip (após o 305): nuvens refeitas (cúmulos em 8 fatias de ruído com base cinzenta e topo claro, cirros no alto) | 1 falha antiga (occlusion) |
