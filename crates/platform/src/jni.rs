@@ -56,17 +56,19 @@ fn with_env<T>(g: impl FnOnce(&Env, P) -> Option<T>) -> Option<T> {
     }
 }
 
-/// Destino do redirecionamento HTTP de `url` (cabeçalho `Location`), sem baixar a página.
-pub fn redirect_of(url: &str) -> Option<String> {
+/// Corpo da resposta de um GET (`new Scanner(stream).useDelimiter("\\A").next()`).
+pub fn get(url: &str) -> Option<String> {
     with_env(|e, _| unsafe {
         let c = e.class("java/net/URL")?;
         let u = e.call(30, c, e.method(c, "<init>", "(Ljava/lang/String;)V", false)?, &[e.string(url)?])?;
         let con = e.call(36, u, e.method(c, "openConnection", "()Ljava/net/URLConnection;", false)?, &[])?;
-        e.void(con, "setInstanceFollowRedirects", "(Z)V", &[0])?;
         e.void(con, "setConnectTimeout", "(I)V", &[5000])?;
-        e.void(con, "setReadTimeout", "(I)V", &[5000])?;
-        let get = e.method(e.class_of(con), "getHeaderField", "(Ljava/lang/String;)Ljava/lang/String;", false)?;
-        e.read(e.call(36, con, get, &[e.string("Location")?])?)
+        e.void(con, "setReadTimeout", "(I)V", &[15000])?;
+        let input = e.call(36, con, e.method(e.class_of(con), "getInputStream", "()Ljava/io/InputStream;", false)?, &[])?;
+        let sc = e.class("java/util/Scanner")?;
+        let s = e.call(30, sc, e.method(sc, "<init>", "(Ljava/io/InputStream;)V", false)?, &[input as u64])?;
+        e.call(36, s, e.method(sc, "useDelimiter", "(Ljava/lang/String;)Ljava/util/Scanner;", false)?, &[e.string("\\A")?])?;
+        e.read(e.call(36, s, e.method(sc, "next", "()Ljava/lang/String;", false)?, &[])?)
     })
 }
 

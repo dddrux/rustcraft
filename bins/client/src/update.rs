@@ -2,9 +2,16 @@
 //! `build.sh` grava RC_VERSION e RC_ALVO no binário; sem eles (cargo run, testes) nada acontece.
 
 const REPO: &str = "https://github.com/dddrux/rustcraft/releases";
+const API: &str = "https://api.github.com/repos/dddrux/rustcraft/releases?per_page=10";
 
-/// ".../releases/tag/v123" -> 123
-fn version_of(location: &str) -> Option<u64> { location.trim().rsplit_once("/tag/v")?.1.parse().ok() }
+/// Maior versão entre as releases que têm o arquivo `name`: uma release só de Linux não afeta as outras plataformas.
+fn newest(json: &str, name: &str) -> Option<u64> {
+    json.split("/releases/download/v").skip(1).filter_map(|s| {
+        let (v, rest) = s.split_once('/')?;
+        if rest.split('"').next()? != name { return None }
+        v.parse().ok()
+    }).max()
+}
 
 pub fn start() {
     let (Some(v), Some(id)) = (option_env!("RC_VERSION"), option_env!("RC_ALVO")) else { return };
@@ -22,9 +29,10 @@ fn notify(t: String) {
 mod os {
     use rc_platform::jni;
     pub fn update(current: u64, id: &str) {
-        let Some(new) = jni::redirect_of(&format!("{}/latest", super::REPO)).and_then(|l| super::version_of(&l)) else { return };
+        let name = format!("rustcraft-{id}.apk");
+        let Some(new) = jni::get(super::API).and_then(|j| super::newest(&j, &name)) else { return };
         if new <= current { return }
-        let url = format!("{}/download/v{new}/rustcraft-{id}.apk", super::REPO);
+        let url = format!("{}/download/v{new}/{name}", super::REPO);
         super::notify(if jni::open_url(&url) { format!("Atualização v{new}: abra o APK baixado para instalar") } else { format!("Atualização v{new} disponível: {url}") });
     }
 }
@@ -55,13 +63,11 @@ mod os {
         let Ok(exe) = std::env::current_exe() else { return };
         let Some(dir) = exe.parent() else { return };
         for n in ["rc-client.exe.old", "rc-server.exe.old"] { let _ = fs::remove_file(dir.join(n)); }
-        let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
-        let latest = format!("{}/latest", super::REPO);
-        let Some(new) = curl(&["--max-time", "10", "-o", null, "-w", "%{redirect_url}", &latest]).and_then(|l| super::version_of(&l)) else { return };
-        if new <= current { return }
         let deb = cfg!(target_os = "linux") && exe.starts_with("/usr");
         let ext = if deb { "deb" } else if cfg!(windows) { "zip" } else { "tar.gz" };
         let name = format!("rustcraft-{id}.{ext}");
+        let Some(new) = curl(&["--max-time", "15", "--compressed", super::API]).and_then(|j| super::newest(&j, &name)) else { return };
+        if new <= current { return }
         // pasta do .deb é do sistema: baixa no temporário; a portátil baixa ao lado do jogo
         let work = if deb { std::env::temp_dir().join(format!("rustcraft-{}", std::process::id())) } else { dir.join(".update") };
         let _ = fs::remove_dir_all(&work);
@@ -105,8 +111,10 @@ mod os {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn le_a_tag() {
-        assert_eq!(super::version_of("https://github.com/a/b/releases/tag/v42\n"), Some(42));
-        assert_eq!(super::version_of("https://github.com/a/b/releases"), None);
+    fn ignora_release_sem_o_arquivo_da_plataforma() {
+        let j = r#""u":"x/releases/download/v3/rustcraft-linux64.deb" "u":"x/releases/download/v2/rustcraft-win64.zip" "u":"x/releases/download/v1/rustcraft-win64.zip""#;
+        assert_eq!(super::newest(j, "rustcraft-win64.zip"), Some(2));
+        assert_eq!(super::newest(j, "rustcraft-linux64.deb"), Some(3));
+        assert_eq!(super::newest(j, "rustcraft-win32.zip"), None);
     }
 }
