@@ -1,8 +1,10 @@
 //! Montagem do cliente: `run` serve a qualquer `Platform` (desktop, Android, ponte C).
 use rc_platform::{ffi, Platform};
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))] mod update;
 
 pub fn run(p: &mut dyn Platform) {
     // Options → Graphics = Vulkan: Vulkan (se a porta oferecer superfície); falhou -> soft. Padrão: GL se houver contexto, senão soft.
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))] update::start();
     let exts = p.vk_exts();
     let vk: Option<Box<dyn rc_gfx::Backend>> = if rc_core::settings::get().gfx == rc_core::settings::Gfx::Vulkan && !exts.is_empty() {
         match rc_gfx::vulkan::Vk::new(854, 480, exts, &mut |i, g| p.vk_surface(i, g)) { Ok(v) => { eprintln!("{}", v.info); Some(Box::new(v)) } Err(e) => { eprintln!("{e}; usando soft"); None } }

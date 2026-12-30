@@ -12,6 +12,7 @@ pub mod headless;
 pub mod keys;
 #[cfg(windows)] pub mod win32;
 #[cfg(target_os = "android")] pub mod android;
+pub mod jni;
 #[cfg(target_os = "ios")] pub mod ios;
 pub mod touch;
 #[cfg(all(unix, not(any(target_os = "android", target_os = "macos", target_os = "ios"))))] pub mod x11;

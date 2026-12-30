@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Uso: ./build.sh               abre o menu (escolha 1 número, vários: "1 7 9", faixa: "9-12", ou 0 = todas)
 #      ./build.sh win64 pi3-32  direto pelo nome ou número   |  --all  |  --list
+# Todas as plataformas (0/--all) publicam a release no GitHub (docs/UPDATE.md). Linux também gera .deb.
 # Saída: dist/<id>/ . Um alvo que falha não interrompe os outros; o resumo sai no final.
 set -uo pipefail
 cd "$(dirname "$0")"
@@ -96,6 +97,7 @@ um() {   # índice
   local id t d out bin ext=
   IFS='|' read -r id t d <<<"${ALVOS[$1]}"
   out=dist/$id
+  export RC_ALVO=$id   # gravado no binário (atualização automática)
   echo; echo "== $id: $d =="
   if [[ $id == ios ]]; then [[ $(uname -s) == Darwin ]] || die "iOS só compila no macOS com Xcode"; fi
   if [[ $id != ferrix ]]; then garante_std "$t"; fi
@@ -114,19 +116,22 @@ um() {   # índice
 
   case $id in
     ferrix) ./scripts/ferrix-epe.sh || die "ferrix-epe.sh falhou"
-            rm -rf "$out"; mkdir -p "$out"; cp dist/rustcraft.epe "$out/" ;;
+            rm -rf "$out"; mkdir -p "$out"; cp dist/rustcraft.epe "$out/rustcraft-ferrix.epe" ;;
     web)    cargo build --release -p rc-client --lib --target $t || compila $t -p rc-client --lib --features pthread-stubs
             rm -rf "$out"; mkdir -p "$out"; cp target/$t/release/rc_client.wasm "$out/"
+            cp "$out/rc_client.wasm" "$out/rustcraft-web.wasm"
             echo "  para jogar: ./scripts/web.sh" ;;
     android-*)
             compila $t -p rc-client --lib
             rm -rf "$out"; mkdir -p "$out"; cp target/$t/release/librc_client.so "$out/"
             local abi
             case $id in android-arm64) abi=arm64-v8a ;; android-arm32) abi=armeabi-v7a ;; android-x86) abi=x86 ;; *) abi=x86_64 ;; esac
-            ./scripts/apk.sh "$out" $abi || die "APK não gerado (o .so está em $out/)" ;;
+            ./scripts/apk.sh "$out" $abi || die "APK não gerado (o .so está em $out/)"
+            cp "$out/rustcraft.apk" "$out/rustcraft-$id.apk" ;;
     ios)    compila $t -p rc-client --bin rc-client
             local app=$out/Rustcraft.app; rm -rf "$out"; mkdir -p "$app"
             cp target/$t/release/rc-client "$app/rustcraft"; cp ios/Info.plist "$app/"; cp -r assets "$app/"
+            (cd "$out" && zip -qr "rustcraft-$id.zip" Rustcraft.app) || die "zip falhou"
             echo "  falta assinar (codesign) para instalar no aparelho" ;;
     *)      if [[ $id == pi3-* ]]; then
               export RUSTFLAGS="--cfg pi3 -C target-cpu=cortex-a53"
@@ -137,10 +142,20 @@ um() {   # índice
             rm -rf "$out"; mkdir -p "$out"
             for bin in rc-client rc-server; do cp "target/$t/release/$bin$ext" "$out/" || die "não achei $bin$ext"; done
             cp -r assets "$out/"
-            if [[ $id == pi3-* ]]; then cp scripts/pi3/*.sh "$out/"; chmod +x "$out"/*.sh; fi ;;
+            if [[ $id == pi3-* ]]; then cp scripts/pi3/*.sh "$out/"; chmod +x "$out"/*.sh; fi
+            if [[ $t == *windows* ]]; then
+              command -v zip >/dev/null || die "falta zip (sudo apt install zip)"
+              (cd "$out" && zip -qr "rustcraft-$id.zip" .) || die "zip falhou"
+            else
+              tar -czf "target/rustcraft-$id.tar.gz" -C "$out" . && mv "target/rustcraft-$id.tar.gz" "$out/" || die "tar falhou"
+              ./scripts/deb.sh "$out" "$id" || die ".deb não gerado"
+            fi ;;
   esac
   echo "  ok -> $out/"
 }
+
+# versão desta build: vai no binário, no .deb, no APK e na tag da release
+export RC_VERSION=${RC_VERSION:-$(( $(date +%s) / 60 ))}
 
 # assets gerados uma vez, no host
 cargo run -q --release -p rc-soundgen && cargo run -q --release -p rc-texgen || { echo "falhou ao gerar os assets" >&2; exit 1; }
@@ -153,5 +168,10 @@ done
 echo
 echo "prontos: ${OK[*]:-nenhum}"
 (( ${#OK[@]} )) && ./autocommit.sh "build ${OK[*]} $(date '+%F %T')"
+# publica quando todas as plataformas foram pedidas (RC_PUBLISH=1 força, 0 impede)
+TODAS=0; (( $(printf '%s\n' "${SEL[@]}" | sort -u | wc -l) == N )) && TODAS=1
+if (( ${#OK[@]} )) && [[ ${RC_PUBLISH:-$TODAS} == 1 ]]; then
+  ./scripts/release.sh "${OK[@]}" || { echo "release não publicada (motivo acima)" >&2; exit 1; }
+fi
 (( ${#RUIM[@]} )) && { echo "falharam: ${RUIM[*]} (motivo acima)" >&2; exit 1; }
 exit 0

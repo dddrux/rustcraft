@@ -114,3 +114,7 @@
 - [ ] Ocultação de chunks muda a imagem (teste occlusion_nao_muda_a_imagem): some terreno/caverna visível. Sem a regra de direção em `occlusion.rs` a diferença cai quase a zero, mas o corte na superfície cai de ~12% para ~2%; revisitar seção por face de entrada não resolveu
   - Investigado (292): a diferença vem só do corte de terreno (com `m.skip = 0` dá 0 pixels). Regra de direção "só se afasta da câmera", revisitando por face de entrada: continua 334/60 px. Em yaw 1.6 faltam seções y=3 (48..63) a ~7 chunks em -x, e as ligações ali não mostram caminho. Ligações conferidas contra o mundo (mesmo método, 0 de 1121 seções divergentes): suspeita agora é buraco no desenho (face faltando ou fresta) por onde se vê a caverna; comparar as imagens com e sem ocultação
 - [ ] NPCs: ainda raspam em portas e pedregulho (patch 290 cortou ~20%); conferir no jogo (VIS)
+
+## Patch 293 (atualização automática, .deb, releases)
+- [ ] Conferir em aparelho: atualização no Windows, Linux (.tar.gz e .deb) e Android (VIS)
+- [ ] Primeira `./build.sh --all` com `gh auth login` para criar a release (VIS)

@@ -116,6 +116,7 @@ pub unsafe fn start(act: P, main: fn(&mut dyn Platform)) {
     cb.on_win_created = win_created as *const () as usize; cb.on_win_destroyed = win_destroyed as *const () as usize;
     cb.on_input_created = input_created as *const () as usize; cb.on_input_destroyed = input_destroyed as *const () as usize; cb.on_destroy = destroyed as *const () as usize;
     sh().assets = (*a).assets as usize;
+    super::jni::init((*a).vm, (*a).clazz);
     let dir = std::ffi::CStr::from_ptr((*a).internal).to_string_lossy().into_owned();
     let a = a as usize;
     std::thread::spawn(move || { let mut p = Android::new(); extract(&p, std::path::Path::new(&dir)); p.init_gfx(); main(&mut p); p.close_gfx(); unsafe { ANativeActivity_finish(a as *mut Activity) } });

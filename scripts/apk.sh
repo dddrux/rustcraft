@@ -45,6 +45,8 @@ cat > "$tmp/AndroidManifest.xml" <<'X'
 </manifest>
 X
 
+sed -i "s/versionCode=\"1\"/versionCode=\"${RC_VERSION:-1}\"/; s/versionName=\"0.1\"/versionName=\"0.1.${RC_VERSION:-0}\"/" "$tmp/AndroidManifest.xml"
+
 "$aapt2" link -o "$tmp/base.apk" --manifest "$tmp/AndroidManifest.xml" -I "$jar" -A "$tmp/a"
 ( cd "$tmp/l" && zip -q -r ../base.apk lib )
 "$zipalign" -f -p 4 "$tmp/base.apk" "$tmp/aligned.apk"

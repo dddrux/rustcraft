@@ -17,6 +17,8 @@ setup() {
   [ -f .gitignore ] || printf 'target/\n*.zip\n*.ppm\n' > .gitignore
   grep -qxF '/world.*' .gitignore || echo '/world.*' >> .gitignore   # save local do jogador
   grep -qxF 'saves/' .gitignore || echo 'saves/' >> .gitignore
+  grep -qxF 'dist/' .gitignore || echo 'dist/' >> .gitignore   # pacotes vão na release, não no git
+  git rm -r -q --cached --ignore-unmatch dist >/dev/null 2>&1
 }
 once() {
   setup

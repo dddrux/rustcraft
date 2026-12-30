@@ -36,6 +36,8 @@ mod shadow;
 pub mod lamps;
 mod sky;
 mod chat;
+/// Aviso vindo de fora do jogo (atualização): aparece no chat assim que se estiver jogando.
+pub static NOTICE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 mod sound;
 mod music;
 pub mod mesh;
@@ -1777,6 +1779,7 @@ impl Game {
     /// Um quadro. `false` = o jogo pediu para sair (já salvo).
     pub fn step(&mut self, st: &mut Loop, p: &mut dyn Platform, gfx: &mut dyn rc_gfx::Backend) -> bool {
         let Loop { mut lost, mut last, mut acc, mut fr, sc, mut up, mut tcpu, mut tswap, mut hist, mut hi, mut vt, mut saved_at } = std::mem::take(st);
+            if self.menu == 0 && !self.title { if let Some(t) = NOTICE.try_lock().ok().and_then(|mut n| n.take()) { self.print(0xFFFF_55FF, t) } }
             let mut evs = p.poll();
             if let Some(s) = p.gamepad() {
                 let keys = self.binds().0;
