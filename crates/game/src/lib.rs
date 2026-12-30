@@ -237,7 +237,7 @@ impl Game {
                 let inv = &mut self.player.hotbar.inv;
                 match inv::creative_at(self.size.0, self.size.1, self.tab, self.cur.0, self.cur.1) {
                     inv::Pick::Tab(i) => { self.tab = i; invui::CAT.lock().unwrap().scroll = 0 }
-                    inv::Pick::Trash => { inv.cursor = Default::default(); if self.keys[16] { for s in &mut inv.s[..9] { *s = Default::default() } } }
+                    inv::Pick::Trash => { inv.cursor = Default::default(); if self.keys[16] { let n = if self.tab == inv::SURVIVAL { inv::CRAFT } else { 9 }; for s in &mut inv.s[..n] { *s = Default::default() } } }
                     inv::Pick::Item(id) => inv.pick(id, self.keys[16]),
                     inv::Pick::Slot(i) => inv.click(i, b == 1, self.keys[16]),
                     inv::Pick::Outside => inv.cursor = Default::default(),

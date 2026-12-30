@@ -359,9 +359,12 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
     }
     if table < 2 && !creative { crate::invui::side(&mut b, (ox, oy), s, inv, table == 1, cur, w as f32, bl) }
     if creative { tabs(&mut b, (ox, oy), s, SURVIVAL, bl) }
+    let over_trash = creative && creative_at(w, h, SURVIVAL, cur.0, cur.1) == Pick::Trash;
+    if creative { trash(&mut b, ox + TRASH_BAG.0 as f32 * s, oy + TRASH_BAG.1 as f32 * s, s, over_trash) }
     crate::font::draw_ex(&mut b, ox + match table { 0 => 100.0, 1 => 30.0, 3 => 0.0, 4 => 38.0, _ => 50.0 } * s, oy + if table != 0 { 2.0 } else { 8.0 } * s, s, ["Fabricar", "Bancada", "Fornalha", "Baú", "Funil"][table as usize], TEXT, true);
     for i in 0..N { let Some((x, y)) = slot_xy(i, table) else { continue }; item(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, inv.s[i], bl) }
     item(&mut b, cur.0 - 9.0 * s, cur.1 - 9.0 * s, s, inv.cursor, bl);
+    if inv.cursor.is_empty() && over_trash { crate::hud::tooltip(&mut b, w as f32, s, cur, "Lixeira (Shift: limpa tudo)") }
     if inv.cursor.is_empty() { if let Some(i) = slot_at(w, h, cur.0, cur.1, table) { if !inv.s[i].is_empty() { crate::hud::tooltip(&mut b, w as f32, s, cur, crate::hud::item_name(inv.s[i].id)) } } }
     b
 }
@@ -407,12 +410,19 @@ fn tab_xy(i: usize) -> (i32, i32) { let k = if i == SURVIVAL { 0 } else if i < S
 fn cell(k: usize) -> (i32, i32) { if k < PAGE { (-2 + 20 * (k % 9) as i32, 14 + 20 * (k / 9) as i32) } else { (-2 + 20 * (k - PAGE) as i32, 148) } }
 const PAGE: usize = 54;
 const TRASH: (i32, i32) = (182, 148);
+/// Na aba Mochila a barra rápida ocupa a largura toda: a lixeira fica abaixo da saída da fabricação.
+const TRASH_BAG: (i32, i32) = (158, 60);
+fn trash(b: &mut Batch, x: f32, y: f32, s: f32, sel: bool) {
+    slot(b, x, y, s, sel);
+    for (a, c, d, e) in [(5.0, 6.0, 13.0, 15.0), (4.0, 4.0, 14.0, 5.0), (7.0, 3.0, 11.0, 4.0)] { quad(b, x + a * s, y + c * s, x + d * s, y + e * s, 0xC85050FF) }
+}
 
 pub fn creative_at(w: u32, h: u32, tab: usize, x: f32, y: f32) -> Pick {
     let (s, (ox, oy)) = (scale(h), origin(w, h));
     let (px, py) = (((x - ox) / s).floor() as i32, ((y - oy) / s).floor() as i32);
     let inside = |(a, b): (i32, i32), cw: i32, ch: i32| px >= a && px < a + cw && py >= b && py < b + ch;
     if let Some(i) = (0..=SEARCH).find(|&i| inside(tab_xy(i), 18, 18)) { return Pick::Tab(i) }
+    if tab == SURVIVAL && inside(TRASH_BAG, 18, 18) { return Pick::Trash }
     if tab == SURVIVAL { if let Some(i) = slot_at(w, h, x, y, 0) { return Pick::Slot(i) } }
     if tab == SURVIVAL { return if inside((-8, -6), 192, 178) { Pick::Panel } else { Pick::Outside } }
     if inside(TRASH, 18, 18) { return Pick::Trash }
@@ -451,8 +461,7 @@ pub fn creative_gui(w: u32, h: u32, tab: usize, inv: &Inventory, cur: (f32, f32)
     quad(&mut b, ox - 2.0 * s, oy + 139.0 * s, ox + 178.0 * s, oy + 140.0 * s, 0xFFFFFF30);   // separa a barra rápida
     // lixeira
     let (tx, ty) = (ox + TRASH.0 as f32 * s, oy + TRASH.1 as f32 * s);
-    slot(&mut b, tx, ty, s, creative_at(w, h, tab, cur.0, cur.1) == Pick::Trash);
-    for (a, c, d, e) in [(5.0, 6.0, 13.0, 15.0), (4.0, 4.0, 14.0, 5.0), (7.0, 3.0, 11.0, 4.0)] { quad(&mut b, tx + a * s, ty + c * s, tx + d * s, ty + e * s, 0xC85050FF) }
+    trash(&mut b, tx, ty, s, creative_at(w, h, tab, cur.0, cur.1) == Pick::Trash);
     let over = creative_at(w, h, tab, cur.0, cur.1);
     let hover = match over { Pick::Item(id) => items.iter().position(|&i| i == id), Pick::Slot(i) => Some(PAGE + i), _ => None };
     for k in 0..PAGE + 9 { let (x, y) = cell(k); slot(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, hover == Some(k)) }

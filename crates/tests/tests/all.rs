@@ -1956,6 +1956,7 @@ fn inventario_receitas_organizar_busca() {
     let pontos = || (0..854).step_by(4).flat_map(|x| (0..480).step_by(4).map(move |y| (x as f32, y as f32)));
     assert!(pontos().any(|(x, y)| creative_at(854, 480, 0, x, y) == Pick::Tab(SEARCH)));
     assert!(pontos().any(|(x, y)| creative_at(854, 480, 0, x, y) == Pick::Trash));
+    assert!(pontos().any(|(x, y)| creative_at(854, 480, rc_game::inv::SURVIVAL, x, y) == Pick::Trash), "lixeira na Mochila");
 }
 
 /// world: biomas de mods aparecem, mesas sobem em degraus e flores/blocos novos sobrevivem ao save.
