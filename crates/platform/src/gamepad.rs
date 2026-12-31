@@ -6,11 +6,11 @@ use std::{fs::File, io::Read, os::unix::fs::OpenOptionsExt};
 pub struct PadState { pub axes: [f32; 8], pub buttons: u32 }
 
 #[derive(Default)]
-pub struct Pad { file: Option<File>, state: PadState, wait: u32 }
+pub struct Pad { file: Option<File>, state: PadState, wait: u32, path: String }
 
 impl Pad {
     pub fn open(path: &str) -> Self {
-        let mut p = Pad::default();
+        let mut p = Pad { path: path.into(), ..Pad::default() };
         p.file = std::fs::OpenOptions::new().read(true).custom_flags(0o4000 /* O_NONBLOCK */).open(path).ok();
         p
     }
@@ -19,7 +19,7 @@ impl Pad {
         if self.file.is_none() {
             self.wait += 1;
             if self.wait < 60 { return None }
-            *self = Pad::open("/dev/input/js0");
+            *self = Pad::open(&std::mem::take(&mut self.path));
         }
         let f = self.file.as_mut()?;
         let mut e = [0u8; 8];
@@ -32,7 +32,7 @@ impl Pad {
                 }
                 Ok(0) => break,
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
-                _ => { *self = Pad::default(); return None }   // desconectado
+                _ => { *self = Pad { path: std::mem::take(&mut self.path), ..Pad::default() }; return None }   // desconectado
             }
         }
         Some(self.state)

@@ -3,8 +3,7 @@
 use crate::{dialog::wrap, font, hud::quad, zombie, Game};
 use rc_core::BlockPos;
 use rc_gfx::{Batch, Pipeline};
-use rc_world::block::{is_log, is_torch, BREAD, COAL, COOKED_CHICKEN, DIAMOND, DIAMOND_ORE, IRON_INGOT, LANTERN, SADDLE, TORCH, ITEM0};
-const SWORD_STONE: u16 = ITEM0 + 5;
+use rc_world::block::{is_log, is_torch, DIAMOND, DIAMOND_ORE, IRON_INGOT, LANTERN};
 
 struct Chapter { title: &'static str, goal: &'static str, need: u32, xp: u32, lore: &'static str }
 const fn c(title: &'static str, goal: &'static str, need: u32, xp: u32, lore: &'static str) -> Chapter { Chapter { title, goal, need, xp, lore } }
@@ -49,6 +48,7 @@ pub(crate) struct Story { pub stage: usize, pub talked: bool, pub seen: bool, pr
     lines: std::collections::VecDeque<(String, u32)>, shown: u32, card: u32, pub diary: bool, idle: u32, last: (usize, u32), heard: u32 }
 
 impl Story {
+    pub(crate) fn skip_night(&mut self) { self.night = false }
     pub fn done(&self) -> bool { self.stage >= CHAPTERS.len() }
     pub fn kill(&mut self) { if self.stage == 4 { self.progress += 1 } }
     pub fn save(&self, dir: &std::path::Path) {
@@ -132,26 +132,7 @@ impl Game {
             (self.story.talked, self.story.seen) = (false, false);
             self.world.unsaved = true;
             self.tell();
-            self.reward(self.story.stage - 1);
         }
-    }
-    /// Presente de cada capítulo: o que ajuda no próximo.
-    fn reward(&mut self, done: usize) {
-        let (items, text): (&[(u16, u8)], &str) = match done {
-            0 => (&[(COAL, 2)], "2 carvões (para as tochas)"),
-            1 => (&[(BREAD, 3)], "3 pães"),
-            2 => (&[(COOKED_CHICKEN, 3)], "3 frangos assados (um viajante divide a janta)"),
-            3 => (&[(SWORD_STONE, 1)], "uma espada de pedra"),
-            4 => (&[(IRON_INGOT, 1)], "1 lingote de ferro"),
-            5 => (&[(COAL, 4)], "4 carvões"),
-            6 => (&[(TORCH, 8)], "8 tochas"),
-            7 => (&[(BREAD, 4)], "4 pães"),
-            8 => (&[(COOKED_CHICKEN, 4), (TORCH, 8)], "comida e tochas para a Vigília"),
-            _ => (&[(SADDLE, 1), (DIAMOND, 3)], "uma sela e 3 diamantes"),
-        };
-        for &(id, n) in items { for _ in 0..n { self.player.hotbar.inv.give(id); } }
-        self.player.hotbar.sync();
-        self.story.say(&format!("Você agora tem {text}."), 0x9FBF8F);
     }
     /// `/historia` (ou a tecla J): abre e fecha o diário.
     pub(crate) fn replay_story(&mut self) -> Result<(), String> {

@@ -37,9 +37,10 @@ pub fn food_value(id: u16) -> Option<i32> {
     }
 }
 #[derive(Clone, Copy, Debug)]
-pub struct Vitals { pub health: i32, pub air: i32, pub fall: f32, pub hurt: u8, pub food: i32, pub tired: f32, pub xp: u32, pub mana: u8, regen: u8, /// fração de dano que a armadura segurou e ainda não virou meio coração
+pub struct Vitals { pub health: i32, pub air: i32, pub fall: f32, pub hurt: u8, pub food: i32, /// postos da árvore de melhorias (ver `progress`)
+    pub perk: [u8; 5], pub tired: f32, pub xp: u32, pub mana: u8, regen: u8, /// fração de dano que a armadura segurou e ainda não virou meio coração
     soak: f32 }
-impl Default for Vitals { fn default() -> Self { Self { health: MAX_HEALTH, air: MAX_AIR, fall: 0.0, hurt: 0, food: MAX_FOOD, tired: 0.0, xp: 0, mana: 20, regen: 0, soak: 0.0 } } }
+impl Default for Vitals { fn default() -> Self { Self { health: MAX_HEALTH, air: MAX_AIR, fall: 0.0, hurt: 0, food: MAX_FOOD, perk: [0; 5], tired: 0.0, xp: 0, mana: 20, regen: 0, soak: 0.0 } } }
 
 impl Player {
     /// Magia simples: 10 de mana curam 2 corações.
@@ -113,7 +114,7 @@ impl Player {
         let (def, tough) = self.armor();
         let (n, def) = (n as f32, def as f32);
         let cut = (def - n / (2.0 + tough as f32 / 4.0)).max(def / 5.0).min(20.0) / 25.0;
-        let total = self.vit.soak + n * (1.0 - cut);
+        let total = self.vit.soak + n * (1.0 - cut) * (1.0 - 0.08 * self.vit.perk[0] as f32);
         let whole = (total + 1e-3).floor();
         self.vit.soak = (total - whole).max(0.0);
         self.damage_raw(whole as i32);
@@ -142,16 +143,18 @@ impl Player {
         if self.creative { self.vit.fall = 0.0; self.vit.air = MAX_AIR; return }
         // queda: dano = blocos caídos - 3; água amortece
         if self.wet || self.flying || self.in_water(w) { self.vit.fall = 0.0 }
-        else if self.ground { let d = (self.vit.fall - 3.0 - 1e-3).ceil() as i32; self.vit.fall = 0.0; self.damage_raw(d) }
+        else if self.ground { let d = (self.vit.fall - 3.0 - self.vit.perk[3] as f32 - 1e-3).ceil() as i32; self.vit.fall = 0.0; self.damage_raw(d) }
         else { self.vit.fall += (self.prev[1] - self.pos[1]).max(0.0) }
         // ar: 15 s; depois 2 de dano por segundo
         if Player::submerged(w, [self.pos[0], self.pos[1] + self.eye_h(), self.pos[2]]) {
             self.vit.air -= 1;
             if self.vit.air <= -20 { self.vit.air = 0; self.damage_raw(2) }
         } else { self.vit.air = MAX_AIR }
+        let before = self.vit.tired;
         // cansaço: 4 pontos = 1 de fome (andar 200 blocos ≈ 1 ponto; regenerar 1 de vida = 1 ponto)
         self.vit.tired += (self.pos[0] - self.prev[0]).hypot(self.pos[2] - self.prev[2]).min(1.0) * 0.02 + 0.001;
         if !self.ground && !self.wet && !self.flying && self.vit.fall == 0.0 && self.pos[1] > self.prev[1] + 0.3 { self.vit.tired += 0.1 }   // começo do pulo
+        self.vit.tired -= (self.vit.tired - before) * 0.15 * self.vit.perk[2] as f32;
         while self.vit.tired >= 4.0 { self.vit.tired -= 4.0; self.vit.food = (self.vit.food - 1).max(0) }
         // a cada 4 s: regenera se alimentado; sem comida perde vida até sobrar meio coração
         // magma: queima quem pisa sem agachar
@@ -224,7 +227,11 @@ impl Game {
     pub fn respawn(&mut self) {
         self.world.stream(self.seed, rc_core::ChunkPos { x: 0, z: 0 }, 2, 64);
         let top = (0..256).rev().find(|&y| self.world.get(BlockPos::new(0, y, 0)) != 0).unwrap_or(80);
-        let p = [0.5, top as f32 + 1.0, 0.5];
+        let mut p = [0.5, top as f32 + 1.0, 0.5];
+        if let Some(b) = self.prog.spawn {
+            self.world.stream(self.seed, rc_core::ChunkPos { x: b.x >> 4, z: b.z >> 4 }, 2, 64);
+            if crate::progress::is_sofa(self.world.get(b)) { p = [b.x as f32 + 0.5, b.y as f32 + 1.0, b.z as f32 + 0.5] }
+        }
         self.player.pos = p; self.player.prev = p; self.player.cam = p; self.player.vel = [0.0; 3]; self.player.climb = None; self.player.vit = Default::default();
         self.anim = crate::anim::Anim::new(&self.player);
         self.menu = 0;

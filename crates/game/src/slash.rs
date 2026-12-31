@@ -1,5 +1,4 @@
-//! Rastro do golpe de espada: um arco claro na frente da câmera, que varre e some.
-use rc_gfx::{Batch, Pipeline, Vertex};
+//! Golpes de espada: chaves do item em 1ª pessoa e poses de corpo inteiro em 3ª (estilo Hytale / Better Combat).
 
 /// Repouso -> preparo -> corte rápido -> volta, com `t` = progresso do golpe 0..1.
 pub fn key<const N: usize>(rest: [f32; N], wind: [f32; N], end: [f32; N], t: f32) -> [f32; N] {
@@ -18,37 +17,27 @@ pub fn first(combo: u8, t: f32) -> [f32; 6] {
     };
     key([0.0; 6], wind, end, t)
 }
-/// 3ª pessoa: ângulos do braço direito, partindo de `rest`.
-pub fn arm(combo: u8, rest: [f32; 3], t: f32) -> [f32; 3] {
-    let (wind, end) = match combo {
-        1 => ([-1.6, 0.9, 0.3], [-1.1, -1.2, 0.1]),
-        2 => ([-1.5, -1.1, 0.0], [-1.2, 1.0, 0.4]),
-        _ => ([-3.0, 0.0, 0.2], [-0.4, -0.2, 0.0]),
-    };
-    key(rest, wind, end, t)
-}
-
-pub fn arc(eye: [f32; 3], d: [f32; 3], t: f32, combo: u8) -> Batch {
-    let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Translucent, vertices: vec![], indices: vec![], id: 0 };
-    let n = d[0].hypot(d[2]).max(0.001);
-    let r = [-d[2] / n, 0.0, d[0] / n];   // direita da câmera
-    let u = [r[1] * d[2] - r[2] * d[1], r[2] * d[0] - r[0] * d[2], r[0] * d[1] - r[1] * d[0]];
-    // golpe 2 volta pelo outro lado; o 3 é vertical
-    let side = if combo == 2 { -1.0 } else { 1.0 };
-    let (r, u) = if combo == 3 { (u, [-r[0], -r[1], -r[2]]) } else { (r, u) };
-    let (head, fade) = ((t * 1.8).min(1.0), (1.0 - t).clamp(0.0, 1.0));
-    const N: usize = 10;
-    for i in 0..=N {
-        let k = i as f32 / N as f32 * head;   // 0 = começo do corte, head = ponta
-        let a = (k * 2.4 - 1.2) * side;
-        let alpha = (220.0 * fade * k / head.max(0.001)) as u32;
-        let width = (0.02 + 0.16 * (k * std::f32::consts::PI).sin()) * if combo == 3 { 2.2 } else { 1.5 };
-        for rad in [if combo == 3 { 1.1 } else { 0.95 }, 0.9 - width] {
-            let (f, x, y) = (a.cos() * rad + 0.3, a.sin() * rad, -0.15 - (k - 0.5) * 0.45);
-            let pos = std::array::from_fn(|j| eye[j] + d[j] * f + r[j] * x + u[j] * y);
-            b.vertices.push(Vertex { pos, uv: [0, 0], rgba: if combo == 3 { 0xFFD050_00 } else { 0xE8F4_FF00 } | alpha, tile: 0 });
-        }
-        if i > 0 { let q = (i as u32 - 1) * 2; b.indices.extend([q, q + 1, q + 3, q, q + 3, q + 2]) }
-    }
-    b
+/// Pose de corpo inteiro: [braço dir x,y,z, cotovelo, braço esq x,y,z, cotovelo,
+/// giro do tronco, inclinação, coxa dir, coxa esq, joelho dir, joelho esq, pulso (graus), salto].
+pub type Pose = [f32; 16];
+/// Guarda: arma à frente, joelhos soltos, um pé adiante.
+pub const GUARD: Pose = [-0.55, 0.15, 0.2, -0.9,  -0.4, -0.15, -0.25, -0.9,  0.2, 0.08,  0.2, -0.22, 0.2, 0.25,  20.0, 0.0];
+/// Preparo e fim de cada golpe: 1 = corte da direita, 2 = revés, 3 = salto com machadada.
+const KEYS: [[Pose; 2]; 3] = [
+    [[-1.55, 1.5, 0.35, -0.7,  -1.1, -0.3, -0.5, -0.8,  0.85, -0.05,  0.35, -0.25, 0.35, 0.3,  35.0, 0.0],
+     [-1.35, -0.95, 0.1, -0.15,  0.5, 0.0, -0.7, -0.4,  -0.8, 0.3,  0.45, -0.75, 0.15, 0.75,  80.0, 0.0]],
+    [[-1.4, -1.15, 0.0, -1.0,  0.3, 0.0, -0.5, -0.5,  -0.85, 0.12,  -0.2, 0.3, 0.35, 0.3,  35.0, 0.0],
+     [-1.5, 1.35, 0.35, -0.1,  -0.9, -0.2, -0.3, -0.9,  0.8, 0.22,  -0.75, 0.45, 0.75, 0.15,  80.0, 0.0]],
+    [[-3.05, -0.15, 0.15, -0.9,  -2.8, 0.3, -0.15, -0.9,  0.25, -0.3,  -0.5, 0.25, 1.2, 1.1,  0.0, 1.0],
+     [-0.5, -0.15, 0.1, -0.1,  -0.45, 0.35, -0.1, -0.2,  -0.15, 0.65,  -0.95, 0.55, 1.15, 0.5,  75.0, 0.0]],
+];
+fn soft(k: f32) -> f32 { let k = k.clamp(0.0, 1.0); k * k * (3.0 - 2.0 * k) }
+/// Pose do golpe em `t` (0..1) e o quanto ela pesa sobre a pose normal.
+pub fn pose(combo: u8, t: f32) -> (Pose, f32) {
+    let [wind, end] = KEYS[(combo.clamp(1, 3) - 1) as usize];
+    // preparo longo, corte explosivo (com leve passada do ponto) e um instante parado no fim
+    let k = ((t - 0.3) / 0.25).clamp(0.0, 1.0);
+    let k = 1.0 - (1.0 - k).powi(3) + (k * std::f32::consts::PI).sin() * 0.08;
+    let p = std::array::from_fn(|i| wind[i] + (end[i] - wind[i]) * k);
+    (p, soft(t / 0.22) * (1.0 - soft((t - 0.72) / 0.28)))
 }

@@ -81,6 +81,7 @@ impl Player {
         let n = match self.breaking { Some((p, n)) if p == h.pos => n + 1, _ => 1 };
         // como no vanilla: 5x mais lento com a cabeça na água e 5x fora do chão
         let slow = if Self::submerged(w, [self.pos[0], self.pos[1] + self.eye_h(), self.pos[2]]) { 5.0 } else { 1.0 } * if self.wet && !self.ground { 5.0 } else { 1.0 };
+        let base = base / (1.0 + 0.15 * self.vit.perk[1] as f32);
         if n >= ((base * slow / mine_speed(self.hotbar.held(), w.get(h.pos))).round() as u32).max(1) {
             let id = w.get(h.pos);
             // capim: só semente de trigo ou de beterraba, sorteada pela posição
@@ -89,7 +90,7 @@ impl Player {
             self.dropped = crate::inv::drop_of(id).map(|d| (h.pos, if id == rc_world::block::TALL_GRASS { seed } else if is_crop(id) { crop_drop(id) } else { d }));
             if !fits { self.dropped = None }
             // cenoura e batata maduras rendem uma extra
-            self.bonus = self.dropped.map(|d| d.1).filter(|&i| is_ripe(id) && (i == CARROT || i == POTATO));
+            self.bonus = self.dropped.map(|d| d.1).filter(|&i| is_ripe(id) && (i == CARROT || i == POTATO || ((h.pos.x * 7 + h.pos.z * 13 + n as i32).rem_euclid(3) as u8) < self.vit.perk[4]));
             let wet = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 0, -1)].iter().any(|&(x, y, z)| w.get(BlockPos { x: h.pos.x + x, y: h.pos.y + y, z: h.pos.z + z }) == rc_world::block::WATER);
             if wet && matches!(id, rc_world::block::DIRT | rc_world::block::SAND) { self.dropped = Some((h.pos, rc_world::block::CLAY_BALL)) }
             self.felled.extend(crate::fell::fell(w, h.pos));
@@ -157,6 +158,7 @@ impl Player {
             return true;
         }
         if id == AIR || is_item(id) { return false }
+        if id == rc_world::block::CHEST && crate::chest::blocked(w, c) { return false }   // sem baú triplo
         let n = [h.prev.x - h.pos.x, h.prev.y - h.pos.y, h.prev.z - h.pos.z];
         let (mut c, mut id) = (c, id);
         if is_slab(id) {

@@ -142,6 +142,20 @@ fn bend(q: V3, joint: f32, a: f32, lower: bool) -> V3 {
 
 /// Corpo completo na posição interpolada do jogador. `s` = animação interpolada, `sneak` = agachado.
 pub fn player(p: &Player, s: &Snap, sneak: bool) -> Batch { body(p, s, sneak, None, false).0 }
+/// Rastro da lâmina em 3ª pessoa durante um golpe de espada (translúcido); `None` fora do corte.
+pub fn trail(p: &Player, s: &Snap, sneak: bool, item: u16, bl: &Blocks) -> Option<Batch> {
+    if s.combo == 0 || !rc_world::block::is_sword(item) || s.swing < 0.3 || s.swing > 0.8 { return None }
+    let pts = body(p, s, sneak, Some((item, bl)), false).2;
+    let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Translucent, vertices: vec![], indices: vec![], id: 0 };
+    let fade = (1.0 - (s.swing - 0.55).max(0.0) * 4.0).clamp(0.0, 1.0);
+    let rgb = if s.combo == 3 { 0xFFD050_00u32 } else { 0xBFE4_FF00 };
+    for (i, q) in pts.chunks(2).enumerate() {
+        let a = (200.0 * fade * (i as f32 + 0.5) / (pts.len() / 2) as f32) as u32;
+        for (j, &pos) in q.iter().enumerate() { b.vertices.push(Vertex { pos, uv: [0, 0], rgba: rgb | if j == 0 { a / 5 } else { a }, tile: 0 }) }
+        if i > 0 { let v = (i as u32 - 1) * 2; b.indices.extend([v, v + 1, v + 3, v, v + 3, v + 2, v, v + 3, v + 1, v, v + 2, v + 3]) }
+    }
+    Some(b)
+}
 /// Ferramentas (inclui os martelos, fora da faixa de ids das demais).
 pub fn is_tool(id: u16) -> bool { (ITEM0..CHICKEN_EGG).contains(&rc_world::block::base_tool(id)) || rc_world::block::is_hammer(id) }
 
@@ -151,7 +165,7 @@ pub fn player_with(p: &Player, s: &Snap, sneak: bool, item: u16, bl: &Blocks) ->
 /// Nada é deformado; o corpo inteiro apenas desliza para ficar debaixo da câmera.
 pub fn first_person(p: &Player, s: &Snap, sneak: bool, item: u16, bl: &Blocks) -> Batch {
     const RECUO: f32 = 0.22;   // sem isso o tronco tampa as pernas ao olhar para baixo
-    let (mut b, head) = body(p, s, sneak, Some((item, bl)), true);
+    let (mut b, head, _) = body(p, s, sneak, Some((item, bl)), true);
     let cam = head_sway(p, s, sneak);   // o que a câmera já andou junto com a cabeça
     let (sy, cy) = (s.body.sin(), s.body.cos());
     let (dx, dz) = (cam[0] - head[0] + sy * RECUO, cam[2] - head[2] - cy * RECUO);
@@ -170,7 +184,7 @@ pub fn head_sway(p: &Player, s: &Snap, sneak: bool) -> V3 {
     o
 }
 
-fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headless: bool) -> (Batch, V3) {
+fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headless: bool) -> (Batch, V3, Vec<V3>) {
     let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Opaque, vertices: vec![], indices: vec![], id: 0 };
     // `ck` 0..1: transição suave entre em pé e agachado
     let ck = if sneak != p.sneak { sneak as i32 as f32 } else { p.crouch_k() };
@@ -203,8 +217,18 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     let w = s.age * 0.078;
     let breath = ((w + 0.35 * w.sin()).sin() * 0.5 + 0.5) * calm;
     let shift = (s.age * 0.021).sin() * calm;
+    // espada: golpe e guarda movem o corpo todo (a vista em 1ª pessoa fica como era)
+    let sword = !headless && held.is_some_and(|h| rc_world::block::is_sword(h.0));
+    let able = (1.0 - w_e) * (1.0 - cw) * (1.0 - swim) * (1.0 - fly);
+    let (atk, wa) = if sword && s.combo > 0 { crate::slash::pose(s.combo, sp) } else { ([0.0; 16], 0.0) };
+    let (wa, wg) = (wa * able, if sword { s.guard * able } else { 0.0 });
+    let gd = crate::slash::GUARD;
+    // valor `i` da pose por cima do valor normal `v`: primeiro a guarda, depois o golpe
+    let posed = |v: f32, i: usize, g: f32| { let v = v + (gd[i] - v) * wg * g; v + (atk[i] - v) * wa };
+    let still = (1.0 - amt * 2.0).max(0.0) * (1.0 - s.air);   // pernas só posam paradas; no golpe, sempre
+    let lean = posed(lean, 9, still);
     // tronco (com torção do golpe e inclinação ao agachar)
-    let by = if sp > 0.0 { (sp.sqrt() * 2.0 * PI).sin() * 0.2 } else { 0.0 };
+    let by = if wa + wg > 0.0 { posed(0.0, 8, 1.0) } else if sp > 0.0 { (sp.sqrt() * 2.0 * PI).sin() * 0.2 } else { 0.0 };
     // marcha: ombros giram contra o quadril (pé direito à frente = ombro esquerdo à frente)
     let leap = s.air * run;   // salto correndo: pose própria no lugar da passada
     let rising = (s.vy * 3.0 + 0.5).clamp(0.0, 1.0);
@@ -226,6 +250,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     let dir = 1.0 - 2.0 * s.back;
     let (lag, fwd) = ((0.22 + 0.1 * run) * dir, amt * (0.08 + 0.1 * run) * (1.0 - s.air));
     let (mut ra, mut la) = ([(ph - lag + PI).cos() * amt * (1.0 + 0.5 * run) - fwd, 0.0, 0.05 * run], [(ph - lag).cos() * amt * (1.0 + 0.5 * run) - fwd, 0.0, -0.05 * run]);
+    if wa + wg > 0.0 { rp = [-by.cos() * 5.0, 2.0, by.sin() * 5.0]; lp = [by.cos() * 5.0, 2.0, -by.sin() * 5.0] }
     if sp > 0.0 {
         rp = [-by.cos() * 5.0, 2.0, by.sin() * 5.0]; lp = [by.cos() * 5.0, 2.0, -by.sin() * 5.0];
         ra[1] += by; la[1] += by; la[0] += by;
@@ -314,10 +339,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     // armas e ferramentas: guarda à frente e golpe próprio; trocar de item leva o braço para trás
     let item = held.map_or(0, |h| h.0);
     let free_arm = (1.0 - w_e) * (1.0 - cw) * (1.0 - swim);
-    if rc_world::block::is_sword(item) && s.combo > 0 {
-        let guard = [ra[0] - 0.35 * free_arm, ra[1], ra[2]];
-        let a = crate::slash::arm(s.combo, guard, sp);
-        for i in 0..3 { ra[i] += (a[i] - ra[i]) * free_arm }
+    if sword && s.combo > 0 {   // vem da pose, abaixo
     } else if rc_world::block::is_sword(item) {   // corte na diagonal, atravessando o corpo
         let cut = (sp * PI).sin();
         ra[0] -= (0.35 + 0.5 * cut) * free_arm; ra[1] -= 0.9 * cut * free_arm; ra[2] += 0.25 * cut * free_arm;
@@ -325,6 +347,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         ra[0] -= (0.2 + 0.8 * (sp * 2.0 * PI).sin()) * free_arm;
     }
     ra[0] += (1.0 - s.equip) * 0.9 * free_arm;
+    for i in 0..3 { ra[i] = posed(ra[i], i, 1.0); la[i] = posed(la[i], 4 + i, 1.0) }
     let off = if held.is_some() { p.hotbar.inv.off.id } else { 0 };
     if off != 0 { la[0] -= 0.9 * free_arm }   // ergue a segunda mão para o item aparecer
     // comendo: mão direita na boca, mastigando
@@ -348,6 +371,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         let e0 = elbow(rot[0]); let elbow = e0 + (elbow_e - e0) * w_e;
         let elbow = elbow + (-0.2 - 1.4 * pull - elbow) * cw;
         let elbow = elbow + (if x0 < -2.0 { -1.9 } else { -0.2 } - elbow) * carry;
+        let elbow = posed(elbow, if x0 < -2.0 { 3 } else { 7 }, 1.0);
         let (base, over, wide) = (skin_px(part, false, x0 + 2.0, -2.0), skin_px(part, true, x0 + 2.0, -2.0), |q| grow(q, [x0 + 2.0, 4.0, 0.0], [1.12, 1.01, 1.12]));
         for (y0, y1, low) in [(-2.0, 4.0, false), (4.0, 10.0, true)] {
             let cap = if low { 2 } else { 3 };   // face interna da dobra: não desenha
@@ -418,6 +442,9 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         let front = side * s.lead > 0.0;
         rot[0] += if front { -1.15 * wu - 0.55 * wd } else { 0.28 * wu + 0.1 * wd };
         let knee = knee + if front { 1.5 * wu + 0.15 * wd } else { 0.25 * wu + 1.0 * wd };
+        let leg = (side > 0.0) as usize;
+        rot[0] = posed(rot[0], 10 + leg, still);
+        let knee = posed(knee, 12 + leg, still);
         reach = reach.max(6.0 * rot[0].cos() + 6.0 * (rot[0] + knee).cos());
         let (base, over, wide) = (skin_px(part, false, 0.0, 0.0), skin_px(part, true, 0.0, 0.0), |q| grow(q, [0.0, 6.0, 0.0], [1.1, 1.008, 1.1]));
         for (y0, y1, low) in [(0.0, 6.0, false), (6.0, 12.0, true)] {
@@ -443,6 +470,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         let tf = |q: V3| world(&c, [-6.2, -2.3, -1.0], aim, [q[2] * k, -q[1] * k, -q[0] * k]);
         crate::items3d::bazooka(&mut b, &tf, item, &|_, n| { let l = level(n); if l > 0.99 { 0 } else if l > 0.7 { 1 } else if l > 0.6 { 2 } else { 3 } });
     }
+    let mut trail = Vec::new();
     if let Some((item, bl)) = held.filter(|h| h.0 != 0 && !bazooka) {
         // LayerHeldItem: gira -90° em X e 180° em Y, vai à mão (1/16, 0.125, -0.625) e aplica o "thirdperson_righthand" do bloco
         // (translação y 2.5/16, rot X 75 e Y 45, escala 0.375); tudo no espaço do braço direito, então segue o balanço/golpe.
@@ -454,12 +482,28 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
             else if crate::items3d::grip(item) == Some(false) { [tr(0.0, 2.0 / 16.0, 2.0 / 16.0), grot(90.0, 0), grot(180.0, 1), sc(0.45)] }   // em pé, virado para a frente
             else if is_flat(item) { [tr(0.0, 3.0 / 16.0, 1.0 / 16.0), ID, ID, sc(0.55)] }
             else { [tr(0.0, 2.5 / 16.0, 0.0), grot(75.0, 0), grot(45.0, 1), sc(0.375)] };
-        // o item novo cresce na mão ao ser sacado
-        for t in [grot(-90.0, 0), grot(180.0, 1), tr(1.0 / 16.0, 0.125, -0.625)].into_iter().chain(disp).chain([sc(0.25 + 0.75 * s.equip), tr(-0.5, -0.5, -0.5)]) { m = mul(&m, &t) }
+        // o item novo cresce na mão ao ser sacado; `wrist` estende a lâmina para fora do punho
+        let hand_m = |wrist: f32| {
+            let mut m = ID;
+            for t in [grot(-90.0, 0), grot(180.0, 1), tr(1.0 / 16.0, 0.125, -0.625), grot(wrist, 0)].into_iter().chain(disp).chain([sc(0.25 + 0.75 * s.equip), tr(-0.5, -0.5, -0.5)]) { m = mul(&m, &t) }
+            m
+        };
+        let wrist = -posed(0.0, 14, 1.0);
+        m = mul(&m, &hand_m(wrist));
         // o item vai na mão: mesmo ombro, mesma rotação e mesma dobra de cotovelo do braço direito
         let e = elbow(ra[0]); let e = e + (elbow_e - e) * w_e;
-        let e = e + (-0.2 - 1.4 * pull - e) * cw;
+        let e = posed(e + (-0.2 - 1.4 * pull - e) * cw, 3, 1.0);
         let tf = |v: V3| world(&c, rp, ra, bend(ap(&m, v).map(|x| x * 16.0), 4.0, e, true));
+        // rastro: onde a lâmina passou nos últimos instantes do corte
+        if wa > 0.0 {
+            for n in 0..=8 {
+                let t = (sp - 0.2 * (8 - n) as f32 / 8.0).clamp(0.3, 0.56);
+                let q = crate::slash::pose(s.combo, t).0;
+                let by = q[8];
+                let (piv, m) = ([-by.cos() * 5.0, 2.0, by.sin() * 5.0], hand_m(-q[14]));
+                for v in [[0.55, 0.55, 0.5], [1.05, 1.05, 0.5]] { trail.push(world(&c, piv, [q[0], q[1], q[2]], bend(ap(&m, v).map(|x| x * 16.0), 4.0, q[3], true))) }
+            }
+        }
         if held_remote { crate::hand::remote(&mut b, &|q| tf(q.map(|v| v + 0.5)), s.press) }
         else { block_item(&mut b, &tf, item, bl, &|_, n| { let l = level(n); if l > 0.99 { 0 } else if l > 0.7 { 1 } else if l > 0.6 { 2 } else { 3 } }) }
     }
@@ -477,7 +521,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     // 2 subidas por ciclo (pernas se cruzando) e o peso vai para o lado da perna de apoio
     // sobe e desce vem da geometria das pernas; correndo há uma fase de voo entre as passadas
     let plant = (12.0 - reach + (12.0 - 12.0 * bend_t.cos()) * (1.0 - ck)).max(0.0) * 0.0586 * (1.0 - s.air * (1.0 - s.land)) * (1.0 - fly) * (1.0 - swim) * (1.0 - s.water) * (1.0 - cw);
-    let (bob, dip) = (ph.cos().abs() * 0.11 * run * gait * (1.0 - s.air) + float * 0.05 * (fly - go) + (s.age * 0.2).sin() * 0.06 * swim, s.land * 0.03);
+    let (bob, dip) = (atk[15] * wa * 0.45 + ph.cos().abs() * 0.11 * run * gait * (1.0 - s.air) + float * 0.05 * (fly - go) + (s.age * 0.2).sin() * 0.06 * swim, s.land * 0.03);
     let sway = ph.sin() * 0.035 * gait * (1.0 - 0.6 * run) + shift * 0.022;
     let (ls, lc) = lean.sin_cos();
     let (rs, rc) = (roll * (1.0 - w_e)).sin_cos();
@@ -496,7 +540,8 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     for v in &mut b.vertices { v.pos = fit(v.pos) }
     let eye = [c.feet[0], c.feet[1] + p.eye_h(), c.feet[2]];
     let head = sub(fit(eye), eye);
-    (b, head)
+    for v in &mut trail { *v = fit(*v) }
+    (b, head, trail)
 }
 
 /// Desenha um modelo 3D na interface: gira `yaw`, projeta sem perspectiva (câmera em +z), encaixa em `rect` (x, y, w, h)

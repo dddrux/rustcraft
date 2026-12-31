@@ -556,8 +556,11 @@ impl World {
 
         // cana na beira da água (1 a 3 de altura)
         for x in bx..bx + 16 { for z in bz..bz + 16 {
+            // o bloco já pronto é testado antes de recalcular o ruído da coluna (a maioria para aqui)
+            let ground = c.get(BlockPos::new(x, SEA, z));
+            if (ground != GRASS && ground != SAND) || c.get(BlockPos::new(x, SEA + 1, z)) != AIR { continue }
             let (h, top, _) = Self::column(seed, x, z);
-            if h != SEA || (top != GRASS && top != SAND) || c.get(BlockPos::new(x, h, z)) != top || c.get(BlockPos::new(x, h + 1, z)) != AIR { continue }
+            if h != SEA || top != ground { continue }
             if Self::noise(seed ^ 0xCA4E, x, z) > 0.2 || ![(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|&(dx, dz)| Self::column(seed, x + dx, z + dz).0 < SEA) { continue }
             for y in 1..=1 + (Self::noise(seed ^ 0xCA4F, x, z) * 3.0) as i32 { c.set(BlockPos::new(x, h + y, z), CANE) }
         } }

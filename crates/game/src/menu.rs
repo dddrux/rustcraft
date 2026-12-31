@@ -11,6 +11,8 @@ pub const WORLDS: u8 = 7; pub const CREATE: u8 = 8; pub const DIRECT: u8 = 9; pu
 pub const TV: u8 = 12; pub const LAUNCHER: u8 = 13; pub const DEAD: u8 = 11; pub const RESPAWN: usize = 47;
 pub const PLAY: usize = 30; pub const CREATE_NEW: usize = 31; pub const CREATE_OK: usize = 32; pub const DELETE_ASK: usize = 33; pub const DELETE_OK: usize = 34; pub const JOIN: usize = 35; pub const DIRECT_OPEN: usize = 36; pub const DIRECT_OK: usize = 37; pub const LAN: usize = 38; pub const FIELD: usize = 47; pub const MODE: usize = 50; pub const FLAT: usize = 51;
 pub const SINGLE: usize = 40; pub const MULTI: usize = 41; pub const PORT: usize = 42; pub const REFRESH: usize = 44; pub const QUIT: usize = 45; pub const WORLD: usize = 100; pub const OPTS: usize = 46;
+pub const PERKS: u8 = 14; pub const PERKS_BTN: usize = 48; pub const PERK0: usize = 60;
+pub const PROGRESS: u8 = 15; pub const PROGRESS_BTN: usize = 49; pub const SPLIT_BTN: usize = 50;
 pub const DONE: usize = 99; pub const GFX: usize = 20; pub const CTRL: usize = 21;
 /// Sliders (ids de `Settings::step`): distância, FOV, sensibilidade.
 pub fn slider(id: usize) -> bool { id < 3 || id == 15 || id == 18 || id == 25 }
@@ -65,7 +67,9 @@ pub fn buttons(menu: u8, st: &Settings, w: u32, h: u32) -> Vec<Btn> {
         DEAD => vec![b(RESPAWN, 60.0, 120.0, 200.0)],
         MAIN => vec![b(SINGLE, 60.0, 138.0, 200.0), b(MULTI, 60.0, 162.0, 200.0), b(OPTS, 60.0, 192.0, 98.0), b(QUIT, 162.0, 192.0, 98.0)],
         WORLDS | MULTIPLAYER | CREATE | DIRECT | DELETE => crate::screens::buttons(menu, &|id, x, y, bw, l| Btn { id, x: ox + x * s, y: oy + y * s, w: bw * s, h: if id >= WORLD { 27.0 * s } else { 20.0 * s }, label: l, frac: None }),
-        PAUSE => vec![b(0, 60.0, 72.0, 200.0).named("Voltar ao jogo"), b(1, 60.0, 144.0, 98.0).named("Opções..."), b(LAN, 162.0, 144.0, 98.0), b(3, 60.0, 168.0, 200.0).named("Sair do jogo")].into_iter().filter(|k| k.id != LAN || !crate::net::UI.lock().unwrap().lan).collect(),
+        PERKS => { let p = *crate::progress::UI.lock().unwrap(); crate::progress::TALENTS.iter().enumerate().map(|(k, t)| b(PERK0 + k, 45.0, 52.0 + 24.0 * k as f32, 230.0).named(&format!("{} {}/{}: {}", t.0, p.talents[k], crate::progress::RANKS, t.1))).chain([done]).collect() }
+        PROGRESS => vec![b(PERKS_BTN, 60.0, 212.0, 98.0).named("Melhorias"), b(DONE, 162.0, 212.0, 98.0)],
+        PAUSE => vec![b(0, 60.0, 72.0, 200.0).named("Voltar ao jogo"), b(PERKS_BTN, 60.0, 108.0, 98.0).named("Melhorias"), b(PROGRESS_BTN, 162.0, 108.0, 98.0).named("Progresso"), b(1, 60.0, 144.0, 98.0).named("Opções..."), b(LAN, 162.0, 144.0, 98.0), b(3, 60.0, 168.0, 200.0).named("Sair do jogo"), b(SPLIT_BTN, 60.0, 192.0, 200.0).named("Tela dividida")].into_iter().filter(|k| k.id != LAN || !crate::net::UI.lock().unwrap().lan).collect(),
         OPTIONS => [(2, 1, 41.0), (16, 17, 61.0), (15, 18, 93.0), (19, 23, 125.0), (GFX, CTRL, 157.0)].iter()
             .flat_map(|&(a, c, y)| [b(a, l, y, 150.0).tall(18.0 * s), b(c, r, y, 150.0).tall(18.0 * s)]).chain([done]).collect(),
         GRAPHICS => [(0, 25, 35.0), (3, 5, 52.0), (24, 12, 69.0), (13, 8, 86.0), (22, 9, 113.0), (10, 14, 130.0), (11, 7, 147.0), (4, 6, 174.0)].iter()
@@ -92,6 +96,41 @@ fn button(b: &mut Batch, k: &Btn, hov: bool, s: f32) {
     ring(b, k.x, k.y, k.w, k.h, s, if hov { SELECTED } else { 0xFFFFFF28 });
     put_text(b, (k.x + (k.w - crate::font::width(&k.label) * s) / 2.0).round(), (k.y + k.h / 2.0 - 4.0 * s).round(), s, &k.label, if hov { 0xFFFFFFFF } else { 0xD8D8E0FF });
 }
+/// Tela de progressão: nível, XP e a lista de objetivos com o que já foi feito.
+fn progress(b: &mut Batch, w: f32, oy: f32, s: f32) {
+    use crate::progress::{GOALS, SHORT};
+    let p = *crate::progress::UI.lock().unwrap();
+    let (level, frac) = *crate::progress::LEVEL.lock().unwrap();
+    let (done, total) = ((0..GOALS.len()).filter(|&k| p.done >> k & 1 == 1).count(), GOALS.len());
+    let x = w / 2.0 - 158.0 * s;
+    let y = |v: f32| oy + v * s;
+    let bar = |b: &mut Batch, top: f32, h: f32, f: f32, col: u32| {
+        quad(b, x, y(top), x + 316.0 * s, y(top + h), 0x000000C0);
+        quad(b, x, y(top), x + 316.0 * s * f, y(top + h), col);
+        ring(b, x, y(top), 316.0 * s, h * s, s, 0xFFFFFF38);
+    };
+    center(b, w, y(15.0), s, &format!("Nível {level}   Pontos de melhoria: {}", p.points()), 0xFFD060FF);
+    bar(b, 25.0, 5.0, frac, 0x80E040FF);
+    center(b, w, y(34.0), s, &format!("Objetivos: {done}/{total} ({}%)", done * 100 / total), 0xFFFFFFFF);
+    bar(b, 44.0, 7.0, done as f32 / total as f32, 0x4AA8F0FF);
+    let next = (0..total).find(|&k| p.done >> k & 1 == 0);
+    for k in 0..total {
+        let (cx, cy) = (x + (k / 7) as f32 * 160.0 * s, y(56.0 + (k % 7) as f32 * 19.0));
+        let (ok, now) = (p.done >> k & 1 == 1, next == Some(k));
+        quad(b, cx, cy, cx + 156.0 * s, cy + 17.0 * s, if ok { 0x1E5A2AD0 } else if now { 0x5A4610D0 } else { 0x00000090 });
+        ring(b, cx, cy, 156.0 * s, 17.0 * s, s, if ok { 0x60D070FF } else if now { 0xFFD060FF } else { 0xFFFFFF20 });
+        quad(b, cx + 3.0 * s, cy + 4.0 * s, cx + 12.0 * s, cy + 13.0 * s, 0x00000090);
+        if ok {   // visto
+            for (dx, dy) in [(4.0, 8.0), (5.0, 9.0), (6.0, 10.0), (7.0, 9.0), (8.0, 8.0), (9.0, 7.0), (10.0, 6.0)] {
+                quad(b, cx + dx * s, cy + dy * s, cx + (dx + 1.5) * s, cy + (dy + 2.0) * s, 0xB0FFB0FF);
+            }
+        }
+        put_text(b, cx + 16.0 * s, cy + 5.0 * s, s, SHORT[k], if ok || now { 0xFFFFFFFF } else { 0x9898A8FF });
+    }
+    let foot = match next { Some(k) => format!("Próximo: +{} XP", GOALS[k].1), None => "Tudo concluído!".into() };
+    center(b, w, y(194.0), s, &foot, 0xFFD060FF);
+    if let Some(k) = next { center(b, w, y(203.0), s, GOALS[k].0, 0xC0C0C0FF) }
+}
 pub fn draw(menu: u8, title: bool, st: &Settings, w: u32, h: u32, cur: (f32, f32)) -> Batch { draw_at(menu, title, st, w, h, cur, 0.0) }
 /// `t` = segundos, para a animação do fundo.
 pub fn draw_at(menu: u8, title: bool, st: &Settings, w: u32, h: u32, cur: (f32, f32), t: f32) -> Batch {
@@ -105,7 +144,7 @@ pub fn draw_at(menu: u8, title: bool, st: &Settings, w: u32, h: u32, cur: (f32, 
     if menu == LAUNCHER { crate::launcher::draw(&mut b, w, h, cur, t); return b }
     // antes do mundo: galáxia e lua; no jogo: fundo translúcido (o mundo aparece atrás)
     if menu == DEAD { quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x60000090) }
-    else if title || menu >= MAIN && menu != TV { crate::title::background(&mut b, w as f32, h as f32, s, t, menu == MAIN) }
+    else if title || menu >= MAIN && menu != TV && menu != PERKS && menu != PROGRESS { crate::title::background(&mut b, w as f32, h as f32, s, t, menu == MAIN) }
     else { quad(&mut b, 0.0, 0.0, w as f32, h as f32, if menu == PAUSE { 0x101010A0 } else { 0x10101050 }) }
     let hov = hit(menu, st, w, h, cur.0, cur.1);
     let oy = (h as f32 - 240.0 * s) / 2.0;
@@ -124,10 +163,17 @@ pub fn draw_at(menu: u8, title: bool, st: &Settings, w: u32, h: u32, cur: (f32, 
     for k in buttons(menu, st, w, h) {
         crate::screens::field_overlay(&mut b, menu, &k, s, caret);
     }
-    if menu >= MAIN && menu != MAIN && menu != DEAD && menu != TV { for (y, t) in crate::screens::texts(menu) { center(&mut b, w as f32, oy + y * s, s, &t, 0xA0A0A0FF) } }
-    if menu == PAUSE { let u = crate::net::UI.lock().unwrap(); if u.lan { center(&mut b, w as f32, oy + 192.0 * s, s, &u.msg, 0xA0A0A0FF) } }
-    let (t, y) = match menu { TV => ("", 0.0), MAIN | DIRECT | DELETE => ("", 0.0), WORLDS => ("Selecionar mundo", 9.0), CREATE => ("Criar novo mundo", 20.0), MULTIPLAYER => ("Multijogador", 12.0), PAUSE => ("Jogo pausado", 40.0), DEAD => ("Você morreu!", 60.0), OPTIONS => ("Opções", 15.0), GRAPHICS => ("Vídeo", 12.0), _ => ("Controles", 15.0) };
+    if menu >= MAIN && menu != MAIN && menu != DEAD && menu != TV && menu != PERKS && menu != PROGRESS { for (y, t) in crate::screens::texts(menu) { center(&mut b, w as f32, oy + y * s, s, &t, 0xA0A0A0FF) } }
+    if menu == PAUSE { let u = crate::net::UI.lock().unwrap(); if u.lan { center(&mut b, w as f32, oy + 218.0 * s, s, &u.msg, 0xA0A0A0FF) } }
+    let (t, y) = match menu { TV => ("", 0.0), MAIN | DIRECT | DELETE => ("", 0.0), WORLDS => ("Selecionar mundo", 9.0), CREATE => ("Criar novo mundo", 20.0), MULTIPLAYER => ("Multijogador", 12.0), PAUSE => ("Jogo pausado", 40.0), PERKS => ("Melhorias", 14.0), PROGRESS => ("Progressão", 4.0), DEAD => ("Você morreu!", 60.0), OPTIONS => ("Opções", 15.0), GRAPHICS => ("Vídeo", 12.0), _ => ("Controles", 15.0) };
     center(&mut b, w as f32, oy + y * s, s, t, 0xFFFFFFFF);
+    if menu == PROGRESS { progress(&mut b, w as f32, oy, s) }
+    if menu == PERKS {
+        let p = *crate::progress::UI.lock().unwrap();
+        center(&mut b, w as f32, oy + 32.0 * s, s, &format!("Pontos: {} (1 a cada 2 níveis)", p.points()), 0xFFD060FF);
+        center(&mut b, w as f32, oy + 178.0 * s, s, &format!("Objetivos: {}/{}", p.done.count_ones(), crate::progress::GOALS.len()), 0x8FA8FFFF);
+        if let Some(n) = p.next() { center(&mut b, w as f32, oy + 224.0 * s, s, n, 0xC0C0C0FF) }
+    }
     // títulos das seções
     let sections: &[(f32, &str)] = match menu { OPTIONS => &[(31.0, "Jogo"), (83.0, "Som"), (115.0, "Tela e controles")], GRAPHICS => &[(26.0, "Desempenho"), (104.0, "Qualidade"), (165.0, "Janela")], _ => &[] };
     for &(y, t) in sections { center(&mut b, w as f32, oy + y * s, s, t, 0x8FA8FFFF) }

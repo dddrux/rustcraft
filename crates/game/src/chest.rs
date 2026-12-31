@@ -2,7 +2,7 @@
 use super::*;
 use crate::inv::{max_of, Stack, CH, CHN};
 use rc_core::BlockPos;
-use rc_world::block::{is_hopper, CHEST};
+use rc_world::{block::{is_hopper, CHEST}, World};
 
 pub type Slots = [Stack; CHN];
 pub const EMPTY: Slots = [Stack { id: 0, n: 0, wear: 0 }; CHN];
@@ -15,27 +15,55 @@ pub(crate) fn put_worn(s: &mut [Stack], id: u16, wear: u16) -> bool {
     true
 }
 
+fn neighbors(p: BlockPos) -> impl Iterator<Item = BlockPos> {
+    [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().map(move |(x, z)| BlockPos::new(p.x + x, p.y, p.z + z))
+}
+fn only_neighbor(w: &World, p: BlockPos) -> Option<BlockPos> {
+    let mut it = neighbors(p).filter(|&q| w.get(q) == CHEST);
+    it.next().filter(|_| it.next().is_none())
+}
+/// A outra metade do baú duplo (os dois precisam apontar um para o outro).
+pub(crate) fn partner(w: &World, p: BlockPos) -> Option<BlockPos> {
+    if w.get(p) != CHEST { return None }
+    only_neighbor(w, p).filter(|&q| only_neighbor(w, q) == Some(p))
+}
+/// Um baú em `p` formaria trio: já há 2 vizinhos, ou o vizinho já é duplo.
+pub(crate) fn blocked(w: &World, p: BlockPos) -> bool {
+    let n: Vec<_> = neighbors(p).filter(|&q| w.get(q) == CHEST).collect();
+    n.len() > 1 || n.first().is_some_and(|&q| partner(w, q).is_some())
+}
+
 impl Game {
-    pub(crate) fn open_chest(&mut self, p: BlockPos) {
-        let c = *self.chests.entry((p.x, p.y, p.z)).or_insert(EMPTY);
+    pub(crate) fn open_chest(&mut self, mut p: BlockPos) {
         let hopper = is_hopper(self.world.get(p));
+        let mut q = partner(&self.world, p);
+        // a metade de coordenada menor fica sempre em cima
+        if let Some(o) = q { if (o.x, o.z) < (p.x, p.z) { q = Some(p); p = o } }
+        let c = *self.chests.entry((p.x, p.y, p.z)).or_insert(EMPTY);
+        let d = q.map(|q| *self.chests.entry((q.x, q.y, q.z)).or_insert(EMPTY));
         self.set_inv(true);
-        self.table = if hopper { 4 } else { 3 };
+        self.table = if hopper { 4 } else if q.is_some() { 5 } else { 3 };
         self.chest = Some(p);
+        self.chest2 = q;
         let inv = &mut self.player.hotbar.inv;
-        inv.open = if hopper { 5 } else { CHN };
+        inv.open = if hopper { 5 } else if d.is_some() { 2 * CHN } else { CHN };
         inv.s[CH..CH + CHN].copy_from_slice(&c);
+        if let Some(d) = d { inv.s[CH + CHN..CH + 2 * CHN].copy_from_slice(&d) }
     }
-    /// Devolve os slots da tela aberta para o baú.
+    /// Devolve os slots da tela aberta para o(s) baú(s).
     fn store_chest(&mut self) {
-        let Some(p) = self.chest else { return };
-        if let Some(c) = self.chests.get_mut(&(p.x, p.y, p.z)) { c.copy_from_slice(&self.player.hotbar.inv.s[CH..CH + CHN]) }
+        for (k, p) in [self.chest, self.chest2].into_iter().enumerate() {
+            let Some(p) = p else { continue };
+            let a = CH + k * CHN;
+            if let Some(c) = self.chests.get_mut(&(p.x, p.y, p.z)) { c.copy_from_slice(&self.player.hotbar.inv.s[a..a + CHN]) }
+        }
     }
     pub(crate) fn close_chest(&mut self) {
         self.store_chest();
         self.chest = None;
+        self.chest2 = None;
         let inv = &mut self.player.hotbar.inv;
-        inv.open = 0; inv.s[CH..CH + CHN].fill(Stack::default());
+        inv.open = 0; inv.s[CH..CH + 2 * CHN].fill(Stack::default());
     }
     /// Recebe o que os mineradores entregaram, roda os funis e derruba o conteúdo de baús quebrados.
     pub(crate) fn tick_chests(&mut self) {
@@ -53,12 +81,15 @@ impl Game {
         if self.ticks % 8 == 0 && !self.guest() { self.tick_hoppers() }
         let broken: Vec<_> = self.chests.keys().copied().filter(|&(x, y, z)| { let p = BlockPos::new(x, y, z); let id = self.world.get(p); self.world.loaded(p) && id != CHEST && !is_hopper(id) }).collect();
         for k in broken {
-            if self.chest.is_some_and(|p| (p.x, p.y, p.z) == k) { self.set_inv(false) }
+            if [self.chest, self.chest2].iter().flatten().any(|p| (p.x, p.y, p.z) == k) { self.set_inv(false) }
             for s in self.chests.remove(&k).unwrap_or(EMPTY) {
                 if !s.is_empty() { self.spawn_worn(s.id, [k.0 as f32 + 0.5, k.1 as f32 + 0.3, k.2 as f32 + 0.5], [0.05, 0.05], 10, s.n, s.wear) }
             }
         }
-        if let Some(c) = self.chest.and_then(|p| self.chests.get(&(p.x, p.y, p.z))) { self.player.hotbar.inv.s[CH..CH + CHN].copy_from_slice(c) }
+        for (k, p) in [self.chest, self.chest2].into_iter().enumerate() {
+            let a = CH + k * CHN;
+            if let Some(c) = p.and_then(|p| self.chests.get(&(p.x, p.y, p.z))) { self.player.hotbar.inv.s[a..a + CHN].copy_from_slice(c) }
+        }
         if let Some(f) = self.furnace.and_then(|p| self.furnaces.get(&(p.x, p.y, p.z))) { self.player.hotbar.inv.s[crate::inv::FIN..crate::inv::FIN + 3].copy_from_slice(&f.s) }
     }
     /// Tira do baú tudo o que couber no inventário.

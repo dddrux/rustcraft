@@ -29,6 +29,7 @@ mod multi;
 mod social;
 mod ride;
 mod fish;
+mod split;
 mod ambient;
 pub mod drops;
 mod screens;
@@ -40,6 +41,7 @@ pub mod net;
 mod clouds;
 mod eco;
 mod story;
+pub mod progress;
 mod soundscape;
 mod shadow;
 pub mod lamps;
@@ -85,14 +87,16 @@ use std::time::Duration;
 type HudKey = (u32, u32, usize, [u16; 9], [u8; 9], bool, bool);
 /// FPS com a janela sem foco (os ticks seguem a 20 TPS; multiplayer não para).
 pub const UNFOCUSED_FPS: u32 = 10;
+pub const MENU_FPS: u32 = 60;
 pub struct Game { /// roda de emotes aberta: cursor virtual em relação ao centro
     story: story::Story,
-    pub weather: weather::State, nuke: nuke::State, pub zombies: Vec<zombie::Zombie>, pub fallen: Vec<zombie::Fallen>, pub people: Vec<people::Person>, pub dialog: Option<dialog::Dialog>, emote: Option<[f32; 2]>, emote_cam: bool, my_id: u32, bobber: Option<fish::Bobber>, tags: std::collections::HashMap<u32, (String, Option<&'static skin::Skin>)>, nick: String, /// gesto em andamento: (índice do emote, ticks restantes)
+    pub prog: progress::Progress,
+    pub weather: weather::State, nuke: nuke::State, pub zombies: Vec<zombie::Zombie>, pub fallen: Vec<zombie::Fallen>, pub people: Vec<people::Person>, pub dialog: Option<dialog::Dialog>, emote: Option<[f32; 2]>, emote_cam: bool, my_id: u32, bobber: Option<fish::Bobber>, reel: Option<fish::Reel>, split: split::Split, tags: std::collections::HashMap<u32, (String, Option<&'static skin::Skin>)>, nick: String, /// gesto em andamento: (índice do emote, ticks restantes)
     gesture: (usize, u32), tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, chat: chat::Chat, pub title: bool, guest_ready: bool, binds: Option<binds::Binds>, overlay: Vec<([f32; 4], u32)>, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, tv: tv::Tv, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16, f32, bool)>, sent_at: u64, pub drops: Vec<drops::Item>, pub chickens: Vec<chicken::Chicken>, next_drop: u32, peers: std::collections::HashMap<u32, (Player, Anim)>, flying: Vec<drops::Fly>, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, /// botão direito segurado depois de colocar um bloco: ticks até o próximo
     placing: Option<u8>, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>, clouds: Option<([i32; 7], Batch)>, occ: Option<std::collections::HashMap<ChunkPos, u16>>, occ_key: Option<([i32; 3], i32)>, pub occlusion: bool, frames: gov::Frames, sky: sky::Worker, life: ambient::Cache,
     save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, last_held: (usize, u16), cam_t: std::cell::Cell<CamT>, vr: i32, /// até onde o terreno já está malhado (alvo, valor suavizado, tick da medida): a névoa não passa daí
-    reach: (f32, f32, u64), pub inv_open: bool, pub table: u8, pub chests: std::collections::HashMap<(i32, i32, i32), chest::Slots>, pub(crate) chest: Option<rc_core::BlockPos>, pub furnaces: std::collections::HashMap<(i32, i32, i32), furnace::Furnace>, furnace: Option<rc_core::BlockPos>, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, pub loading: bool, /// relógio dos menus e tempo da quebra da lua (s)
-    clock: f32, intro: f32, slash: u8, slash_side: f32, kick: f32, kick_at: u64, paint: Option<(bool, inv::Inventory, Vec<usize>)>, fs: bool,
+    reach: (f32, f32, u64), pub inv_open: bool, pub table: u8, pub chests: std::collections::HashMap<(i32, i32, i32), chest::Slots>, pub(crate) chest: Option<rc_core::BlockPos>, pub(crate) chest2: Option<rc_core::BlockPos>, pub furnaces: std::collections::HashMap<(i32, i32, i32), furnace::Furnace>, furnace: Option<rc_core::BlockPos>, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, pub loading: bool, /// relógio dos menus e tempo da quebra da lua (s)
+    clock: f32, intro: f32, slash_side: f32, kick: f32, kick_at: u64, paint: Option<(bool, inv::Inventory, Vec<usize>)>, fs: bool,
     /// (slot, item, tick) da última troca na hotbar: controla o nome acima dela.
     named: (usize, u16, u64),
     pad: pad::PadMap,
@@ -124,7 +128,7 @@ impl Game {
         player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
-        Self { reach: (32.0, 32.0, u64::MAX), last_held: (0, 0), cam_t: Default::default(), story: Default::default(), pad: Default::default(), pvp: Default::default(), bombs: Default::default(), fire: Default::default(), fx: Default::default(), weather: Default::default(), nuke: Default::default(), zombies: Vec::new(), fallen: Vec::new(), dialog: None, people: Vec::new(), table: 0, chests: Default::default(), chest: None, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, my_id: 0, bobber: None, tags: Default::default(), nick: String::new(), gesture: (0, 0), tab: 0, music: None, sounds: None, chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, tv: Default::default(), net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, placing: None, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, clouds: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), sky: Default::default(), life: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, clock: 0.0, intro: title::BREAK, slash: 0, kick: 0.0, kick_at: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
+        Self { reach: (32.0, 32.0, u64::MAX), last_held: (0, 0), cam_t: Default::default(), story: Default::default(), prog: Default::default(), pad: Default::default(), pvp: Default::default(), bombs: Default::default(), fire: Default::default(), fx: Default::default(), weather: Default::default(), nuke: Default::default(), zombies: Vec::new(), fallen: Vec::new(), dialog: None, people: Vec::new(), table: 0, chests: Default::default(), chest: None, chest2: None, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, my_id: 0, bobber: None, reel: None, split: Default::default(), tags: Default::default(), nick: String::new(), gesture: (0, 0), tab: 0, music: None, sounds: None, chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, tv: Default::default(), net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, placing: None, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, clouds: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), sky: Default::default(), life: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, clock: 0.0, intro: title::BREAK, kick: 0.0, kick_at: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
             held_at: 0, save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), water: Default::default(), redo: Default::default(), hsent: Default::default(), grid: Default::default(), parts: Vec::new() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
@@ -205,10 +209,11 @@ impl Game {
     pub fn occlusion_reset(&mut self) { self.occ_key = None }
     pub fn block_count(&self) -> usize { self.blocks.len() }
 
-    /// Limite de FPS em vigor (0 = sem limite): sem foco cai para `UNFOCUSED_FPS`.
+    /// Limite de FPS em vigor (0 = sem limite): sem foco cai para `UNFOCUSED_FPS`; no menu/título, para `MENU_FPS` (como o mod Dynamic FPS).
     pub fn fps_cap(&self) -> u32 {
         let user = rc_core::settings::get().fps as u32;
-        if !self.unfocused { user } else if user == 0 { UNFOCUSED_FPS } else { user.min(UNFOCUSED_FPS) }
+        let top = if self.unfocused { UNFOCUSED_FPS } else if self.menu != 0 || self.title { MENU_FPS } else { return user };
+        if user == 0 { top } else { user.min(top) }
     }
 
     /// Traduz entrada em ações. Retorna true ao sair.
@@ -228,8 +233,9 @@ impl Game {
         if let Event::Key { code, down } = e { if !self.chat.open && self.menu == 0 { e = Event::Key { code: self.binds().translate(code), down } } }
         if let Event::Key { code, down } = e { if code < 256 { self.keys[code as usize] = down } }
         if let Event::Focus(f) = e {   // sem foco: solta tudo (o "soltar" da tecla vai para outra janela)
-            rc_audio::set_paused(!f);
-            self.unfocused = !f; if !f { self.keys = [false; 256]; self.attack = false }
+            let away = !f && !self.split.on();   // dividido: a janela sem foco continua rodando
+            rc_audio::set_paused(away);
+            self.unfocused = away; if !f { self.keys = [false; 256]; self.attack = false }
             return false;
         }
         if self.loading { if let Event::Resize { w, h } = e { self.size = (w, h) } return matches!(e, Event::Quit) }
@@ -367,6 +373,7 @@ impl Game {
                 else if let Some((p, rc_world::block::CHEST)) = aim { self.open_chest(p) }
                 else if let Some((p, rc_world::block::HOPPER0..=HOPPER_LAST)) = aim { self.open_chest(p) }
                 else if let Some((p, rc_world::block::PISTON0..=PISTON_LAST)) = aim { if self.toggle_piston(p) { self.anim.punch() } }
+                else if let Some((p, _)) = aim.filter(|a| progress::is_sofa(a.1)) { self.sleep(p) }
                 else if let Some((p, rc_world::block::DOOR0..=DOOR_LAST)) = aim { player::toggle_door(&mut self.world, p); self.anim.punch(); let from = self.heard(); if let Some(s) = &self.sounds { s.block(rc_world::block::DOOR0, sound::Kind::Place, from) } }
                 else if !self.sneaking() && self.player.target(&self.world).is_some_and(|h| self.world.get(h.pos) == rc_world::block::CRAFT_TABLE) { self.set_inv(true); self.player.hotbar.inv.wide = true; self.table = 1 }
                 else if self.sneaking() && held == rc_world::block::STICK && self.player.heal_spell() { self.anim.punch() }
@@ -417,7 +424,13 @@ impl Game {
             Event::Button { btn: b @ 0..=1, down: true } => match (self.menu, menu::hit(self.menu, &st, self.size.0, self.size.1, self.cur.0, self.cur.1)) {
                 (m, Some(i)) if m >= menu::MAIN => return self.menu_click(i),
                 (menu::PAUSE, Some(menu::LAN)) => return self.menu_click(menu::LAN),
+                (menu::PAUSE, Some(menu::SPLIT_BTN)) => { self.split.ask = true; self.menu = 0 }
                 (menu::PAUSE, Some(0)) => self.menu = 0,
+                (menu::PAUSE | menu::PROGRESS, Some(menu::PERKS_BTN)) => self.open_perks(),
+                (menu::PAUSE, Some(menu::PROGRESS_BTN)) => self.open_progress(),
+                (menu::PROGRESS, Some(menu::DONE)) => self.menu = menu::PAUSE,
+                (menu::PERKS, Some(menu::DONE)) => self.menu = menu::PAUSE,
+                (menu::PERKS, Some(i)) if (menu::PERK0..menu::PERK0 + 5).contains(&i) => self.buy_perk(i - menu::PERK0),
                 (menu::PAUSE, Some(1)) => self.menu = menu::OPTIONS,
                 (menu::PAUSE, Some(3)) => return true,
                 (menu::OPTIONS, Some(menu::GFX)) => self.menu = menu::GRAPHICS,
@@ -474,6 +487,7 @@ impl Game {
             (menu::DIRECT, _) => { self.menu_click(menu::MULTI); }
             (menu::OPTIONS, _) => self.menu = self.options_back(),
             (menu::GRAPHICS | menu::CONTROLS, _) => self.menu = menu::OPTIONS,
+            (menu::PERKS | menu::PROGRESS, _) => self.menu = menu::PAUSE,
             (menu::PAUSE | menu::TV, _) => self.menu = 0,
             (_, true) => self.set_inv(false),
             _ => { self.menu = menu::PAUSE; self.attack = false; self.cur = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0) }
@@ -759,7 +773,7 @@ impl Game {
     }
     /// Golpe com espada: liga o rastro, alternando o lado.
     fn swing_fx(&mut self) {
-        if rc_world::block::is_sword(self.player.hotbar.held()) { self.anim.slash(); self.slash = 8 }
+        if rc_world::block::is_sword(self.player.hotbar.held()) { self.anim.slash() }
     }
     fn repeat_place(&mut self) {
         let Some(wait) = self.placing else { return };
@@ -1089,6 +1103,7 @@ impl Game {
         self.tick_zombies();
         self.tick_dialog();
         self.tick_story();
+        self.tick_progress();
         self.tick_soundscape();
         if broke { if let Some(at) = mined { self.break_fx(aimed, at) } for q in around { if self.world.get(q) == 0 { self.break_fx(aimed, q) } } }
         if self.player.wet && !was_wet && vy < -0.2 { self.splash(self.player.pos); self.player.soak = ((-vy - 0.2) * 0.45).min(0.55); if let Some(s) = &self.sounds { s.splash() } }
@@ -1102,7 +1117,6 @@ impl Game {
         if !rc_core::settings::PI3 { self.tick_particles(); }
         self.tick_blockfx();
         self.tick_bend();
-        self.slash = self.slash.saturating_sub(1);
         self.kick = if self.kick < 0.004 { 0.0 } else { self.kick * 0.68 };
         let p = &self.player;
         if p.wet && !p.ground && self.ticks % 12 == 0 && (p.pos[0] - p.prev[0]).hypot(p.pos[2] - p.prev[2]) > 0.03 { if let Some(s) = &self.sounds { s.swim() } }
@@ -1530,6 +1544,7 @@ impl Game {
                 for v in &mut m.vertices { let [r, g, b, a] = v.rgba.to_be_bytes(); v.rgba = u32::from_be_bytes([r, g / 3, b / 3, a]); }
             }
             bs.push(m);
+            bs.extend(model::trail(p, &pose, p.sneak, item, &self.blocks));
         }
         {
             let (_, yaw, pitch) = self.camera();
@@ -1644,6 +1659,7 @@ impl Game {
             // câmera colada no corpo (3ª pessoa ou no meio do F5): meio transparente
             if !self.first_person_now() && self.cam_t.get().now[2] < GHOST_DIST { m.pipeline = rc_gfx::Pipeline::Ghost }
             bs.push(m);
+            if !self.first_person_now() { bs.extend(model::trail(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks)) }
         }
         let corpses = self.corpses();
         if !self.chickens.is_empty() || !corpses.is_empty() {
@@ -1662,7 +1678,6 @@ impl Game {
         wk.reverse();
         let (wat_at, wat_n) = (bs.len(), wk.len());
         for c in &wk { bs.push(self.water.remove(c).unwrap()) }
-        if !rc_core::settings::PI3 && self.slash > 0 && self.slash <= 6 && self.first_person_now() { bs.push(slash::arc(e, self.player.dir(), (6.0 - self.slash as f32 + self.alpha) / 6.0, self.anim.combo())) }
         if let Some((p, k)) = self.player.crack() {
             bs.push(survival::crack(&self.world, &self.blocks, p, k));
             if let Some(h) = self.player.target(&self.world).filter(|h| h.pos == p) {
@@ -1808,7 +1823,8 @@ impl Game {
         self.sounds = sound::Sounds::open();   // só no jogo de verdade (testes ficam mudos)
         let lost = false;   // perdeu o foco com a câmera ligada: só volta a prender no clique
         self.open_launcher(); self.cur = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0);
-        if rc_core::settings::get().fullscreen { self.fs = true; p.fullscreen(true) }   // começa em tela cheia (Options)
+        if rc_core::settings::get().fullscreen && std::env::var_os("RC_DIVIDIR").is_none() { self.fs = true; p.fullscreen(true) }   // começa em tela cheia (Options)
+        self.split_boot(p);
         let (last, acc) = (p.now(), 0.0);
         let fr = (p.now(), 0u32);
         // RC_SCALE=N (1..4): renderiza em 1/N da janela e amplia (nearest) ao apresentar; padrão 1 = imagem idêntica
@@ -1848,10 +1864,11 @@ impl Game {
                     Event::Focus(true) => fr = (p.now(), 0),   // não mede FPS com os quadros lentos
                     _ => {}
                 }
-                if self.handle(e) { self.save(); return false }
+                if self.handle(e) { self.split.close(); self.save(); return false }
             }
             if let Some(f) = self.acts.0.take() { self.fs = f; p.fullscreen(f) }
-            let want = self.camera_on() && !lost;   // mouse preso só com a câmera ligada
+            self.split_tick(p);
+            let want = self.camera_on() && !lost && !self.split.second;   // o jogador 2 não prende o mouse   // mouse preso só com a câmera ligada
             if want != self.grab { self.grab = want; p.grab(want) }
             let now = p.now(); let raw = (now - last).min(0.25); last = now;   // clamp evita "espiral da morte"
             self.frames.add(raw); hist[hi] = raw; hi = (hi + 1) % hist.len();

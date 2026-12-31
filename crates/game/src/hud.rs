@@ -607,9 +607,14 @@ pub fn sprite(id: u16) -> [u32; 256] {
             let w = ((y as f32 * 0.8).sin() * 1.6).round() as i32;
             if y < 2 { 0 } else if x == 5 + w || x == 6 + w { 0x2E7A3CFF } else if y > 5 && (x == 10 - w || x == 11 - w) { 0x46A050FF } else { 0 } });
     }
-    if id == rc_world::block::FISHING_ROD {   // vara em diagonal, linha pendurada e boia
+    if id == rc_world::block::FISHING_ROD {   // cabo de cortiça, molinete, haste azul, linha e boia
         return std::array::from_fn(|k| { let (x, y) = ((k % 16) as i32, (k / 16) as i32);
-            if (x + y - 15).abs() == 0 && x < 14 || (x + y - 16).abs() == 0 && x < 7 { 0x8A5A30FF } else if x == 13 && (3..11).contains(&y) { 0xD8D8D8FF } else if (12..15).contains(&x) && (11..13).contains(&y) { 0xD8303AFF } else { 0 } });
+            let (on, under) = (x + y == 15 && x < 15, x + y == 16);
+            if (on || under) && x < 5 { if x == 2 { 0x8A5A30FF } else { 0xC9955CFF } }
+            else if on { if x == 5 || x == 9 || x == 12 { 0xFCD23BFF } else if x == 14 { 0xE0303AFF } else { 0x2F74C0FF } }
+            else if (5..9).contains(&x) && (11..14).contains(&y) && under == false { if x == 6 && y == 12 { 0xE0303AFF } else { 0xB8C0CCFF } }
+            else if x == 14 && (2..9).contains(&y) { 0xD8E4ECFF } else if (13..16).contains(&x) && (9..11).contains(&y) { 0xE0303AFF }
+            else if (13..16).contains(&x) && y == 11 { 0xF4F4F4FF } else { 0 } });
     }
     if id == rc_world::block::SADDLE {
         return std::array::from_fn(|k| { let (x, y) = ((k % 16) as i32, (k / 16) as i32);

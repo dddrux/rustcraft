@@ -240,9 +240,21 @@ pub fn boxes(id: u16) -> ([[f32; 6]; 6], usize) {
     match v % 4 { 0 => b[1][0] = 0.5, 1 => b[1][3] = 0.5, 2 => b[1][2] = 0.5, _ => b[1][5] = 0.5 }
     (b, 2)
 }
+/// Lado do par de um baú: só vale se houver exatamente um baú encostado.
+pub fn chest_side(near: impl Fn(i32, i32) -> u16) -> Option<(i32, i32)> {
+    let mut it = [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().filter(|&(x, z)| near(x, z) == CHEST);
+    it.next().filter(|_| it.next().is_none())
+}
 /// `boxes` com a escada de canto (regras do vanilla), decidida pelos vizinhos: `near(dx, dz)` = bloco ao lado.
 pub fn boxes_in(id: u16, near: impl Fn(i32, i32) -> u16) -> ([[f32; 6]; 6], usize) {
     let (mut b, n) = boxes(id);
+    if id == CHEST {   // baú duplo: a caixa encosta no vizinho
+        if let Some((dx, dz)) = chest_side(&near) {
+            let (a, d) = if dx != 0 { (0, dx) } else { (2, dz) };
+            if d > 0 { b[0][a + 3] = 1.0 } else { b[0][a] = 0.0 }
+        }
+        return (b, n)
+    }
     if !is_stair(id) { return (b, n) }
     const DIR: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
     let v = (id - STAIR0) % 8;

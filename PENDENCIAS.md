@@ -1,5 +1,26 @@
 # PENDÊNCIAS (só o que falta; atualizar a cada patch; histórico em patches/INDEX.md)
 
+## Conferir no jogo (patch 330)
+- [ ] Tela dividida (Pausa ou /dividir): 1 e 2 controles, janelas lado a lado no gerenciador de janelas real, inventário do jogador 2, fechar e reabrir (VIS)
+
+## Conferir no jogo (patch 329)
+- [ ] História: concluir um capítulo dá XP e narração, sem itens (VIS)
+
+## Conferir no jogo (patch 328)
+- [ ] Tela Progresso (Pausa ou /progresso): textos cabendo, barras, objetivos marcados e botões; escala de GUI grande e pequena (VIS)
+
+## Conferir no jogo (patch 327)
+- [ ] Pesca: vara e ícone novos; arremesso, ondas, sombra do peixe, fisgada com "!" e peixe voando até a mão (1ª e 3ª pessoa) (VIS)
+
+## Conferir no jogo (patch 326)
+- [ ] Combo de espada em 3ª pessoa (F5): corte, revés, salto, guarda e rastro; parado, andando e em outro jogador (VIS)
+
+## Conferir no jogo (patch 323)
+- [ ] Baú duplo: abrir pelas duas metades, tampa nos 4 lados, quebrar uma metade, sair e voltar; a textura repete a fechadura em cada metade (VIS)
+
+## A fazer
+- [ ] Voice chat por proximidade como o mod Simple Voice Chat (patch 324)
+
 ## Conferir no jogo (patch 318)
 - [ ] Controle na mão (1ª/3ª pessoa, olhando para cima/baixo) e animação ao apertar (VIS)
 
@@ -36,7 +57,7 @@
 - [ ] Itens 3D sem modelo próprio (hoje 2D em relevo): sementes, ovos, tocha e plantas
 - [ ] Ferramentas e armaduras: conferir no jogo barra de desgaste, escudos, couro vestido e tempo de quebra (VIS); desgaste e armadura do convidado em 2 PCs
 - [ ] Encantamento: só ferramentas, um efeito por tipo; faltam armaduras, níveis e mais efeitos; encantada não entra no catálogo do criativo
-- [ ] Progressão: falta árvore de melhorias
+- [ ] Progressão (patch 325): jogar e ajustar XP/custos; conferir tela Melhorias e sofá-cama no jogo (VIS); melhorias do convidado em 2 PCs
 - [ ] História: só o anfitrião acompanha (convidado não tem capítulos); não existe em mundo plano (sem minério) nem no criativo; falta jogar do começo ao fim para ajustar a dificuldade
 - [ ] História (patch 282): conferir legendas, diário, poeira e sino no jogo; botão do diário no gamepad e celular; cenas/ruínas ligadas aos capítulos (VIS)
 - [ ] Ambiente (patch 283): ouvir e ajustar volumes (VIS); sons de ambiente são sintetizados, trocar por gravações

@@ -102,7 +102,7 @@ pub struct X11 {
     wm_delete: u32, root: u32, net: (u32, u32), min_kc: u8, keymap: Vec<u32>, shiftmap: Vec<u32>,
     grab: bool, focused: bool, xi_major: u8, shm_major: u8, base: u32, seg_ptr: *mut u8, seg_len: usize, retry: bool, warping: u8, t0: Instant, last: Option<(i32, i32)>, size: (u32, u32), pending: Vec<Event>, early: Vec<[u8; 32]>,
     gl: Option<super::glx::Glx>,
-    pad: crate::gamepad::Pad, pad_used: bool, top: u32, outer: (u32, u32), fs: bool, title: String, click: u32,   // moldura própria (`top` = janela externa; `win` = área do jogo)
+    pad: crate::gamepad::Pad, pad_used: bool, top: u32, outer: (u32, u32), fs: bool, title: String, click: u32, screen: (u16, u16),   // moldura própria (`top` = janela externa; `win` = área do jogo)
 }
 
 impl X11 {
@@ -141,7 +141,7 @@ impl X11 {
 
         let mut x = X11 { pad: crate::gamepad::Pad::open("/dev/input/js0"), pad_used: false, c, win, gc, depth, msb: order == 1, max_req, wm_delete: 0, root, net: (0, 0), min_kc, keymap: vec![], shiftmap: vec![],
             grab: false, focused: true, xi_major: 0, shm_major: 0, base, seg_ptr: std::ptr::null_mut(), seg_len: 0, retry: false, warping: 0, t0: Instant::now(), last: None, size: (w, h), pending: vec![Event::Resize { w, h }], early: vec![], gl: None,
-            top: base | 8, outer: (w + 2 * EDGE as u32, h + (BAR + EDGE) as u32), fs: false, title: title.into(), click: 0 };
+            top: base | 8, outer: (w + 2 * EDGE as u32, h + (BAR + EDGE) as u32), fs: false, title: title.into(), click: 0, screen: (u16le(&d, sc + 20), u16le(&d, sc + 22)) };
 
         // --- moldura: janela externa sem decoração do sistema; o jogo vai numa filha ---
         let top = x.top;
@@ -417,6 +417,14 @@ impl Platform for X11 {
         if self.warping > 0 && self.last == Some(self.center()) { self.warping -= 1 }
         if self.grab && self.xi_major == 0 && self.warping == 0 && self.last != Some(self.center()) { self.warp() }
         out
+    }
+    fn split(&mut self, half: Option<u8>, pad: &str) {
+        self.pad = crate::gamepad::Pad::open(pad);
+        let (w, h) = (self.screen.0 as u32, self.screen.1 as u32);
+        let (x, w) = match half { Some(k) => (w / 2 * k as u32, w / 2), None => (0, w) };
+        // ConfigureWindow (x, y, largura, altura) na moldura; o gerenciador de janelas pode ajustar
+        let mut b = vec![]; for v in [self.top, 0xF, x, 0, w, h.saturating_sub(48)] { b.extend(v.to_le_bytes()) }
+        let _ = self.c.req(12, 0, &b); let _ = self.c.s.flush();
     }
     fn fullscreen(&mut self, on: bool) {
         self.fs = on;

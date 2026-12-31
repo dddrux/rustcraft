@@ -163,7 +163,12 @@ use std::path::Path;
             if w.get(p) == 0 || w.get(p) == rc_world::block::WATER || rc_world::block::is_plant(w.get(p)) { continue }
             for (dx, dy, dz) in [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)] {
                 let n = BlockPos::new(p.x + dx, p.y + dy, p.z + dz);
-                if !(n.y < 0 || (!rc_world::block::is_leaves(w.get(n)) && bl.get(w.get(n)).opaque)) { faces += 1 }
+                let folha = |q: BlockPos| rc_world::block::is_leaves(w.get(q));
+                let tapa = |q: BlockPos| q.y < 0 || (!folha(q) && bl.get(w.get(q)).opaque);
+                // folha contra folha enterrada não gera face (patch 324)
+                let enterrada = folha(p) && folha(n) && (cx * 16..cx * 16 + 16).contains(&n.x) && (cz * 16..cz * 16 + 16).contains(&n.z) && n.y >= 0 && n.y < w.chunk_top(cp) as i32
+                    && [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)].iter().all(|&(a, b, c)| { let q = BlockPos::new(n.x + a, n.y + b, n.z + c); folha(q) || tapa(q) });
+                if !tapa(n) && !enterrada { faces += 1 }
             }
         } } }
         assert_eq!(area as usize, faces, "chunk {cx},{cz}");
@@ -229,6 +234,10 @@ use std::path::Path;
     a.punch(); let mut max = 0f32;
     for _ in 0..8 { a.tick(&p, false); max = max.max(a.cur.swing) }
     assert!(max > 0.5 && a.cur.swing == 0.0 && !a.swinging(), "golpe: max={max}");
+    a.slash(); for _ in 0..5 { a.tick(&p, false) }
+    assert!(a.cur.combo == 1 && a.cur.guard > 0.5, "combo e guarda de espada");
+    for _ in 0..90 { a.tick(&p, false) }
+    assert!(a.cur.combo == 0 && a.cur.guard < 0.05, "guarda abaixa depois da luta");
     p.hotbar.inv = rc_game::inv::Inventory::filled(); p.hotbar.sync(); p.hotbar.select(3); let mut baixo = 1f32;
     for _ in 0..12 { a.tick(&p, false); baixo = baixo.min(a.cur.equip) }
     assert!(baixo < 0.5 && a.cur.equip > 0.99 && a.shown == p.hotbar.held(), "equip: min={baixo} fim={}", a.cur.equip);
@@ -423,7 +432,9 @@ use std::path::Path;
     let st = Settings::default();
     for m in [PAUSE, OPTIONS, GRAPHICS, CONTROLS] { for b in buttons(m, &st, 854, 480) { assert_eq!(hit(m, &st, 854, 480, b.x + b.w / 2.0, b.y + b.h / 2.0), Some(b.id), "{m} {}", b.label); } }
     assert!(buttons(PAUSE, &st, 854, 480).iter().all(|b| b.frac.is_none()));
-    assert_eq!((buttons(PAUSE, &st, 854, 480).len(), buttons(OPTIONS, &st, 854, 480).len(), buttons(GRAPHICS, &st, 854, 480).len()), (4, 11, 17));
+    assert_eq!((buttons(PAUSE, &st, 854, 480).len(), buttons(OPTIONS, &st, 854, 480).len(), buttons(GRAPHICS, &st, 854, 480).len()), (5, 11, 17));
+    assert_eq!(buttons(PERKS, &st, 854, 480).len(), 6);
+    assert!(!draw(PERKS, false, &st, 854, 480, (0.0, 0.0)).vertices.is_empty());
     let mut f = Settings::default(); f.step(23, 1); assert_eq!(label(23, &f), "Mostrar FPS: Sim"); assert!(Settings::parse(&f.to_text()).show_fps);
     let mut t = Settings::default(); slide(1, &mut t, 1.0); slide(0, &mut t, 0.0); slide(2, &mut t, 0.5); assert_eq!((t.fov, t.view, t.sens), (110, 2, 125));
     let d = draw(OPTIONS, false, &st, 854, 480, (10.0, 10.0));
@@ -2151,4 +2162,15 @@ fn biomas_novos_tem_arvores() {
     assert_eq!(w.get(up), WHEAT_TOP);
     w.set(p, 0);
     assert_eq!(w.get(up), 0);
+}
+
+#[test]
+fn progressao_melhorias_e_salvamento() {
+    use rc_game::progress::Progress;
+    let mut p = Progress { best: 4, ..Default::default() };
+    assert!(p.points() == 2 && p.buy(1) && p.buy(1) && !p.buy(1) && !p.buy(9));
+    p.done = 5;
+    p.spawn = Some(rc_core::BlockPos::new(-3, 70, 12));
+    assert_eq!(Progress::from_text(&p.to_text()), p);
+    assert_eq!(Progress::from_text("v 20\n"), Progress::default());
 }

@@ -52,3 +52,12 @@ fn piston_pushes_and_retracts() {
     g.world.set(at(2), BEDROCK);
     assert!(!g.toggle_piston(p));
 }
+
+#[test]
+fn bau_duplo_nao_vira_triplo() {
+    use rc_world::block::{boxes_in, CHEST};
+    let (b, _) = boxes_in(CHEST, |x, z| if (x, z) == (1, 0) { CHEST } else { 0 });
+    assert_eq!((b[0][0], b[0][3]), (0.0625, 1.0));
+    let (b, _) = boxes_in(CHEST, |x, _| if x != 0 { CHEST } else { 0 });
+    assert_eq!((b[0][0], b[0][3]), (0.0625, 0.9375));
+}

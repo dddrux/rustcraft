@@ -233,9 +233,13 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                 let c = row + i * stride[u];
                 let id = ids[c];
                 // ar ou face enterrada (quase tudo): sai antes de qualquer outra conta
-                if id == 0 || opq[if s > 0 { c + stride[a] } else { c - stride[a] }] { continue }
+                let nb = if s > 0 { c + stride[a] } else { c - stride[a] };
+                if id == 0 || opq[nb] { continue }
                 let mut p = [0usize; 3];
                 p[a] = l + 1; p[u] = i + 1; p[v] = j + 1; let mut n = p; n[a] = (l as i32 + 1 + s) as usize;
+                // folha contra folha enterrada (os 6 lados são folha ou opaco): a face não aparece (ideia do CullLeaves/MoreCulling)
+                if rc_world::block::is_leaves(id) && rc_world::block::is_leaves(ids[nb]) && (1..17).contains(&n[0]) && (1..17).contains(&n[2]) && n[1] >= 1 && n[1] + 1 < dy
+                    && stride.iter().all(|&d| [nb - d, nb + d].iter().all(|&k| opq[k] || rc_world::block::is_leaves(ids[k]))) { continue }
                 if id != WATER && !is_plant(id) && !is_torch(id) && !is_shaped(id) { let t = if id == GRASS || rc_world::block::is_leaves(id) { tints[(p[2] - 1) * 16 + p[0] - 1] } else { 0 };
                     mask[j * nu + i] = (id | (t as u16) << 10, if rc_world::block::emits(id) > 0 { [0xFFFF; 4] } else { corners(n, u, v) }); if rc_world::block::is_leaves(id) { b.pipeline = Pipeline::Cutout } }
             } }

@@ -2,7 +2,7 @@
 use crate::Game;
 use rc_core::{BlockPos, ChunkPos};
 use rc_gfx::{atlas, Batch, Pipeline, Vertex};
-use rc_world::{block::{boxes_in, is_flower, is_plant, is_shaped, is_torch, CHEST, CHEST_BOX, FIRE, TALL_GRASS, WALL_TORCHES, WATER}, World};
+use rc_world::{block::{boxes_in, is_flower, is_plant, is_shaped, is_torch, CHEST, FIRE, TALL_GRASS, WALL_TORCHES, WATER}, World};
 
 const RISE: u32 = 5;   // ticks saindo da face
 const HOLD: u32 = 4;   // cobre o bloco enquanto a malha nova não chega
@@ -143,16 +143,19 @@ impl Game {
     }
     pub(crate) fn tick_blockfx(&mut self) {
         let mut redo = vec![];
-        if let Some(p) = self.chest.filter(|&p| self.world.get(p) == CHEST && !self.fx.lids.iter().any(|l| l.p == p)) {
+        for p in [self.chest, self.chest2].into_iter().flatten() {
+            if self.world.get(p) != CHEST || self.fx.lids.iter().any(|l| l.p == p) { continue }
             let (x, z) = (self.player.pos[0] - p.x as f32 - 0.5, self.player.pos[2] - p.z as f32 - 0.5);
-            let back = if x.abs() > z.abs() { [-x.signum(), 0.0] } else { [0.0, -z.signum()] };
+            // no baú duplo a dobradiça segue o comprimento
+            let along_x = match crate::chest::partner(&self.world, p) { Some(q) => q.z == p.z, None => x.abs() <= z.abs() };
+            let back = if along_x { [0.0, -z.signum()] } else { [-x.signum(), 0.0] };
             let light = crate::mesh::face_light(&self.world, &self.blocks, p);
             self.fx.lids.push(Lid { p, back, light, t: 0, prev: 0, done: 0 });
             redo.push(p);
         }
         for l in &mut self.fx.lids {
             l.prev = l.t;
-            if self.chest == Some(l.p) { if l.done > 0 { redo.push(l.p) } l.done = 0; l.t = (l.t + 1).min(LID); }
+            if self.chest == Some(l.p) || self.chest2 == Some(l.p) { if l.done > 0 { redo.push(l.p) } l.done = 0; l.t = (l.t + 1).min(LID); }
             else if l.t > 0 { l.t -= 1 }
             else { l.done += 1; if l.done == 1 { redo.push(l.p) } }
             if self.world.get(l.p) != CHEST { l.done = HOLD; redo.push(l.p) }
@@ -183,13 +186,14 @@ impl Game {
     /// Baú em duas partes: caixa e tampa girando na dobradiça.
     fn chest_mesh(&self, b: &mut Batch, l: &Lid) {
         const CUT: f32 = 9.0 / 14.0;   // fração da altura que é caixa
-        let [x0, y0, z0, x1, y1, z1] = CHEST_BOX;
+        let near = |x, z| self.world.get(BlockPos::new(l.p.x + x, l.p.y, l.p.z + z));
+        let [x0, y0, z0, x1, y1, z1] = rc_world::block::boxes_in(CHEST, near).0[0];
         let (h, cut) = (y1 - y0, y0 + (y1 - y0) * CUT);
         let tex = self.blocks.get(CHEST).tex;
-        let centre = [l.p.x as f32 + 0.5, l.p.y as f32, l.p.z as f32 + 0.5];
+        let centre = [l.p.x as f32 + (x0 + x1) / 2.0, l.p.y as f32, l.p.z as f32 + (z0 + z1) / 2.0];
         let k = (l.prev as f32 + (l.t as f32 - l.prev as f32) * self.alpha) / LID as f32;
-        let (sin, cos) = lid_angle(k, self.chest == Some(l.p)).sin_cos();
-        let hinge = (x1 - x0) / 2.0;
+        let (sin, cos) = lid_angle(k, self.chest == Some(l.p) || self.chest2 == Some(l.p)).sin_cos();
+        let hinge = 0.4375;   // meia profundidade do baú
         for lid in [false, true] {
             let (lo, hi) = if lid { (cut, y1) } else { (y0, cut) };
             let start = b.vertices.len();

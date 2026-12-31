@@ -188,7 +188,16 @@ fn parts(id: u16) -> Option<Vec<P>> {
     if is_enchanted(id) {   // o mesmo modelo, com o brilho roxo do encantamento
         return parts(base_tool(id)).map(|v| v.into_iter().map(|p| (p.0, p.1, p.2, p.3, p.4, ((p.5 >> 1 & 0x7F7F_7F00) + 0x5830_7F00) | 0xFF)).collect());
     }
-    if id == rc_world::block::FISHING_ROD { return Some(vec![(-0.8, 0.0, 0.8, 7.0, 0.8, DARK), (-0.5, 7.0, 0.5, 19.0, 0.5, WOOD), (-0.2, 18.8, 4.0, 19.2, 0.2, 0xD8D8D8FF), (3.8, 9.0, 4.1, 19.0, 0.15, 0xD8D8D8FF), (3.2, 7.5, 4.7, 9.0, 0.7, 0xD8303AFF)]) }
+    if id == rc_world::block::FISHING_ROD {
+        const GOLD: u32 = 0xFCD23BFF; const CORK: u32 = 0xC9955CFF; const RED: u32 = 0xE0303AFF; const LINE: u32 = 0xD8E4ECFF; const STEEL: u32 = 0xB8C0CCFF;
+        return Some(vec![
+            (-1.15, -1.0, 1.15, 0.0, 1.15, GOLD), (-0.9, 0.0, 0.9, 5.0, 0.9, CORK), (-1.0, 1.4, 1.0, 1.9, 1.0, 0x8A5A30FF), (-1.0, 3.2, 1.0, 3.7, 1.0, 0x8A5A30FF),   // cabo de cortiça
+            (-1.05, 5.0, 1.05, 6.0, 1.05, GOLD), (1.05, 5.2, 1.6, 5.8, 0.3, 0x40444CFF), (1.6, 4.0, 3.6, 6.6, 0.8, STEEL), (2.1, 4.5, 3.1, 6.1, 0.95, LINE), (3.6, 4.9, 4.4, 5.5, 0.45, RED),   // molinete
+            (-0.55, 6.0, 0.55, 12.0, 0.55, 0x245A9CFF), (-0.42, 12.0, 0.42, 16.5, 0.42, 0x2F74C0FF), (-0.3, 16.5, 0.3, 20.0, 0.3, 0x3A8AD8FF),   // haste afinando
+            (-0.7, 8.0, 0.7, 8.5, 0.7, GOLD), (-0.65, 11.6, 0.65, 12.1, 0.65, GOLD), (-0.5, 16.2, 0.5, 16.7, 0.5, GOLD), (-0.4, 20.0, 0.4, 20.6, 0.4, RED),
+            (0.4, 20.1, 4.0, 20.4, 0.12, LINE), (3.7, 11.0, 4.0, 20.1, 0.1, LINE), (3.1, 9.6, 4.6, 11.0, 0.7, 0xF4F4F4FF), (3.2, 8.4, 4.5, 9.6, 0.62, RED), (3.7, 7.4, 4.0, 8.4, 0.1, STEEL),   // linha, boia, anzol
+        ])
+    }
     if id == STICK { return Some(vec![(-0.8, 0.0, 0.8, 7.0, 0.8, WOOD), (-0.6, 7.0, 1.0, 14.0, 0.7, DARK), (0.8, 9.0, 1.8, 10.2, 0.5, WOOD)]) }
     if !(ITEM0..CHICKEN_EGG).contains(&id) && !is_hammer(id) { return None }
     // o martelo entra como um 6º tipo, com as cores do seu material

@@ -7,7 +7,7 @@ use std::{collections::HashMap, sync::Mutex};
 pub fn clean(n: &str) -> String { n.chars().filter(|c| c.is_alphanumeric() || matches!(c, '_' | '-')).take(16).collect() }
 
 pub fn my_nick() -> String {
-    let n = clean(&std::fs::read_to_string("nick.txt").unwrap_or_default());
+    let n = clean(&std::env::var("RC_NICK").ok().or_else(|| std::fs::read_to_string("nick.txt").ok()).unwrap_or_default());
     if n.is_empty() { "Jogador".into() } else { n }
 }
 

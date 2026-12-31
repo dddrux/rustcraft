@@ -210,7 +210,7 @@ impl Game {
         if let Some(d) = dir { self.open_save(d) }
         self.finder = None; self.menu = 0; self.title = false;
     }
-    fn join(&mut self, r: std::io::Result<Net>) {
+    pub(crate) fn join(&mut self, r: std::io::Result<Net>) {
         match r {
             Ok(n) => { self.start_world(None, SEED); self.net = Some(n); UI.lock().unwrap().lan = true }   // a semente do anfitrião chega em seguida
             Err(e) => UI.lock().unwrap().msg = e.to_string(),

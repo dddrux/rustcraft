@@ -37,6 +37,8 @@ pub trait Platform {
     fn grab(&mut self, _on: bool) {}
     /// Estado do gamepad (nenhum = `None`).
     fn gamepad(&mut self) -> Option<gamepad::PadState> { None }
+    /// Tela dividida: ocupa a metade `Some(0)` esquerda / `Some(1)` direita (`None` = tudo) e passa a ler o controle `pad`.
+    fn split(&mut self, _half: Option<u8>, _pad: &str) {}
     /// O SO desenha o ponteiro e envia `MousePos` quando solto? Senão o jogo desenha o seu.
     fn has_cursor(&self) -> bool { false }
     /// Liga/desliga tela cheia (F11). Padrão: no-op (Android já é tela cheia). O SO responde com `Event::Resize`.

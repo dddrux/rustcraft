@@ -5,7 +5,7 @@ use rc_world::block::*;
 pub const MAX: u8 = 64;
 /// Pilha máxima do item (ferramentas não empilham).
 pub fn max_of(id: u16) -> u8 { if id == rc_world::block::REMOTE || id == rc_world::block::FLINT_STEEL || id == rc_world::block::FISHING_ROD || id == rc_world::block::BAZOOKA || id == rc_world::block::MEGA_BAZOOKA || is_item(id) && id < CHICKEN_EGG || rc_world::block::is_enchanted(id) || rc_world::block::is_armor(id) || rc_world::block::is_hammer(id) { 1 } else { MAX } }
-pub const ARMOR: usize = 36; pub const OFF: usize = 40; pub const CRAFT: usize = 41; pub const OUT: usize = 50; pub const FIN: usize = 51; pub const FFUEL: usize = 52; pub const FOUT: usize = 53; pub const CH: usize = 54; pub const CHN: usize = 27; pub const N: usize = CH + CHN;   // grade: 9 slots (o inventário usa 4)
+pub const ARMOR: usize = 36; pub const OFF: usize = 40; pub const CRAFT: usize = 41; pub const OUT: usize = 50; pub const FIN: usize = 51; pub const FFUEL: usize = 52; pub const FOUT: usize = 53; pub const CH: usize = 54; pub const CHN: usize = 27; pub const N: usize = CH + 2 * CHN;   // grade: 9 slots (o inventário usa 4)
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct Stack { pub id: u16, pub n: u8, /// usos gastos (ferramentas e armaduras)
@@ -297,6 +297,13 @@ use rc_gfx::{Batch, Pipeline};
 /// `table`: 0 inventário, 1 bancada, 2 fornalha, 3 baú, 4 funil.
 pub fn slot_xy(i: usize, table: u8) -> Option<(i32, i32)> {
     let k = i.wrapping_sub(CRAFT) as i32;
+    if table == 5 {   // baú duplo: 6 linhas; o inventário desce 30 px
+        return match i {
+            0..=35 => slot_xy(i, 3).map(|(x, y)| (x, y + 30)),
+            CH.. if i < N => Some((-2 + 20 * ((i - CH) % 9) as i32, -16 + 20 * ((i - CH) / 9) as i32)),
+            _ => None,
+        };
+    }
     Some(match i {
         0..=8 => (-2 + 20 * i as i32, 148),
         9..=35 => (-2 + 20 * ((i - 9) % 9) as i32, 84 + 20 * ((i - 9) / 9) as i32),
@@ -309,7 +316,7 @@ pub fn slot_xy(i: usize, table: u8) -> Option<(i32, i32)> {
         FIN if table == 2 => (50, 14),
         FFUEL if table == 2 => (50, 58),
         FOUT if table == 2 => (118, 36),
-        CH.. if table == 3 && i < N => (-2 + 20 * ((i - CH) % 9) as i32, 14 + 20 * ((i - CH) / 9) as i32),
+        CH.. if table == 3 && i < CH + CHN => (-2 + 20 * ((i - CH) % 9) as i32, 14 + 20 * ((i - CH) / 9) as i32),
         CH.. if table == 4 && i < CH + 5 => (38 + 20 * (i - CH) as i32, 36),
         _ => return None,
     })
@@ -340,8 +347,9 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
     let (s, (ox, oy)) = (scale(h), origin(w, h));
     quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x00000090);
     let r = |b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32, c: u32| quad(b, ox + x0 * s, oy + y0 * s, ox + x1 * s, oy + y1 * s, c);
-    crate::invui::panel(&mut b, ox - 8.0 * s, oy - 6.0 * s, 192.0 * s, 178.0 * s, s);
-    quad(&mut b, ox - 2.0 * s, oy + 145.0 * s, ox + 178.0 * s, oy + 146.0 * s, 0xFFFFFF30);   // separa a barra rápida
+    let (up, down) = if table == 5 { (16.0, 30.0) } else { (0.0, 0.0) };
+    crate::invui::panel(&mut b, ox - 8.0 * s, oy - (6.0 + up) * s, 192.0 * s, (178.0 + up + down) * s, s);
+    quad(&mut b, ox - 2.0 * s, oy + (145.0 + down) * s, ox + 178.0 * s, oy + (146.0 + down) * s, 0xFFFFFF30);   // separa a barra rápida
     if table == 0 {
     r(&mut b, 20.0, 0.0, 73.0, 78.0, SLOT);   // prévia do jogador
     }

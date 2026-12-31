@@ -271,3 +271,11 @@
 | 320 | game | patch-320.zip (após o 319): céu montado numa thread própria (menos CPU por quadro) | 1 falha antiga (occlusion) |
 | 321 | game/tools/build.sh | patch-321.zip (após o 320): Abrir para LAN serve a versão web (porta 8080) a quem não tem o jogo; build.sh põe o wasm (simd128) em assets/web | 1 falha antiga (occlusion) |
 | 322 | game | patch-322.zip (após o 321): vida do ambiente remontada a 60 Hz em vez de todo quadro | 1 falha antiga (occlusion) |
+| 323 | game/world | patch-323.zip (após o 322): baú duplo de 54 slots, tampas juntas, sem baú triplo | aplicado |
+| 324 | game/world | patch-324.zip (após o 323): faces de folha enterradas não são malhadas (CullLeaves/MoreCulling), FPS máx. 60 no menu/título (Dynamic FPS), geração da cana sem recalcular ruído à toa | 1 falha antiga (occlusion) |
+| 325 | game/tests | patch-325.zip (após o 324): árvore de Melhorias (pausa ou /melhorias), 14 objetivos com XP, sofá como cama e ponto de renascimento | 1 falha antiga (occlusion) |
+| 326 | game | patch-326.zip (após o 325): golpes de espada de corpo inteiro em 3ª pessoa (corte, revés, salto), guarda e rastro na lâmina; sai o arco antigo da tela | 1 falha antiga (occlusion) |
+| 327 | game | patch-327.zip (após o 326): vara de pesca com cortiça e molinete, ícone novo, animações de arremesso, ondas, peixe rondando, fisgada e recolhida em arco | testes de pesca e itens 3D passaram |
+| 328 | game | patch-328.zip (após o 327): tela Progresso (pausa ou /progresso) com nível, XP, barra e os 14 objetivos marcados | ver testes |
+| 329 | game | patch-329.zip (após o 328): capítulos da história não dão mais itens; continuam dando XP | ver testes |
+| 330 | game/platform | patch-330.zip (após o 329): tela dividida com dois clientes (2º processo entra pela LAN), um controle por jogador | testes passaram; 2 clientes conectados em Xvfb |
