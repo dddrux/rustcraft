@@ -263,3 +263,4 @@
 | 312 | game | patch-312.zip (após o 311): telão rente aos blocos (eles formam a tela), dobras de cotovelo/joelho em meia-esquadria e skins de braço fino | 1 falha antiga (occlusion) |
 | 313 | game | patch-313.zip (após o 312): vídeo do telão sem tarja embutida (quadro na proporção do próprio vídeo) | 1 falha antiga (occlusion) |
 | 314 | game/world | patch-314.zip (após o 313): menu do Telão = só o seletor de arquivos; item Controle Remoto (Telão + ferro) com play/pausa, ±10 s e barra de tempo na tela | 1 falha antiga (occlusion) |
+| 315 | game/world/gfx | patch-315.zip (após o 314): trigo alto (2 blocos) nos Campos de Trigo, sem terra arada; vizinhos balançam junto | 1 falha antiga (occlusion) |

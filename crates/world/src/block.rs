@@ -41,6 +41,8 @@ pub const STAIR1: u16 = CALCITE + 1;
 pub const NEW_END: u16 = STAIR1 + 13 * 8;
 /// Bloco do telão (no fim p/ não mudar ids salvos).
 pub const TELAO: u16 = NEW_END;
+/// Metade de cima do trigo alto (Campos de Trigo); a base é o `CROP_RIPE` comum.
+pub const WHEAT_TOP: u16 = TELAO + 1;
 pub const GRANITE: u16 = ROCK0;
 pub const DIORITE: u16 = ROCK0 + 2;
 pub const ANDESITE: u16 = ROCK0 + 4;
@@ -403,7 +405,7 @@ pub fn mine_speed(held: u16, id: u16) -> f32 {
     if !fits { 1.0 } else if t == 0 { 1.5 } else { MATERIALS[m].2 }
 }
 /// Plantas: desenhadas em X, sem colisão, precisam de grama/terra embaixo.
-pub fn is_plant(id: u16) -> bool { id == TALL_GRASS || is_flower(id) || is_crop(id) || id == CANE || id == FIRE }
+pub fn is_plant(id: u16) -> bool { id == TALL_GRASS || is_flower(id) || is_crop(id) || id == CANE || id == FIRE || id == WHEAT_TOP }
 
 /// Blocos vanilla básicos (ordem = constantes acima). Expandir por patch.
 pub fn vanilla() -> Blocks {
@@ -478,6 +480,7 @@ pub fn vanilla() -> Blocks {
     put("calcite".into(), true, 0.9, "calcite");
     for (m, t) in M1 { for v in 0..8 { put(format!("{m}_stairs_{v}"), false, 1.8, t) } }
     put("telao".into(), true, 1.5, "telao");
+    put("wheat_top".into(), false, 0.0, "wheat_2");
     r
 }
 

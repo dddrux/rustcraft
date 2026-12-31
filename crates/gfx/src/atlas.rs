@@ -3,7 +3,7 @@
 use std::sync::OnceLock;
 
 /// Nomes = `Block::tex` (textures/blocks/<nome>.png). `grass_side` é escolhido pelo mesher nas laterais da grama.
-pub const NAMES: [&str; 341] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
+pub const NAMES: [&str; 342] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
     "sand", "gravel", "log_oak", "log_oak_top", "leaves_oak", "brick", "coal_ore", "iron_ore", "gold_ore", "diamond_ore", "tallgrass", "flower_dandelion", "flower_rose", "torch",
     "planks_spruce", "planks_birch", "planks_jungle", "planks_acacia", "planks_big_oak",
     "log_spruce", "log_birch", "log_jungle", "log_acacia", "log_big_oak",
@@ -14,7 +14,7 @@ pub const NAMES: [&str; 341] = ["stone", "dirt", "grass_top", "grass_side", "cob
     "flower_blue_orchid", "flower_allium", "flower_houstonia", "flower_tulip_red", "flower_tulip_orange", "flower_tulip_white", "flower_tulip_pink", "flower_oxeye_daisy", "flower_cornflower", "flower_lavender", "leaves_cherry", "terracotta",
     "door_top", "door_bottom", "moon_dust", "moon_shard",
     "planks_cherry", "planks_mangrove", "planks_pale", "log_cherry", "log_mangrove", "log_pale", "log_cherry_top", "log_mangrove_top", "log_pale_top", "leaves_mangrove", "leaves_pale",
-    "granite", "polished_granite", "diorite", "polished_diorite", "andesite", "polished_andesite", "sandstone", "mossy_cobblestone", "mossy_stonebrick", "calcite", "telao",
+    "granite", "polished_granite", "diorite", "polished_diorite", "andesite", "polished_andesite", "sandstone", "mossy_cobblestone", "mossy_stonebrick", "calcite", "telao", "wheat_stalk",
 ];
 /// Porta de carvalho: moldura, janela com grade em cima, duas almofadas em relevo embaixo, dobradiças e puxador.
 fn door(top: bool) -> art::Tex {
@@ -214,6 +214,7 @@ pub fn base(name: &str) -> Option<[u32; 256]> {
         "wheat_0" => art::wheat_0,
         "wheat_1" => art::wheat_1,
         "wheat_2" => art::wheat_2,
+        "wheat_stalk" => art::wheat_stalk,
         "carrot_0" => art::carrot_0,
         "carrot_1" => art::carrot_1,
         "carrot_2" => art::carrot_2,

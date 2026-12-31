@@ -63,7 +63,8 @@ impl Player {
     }
     /// 1 tick de "botão esquerdo". Tempo de quebra = dureza*30 ticks (mão nua). Retorna true se quebrou.
     pub fn tick_break(&mut self, w: &mut World, blocks: &Blocks, attack: bool) -> bool {
-        let Some(h) = self.target(w).filter(|_| attack) else { self.breaking = None; self.dig_cd = 0; return false };
+        let Some(mut h) = self.target(w).filter(|_| attack) else { self.breaking = None; self.dig_cd = 0; return false };
+        if w.get(h.pos) == rc_world::block::WHEAT_TOP { h.pos.y -= 1 }   // trigo alto: colhe pela base
         if self.creative {   // quebra na hora (inclusive rocha-mãe), sem drop; segurando, um a cada 6 ticks
             if self.dig_cd > 0 { self.dig_cd -= 1; return false }
             self.dig_cd = 5; let id = w.get(h.pos); w.set(h.pos, AIR);

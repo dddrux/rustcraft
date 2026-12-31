@@ -36,6 +36,7 @@ fn vanilla_of(id: u16) -> (u8, u8) {
     if id == crate::block::MOON_DUST { return (252, 8) }
     if id == crate::block::MOON_SHARD { return (155, 0) }
     if id == crate::block::FARMLAND { return (60, 7) }
+    if id == crate::block::WHEAT_TOP { return (59, 8) }
     if (BEET0..=BEET_RIPE).contains(&id) { return (207, [0, 1, 3][(id - BEET0) as usize]) }
     if id == CHEST { return (54, 3) }
     if id == CANE { return (83, 0) }
@@ -86,6 +87,7 @@ fn from_vanilla(id: u16, data: u8) -> u16 {
     if id == 33 { return crate::block::PISTON0 + (data as u16 & 7).min(5) + 6 * (data as u16 >> 3 & 1) }
     if id == 34 { return crate::block::HEAD0 + (data as u16 & 7).min(5) }
     if id == 141 || id == 142 { return crate::block::CARROT0 + (id - 141) * 3 + if data >= 7 { 2 } else if data >= 3 { 1 } else { 0 } }
+    if id == 59 && data == 8 { return crate::block::WHEAT_TOP }
     if id == 59 { return crate::block::CROP0 + if data >= 7 { 2 } else if data >= 3 { 1 } else { 0 } }
     (0..=crate::block::MAGMA).find(|&i| { let v = vanilla_of(i); v.0 as u16 == id && v.1 == data }).or_else(|| (0..=crate::block::SNOW).find(|&i| vanilla_of(i).0 as u16 == id)).unwrap_or(0)
 }   // variantes (data) viram o bloco base

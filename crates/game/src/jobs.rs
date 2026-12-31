@@ -121,7 +121,7 @@ impl Person {
             if self.digging >= 12 {
                 // replanta a mesma cultura
                 let next = match w.get(q) { CROP_RIPE => { self.inv.give(WHEAT); CROP0 } BEET_RIPE => { self.inv.give(BEETROOT); BEET0 } rc_world::block::CARROT_RIPE => { self.inv.give(rc_world::block::CARROT); rc_world::block::CARROT0 } rc_world::block::POTATO_RIPE => { self.inv.give(rc_world::block::POTATO); rc_world::block::POTATO0 } _ => CROP0 };
-                w.set(BlockPos::new(q.x, q.y - 1, q.z), rc_world::block::FARMLAND);
+                if !w.wheat_field(q.x, q.z) { w.set(BlockPos::new(q.x, q.y - 1, q.z), rc_world::block::FARMLAND) }
                 w.set(q, next);
                 self.digging = 0;
             }

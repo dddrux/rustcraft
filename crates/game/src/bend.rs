@@ -2,10 +2,10 @@
 use crate::Game;
 use rc_core::BlockPos;
 use rc_gfx::{atlas, Batch, Vertex};
-use rc_world::block::{is_crop, is_flower, TALL_GRASS};
+use rc_world::block::{is_crop, is_flower, CROP_RIPE, TALL_GRASS, WHEAT_TOP};
 
 const REACH: f32 = 0.85;
-const MAX: usize = 64;
+const MAX: usize = 256;
 const COVER: u8 = 4;   // ticks desenhando em pé até a malha nova chegar
 
 pub(crate) struct Stalk { pub(crate) p: BlockPos, id: u16, tint: u8, light: u32, dir: [f32; 2], k: f32, prev: f32, pub(crate) done: u8 }
@@ -29,6 +29,19 @@ impl Game {
                 push.push((p, id, ((1.0 - d / REACH) * 2.0).min(1.0), dir));
             } }
         }
+        // os vizinhos balançam um pouco junto, e a metade de cima acompanha a base
+        let (w, mut near) = (&self.world, vec![]);
+        for &(p, id, f, dir) in &push {
+            if !is_crop(id) { continue }
+            for (ax, az) in [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)] {
+                let q = BlockPos::new(p.x + ax, p.y, p.z + az);
+                let n = w.get(q);
+                if is_crop(n) { near.push((q, n, f * 0.35, dir)) }
+            }
+        }
+        push.append(&mut near);
+        let tops: Vec<_> = push.iter().filter_map(|&(p, _, f, dir)| { let q = BlockPos::new(p.x, p.y + 1, p.z); (w.get(q) == WHEAT_TOP).then_some((q, WHEAT_TOP, f, dir)) }).collect();
+        push.extend(tops);
         let mut redo = vec![];
         for &(p, id, _, dir) in &push {
             if self.fx.stalks.iter().any(|s| s.p == p) || self.fx.stalks.len() >= MAX { continue }
@@ -53,15 +66,23 @@ impl Game {
     }
     pub(crate) fn stalk_mesh(&self, b: &mut Batch) {
         for s in &self.fx.stalks {
-            let tile = atlas::tile(atlas::tinted(self.blocks.get(s.id).tex, s.tint as usize), 0);
+            let upper = s.id == WHEAT_TOP;
+            let double = upper || s.id == CROP_RIPE && self.world.get(BlockPos::new(s.p.x, s.p.y + 1, s.p.z)) == WHEAT_TOP;
+            let tex = if double && !upper { "wheat_stalk" } else { self.blocks.get(s.id).tex };
+            let tile = atlas::tile(atlas::tinted(tex, s.tint as usize), 0);
             let k = s.prev + (s.k - s.prev) * self.alpha;
             let (dx, dz, tall, planes) = crate::mesh::plant_shape(s.id, s.p.x, s.p.z);
             let o = [s.p.x as f32 + dx, s.p.y as f32, s.p.z as f32 + dz];
             let (lean, top) = ([s.dir[0] * 0.65 * k * tall, s.dir[1] * 0.65 * k * tall], tall * (1.0 - 0.55 * k));
+            // trigo alto: as duas metades formam um só talo curvado
+            let (base, lean, top) = if !double { ([0.0; 3], lean, top) } else {
+                let (l, d) = ([s.dir[0] * 0.45 * k, s.dir[1] * 0.45 * k], 0.2 * k);
+                if upper { ([l[0], -d, l[1]], [l[0] * 2.0, l[1] * 2.0], 1.0 - 2.0 * d) } else { ([0.0; 3], l, 1.0 - d) }
+            };
             for &[x0, z0, x1, z1] in planes {
                 let q = b.vertices.len() as u32;
                 for (x, z, up, u, v) in [(x0, z0, false, 4, 252), (x1, z1, false, 252, 252), (x1, z1, true, 252, 4), (x0, z0, true, 4, 4)] {
-                    let (lx, y, lz) = if up { (lean[0], top, lean[1]) } else { (0.0, 0.0, 0.0) };
+                    let (lx, y, lz) = if up { (lean[0], top, lean[1]) } else { (base[0], base[1], base[2]) };
                     b.vertices.push(Vertex { pos: [o[0] + x + lx, o[1] + y, o[2] + z + lz], uv: [u, v], rgba: s.light, tile });
                 }
                 b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2]);

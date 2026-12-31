@@ -1946,7 +1946,7 @@ pub fn grow_crops(w: &mut World, at: [f32; 3], tick: u64) {
         let id = w.get(p);
         if id == rc_world::block::CANE { machine::grow_cane(w, p) }
         // irrigada cresce sempre que sorteada; seca, só metade das vezes
-        if is_crop(id) && !is_ripe(id) && (r >> 40 & 1 == 0 || irrigated(w, p) || w.get(rc_core::BlockPos::new(p.x, p.y - 1, p.z)) == rc_world::block::FARMLAND) { w.set(p, id + 1) }
+        if is_crop(id) && !is_ripe(id) && (r >> 40 & 1 == 0 || irrigated(w, p) || w.get(rc_core::BlockPos::new(p.x, p.y - 1, p.z)) == rc_world::block::FARMLAND || w.wheat_field(p.x, p.z)) { w.set(p, id + 1) }
     } } } }
 }
 

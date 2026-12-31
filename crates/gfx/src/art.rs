@@ -311,6 +311,15 @@ fn wheat(top: usize, stem: u32, head: u32) -> Tex {
     }
     t
 }
+/// Haste da base do trigo alto: talos até o topo, sem espigas.
+pub fn wheat_stalk() -> Tex {
+    let mut t: Tex = [0x0026_4A1B; 256];
+    for (i, x) in [1i32, 4, 7, 10, 13].into_iter().enumerate() {
+        for y in 0..16 { t[at(x, y)] = op(shade(0x9A8A30, if y > 11 { 0.75 } else { 1.0 })) }
+        for k in 1..4 { t[at(x + if i % 2 == 0 { k.min(2) } else { -k.min(2) }, 9 - k + i as i32 % 3)] = op(shade(0x9A8A30, 0.85)) }
+    }
+    t
+}
 pub fn wheat_0() -> Tex { wheat(11, 0x3E7A22, 0x5FA030) }
 pub fn wheat_1() -> Tex { wheat(7, 0x4C8A26, 0x78B438) }
 pub fn wheat_2() -> Tex { wheat(2, 0x9A8A30, 0xE0C050) }

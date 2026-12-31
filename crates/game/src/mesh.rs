@@ -129,7 +129,7 @@ pub(crate) fn plant_shape(id: u16, x: i32, z: i32) -> (f32, f32, f32, &'static [
     let (dx, dz, tall) = if id == rc_world::block::TALL_GRASS || rc_world::block::is_flower(id) { plant_jitter(x, z) } else { (0.0, 0.0, 1.0) };
     // capim: 3 planos em estrela; lavoura: 4 em grade (#); resto: X
     let planes: &[[f32; 4]] = if id == rc_world::block::TALL_GRASS { &[[0.08, 0.5, 0.92, 0.5], [0.29, 0.14, 0.71, 0.86], [0.71, 0.14, 0.29, 0.86]] }
-        else if rc_world::block::is_crop(id) { &[[0.0, 0.25, 1.0, 0.25], [0.0, 0.75, 1.0, 0.75], [0.25, 0.0, 0.25, 1.0], [0.75, 0.0, 0.75, 1.0]] }
+        else if rc_world::block::is_crop(id) || id == rc_world::block::WHEAT_TOP { &[[0.0, 0.25, 1.0, 0.25], [0.0, 0.75, 1.0, 0.75], [0.25, 0.0, 0.25, 1.0], [0.75, 0.0, 0.75, 1.0]] }
         else { &[[0.15, 0.15, 0.85, 0.85], [0.15, 0.85, 0.85, 0.15]] };
     (dx, dz, tall, planes)
 }
@@ -315,7 +315,7 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
         let id = ids[at(x, y, z)];
         if !is_plant(id) { continue }
         b.pipeline = Pipeline::Cutout;
-        let tile = atlas::tile(atlas::tinted(bl.get(id).tex, tints[(z - 1) * 16 + x - 1] as usize), 0);
+        let tile = atlas::tile(atlas::tinted(if id == rc_world::block::CROP_RIPE && ids[at(x, y + 1, z)] == rc_world::block::WHEAT_TOP { "wheat_stalk" } else { bl.get(id).tex }, tints[(z - 1) * 16 + x - 1] as usize), 0);
         let (ox, oy, oz) = ((cp.x * 16) as f32 + x as f32 - 1.0, y as f32 - 1.0, (cp.z * 16) as f32 + z as f32 - 1.0);
         let (dx, dz, tall, planes) = plant_shape(id, ox as i32, oz as i32);
         let (ox, oz) = (ox + dx, oz + dz);

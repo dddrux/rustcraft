@@ -62,7 +62,7 @@ use std::path::Path;
 /// mods + game: mod registra bloco; loop headless termina e roda ticks.
 #[test] fn game_and_mods() {
     let mut g = rc_game::Game::new(&[Box::new(rc_modapi::Example)]);
-    assert_eq!(g.block_count(), rc_world::block::TELAO as usize + 2);   // +1 do mod de exemplo
+    assert_eq!(g.block_count(), rc_world::block::WHEAT_TOP as usize + 2);   // +1 do mod de exemplo
     let mut gfx = rc_gfx::create(16, 16, None);
     g.run(&mut rc_platform::headless::Headless::new(5), gfx.as_mut());
 }
@@ -614,7 +614,7 @@ fn folhas_transparentes() {
 #[test] fn madeiras_lajes_escadas() {
     use rc_world::block::*;
     let bl = vanilla();
-    assert_eq!(bl.len() as u16, rc_world::block::TELAO + 1);
+    assert_eq!(bl.len() as u16, rc_world::block::WHEAT_TOP + 1);
     assert_eq!(bl.id("spruce_log"), Some(WOOD0));
     assert_eq!(bl.id("oak_slab"), Some(SLAB0));
     assert_eq!(bl.id("oak_stairs_0"), Some(STAIR0));
@@ -2136,4 +2136,19 @@ fn biomas_novos_tem_arvores() {
             (0..16).any(|x| (0..16).any(|z| (63..150).any(|y| is_log(c.get(BlockPos::new(i * 16 + x, y, j * 16 + z)))))) });
         assert!(found, "{b:?}");
     }
+}
+/// Trigo alto: nasce em dois blocos sem terra arada; colher a base leva o topo.
+#[test] fn trigo_alto() {
+    use rc_world::{block::*, Biome, World};
+    let seed = 7;
+    let (x, z) = (0..400).flat_map(|i| (0..400).map(move |k| (i * 40, k * 40))).find(|&(x, z)| World::biome(seed, x, z) == Biome::WheatFields).unwrap();
+    let p = rc_core::BlockPos::new(x, 200, z);
+    let mut w = World::default();
+    w.seed = Some(seed);
+    w.insert_chunk(p.chunk(), Default::default());
+    let up = rc_core::BlockPos::new(x, 201, z);
+    w.set(p, CROP_RIPE);
+    assert_eq!(w.get(up), WHEAT_TOP);
+    w.set(p, 0);
+    assert_eq!(w.get(up), 0);
 }

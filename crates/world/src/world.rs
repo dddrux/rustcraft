@@ -44,7 +44,20 @@ impl World {
     pub fn chunk(&self, c: ChunkPos) -> Option<&Chunk> { self.chunks.get(&c).map(|c| &**c) }
     pub fn get(&self, p: BlockPos) -> u16 { self.chunks.get(&p.chunk()).map_or(AIR, |c| c.get(p)) }
     pub fn set(&mut self, p: BlockPos, id: u16) { self.wet.remove(&p); self.log.push((p, id)); if self.log.len() > 40_000 { self.log.remove(0); }
-        self.loose.extend([p, BlockPos::new(p.x, p.y + 1, p.z)]); self.put(p, id) }
+        self.loose.extend([p, BlockPos::new(p.x, p.y + 1, p.z)]); self.put(p, id); self.tall_wheat(p, id) }
+    /// Trigo maduro nos Campos de Trigo ganha a segunda metade; sem a base madura ela some.
+    fn tall_wheat(&mut self, p: BlockPos, id: u16) {
+        use crate::block::{CROP_RIPE, WHEAT_TOP};
+        let up = BlockPos::new(p.x, p.y + 1, p.z);
+        if id == CROP_RIPE && self.get(up) == 0 && self.wheat_field(p.x, p.z) { self.set(up, WHEAT_TOP) }
+        else if id != CROP_RIPE && self.get(up) == WHEAT_TOP { self.set(up, 0) }
+    }
+    /// A coluna está nos Campos de Trigo (lá a plantação dispensa terra arada).
+    pub fn wheat_field(&self, x: i32, z: i32) -> bool { self.seed.is_some_and(|s| Self::biome(s, x, z) == Biome::WheatFields) }
+    /// Onde a geração semeia o trigal: quase plano, cortado por trilhas sinuosas.
+    fn trigal(seed: u32, x: i32, z: i32, h: i32) -> bool {
+        Self::biome(seed, x, z) == Biome::WheatFields && Self::slope(seed, x, z, h) <= 1 && (Self::vnoise(seed ^ 0x7717, x as f32 / 23.0, z as f32 / 23.0) - 0.5).abs() > 0.025
+    }
     /// Edição vinda da rede (não volta para o `log`); chunk não carregado vai para o `stash`.
     pub fn set_remote(&mut self, p: BlockPos, id: u16, seed: u32) {
         self.wet.remove(&p);
@@ -262,8 +275,6 @@ impl World {
             b if h <= beach && b != Biome::Swamp => (h, SAND, SAND),
             _ if gravel && h <= SEA + 2 => (h, GRAVEL, DIRT),
             b if b != Biome::Swamp && h > SEA + 3 && Self::slope(seed, x, z, h) >= 4 => (h, if edge > 1 { COBBLE } else { STONE }, STONE),
-            // trigal em terreno quase plano, cortado por trilhas de grama sinuosas
-            Biome::WheatFields if Self::slope(seed, x, z, h) <= 1 && (Self::vnoise(seed ^ 0x7717, x as f32 / 23.0, z as f32 / 23.0) - 0.5).abs() > 0.025 => (h, FARMLAND, DIRT),
             _ => (h, GRASS, DIRT),
         }
     }
@@ -512,8 +523,9 @@ impl World {
         for x in bx..bx + 16 { for z in bz..bz + 16 {
             let (h, top, _) = Self::column(seed, x, z);
             let above = BlockPos::new(x, h + 1, z);
-            if top == FARMLAND && c.get(BlockPos::new(x, h, z)) == FARMLAND && c.get(above) == AIR && !crate::village::near(seed, x, z).is_some_and(|v| v.1 < 26.0) {
+            if top == GRASS && c.get(BlockPos::new(x, h, z)) == GRASS && c.get(above) == AIR && Self::trigal(seed, x, z, h) && !crate::village::near(seed, x, z).is_some_and(|v| v.1 < 26.0) {
                 c.set(above, if Self::noise(seed ^ 0x7216, x, z) < 0.08 { CROP0 + 1 } else { CROP_RIPE });
+                if c.get(above) == CROP_RIPE { c.set(BlockPos::new(x, h + 2, z), crate::block::WHEAT_TOP) }
             }
             if top != GRASS || c.get(BlockPos::new(x, h, z)) != GRASS || c.get(above) != AIR { continue }
             let f = |i: u16| FLOWER0 + i;
