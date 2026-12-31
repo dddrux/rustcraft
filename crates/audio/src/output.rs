@@ -1,9 +1,9 @@
 //! Saída de som: um thread mistura as vozes e manda PCM para o tocador do sistema (`aplay` ou `paplay`), sem libs.
 use crate::synth::{Noise, RATE};
-#[cfg(not(any(target_os = "android", target_os = "ios")))] use std::io::Write;
-#[cfg(not(any(target_os = "android", target_os = "ios")))] use std::process::{Command, Stdio};
+#[cfg(not(any(target_os = "android", target_os = "ios", windows)))] use std::io::Write;
+#[cfg(not(any(target_os = "android", target_os = "ios", windows)))] use std::process::{Command, Stdio};
 use std::sync::{mpsc, Arc};
-#[cfg(not(any(target_os = "android", target_os = "ios")))] use std::time::{Duration, Instant};
+#[cfg(not(any(target_os = "android", target_os = "ios", windows)))] use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy)]
 pub enum Material { Stone, Grass, Wood, Sand, Gravel }
@@ -54,16 +54,23 @@ pub fn material(m: Material, long: bool, seed: u32) -> Vec<i16> {
 
 #[cfg(target_os = "android")] use crate::android::{paused, Stream};
 #[cfg(target_os = "ios")] use crate::ios::{paused, Stream};
+#[cfg(windows)] use crate::windows::{paused, Stream};
 
-enum Msg { Play(Arc<Vec<i16>>, [f32; 2]), Loop(usize, Arc<Vec<i16>>, f32, f32) }
+enum Msg { Play(Arc<Vec<i16>>, [f32; 2]), Loop(usize, Arc<Vec<i16>>, f32, f32), Stream(Vec<i16>, f32) }
 
 /// Som ambiente em laço: ganho e abafamento deslizam até o alvo; sem renovação, some sozinho.
 struct Amb { data: Arc<Vec<i16>>, at: usize, gain: f32, goal: f32, cut: f32, cut_goal: f32, low: [f32; 2], ttl: u32 }
 #[derive(Default)]
-struct Mixer { voices: Vec<(Arc<Vec<i16>>, usize, [f32; 2])>, amb: [Option<Amb>; 4] }
+struct Mixer { voices: Vec<(Arc<Vec<i16>>, usize, [f32; 2])>, amb: [Option<Amb>; 4], tv: std::collections::VecDeque<i16>, tv_vol: f32, tv_on: bool }
 impl Mixer {
     fn take(&mut self, m: Msg) {
         match m {
+            Msg::Stream(pcm, vol) => {
+                self.tv.extend(pcm);
+                self.tv_vol = vol;
+                let max = RATE as usize / 2;   // atraso máximo de 0,5 s: descarta o mais velho
+                if self.tv.len() > max { self.tv.drain(..self.tv.len() - max); }
+            }
             Msg::Play(s, v) => if self.voices.len() < 16 { self.voices.push((s, 0, v)) },
             Msg::Loop(i, data, goal, cut) => {
                 if i >= self.amb.len() || data.is_empty() { return }
@@ -77,6 +84,9 @@ impl Mixer {
         let n = mix.len() / 2;
         for (s, at, v) in &mut self.voices { for (m, x) in mix.chunks_exact_mut(2).zip(&s[*at..]) { m[0] += *x as f32 * v[0]; m[1] += *x as f32 * v[1] } *at = (*at + n).min(s.len()) }
         self.voices.retain(|v| v.1 < v.0.len());
+        // som do telão: junta ~150 ms antes de tocar, para a rede não picotar
+        self.tv_on = !self.tv.is_empty() && (self.tv_on || self.tv.len() >= RATE as usize * 3 / 20);
+        if self.tv_on { for m in mix.chunks_exact_mut(2) { let x = self.tv.pop_front().unwrap_or(0) as f32 * self.tv_vol; m[0] += x; m[1] += x } }
         for a in self.amb.iter_mut().flatten() {
             if a.ttl == 0 { a.goal = 0.0 }
             a.ttl = a.ttl.saturating_sub(n as u32);
@@ -102,8 +112,8 @@ pub struct Output(mpsc::Sender<Msg>);
 impl Output {
     #[cfg(target_arch = "wasm32")]
     pub fn open() -> Option<Self> { Some(Self(mpsc::channel().0)) }
-    /// Android e iOS: mixa direto no AAudio / AudioQueue.
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    /// Android, iOS e Windows: mixa direto no AAudio / AudioQueue / waveOut.
+    #[cfg(any(target_os = "android", target_os = "ios", windows))]
     pub fn open() -> Option<Self> {
         let mut out = Stream::open(RATE as i32, 2, true)?;
         let (tx, rx) = mpsc::channel::<Msg>();
@@ -123,7 +133,7 @@ impl Output {
         Some(Self(tx))
     }
     /// `None` se não houver `aplay` nem `paplay`.
-    #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
+    #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32", windows)))]
     pub fn open() -> Option<Self> {
         let rate = RATE.to_string();
         let start = |cmd: &str, args: &[&str]| Command::new(cmd).args(args).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok();
@@ -166,6 +176,8 @@ impl Output {
     pub fn play_lr(&self, sound: &Arc<Vec<i16>>, left: f32, right: f32) {
         #[cfg(target_arch = "wasm32")] unsafe { let _ = &self.0; js_sound(sound.as_ptr(), sound.len(), RATE as u32, left, right) }
         #[cfg(not(target_arch = "wasm32"))] let _ = self.0.send(Msg::Play(sound.clone(), [left, right])); }
+    /// Som contínuo (telão): pedaços mono em sequência.
+    pub fn stream(&self, pcm: Vec<i16>, volume: f32) { let _ = self.0.send(Msg::Stream(pcm, volume)); }
     /// Renova o laço `slot` (0..4). `cut`: 1 = aberto, perto de 0 = abafado.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn ambient(&self, slot: usize, sound: &Arc<Vec<i16>>, gain: f32, cut: f32) { let _ = self.0.send(Msg::Loop(slot, sound.clone(), gain, cut)); }

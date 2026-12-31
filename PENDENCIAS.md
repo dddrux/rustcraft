@@ -1,5 +1,9 @@
 # PENDÊNCIAS (só o que falta; atualizar a cada patch; histórico em patches/INDEX.md)
 
+## Conferir no jogo (telão /tv)
+- [ ] 2 aparelhos (Windows, Linux, Android): imagem, som e sincronia; som no Windows (novo, winmm); FPS no celular (VIS)
+- [ ] Android como anfitrião (sem ffmpeg); cliente web não vê o telão
+
 ## Pedido de 27/12 (o que falta)
 - [ ] Montaria: testar garupa em 2 PCs; cavalo com nado melhor; conferir descer no gamepad/celular (já implementado) (VIS)
 - [ ] Pesca e água: capturar os peixes que nadam, mais espécies; boia e vara visíveis para os outros no multiplayer (VIS)

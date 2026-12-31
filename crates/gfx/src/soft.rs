@@ -11,7 +11,7 @@ const ZMAX: i32 = 1 << 30;
 const CULL_SIGN: f32 = 1.0;   // sinal da área (tela, y p/ baixo) das faces de TRÁS
 
 /// Backend por software (z-buffer + triângulos gouraud), multithread: transformação por lote e rasterização por faixas de linhas.
-pub struct Soft { pub w: u32, pub h: u32, pub color: Vec<u32>, pub depth: Vec<i32>, pool: Pool, slots: Vec<Mutex<Vec<T>>>, bins: Vec<Vec<(u32, u32)>>, bbox: std::collections::HashMap<u64, [f32; 6]> }
+pub struct Soft { video: (usize, usize, Vec<u32>), pub w: u32, pub h: u32, pub color: Vec<u32>, pub depth: Vec<i32>, pool: Pool, slots: Vec<Mutex<Vec<T>>>, bins: Vec<Vec<(u32, u32)>>, bbox: std::collections::HashMap<u64, [f32; 6]> }
 
 /// Vértice já em tela: x, y (pixels), z (0..1), cor RGBA 0..255 — ou, se texturizado, (u/w, v/w, 1/w, 0) com u, v em texels.
 type SV = (f32, f32, f32, [f32; 4]);
@@ -114,7 +114,7 @@ fn collect(m: &[[f32; 4]; 4], hm: &[[f32; 4]; 4], b: &Batch, bb: Option<&[f32; 6
 
 /// Rasteriza um triângulo na faixa de linhas [ylo, yhi): `color`/`depth` são só as linhas da faixa.
 /// Bordas lineares -> intervalo [lo, hi] por linha (sem varrer a caixa inteira).
-fn tri(color: &mut [u32], depth: &mut [i32], w: i32, ylo: i32, yhi: i32, t: &T, atlas: &[u32]) {
+fn tri(color: &mut [u32], depth: &mut [i32], w: i32, ylo: i32, yhi: i32, t: &T, atlas: &[u32], video: &(usize, usize, Vec<u32>)) {
     let [a, b, c] = t.v;
     let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
     if area.abs() < 1e-6 { return }
@@ -131,6 +131,26 @@ fn tri(color: &mut [u32], depth: &mut [i32], w: i32, ylo: i32, yhi: i32, t: &T, 
     let (blend, ztest) = (t.blend, t.ztest);
     let textured = t.tile != 0 && !blend && ztest;
     let flat = !t.ghost && !textured && !blend && a.3 == b.3 && b.3 == c.3;
+    if t.tile == crate::VIDEO {   // telão: textura própria, perspectiva por pixel, sem luz
+        let (vw, vh, px) = video;
+        if px.is_empty() { return }
+        for y in ymin..ymax {
+            for x in xmin..xmax {
+                let (f0, f1) = (e0(x as f32 + 0.5001, y as f32 + 0.5003), e1(x as f32 + 0.5001, y as f32 + 0.5003));
+                let f2 = 1.0 - f0 - f1;
+                if f0 < -1e-4 || f1 < -1e-4 || f2 < -1e-4 { continue }
+                let i = ((y - ylo) * w + x) as usize;
+                let z = zfix(f0 * a.2 + f1 * b.2 + f2 * c.2);
+                if z >= depth[i] { continue }
+                let g = |j: usize| f0 * a.3[j] + f1 * b.3[j] + f2 * c.3[j];
+                let r = 1.0 / g(2);
+                let (u, v) = (((g(0) * r / 256.0 * *vw as f32) as usize).min(vw - 1), ((g(1) * r / 256.0 * *vh as f32) as usize).min(vh - 1));
+                let p = px[v * vw + u];
+                (color[i], depth[i]) = (0xFF00_0000 | (p & 255) << 16 | (p & 0xFF00) | (p >> 16) & 255, z);
+            }
+        }
+        return;
+    }
     let k2a = [0, 1, 2].map(|j| k0 * a.3[j] + k1 * b.3[j] + k2 * c.3[j]);   // d(u/w, v/w, 1/w) por pixel em x
     let tb = (t.tile as usize).wrapping_sub(1).wrapping_mul(crate::atlas::STRIDE);
     let q = |k: usize| fi(a.3[k].clamp(0.0, 255.0)) as u32;
@@ -233,7 +253,7 @@ fn tri(color: &mut [u32], depth: &mut [i32], w: i32, ylo: i32, yhi: i32, t: &T, 
 
 impl Soft {
     pub fn new(w: u32, h: u32) -> Self {
-        let mut s = Self { w: 0, h: 0, color: vec![], depth: vec![], pool: Pool::new(0), slots: vec![], bins: vec![], bbox: Default::default() };
+        let mut s = Self { video: Default::default(), w: 0, h: 0, color: vec![], depth: vec![], pool: Pool::new(0), slots: vec![], bins: vec![], bbox: Default::default() };
         s.set_size(w, h); s
     }
     /// Redimensiona reaproveitando buffers e threads (arrastar a janela não recria o pool a cada evento).
@@ -253,6 +273,7 @@ impl Backend for Soft {
     fn forget(&mut self, ids: &[u64]) { for i in ids { self.bbox.remove(i); } }
     fn framebuffer(&self) -> Option<(u32, u32, &[u32])> { Some((self.w, self.h, &self.color)) }
     fn resize(&mut self, w: u32, h: u32) { if (w, h) != (self.w, self.h) { self.set_size(w, h) } }
+    fn video(&mut self, w: u32, h: u32, rgba: &[u32]) -> bool { self.video = (w as usize, h as usize, rgba.to_vec()); true }
     fn render(&mut self, l: &DrawList) -> usize {
         let (nt, w) = (self.pool.threads(), self.w as usize);
         let t0 = std::time::Instant::now();
@@ -296,12 +317,12 @@ impl Backend for Soft {
         // fase 3: faixas disputadas por todas as threads (balanceia céu barato x terreno caro)
         let bands: Vec<_> = self.color.chunks_mut(bh * w).zip(self.depth.chunks_mut(bh * w)).enumerate().map(|(i, (c, d))| ((i * bh) as i32, c, d)).collect();
         let it = Mutex::new(bands.into_iter().enumerate());
-        let (views, bins, atlas) = (&views, &self.bins, crate::atlas::pixels());
+        let (views, bins, atlas, video) = (&views, &self.bins, crate::atlas::pixels(), &self.video);
         pool.run(&|| loop {
             let Some((bi, (ylo, c, d))) = it.lock().unwrap().next() else { break };
             let rows = (c.len() / w) as i32;
             c.fill(SKY); d.fill(ZMAX);
-            for &(s, i) in &bins[bi] { tri(c, d, w as i32, ylo, ylo + rows, &views[s as usize][i as usize], atlas) }
+            for &(s, i) in &bins[bi] { tri(c, d, w as i32, ylo, ylo + rows, &views[s as usize][i as usize], atlas, video) }
         });
         if std::env::var_os("RC_PROF").is_some() { eprintln!("collect {:?} bin {:?} raster {:?} tris_in {} tris_out {}", t1, t2 - t1, t0.elapsed() - t2, l.batches.iter().map(|b| b.indices.len() / 3).sum::<usize>(), views.iter().map(|v| v.len()).sum::<usize>()) }
         l.batches.iter().map(|b| b.ranges(b.indices.len()).map(|(s, e)| (e - s) / 3).sum::<usize>()).sum::<usize>()
@@ -318,7 +339,7 @@ mod testes {
         for blend in [false, true] { for ylo in (0..1200).step_by(31) {
             let t = T { v: [v(-10.0, -10.0), v(-10.0, 4000.0), v(4000.0, -10.0)], blend, ztest: !blend, tile: 0, ghost: false };
             let (mut c, mut d) = (vec![0u32; (w * rows) as usize], vec![ZMAX; (w * rows) as usize]);
-            tri(&mut c, &mut d, w, ylo, ylo + rows, &t, &[]);
+            tri(&mut c, &mut d, w, ylo, ylo + rows, &t, &[], &Default::default());
             assert!(c.iter().all(|&p| p != 0), "faixa {ylo}: linha sem pintar");
         } }
     }

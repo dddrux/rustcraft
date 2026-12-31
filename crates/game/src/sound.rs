@@ -129,6 +129,7 @@ impl Sounds {
     fn play(&self, s: &Arc<Vec<i16>>, gain: f32) { self.out.play(s, gain * Self::vol()) }
     /// Som sintetizado, com volume de cada lado.
     pub fn clip(&self, s: &Arc<Vec<i16>>, l: f32, r: f32) { self.out.play_lr(s, l * Self::vol(), r * Self::vol()) }
+    pub(crate) fn stream(&self, pcm: Vec<i16>, gain: f32) { self.out.stream(pcm, gain * Self::vol()) }
     pub fn splash(&self) { self.play(&self.water, 0.6) }
     /// Chuva gravada em laço (leve + temporal). Chamar a cada poucos ticks; `cut` < 1 abafa.
     pub fn rain(&self, light: f32, heavy: f32, wind: f32, cut: f32) {

@@ -1,6 +1,7 @@
 //! Áudio 100% procedural: nenhum arquivo de som da Mojang. Sons = funções que geram PCM.
 pub mod synth;
 pub mod output;
+#[cfg(windows)] mod windows;
 #[cfg(target_os = "android")] mod android;
 #[cfg(target_os = "android")] pub use android::Track;
 #[cfg(target_os = "ios")] mod ios;

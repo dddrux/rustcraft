@@ -8,8 +8,8 @@ use rc_platform::Event;
 pub struct Chat { pub open: bool, input: String, lines: Vec<(u64, u32, String)>, sent: Vec<String>, at: usize }
 
 const WHITE: u32 = 0xFFFF_FFFF; const RED: u32 = 0xFF55_55FF; const GRAY: u32 = 0xAAAA_AAFF;
-const CMDS: [(&str, &str); 18] = [("historia", "/historia"), ("gamemode", "/gamemode <survival|creative>"), ("clear", "/clear [player]"), ("fill", "/fill <x1> <y1> <z1> <x2> <y2> <z2> <block>"), ("give", "/give <player> <item> [amount]"),
-    ("help", "/help [command]"), ("me", "/me <action ...>"), ("say", "/say <message ...>"), ("seed", "/seed"), ("skin", "/skin <homem|mulher> [semente]"), ("nick", "/nick <apelido>"), ("pessoa", "/pessoa [homem|mulher]"), ("tecla", "/tecla <acao> <tecla> | /tecla padrao"), ("setblock", "/setblock <x> <y> <z> <block>"), ("tp", "/tp [player] <x> <y> <z> [yaw] [pitch]"), ("time", "/time <set|add> <day|noon|night|midnight|ticks>"), ("weather", "/weather <clear|rain|thunder>"), ("desastre", "/desastre <tornado|terremoto|tsunami|meteoros|raio|on|off>")];
+const CMDS: [(&str, &str); 19] = [("historia", "/historia"), ("gamemode", "/gamemode <survival|creative>"), ("clear", "/clear [player]"), ("fill", "/fill <x1> <y1> <z1> <x2> <y2> <z2> <block>"), ("give", "/give <player> <item> [amount]"),
+    ("help", "/help [command]"), ("tv", "/tv <site|arquivo> | video <link> | pausar | parar | liberar | trancar | volume <0-100>"), ("me", "/me <action ...>"), ("say", "/say <message ...>"), ("seed", "/seed"), ("skin", "/skin <homem|mulher> [semente]"), ("nick", "/nick <apelido>"), ("pessoa", "/pessoa [homem|mulher]"), ("tecla", "/tecla <acao> <tecla> | /tecla padrao"), ("setblock", "/setblock <x> <y> <z> <block>"), ("tp", "/tp [player] <x> <y> <z> [yaw] [pitch]"), ("time", "/time <set|add> <day|noon|night|midnight|ticks>"), ("weather", "/weather <clear|rain|thunder>"), ("desastre", "/desastre <tornado|terremoto|tsunami|meteoros|raio|on|off>")];
 /// Nomes do 1.12.2, na ordem dos ids internos (0 = air).
 const NAMES: [&str; 19] = ["air", "stone", "grass", "dirt", "cobblestone", "planks", "bedrock", "sand", "gravel", "log", "leaves", "brick_block", "coal_ore", "iron_ore", "gold_ore", "diamond_ore", "tallgrass", "yellow_flower", "red_flower"];
 
@@ -76,6 +76,7 @@ impl Game {
         let usage = || CMDS.iter().find(|c| c.0 == cmd).map_or("Unknown command. Try /help for a list of commands".to_string(), |c| format!("Usage: {}", c.1));
         let feet = self.player.pos;
         let pos = |s: &[&str]| -> Result<BlockPos, String> { let mut v = [0i32; 3]; for i in 0..3 { v[i] = coord(s[i], feet[i], false)?.floor() as i32 } Ok(BlockPos::new(v[0], v[1], v[2])) };
+        if cmd == "tv" { return self.tv_command(line.trim_start()[2..].trim()) }   // caminho pode ter espaços
         match (cmd, a.len()) {
             ("historia", 0) => self.replay_story()?,
             ("help" | "?", 0) => { self.print(GRAY, "--- Showing help ---".into()); for c in CMDS { self.print(WHITE, c.1.into()) } }

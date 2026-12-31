@@ -488,7 +488,7 @@ const DISCARD: &str = "if (cut > 0.5 && S(0.0, i).a < 0.5) discard;";
 #[derive(Default)]
 struct Prog { id: u32, ps: i32, org: i32, m: i32, vp: i32, tx: i32, cut: i32, mip: i32, fog: i32, fogc: i32, eye: i32, day: i32, sun: i32, maxh: i32, sunc: i32, ambc: i32, cam: i32, ent: i32, steps: i32, time: i32, mv: i32, res: i32, sunuv: i32, mobs_on: i32, vorg: i32, nlamps: i32, nbox: i32, lamps: [i32; 6], body: [i32; 6], kind: [i32; 6], rain: i32, flash: i32 }
 
-pub struct Gl { /// gerador de quadros: programa de reprojeção, linhas da homografia, textura, câmera e tamanho do último quadro real
+pub struct Gl { es: bool, video: Option<(Prog, u32)>, /// gerador de quadros: programa de reprojeção, linhas da homografia, textura, câmera e tamanho do último quadro real
     warp: Option<(Prog, [i32; 3])>, fg_tex: u32, fg_size: (u32, u32), fg_vp: Option<[[f32; 4]; 4]>, fg_gen: bool,
     /// variante com profundidade (só OpenGL de desktop): acompanha também o andar, não só o giro
     warp_d: Option<(Prog, [i32; 7])>, fg_dtex: u32, fg_depth: bool,
@@ -510,7 +510,7 @@ impl Gl {
         let major: u32 = ver.trim_start_matches("OpenGL ES ").chars().next().and_then(|c| c.to_digit(10)).unwrap_or(0);
         if major < 2 { return Err(format!("OpenGL {ver}: precisa de 2.0+ / ES 2.0+")) }
         let (aw, ah, img) = crate::atlas::grid_mips();
-        let mut gl = Gl { hmap: vec![0; 256 * 256 * 4], hkey: (false, 0), hdirty: true, warp: None, fg_tex: 0, fg_size: (0, 0), fg_vp: None, fg_gen: false, warp_d: None, fg_dtex: 0, fg_depth: false, w, h, world: Prog::default(), cutout: Prog::default(), ui: Prog::default(), shadow: None, flare: None, scr: 0, scr_size: (0, 0), caster: None, vox: 0, mob_tex: 0, mob_size: 0, mobs_on: false, hm: 0, maxh: 0.0,
+        let mut gl = Gl { es, video: None, hmap: vec![0; 256 * 256 * 4], hkey: (false, 0), hdirty: true, warp: None, fg_tex: 0, fg_size: (0, 0), fg_vp: None, fg_gen: false, warp_d: None, fg_dtex: 0, fg_depth: false, w, h, world: Prog::default(), cutout: Prog::default(), ui: Prog::default(), shadow: None, flare: None, scr: 0, scr_size: (0, 0), caster: None, vox: 0, mob_tex: 0, mob_size: 0, mobs_on: false, hm: 0, maxh: 0.0,
             vbo: 0, ibo: 0, tex: 0, u32_idx: !es || ext.contains("GL_OES_element_index_uint"), idx: vec![], cache: Default::default(), frame: 0,
             multi: { let p = load("glMultiDrawElements"); (!p.is_null() && !es).then(|| unsafe { std::mem::transmute::<*const c_void, Multi>(p) }) },
             pages: vec![], slots: Default::default(), arena: true, draws: 0, info: format!("{} | {}", s(0x1F01), ver), f };
@@ -897,6 +897,24 @@ impl Backend for Gl {
             }
         } if let Some((v, i, ..)) = self.cache.remove(id) { unsafe { (self.f.del_buffers)(1, &v); (self.f.del_buffers)(1, &i) } } } }
     fn resize(&mut self, w: u32, h: u32) { self.w = w.max(1); self.h = h.max(1) }
+    fn video(&mut self, w: u32, h: u32, rgba: &[u32]) -> bool { unsafe {
+        if self.video.is_none() {
+            let head = if self.es { "" } else { "#version 120\n#define highp\n#define mediump\n" };
+            let prec = if self.es { "precision mediump float;\n" } else { "" };
+            let v = format!("{head}attribute vec3 p; attribute vec2 uv; uniform mat4 m; varying highp vec2 q;\nvoid main(){{ q = uv/4096.0; gl_Position = m*vec4(p,1.0); }}\n");
+            let f = format!("{head}{prec}varying highp vec2 q; uniform sampler2D tex;\nvoid main(){{ gl_FragColor = texture2D(tex, q); }}\n");
+            let p = match self.program((v, f)) { Ok(p) => p, Err(e) => { eprintln!("telão sem textura: {e}"); return false } };
+            let mut t = 0;
+            (self.f.gen_textures)(1, &mut t); (self.f.bind_texture)(0x0DE1, t);
+            for (k, v) in [(0x2800, 0x2601), (0x2801, 0x2601), (0x2802, 0x812F), (0x2803, 0x812F)] { (self.f.tex_param)(0x0DE1, k, v) }   // LINEAR, CLAMP
+            self.video = Some((p, t));
+        }
+        let Some((_, t)) = &self.video else { return false };
+        (self.f.bind_texture)(0x0DE1, *t);
+        (self.f.tex_image)(0x0DE1, 0, 0x1908, w as i32, h as i32, 0, 0x1908, 0x1401, rgba.as_ptr() as *const c_void);
+        (self.f.bind_texture)(0x0DE1, self.tex);
+        true
+    } }
     fn render(&mut self, l: &DrawList) -> usize {
         self.frame += 1;
         let (mut tris, st, perf) = (0, rc_core::settings::get(), rc_core::settings::perf());
@@ -968,6 +986,11 @@ impl Backend for Gl {
                         (self.f.uniform_m4)(p.m, 1, 0, m.as_ptr());
                     }
                 }
+                let video = b.vertices.first().is_some_and(|v| v.tile == crate::VIDEO);
+                if video {
+                    let Some((p, t)) = &self.video else { continue };
+                    (g.use_program)(p.id); (g.uniform_m4)(p.m, 1, 0, colmajor(&l.view_proj).as_ptr()); (g.bind_texture)(0x0DE1, *t);
+                }
                 (g.bind_buffer)(0x8892, self.vbo); (g.bind_buffer)(0x8893, self.ibo);
                 let (vlen, ty) = ((b.vertices.len() * 24) as isize, if short { 0x1403 } else { 0x1405 });
                 let up_idx = |s: &mut Vec<u16>, mode: u32| if short {   // índices u16 (GLES2 puro não garante u32)
@@ -996,6 +1019,7 @@ impl Backend for Gl {
                 if sky { (g.depth_func)(0x0203) }   // LEQUAL: passa onde nada foi desenhado
                 for (s, e) in b.ranges(n) { (g.draw_elements)(4, (e - s) as i32, ty, (s * size) as *const c_void); tris += (e - s) / 3; self.draws += 1; }
                 if sky { (g.depth_func)(0x0201) }
+                if video { (g.bind_texture)(0x0DE1, self.tex); last = None }
             }
             self.flush(&mut runs, l, mipv);
             if !flared { self.flare(l) }

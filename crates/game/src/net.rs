@@ -80,6 +80,11 @@ impl Net {
         Ok(Self { host: None, peers: vec![Peer::new(0, s)?], next: 1 })
     }
     pub fn is_host(&self) -> bool { self.host.is_some() }
+    /// Anfitrião: onde escuta. Convidado: endereço do anfitrião.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn addr(&self) -> Option<SocketAddr> { match &self.host { Some(h) => h.0.local_addr().ok(), None => self.peers.first()?.s.peer_addr().ok() } }
+    #[cfg(target_arch = "wasm32")]
+    pub fn addr(&self) -> Option<SocketAddr> { None }
     /// Responde descoberta e aceita conexões (até 8); devolve os ids novos.
     pub fn accept(&mut self) -> Vec<u32> {
         let mut new = vec![];

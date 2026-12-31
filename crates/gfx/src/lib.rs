@@ -62,7 +62,11 @@ pub struct DrawList { pub view_proj: [[f32; 4]; 4], pub hand_proj: [[f32; 4]; 4]
 #[derive(Default)]
 pub struct Lamps { pub org: [f32; 3], pub list: Vec<[f32; 3]>, pub bodies: Vec<[f32; 7]> }
 
+/// `Vertex::tile` de um lote opaco que mostra o vídeo de `Backend::video` (uv 0..4096 = imagem inteira).
+pub const VIDEO: u16 = u16::MAX;
 pub trait Backend {
+    /// Guarda um quadro RGBA (bytes R,G,B,A). false = este backend não desenha `VIDEO`.
+    fn video(&mut self, _w: u32, _h: u32, _rgba: &[u32]) -> bool { false }
     fn name(&self) -> &'static str;
     /// Texto da GPU em uso (GL: renderer | versão). Outros backends: o nome.
     fn info(&self) -> String { self.name().to_string() }

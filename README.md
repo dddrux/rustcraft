@@ -51,6 +51,26 @@ Mundos e opções não fazem parte do pacote de atualização. Para desligar: `R
 - Versão web para jogar no celular pela rede local ([guia](docs/WEB.md)).
 - Mods por dados (`mods/<id>/`) ou por código ([guia](docs/MODDING.md)).
 
+## 📺 Telão multiplayer (estilo WebDisplays)
+
+O anfitrião abre o mundo na rede local. Para a tela ocupar uma parede, faça um retângulo de um mesmo bloco (2×2 até 16×9) em pé, mire nele de perto e digite o comando; sem parede na mira, o telão aparece solto 7 blocos à frente.
+
+| Ação | Como |
+|---|---|
+| Abrir site | `/tv youtube.com` |
+| Vídeo com som em qualquer sistema | `/tv filme.mp4`, link direto, ou `/tv video <link do YouTube>` (precisa do yt-dlp) |
+| Clicar / rolar | mire na tela: botão direito / roda do mouse |
+| Digitar | mire e aperte `K` (Esc sai), ou `/tv digitar texto` e `/tv enter` |
+| Navegar | `/tv voltar` · `/tv recarregar` · `/tv pausar` |
+| Deixar os outros controlarem | `/tv liberar` · `/tv trancar` (padrão: trancado) |
+| Volume (cada um) | `/tv volume 0-100` |
+| Desligar | `/tv parar` ou quebrar a parede |
+
+- **Só o anfitrião instala programas:** Chrome, Chromium ou Edge (sites), ffmpeg (vídeos) e, opcional, yt-dlp. Android só assiste e controla.
+- **Som de sites:** só com anfitrião Linux com PulseAudio/PipeWire (`pactl`). No Windows o site aparece sem som transmitido; `/tv video` e arquivos têm som.
+- **Segurança:** com o telão liberado, os convidados navegam usando a internet e a rede do anfitrião.
+- Libere a porta do jogo **+ 1** (TCP). Feito para rede local.
+
 ## 🎮 Controles
 
 | Tecla | Ação | Tecla | Ação |
