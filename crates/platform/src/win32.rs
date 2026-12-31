@@ -1,6 +1,6 @@
 //! Janela Win32 em Rust puro: FFI declarada à mão (user32/gdi32/kernel32), sem crates.
 //! Código neutro de tecla = Virtual-Key, então a tradução é direta.
-use super::{frame::{self, Hit, BAR, BTN, EDGE}, Event, Platform};
+use super::{frame::{self, Hit, BAR, BTN, EDGE}, gamepad::{Pad, PadState}, Event, Platform};
 use std::{cell::{Cell, RefCell}, ffi::c_void, io, time::Instant};
 
 type Hwnd = isize;
@@ -42,6 +42,8 @@ type Hwnd = isize;
     fn ClipCursor(r: *const Rect) -> i32;
     fn ClientToScreen(h: Hwnd, p: *mut [i32; 2]) -> i32;
     fn ShowCursor(show: i32) -> i32;
+    fn SetCursor(cursor: isize) -> isize;
+    fn SystemParametersInfoW(action: u32, p: u32, data: *mut c_void, ini: u32) -> i32;
     fn GetForegroundWindow() -> Hwnd;
     fn GetWindowTextW(h: Hwnd, s: *mut u16, max: i32) -> i32;
 }
@@ -74,7 +76,8 @@ fn wgl_init(hwnd: Hwnd) -> Option<(isize, isize, isize)> { unsafe {
 } }
 
 /// Fila de eventos preenchida pela WndProc (a janela vive numa só thread).
-#[derive(Default)] struct Q { grab: bool, ev: Vec<Event> }
+#[derive(Default)] struct Q { grab: bool, /// controle em uso: esconde o ponteiro do sistema (o jogo desenha o dele)
+    pad: bool, ev: Vec<Event> }
 thread_local! { static Q: RefCell<Q> = RefCell::new(Q::default()); }
 
 // WS_POPUP | THICKFRAME | SYSMENU | MIN/MAXIMIZEBOX | VISIBLE | CLIPCHILDREN: sem barra do sistema, com Snap e animações
@@ -158,6 +161,7 @@ unsafe extern "system" fn wndproc(h: Hwnd, m: u32, w: usize, l: isize) -> isize 
     let mut out = None;
     if matches!(m, 0x0201 | 0x0204) { Q.with(|q| { let mut q = q.borrow_mut(); if !q.grab { q.ev.push(Event::MousePos { x: lo(l) as f32, y: hi(l) as f32 }) } }) }
     match m {
+        0x0020 if lo(l) == 1 && Q.with(|q| q.borrow().pad) => { SetCursor(0); return 1 }         // WM_SETCURSOR
         0x0010 => out = Some(Event::Quit),                                                    // WM_CLOSE (destruímos no Drop)
         0x0005 if w != 1 && lo(l) > 0 && hi(l) > 0 => out = Some(Event::Resize { w: lo(l) as u32, h: hi(l) as u32 }), // WM_SIZE (1 = minimizada)
         0x0007 => out = Some(Event::Focus(true)),                                             // WM_SETFOCUS
@@ -180,7 +184,7 @@ fn key(vk: usize, down: bool) -> Option<Event> {
     Some(Event::Key { code, down })
 }
 
-pub struct Win32 { top: Hwnd, saved: [i32; 4], hwnd: Hwnd, t0: Instant, held: bool, gl: Option<(isize, isize, isize)> }
+pub struct Win32 { top: Hwnd, saved: [i32; 4], hwnd: Hwnd, t0: Instant, held: bool, gl: Option<(isize, isize, isize)>, pad: Pad, pad_used: bool }
 impl Win32 {
     /// `w`×`h` é a área do jogo (a moldura própria é somada em volta).
     pub fn open(title: &str, w: u32, h: u32) -> io::Result<Self> {
@@ -199,7 +203,7 @@ impl Win32 {
             if hwnd == 0 { return Err(io::Error::last_os_error()) }
             Q.with(|q| q.borrow_mut().ev.push(Event::Resize { w, h }));
             let gl = if super::gl_wanted() { wgl_init(hwnd) } else { None };   // falhou/RC_GFX=soft: janela comum + soft
-            Ok(Self { top, saved: [0; 4], hwnd, t0: Instant::now(), held: false, gl })
+            Ok(Self { top, saved: [0; 4], hwnd, t0: Instant::now(), held: false, gl, pad: Pad::open("/dev/input/js0"), pad_used: false })
         }
     }
 }
@@ -229,7 +233,21 @@ impl Platform for Win32 {
         Q.with(|q| std::mem::take(&mut q.borrow_mut().ev))
     }
     fn grab(&mut self, on: bool) { Q.with(|q| { let mut q = q.borrow_mut(); q.grab = on }); self.mouse_look() }
-    fn has_cursor(&self) -> bool { true }
+    fn has_cursor(&self) -> bool { !self.pad_used }
+    fn gamepad(&mut self) -> Option<PadState> {
+        let s = self.pad.poll();
+        if s.is_some_and(|s| s.buttons != 0 || s.axes[0].abs() > 0.5 || s.axes[1].abs() > 0.5) { self.pad_used = true; Q.with(|q| q.borrow_mut().pad = true) }
+        s
+    }
+    fn split(&mut self, half: Option<u8>, pad: &str) { unsafe {
+        self.pad = Pad::open(pad);
+        let mut r = Rect { l: 0, t: 0, r: 0, b: 0 };
+        if SystemParametersInfoW(0x30, 0, &mut r as *mut Rect as *mut c_void, 0) == 0 { return }   // área de trabalho (sem a barra de tarefas)
+        if IsZoomed(self.top) != 0 { ShowWindow(self.top, 9); }
+        let w = r.r - r.l;
+        let (x, w) = match half { Some(k) => (r.l + w / 2 * k as i32, w / 2), None => (r.l, w) };
+        SetWindowPos(self.top, 0, x, r.t, w, r.b - r.t, 0x14);   // NOZORDER | NOACTIVATE
+    } }
     fn fullscreen(&mut self, on: bool) { unsafe {   // cobre o monitor / volta ao retângulo anterior
         if on == FS.get() { return }
         FS.set(on);

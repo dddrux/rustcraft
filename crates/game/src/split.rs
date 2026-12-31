@@ -2,7 +2,7 @@
 //! Metade esquerda = jogador 1; direita = jogador 2. Env do filho: `RC_DIVIDIR` (ip:porta), `RC_PAD`, `RC_NICK`.
 use crate::{menu, net::Net, Game};
 use rc_platform::Platform;
-use std::{path::Path, process::{Child, Command}};
+use std::process::{Child, Command};
 
 #[derive(Default)]
 pub struct Split { child: Option<Child>, pub(crate) ask: bool, /// este processo é o do jogador 2
@@ -44,7 +44,7 @@ impl Game {
         let Some(net) = &self.net else { self.print(0xFF5555FF, "Tela dividida: não deu para abrir a LAN.".into()); return };
         let Some(mut addr) = net.addr() else { return };
         if net.is_host() { addr.set_ip(std::net::Ipv4Addr::LOCALHOST.into()) }   // convidado: mesmo anfitrião
-        let (one, two) = pads(Path::new("/dev/input/js1").exists());
+        let (one, two) = pads(rc_platform::gamepad::exists("/dev/input/js1"));
         let nick = format!("{}2", crate::social::my_nick());
         let child = std::env::current_exe().and_then(|e| Command::new(e).env("RC_DIVIDIR", addr.to_string()).env("RC_PAD", two).env("RC_NICK", nick).spawn());
         match child {

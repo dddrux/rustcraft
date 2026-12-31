@@ -1550,8 +1550,6 @@ impl Game {
             let (_, yaw, pitch) = self.camera();
             let tags = self.name_tags(yaw, pitch);
             if !tags.vertices.is_empty() { bs.push(tags) }
-            let rod = self.fishing_batch();
-            if !rod.vertices.is_empty() { bs.push(rod) }
             let life = self.life.get(&self.world, e, self.ticks as f32 + self.alpha, self.world.time % 24000, self.weather.wet > 0.2, &|p| shadow::factor(&self.world, &self.blocks, p, sky::light((self.world.time % 24000) as f32) * self.weather.dim()));
             if !life.vertices.is_empty() { bs.push(life) }
         }
@@ -1651,8 +1649,11 @@ impl Game {
         let mut casters = Vec::new();
         if self.first_person_now() && rc_core::settings::get().shadows && gfx.wants_heights() { casters.push(model::player_with(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks)) }
         {
+            items3d::rod_begin(self.bobber.is_some() || self.reel.is_some());
             let mut m = if self.first_person_now() { model::first_person(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks) }
                 else { model::player_with(&self.player, &an, self.sneaking(), self.anim.shown, &self.blocks) };
+            let rod = self.fishing_batch(items3d::rod_end());
+            if !rod.vertices.is_empty() { bs.push(rod) }
             let dark = shadow::factor(&self.world, &self.blocks, self.player.eye(), sky::light((self.world.time % 24000) as f32) * self.weather.dim());
             shadow::apply(&mut m, dark);
             if self.player.vit.hurt > 0 { for v in &mut m.vertices { v.rgba = v.rgba & 0xFF00_00FF | (v.rgba >> 1) & 0x007F_7F00 } }

@@ -5,6 +5,8 @@ use std::{fs::File, io::Read, os::unix::fs::OpenOptionsExt};
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PadState { pub axes: [f32; 8], pub buttons: u32 }
 
+pub fn exists(path: &str) -> bool { std::path::Path::new(path).exists() }
+
 #[derive(Default)]
 pub struct Pad { file: Option<File>, state: PadState, wait: u32, path: String }
 

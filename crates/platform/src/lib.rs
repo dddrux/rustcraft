@@ -7,7 +7,8 @@ pub mod ffi;
 #[cfg(all(unix, not(any(target_os = "android", target_os = "macos", target_os = "ios"))))] pub mod fbdev;
 pub mod frame;
 #[cfg(target_os = "linux")] pub mod gamepad;
-#[cfg(not(target_os = "linux"))] pub mod gamepad { #[derive(Clone, Copy, Debug, Default, PartialEq)] pub struct PadState { pub axes: [f32; 8], pub buttons: u32 } }
+#[cfg(windows)] #[path = "gamepad_win.rs"] pub mod gamepad;
+#[cfg(not(any(target_os = "linux", windows)))] pub mod gamepad { pub fn exists(_: &str) -> bool { false } #[derive(Clone, Copy, Debug, Default, PartialEq)] pub struct PadState { pub axes: [f32; 8], pub buttons: u32 } }
 pub mod headless;
 pub mod keys;
 #[cfg(windows)] pub mod win32;

@@ -253,6 +253,15 @@ fn extruded(id: u16) -> Option<Vec<P>> {
     (!v.is_empty()).then_some(v)
 }
 
+thread_local! {
+    static CAST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static TIP: std::cell::Cell<Option<V3>> = const { std::cell::Cell::new(None) };
+}
+/// Antes de montar o corpo do jogador local: com a linha lançada, a vara vai sem a boia pendurada. Zera a ponta.
+pub(crate) fn rod_begin(cast: bool) { CAST.set(cast); TIP.set(None) }
+/// Depois de montar: ponta da vara no mundo (onde a linha se prende).
+pub(crate) fn rod_end() -> Option<V3> { CAST.set(false); TIP.take() }
+
 /// Jeito de segurar: `Some(true)` = ferramenta (pelo cabo), `Some(false)` = objeto (comida, armadura, gema...), `None` = bloco/planta.
 pub(crate) fn grip(id: u16) -> Option<bool> {
     if crate::model::is_tool(id) || id == STICK || id == rc_world::block::FISHING_ROD { return Some(true) }
@@ -271,6 +280,11 @@ pub(crate) fn draw(b: &mut Batch, tf: &dyn Fn(V3) -> V3, id: u16, lvl_of: &dyn F
     // eixo do cabo: centro do sprite, girado -45° em Z; y 9 do modelo cai no meio
     let tilt = |q: V3| { let (x, y) = (q[0], q[1] - 9.0); let (x, y) = if diagonal { ((x + y) * S, (y - x) * S) } else { (x, y) };
         tf([(8.0 + x) / 16.0, (8.0 + y) / 16.0, 0.5 + q[2] / 16.0]) };
+    let mut v = v;
+    if id == rc_world::block::FISHING_ROD {
+        TIP.set(Some(tilt([0.0, 20.6, 0.0])));
+        if CAST.get() { v.truncate(v.len() - 5) }   // tira linha solta, boia e anzol (as 5 últimas peças)
+    }
     for (x0, y0, x1, y1, z, c) in v {
         cuboid(b, [x0, y0, -z], [x1, y1, z], &tilt, &|i, n| Some((shade(c, atlas::LEVELS[lvl_of(i, n)]), 0)));
     }

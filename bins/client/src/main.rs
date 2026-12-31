@@ -1,5 +1,8 @@
 #[cfg(all(target_os = "linux", target_env = "musl"))] mod falloc;
 #[cfg(all(target_os = "linux", target_env = "musl"))] #[global_allocator] static A: falloc::FAlloc = falloc::FAlloc::new();
+/// Notebook com duas GPUs (Windows): os drivers NVIDIA e AMD procuram estes símbolos exportados pelo .exe (ver `gpu.def`).
+#[cfg(windows)] #[used] #[no_mangle] pub static NvOptimusEnablement: u32 = 1;
+#[cfg(windows)] #[used] #[no_mangle] pub static AmdPowerXpressRequestHighPerformance: u32 = 1;
 /// Notebook com duas GPUs (Linux): pede a dedicada antes de carregar o driver. `DRI_PRIME` já definido manda; `RC_GPU=0` desliga.
 #[cfg(target_os = "linux")]
 fn gpu_dedicada() {
