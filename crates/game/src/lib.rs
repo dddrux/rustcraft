@@ -398,7 +398,6 @@ impl Game {
     fn handle_menu(&mut self, e: Event) -> bool {
         if files::active(self.menu) { self.files_input(e); return matches!(e, Event::Quit) }
         if self.menu == menu::LAUNCHER { self.launcher_input(e); return matches!(e, Event::Quit) }
-        if self.menu == menu::TV { self.tvui_input(e); return matches!(e, Event::Quit) }
         let mut st = rc_core::settings::get();
         if let Event::Button { btn: 0, down: true } = e {
             if menu::hit(self.menu, &st, self.size.0, self.size.1, self.cur.0, self.cur.1).is_some() { if let Some(s) = &self.sounds { s.click() } }
@@ -463,7 +462,7 @@ impl Game {
     /// ESC: volta um nível (Options → pausa → jogo; inventário → jogo); no jogo abre a pausa.
     pub fn esc(&mut self) {
         if self.loading { return }
-        if files::close(self.menu) { return }
+        if files::close(self.menu) { if self.menu == menu::TV { self.menu = 0 } return }
         if self.emote.take().is_some() || self.dialog.take().is_some() { return }
         if self.chat.open { self.chat.open = false; return }
         if self.menu == menu::CONTROLS && binds::SCREEN.lock().unwrap().1.take().is_some() { return }
@@ -492,7 +491,7 @@ impl Game {
     }
     /// Botões da versão web: -1 fora do jogo (título/menu), 0 sobrevivência, 1 criativo.
     /// Para o teclado virtual: 1 = há campo de texto aberto, 0 = jogando (dá para abrir o chat), -1 = nem um nem outro.
-    pub fn typing(&self) -> i32 { if self.chat.open || matches!(self.menu, menu::CREATE | menu::DIRECT | menu::TV) || self.menu == menu::LAUNCHER && launcher::editing() { 1 } else if self.menu == 0 && !self.title && !self.inv_open { 0 } else { -1 } }
+    pub fn typing(&self) -> i32 { if self.chat.open || matches!(self.menu, menu::CREATE | menu::DIRECT) || self.menu == menu::LAUNCHER && launcher::editing() { 1 } else if self.menu == 0 && !self.title && !self.inv_open { 0 } else { -1 } }
     pub fn mode(&self) -> i32 { if self.title || self.menu != 0 { -1 } else { self.player.creative as i32 } }
     pub fn toggle_mode(&mut self) { let on = !self.player.creative; if self.mode() >= 0 { self.set_creative(on) } }
     pub fn set_creative(&mut self, on: bool) {

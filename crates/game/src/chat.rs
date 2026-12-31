@@ -204,6 +204,10 @@ impl Game {
             hud::quad(&mut b, 2.0 * s, y - s, 2.0 * s + 320.0 * s, y + 8.0 * s, 0x0000_0070);
             hud::put_text(&mut b, 4.0 * s, y, s, l, *col);
         }
+        if let Some(t) = self.tv_time() {
+            let x = (self.size.0 as f32 - crate::font::width(&t) * s) / 2.0;
+            hud::put_text(&mut b, x.round(), (self.size.1 as f32 / 2.0 - 20.0 * s).round(), s, &t, WHITE);
+        }
         if self.chat.open {
             let y = self.size.1 as f32 - 12.0 * s;
             hud::quad(&mut b, 2.0 * s, y - 2.0 * s, self.size.0 as f32 - 2.0 * s, y + 10.0 * s, 0x0000_0090);

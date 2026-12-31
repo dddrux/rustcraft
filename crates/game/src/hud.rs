@@ -310,6 +310,7 @@ pub fn item_name(id: u16) -> &'static str {
     if id == BREAD { return "Pão" }
     if id == FLINT { return "Pederneira" }
     if rc_world::block::is_hammer(id) { return ["Martelo de Madeira", "Martelo de Pedra", "Martelo de Ferro", "Martelo de Ouro", "Martelo de Diamante"][(id - rc_world::block::HAMMER0) as usize] }
+    if id == rc_world::block::REMOTE { return "Controle Remoto" }
     if id == PAPER { return "Papel" }
     if id == SUGAR { return "Açúcar" }
     if id == FLINT_STEEL { return "Isqueiro" }
@@ -494,6 +495,11 @@ pub fn sprite(id: u16) -> [u32; 256] {
             let (along, across) = (x - y, x + y - 15);
             if (2..=10).contains(&along) && across.abs() <= 7 { c } else if (-13..2).contains(&along) && across.abs() <= 1 { 0x8A6432FF } else { 0 } });
     }
+    if id == rc_world::block::REMOTE { return std::array::from_fn(|k| {   // corpo preto, botão vermelho e setas
+        let (x, y) = ((k % 16) as i32, (k / 16) as i32);
+        if !(5..=10).contains(&x) || !(1..=14).contains(&y) { 0 } else if x == 5 || x == 10 || y == 1 || y == 14 { 0x101014FF }
+        else if y == 3 && (7..=8).contains(&x) { 0xE03030FF } else if (6..=8).contains(&y) && (x == 7 || x == 8 || y == 7) { 0xC8C8D0FF }
+        else if y >= 10 && y % 2 == 0 && x % 2 == 0 { 0x8890A0FF } else { 0x30303AFF } }) }
     if id == PAPER { return std::array::from_fn(|k| {   // folha com o canto dobrado
         let (x, y) = ((k % 16) as i32, (k / 16) as i32);
         if !(3..=12).contains(&x) || !(2..=13).contains(&y) || x - y > 7 { 0 } else if x - y == 7 || x == 3 || y == 13 || x == 12 { 0xB8B8B0FF } else if y % 3 == 0 && (5..=10).contains(&x) { 0xD4D4CCFF } else { 0xF6F6F0FF } }) }

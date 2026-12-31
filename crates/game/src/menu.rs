@@ -61,7 +61,7 @@ pub fn buttons(menu: u8, st: &Settings, w: u32, h: u32) -> Vec<Btn> {
     let b = |id: usize, x: f32, y: f32, bw: f32| Btn { id, x: ox + x * s, y: oy + y * s, w: bw * s, h: 20.0 * s, label: label(id, st), frac: if menu == PAUSE { None } else { frac(id, st) } };
     let (l, r, done) = (5.0, 165.0, b(DONE, 60.0, 198.0, 200.0));   // colunas largas (150) e "Concluído"
     match menu {
-        TV => crate::tvui::buttons(&|id, x, y, bw, label| Btn { id, x: ox + x * s, y: oy + y * s, w: bw * s, h: 20.0 * s, label, frac: None }),
+        TV => vec![],
         DEAD => vec![b(RESPAWN, 60.0, 120.0, 200.0)],
         MAIN => vec![b(SINGLE, 60.0, 138.0, 200.0), b(MULTI, 60.0, 162.0, 200.0), b(OPTS, 60.0, 192.0, 98.0), b(QUIT, 162.0, 192.0, 98.0)],
         WORLDS | MULTIPLAYER | CREATE | DIRECT | DELETE => crate::screens::buttons(menu, &|id, x, y, bw, l| Btn { id, x: ox + x * s, y: oy + y * s, w: bw * s, h: if id >= WORLD { 27.0 * s } else { 20.0 * s }, label: l, frac: None }),
@@ -122,12 +122,11 @@ pub fn draw_at(menu: u8, title: bool, st: &Settings, w: u32, h: u32, cur: (f32, 
     }
     let caret = t.fract() < 0.5;
     for k in buttons(menu, st, w, h) {
-        if menu == TV && k.id == crate::tvui::LINK { crate::tvui::draw_link(&mut b, &k, s, caret) }
         crate::screens::field_overlay(&mut b, menu, &k, s, caret);
     }
     if menu >= MAIN && menu != MAIN && menu != DEAD && menu != TV { for (y, t) in crate::screens::texts(menu) { center(&mut b, w as f32, oy + y * s, s, &t, 0xA0A0A0FF) } }
     if menu == PAUSE { let u = crate::net::UI.lock().unwrap(); if u.lan { center(&mut b, w as f32, oy + 192.0 * s, s, &u.msg, 0xA0A0A0FF) } }
-    let (t, y) = match menu { TV => ("Telão: escolha o vídeo", 12.0), MAIN | DIRECT | DELETE => ("", 0.0), WORLDS => ("Selecionar mundo", 9.0), CREATE => ("Criar novo mundo", 20.0), MULTIPLAYER => ("Multijogador", 12.0), PAUSE => ("Jogo pausado", 40.0), DEAD => ("Você morreu!", 60.0), OPTIONS => ("Opções", 15.0), GRAPHICS => ("Vídeo", 12.0), _ => ("Controles", 15.0) };
+    let (t, y) = match menu { TV => ("", 0.0), MAIN | DIRECT | DELETE => ("", 0.0), WORLDS => ("Selecionar mundo", 9.0), CREATE => ("Criar novo mundo", 20.0), MULTIPLAYER => ("Multijogador", 12.0), PAUSE => ("Jogo pausado", 40.0), DEAD => ("Você morreu!", 60.0), OPTIONS => ("Opções", 15.0), GRAPHICS => ("Vídeo", 12.0), _ => ("Controles", 15.0) };
     center(&mut b, w as f32, oy + y * s, s, t, 0xFFFFFFFF);
     // títulos das seções
     let sections: &[(f32, &str)] = match menu { OPTIONS => &[(31.0, "Jogo"), (83.0, "Som"), (115.0, "Tela e controles")], GRAPHICS => &[(26.0, "Desempenho"), (104.0, "Qualidade"), (165.0, "Janela")], _ => &[] };

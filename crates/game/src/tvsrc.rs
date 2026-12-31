@@ -70,38 +70,70 @@ pub fn video(input: String, page: bool) -> Source {
         }
         // sem `pad`: o quadro sai na proporção do vídeo e a tela se ajusta a ela (barra embutida virava tarja dupla)
         let vf = "fps=30,scale=iw*sar:ih,setsar=1,scale=640:480:force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2";
-        let video = ffmpeg(&["-i", &input], &["-an", "-vf", vf, "-pix_fmt", "yuvj420p", "-c:v", "mjpeg", "-q:v", "6", "-huffman", "default", "-f", "mjpeg"]);
-        let audio = ffmpeg(&["-i", &input], &["-vn", "-ac", "1", "-ar", "22050", "-f", "s16le"]);
-        let (Ok(mut video), Ok(mut audio)) = (video, audio) else { return fail("ffmpeg não encontrado. Instale ou coloque ao lado do jogo") };
-        let (Some(mut v), Some(mut a)) = (video.0.stdout.take(), audio.0.stdout.take()) else { return };
-        let (mut t0, mut n, mut pending, mut paused, mut any) = (Instant::now(), 0u32, Vec::new(), false, false);
-        loop {
+        let dur = duration(&input);
+        let (mut start, mut paused, mut any) = (0.0f32, false, false);
+        // cada volta = um par de ffmpeg a partir de `start` (saltar é reabrir)
+        'seek: loop {
+            let ss = format!("{start:.2}");
+            let video = ffmpeg(&["-ss", &ss, "-i", &input], &["-an", "-vf", vf, "-pix_fmt", "yuvj420p", "-c:v", "mjpeg", "-q:v", "6", "-huffman", "default", "-f", "mjpeg"]);
+            let audio = ffmpeg(&["-ss", &ss, "-i", &input], &["-vn", "-ac", "1", "-ar", "22050", "-f", "s16le"]);
+            let (Ok(mut video), Ok(mut audio)) = (video, audio) else { return fail("ffmpeg não encontrado. Instale ou coloque ao lado do jogo") };
+            let (Some(mut v), Some(mut a)) = (video.0.stdout.take(), audio.0.stdout.take()) else { return };
+            let (mut t0, mut n, mut frames, mut pending, mut end, mut told) = (Instant::now(), 0u32, 0u32, Vec::new(), false, Instant::now() - Duration::from_secs(1));
             loop {
-                match irx.try_recv() {
-                    Ok(p) => if p.first() == Some(&b'P') { paused = !paused },
-                    Err(mpsc::TryRecvError::Empty) => break,
-                    Err(_) => return,
+                loop {
+                    match irx.try_recv() {
+                        Ok(p) => match p.first() {
+                            Some(b'P') => { paused = !paused; told -= Duration::from_secs(1); if end && !paused { start = 0.0; continue 'seek } }
+                            Some(b'J') if p.len() == 5 => { start = f32::from_le_bytes([p[1], p[2], p[3], p[4]]).clamp(0.0, (dur - 0.5).max(0.0)); continue 'seek }
+                            _ => {}
+                        },
+                        Err(mpsc::TryRecvError::Empty) => break,
+                        Err(_) => return,
+                    }
                 }
-            }
-            if paused { std::thread::sleep(Duration::from_millis(30)); (t0, n) = (Instant::now(), 0); continue }
-            let mut img = vec![b'V'];
-            if !next_jpeg(&mut v, &mut pending, &mut img) { return fail(if any { "fim do vídeo" } else { "o ffmpeg não conseguiu abrir o vídeo" }) }
-            any = true;
-            let mut snd = vec![0u8; 1 + CHUNK];   // vídeo sem som: completa com silêncio
-            snd[0] = b'A';
-            let mut at = 1;
-            while at <= CHUNK { match a.read(&mut snd[at..]) { Ok(k) if k > 0 => at += k, _ => break } }
-            if tx.send(Arc::new(snd)).is_err() || tx.send(Arc::new(img)).is_err() { return }
-            n += 1;
-            let due = Duration::from_secs_f64(n as f64 / 30.0);
-            match due.checked_sub(t0.elapsed()) {
-                Some(d) => std::thread::sleep(d),
-                None if t0.elapsed() - due > Duration::from_millis(500) => (t0, n) = (Instant::now(), 0),
-                None => {}
+                if told.elapsed() >= Duration::from_millis(500) {
+                    told = Instant::now();
+                    if tx.send(Arc::new(info(start + frames as f32 / 30.0, dur, paused))).is_err() { return }
+                }
+                // parado: depois do salto ainda mostra o primeiro quadro
+                if end || paused && frames > 0 { std::thread::sleep(Duration::from_millis(30)); (t0, n) = (Instant::now(), 0); continue }
+                let mut img = vec![b'V'];
+                if !next_jpeg(&mut v, &mut pending, &mut img) {
+                    if !any { return fail("o ffmpeg não conseguiu abrir o vídeo") }
+                    (end, paused) = (true, true); told -= Duration::from_secs(1); continue   // fim: fica no último quadro
+                }
+                any = true;
+                let mut snd = vec![0u8; 1 + CHUNK];   // vídeo sem som: completa com silêncio
+                snd[0] = b'A';
+                let mut at = 1;
+                while at <= CHUNK { match a.read(&mut snd[at..]) { Ok(k) if k > 0 => at += k, _ => break } }
+                if !paused && tx.send(Arc::new(snd)).is_err() { return }
+                if tx.send(Arc::new(img)).is_err() { return }
+                (n, frames) = (n + 1, frames + 1);
+                let due = Duration::from_secs_f64(n as f64 / 30.0);
+                match due.checked_sub(t0.elapsed()) {
+                    Some(d) => std::thread::sleep(d),
+                    None if t0.elapsed() - due > Duration::from_millis(500) => (t0, n) = (Instant::now(), 0),
+                    None => {}
+                }
             }
         }
     });
     Source { rx, input: Some(itx), thread: Some(thread) }
+}
+
+/// Pacote de andamento: posição e duração em segundos (0 = desconhecida) e se está parado.
+fn info(pos: f32, dur: f32, paused: bool) -> Vec<u8> { let mut p = vec![b'I']; p.extend(pos.to_le_bytes()); p.extend(dur.to_le_bytes()); p.push(paused as u8); p }
+
+/// Duração lida do cabeçalho que o ffmpeg escreve (`Duration: hh:mm:ss.cc`).
+fn duration(input: &str) -> f32 {
+    let out = quiet(tool("RC_FFMPEG", "ffmpeg")).args(["-nostdin", "-hide_banner", "-i", input]).stderr(Stdio::piped()).output();
+    out.ok().and_then(|o| parse_duration(&String::from_utf8_lossy(&o.stderr))).unwrap_or(0.0)
+}
+fn parse_duration(text: &str) -> Option<f32> {
+    let t = text.split("Duration: ").nth(1)?.split(',').next()?;
+    t.split(':').try_fold(0.0f32, |sum, part| Some(sum * 60.0 + part.trim().parse::<f32>().ok()?))
 }
 
 /// Convidado: liga no anfitrião, reconecta se cair e manda para lá os cliques e teclas.
@@ -376,4 +408,9 @@ mod tests {
         assert_eq!(c.0, 1);
         assert_eq!(super::read(&mut &c.1[..], 16).unwrap(), b"Vabc");
     }
+}
+
+#[cfg(test)]
+mod testes_tempo {
+    #[test] fn le_a_duracao() { assert_eq!(super::parse_duration("  Duration: 00:01:02.50, start: 0"), Some(62.5)); assert_eq!(super::parse_duration("Duration: N/A, x"), None) }
 }

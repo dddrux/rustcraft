@@ -40,6 +40,8 @@ pub struct Tv {
     open: bool,
     web: bool,
     typing: bool,
+    /// andamento do vídeo (posição, duração, parado) e o tick em que chegou
+    info: Option<(f32, f32, bool, u64)>,
     /// blocos da parede-tela e o id deles (quebrou = desliga)
     wall: (Vec<BlockPos>, u16),
     /// bloco Telão que manda na tela, e a direção dela
@@ -77,7 +79,7 @@ impl Tv {
             self.clients.push(tx);
         }
     }
-    fn clear_image(&mut self) { self.frame = Default::default(); self.decoder = None; self.pending = None; self.last = None; }
+    fn clear_image(&mut self) { self.frame = Default::default(); self.decoder = None; self.pending = None; self.last = None; self.info = None; }
     fn off(&mut self) {
         self.source = None; self.screen = None; self.typing = false; self.wall = Default::default(); self.anchor = None;
         self.clear_image();
@@ -129,16 +131,22 @@ impl Game {
         let s = Screen { pos, dir: dir as f32, w, h };
         if self.tv.screen != Some(s) { self.tv.screen = Some(s); self.tv.send(&packet(b'S', &s.data())); }
     }
-    /// Ponto da tela na mira, em 0..65535.
-    fn tv_aim(&self) -> Option<[u16; 2]> {
+    /// Ponto da tela na mira: (x, y) em blocos a partir do canto de baixo à esquerda.
+    fn tv_hit(&self) -> Option<(f32, f32)> {
         let s = self.tv.screen?;
         let (eye, d, f) = (self.player.eye(), self.player.dir(), forward(s.dir));
         let into = d[0] * f[0] + d[2] * f[1];
         let t = ((s.pos[0] - eye[0]) * f[0] + (s.pos[2] - eye[2]) * f[1]) / into;
         if !(into > 0.05 && t > 0.0 && t < 24.0) { return None }
         let hit: [f32; 3] = std::array::from_fn(|i| eye[i] + d[i] * t);
-        let u = ((hit[0] - s.pos[0]) * -f[1] + (hit[2] - s.pos[2]) * f[0]) / s.w + 0.5;
-        let v = 1.0 - (hit[1] - s.pos[1]) / s.h;
+        let (x, y) = ((hit[0] - s.pos[0]) * -f[1] + (hit[2] - s.pos[2]) * f[0] + s.w / 2.0, hit[1] - s.pos[1]);
+        ((0.0..=s.w).contains(&x) && (0.0..=s.h).contains(&y)).then_some((x, y))
+    }
+    /// Ponto da imagem na mira, em 0..65535.
+    fn tv_aim(&self) -> Option<[u16; 2]> {
+        let s = self.tv.screen?;
+        let (x, y) = self.tv_hit()?;
+        let (u, v) = (x / s.w, 1.0 - y / s.h);
         // a imagem guarda a proporção dentro da tela
         let (iw, ih) = self.tv_fit(s);
         let (u, v) = ((u - 0.5) * s.w / iw + 0.5, (v - 0.5) * s.h / ih + 0.5);
@@ -195,6 +203,9 @@ impl Game {
         if !matches!(e, Event::Button { btn: 1, down: true } | Event::Scroll(_)) { return false }
         // com o bloco Telão na mão o clique coloca blocos; agachado (ou em vídeo de um Telão) abre a escolha
         let right = matches!(e, Event::Button { .. });
+        if right && self.tv_remote() {
+            if let Some(at) = self.tv_hit() { self.tv_control(at); return true }
+        }
         if right && (self.player.hotbar.held() == rc_world::block::TELAO || self.tv.anchor.is_some() && (self.player.sneak || !self.tv.web)) { return false }
         let Some([x, y]) = self.tv_aim() else { return false };
         let mut d = [x.to_le_bytes(), y.to_le_bytes()].concat();
@@ -204,6 +215,79 @@ impl Game {
             _ => self.tv_act(packet(b'M', &d)),
         }
         true
+    }
+    /// Controle remoto na mão e um vídeo (não um site) tocando: os controles aparecem na tela.
+    fn tv_remote(&self) -> bool { self.player.hotbar.held() == rc_world::block::REMOTE && self.tv.info.is_some_and(|i| self.ticks.saturating_sub(i.3) < 40) }
+    /// Clique na tela com o controle: barra salta, botões voltam/avançam 10 s, o resto pausa.
+    fn tv_control(&mut self, (x, y): (f32, f32)) {
+        let (Some(s), Some((pos, dur, paused, at))) = (self.tv.screen, self.tv.info) else { return };
+        let [back, _, ahead, bar] = controls(s.w, s.h, self.tv_bezel(s));
+        let in_ = |r: [f32; 4]| x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
+        let to = if in_(back) { Some(pos - 10.0) } else if in_(ahead) { Some(pos + 10.0) } else if in_(bar) && dur > 0.0 { Some((x - bar[0]) / (bar[2] - bar[0]) * dur) } else { None };
+        match to {
+            Some(t) => {
+                let t = t.clamp(0.0, if dur > 0.0 { dur } else { f32::MAX });
+                self.tv.info = Some((t, dur, paused, at));   // cliques seguidos somam
+                self.tv_act(packet(b'J', &t.to_le_bytes()));
+            }
+            None => self.tv_act(packet(b'P', &[])),
+        }
+    }
+    /// Barra de andamento e botões desenhados sobre a imagem.
+    fn tv_controls(&self) -> Option<Batch> {
+        if !self.tv_remote() { return None }
+        let (s, (pos, dur, paused, _)) = (self.tv.screen?, self.tv.info?);
+        let f = forward(s.dir);
+        let right = [-f[1], f[0]];
+        if (self.player.pos[0] - s.pos[0]) * f[0] + (self.player.pos[2] - s.pos[2]) * f[1] >= 0.0 { return None }
+        let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Translucent, vertices: vec![], indices: vec![], id: 0 };
+        // pontos no plano da tela, em sentido anti-horário (3 pontos = repete o último)
+        let mut poly = |c: [(f32, f32); 4], lift: f32, rgba: u32| {
+            let n = b.vertices.len() as u32;
+            for (x, y) in c { b.vertices.push(Vertex { pos: [s.pos[0] + right[0] * (x - s.w / 2.0) - f[0] * lift, s.pos[1] + y, s.pos[2] + right[1] * (x - s.w / 2.0) - f[1] * lift], uv: [0; 2], rgba, tile: 0 }) }
+            b.indices.extend([n, n + 1, n + 2, n, n + 2, n + 3]);
+        };
+        let rect = |r: [f32; 4]| [(r[0], r[1]), (r[2], r[1]), (r[2], r[3]), (r[0], r[3])];
+        let [back, play, ahead, bar] = controls(s.w, s.h, self.tv_bezel(s));
+        let aim = self.tv_hit();
+        for r in [back, play, ahead] {
+            let hov = aim.is_some_and(|(x, y)| x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3]);
+            poly(rect(r), 0.012, if hov { 0x5060a0fe } else { 0x202028fe });
+        }
+        let k = if dur > 0.0 { (pos / dur).clamp(0.0, 1.0) } else { 0.0 };
+        let thin = (bar[3] - bar[1]) * 0.3;
+        let mid = (bar[1] + bar[3]) / 2.0;
+        let x = bar[0] + (bar[2] - bar[0]) * k;
+        poly(rect([bar[0], mid - thin / 2.0, bar[2], mid + thin / 2.0]), 0.012, 0x505058fe);
+        poly(rect([bar[0], mid - thin / 2.0, x, mid + thin / 2.0]), 0.014, 0xe03030fe);
+        poly(rect([x - thin * 0.6, mid - thin, x + thin * 0.6, mid + thin]), 0.016, 0xfffffffe);
+        // ícones: triângulo para a direita/esquerda dentro de um quadrado de lado 1
+        let white = 0xfffffffe;
+        let mut tri = |r: [f32; 4], x0: f32, x1: f32, left: bool| {
+            let (w, h) = (r[2] - r[0], r[3] - r[1]);
+            let p = |u: f32, v: f32| (r[0] + u * w, r[1] + v * h);
+            let c = if left { [p(x1, 0.25), p(x1, 0.75), p(x0, 0.5), p(x0, 0.5)] } else { [p(x0, 0.25), p(x1, 0.5), p(x0, 0.75), p(x0, 0.75)] };
+            poly(c, 0.016, white);
+        };
+        tri(back, 0.18, 0.5, true); tri(back, 0.5, 0.82, true);
+        tri(ahead, 0.18, 0.5, false); tri(ahead, 0.5, 0.82, false);
+        if paused { tri(play, 0.3, 0.75, false) } else {
+            let w = play[2] - play[0];
+            for u in [0.3, 0.56] { poly(rect([play[0] + u * w, play[1] + (play[3] - play[1]) * 0.25, play[0] + (u + 0.14) * w, play[1] + (play[3] - play[1]) * 0.75]), 0.016, white) }
+        }
+        Some(b)
+    }
+    /// Tempo "1:05 / 3:20" embaixo da mira enquanto o controle está apontado para a tela.
+    pub(crate) fn tv_time(&self) -> Option<String> {
+        if !self.tv_remote() || self.tv_hit().is_none() { return None }
+        let (pos, dur, ..) = self.tv.info?;
+        let t = |s: f32| format!("{}:{:02}", s as u32 / 60, s as u32 % 60);
+        Some(if dur > 0.0 { format!("{} / {}", t(pos), t(dur)) } else { t(pos) })
+    }
+    pub(crate) fn tv_batch(&self) -> Option<Vec<Batch>> {
+        let mut v = self.tv_image()?;
+        v.extend(self.tv_controls());
+        Some(v)
     }
     pub(crate) fn tv_command(&mut self, arg: &str) -> Result<(), String> {
         let (word, rest) = arg.split_once(' ').unwrap_or((arg, ""));
@@ -284,7 +368,7 @@ impl Game {
         if self.tv.wall.0.iter().any(|&b| self.world.loaded(b) && self.world.get(b) != self.tv.wall.1) { self.tv.off() }
         // pedidos dos convidados: só com o telão liberado, e endereço só http(s)
         while let Some(p) = self.tv.inbox.as_ref().and_then(|i| i.1.try_recv().ok()) {
-            if self.tv.open && p.first().is_some_and(|k| b"PMWTKUBR".contains(k)) && (p[0] != b'U' || web_url(&String::from_utf8_lossy(&p[1..]))) && (self.tv.web || p[0] == b'P' || p[0] == b'M') {
+            if self.tv.open && p.first().is_some_and(|k| b"PJMWTKUBR".contains(k)) && (p[0] != b'U' || web_url(&String::from_utf8_lossy(&p[1..]))) && (self.tv.web || p[0] == b'P' || p[0] == b'M' || p[0] == b'J') {
                 let p = if !self.tv.web && p[0] == b'M' { packet(b'P', &[]) } else { p };
                 self.tv_act(p);
             }
@@ -295,6 +379,11 @@ impl Game {
             let pk = match src.rx.try_recv() { Ok(pk) => pk, Err(mpsc::TryRecvError::Empty) => break, Err(_) => { self.tv.source = None; break } };
             match pk.first() {
                 Some(b'V') if pk.len() > 1 && pk.len() <= PACKET => { self.tv.send(&pk); self.tv.last = Some(pk.clone()); self.tv.pending = Some(pk) }
+                Some(b'I') if pk.len() == 10 => {
+                    self.tv.send(&pk);
+                    let n = |i: usize| f32::from_le_bytes([pk[i], pk[i + 1], pk[i + 2], pk[i + 3]]);
+                    self.tv.info = Some((n(1), n(5), pk[9] != 0, self.ticks));
+                }
                 Some(b'A') if pk.len() > 1 => {
                     self.tv.send(&pk);
                     if let (Some(s), Some(snd)) = (self.tv.screen, &self.sounds) {
@@ -320,7 +409,7 @@ impl Game {
         self.tv.frame = img;
     }
     /// Imagem sobre os blocos (telão solto ganha moldura própria). Sem textura (Vulkan): quadrados coloridos, 160 de largura.
-    pub(crate) fn tv_batch(&self) -> Option<Vec<Batch>> {
+    fn tv_image(&self) -> Option<Vec<Batch>> {
         let s = self.tv.screen?;
         let f = forward(s.dir);
         let right = [-f[1], f[0]];
@@ -369,4 +458,11 @@ impl Game {
         }
         Some(vec![flat])
     }
+}
+
+/// Retângulos [x0, y0, x1, y1] na tela w×h: voltar, play/pausa, avançar e barra de andamento.
+fn controls(w: f32, h: f32, e: f32) -> [[f32; 4]; 4] {
+    let b = ((h - 2.0 * e) * 0.16).min((w - 2.0 * e) / 5.0).min(0.9);
+    let button = |i: f32| { let x = w / 2.0 + i * b * 1.35 - b / 2.0; [x, e + b * 0.25, x + b, e + b * 1.25] };
+    [button(-1.0), button(0.0), button(1.0), [e + b * 0.3, e + b * 1.4, w - e - b * 0.3, e + b * 1.9]]
 }

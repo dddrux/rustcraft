@@ -90,7 +90,9 @@ impl Browser {
 
 pub(crate) fn open(owner: u8, exts: &'static [&'static str]) {
     let mut b = Browser { owner, exts, dir: PathBuf::new(), items: Vec::new(), cur: 0, anchor: 0, marked: BTreeSet::new(), scroll: 0, confirm: false, msg: String::new() };
-    b.go(home());
+    // vídeos começam na pasta de vídeos do usuário, se houver
+    let start = ["Vídeos", "Videos"].iter().map(|d| home().join(d)).find(|p| exts == VIDEOS && p.is_dir()).unwrap_or_else(home);
+    b.go(start);
     if b.dir.as_os_str().is_empty() { b.go(game_dir()) }
     *STATE.lock().unwrap() = Some(b);
 }
@@ -194,6 +196,7 @@ impl Game {
         match (self.menu, chosen) {
             (menu::LAUNCHER, got) => self.launcher_picked(got.unwrap_or_default()),
             (menu::TV, Some(f)) => self.telao_play(f[0].to_string_lossy().into_owned()),
+            (menu::TV, None) => self.menu = 0,
             _ => {}
         }
     }

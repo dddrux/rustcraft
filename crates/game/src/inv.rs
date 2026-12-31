@@ -4,7 +4,7 @@ use rc_world::block::*;
 
 pub const MAX: u8 = 64;
 /// Pilha máxima do item (ferramentas não empilham).
-pub fn max_of(id: u16) -> u8 { if id == rc_world::block::FLINT_STEEL || id == rc_world::block::FISHING_ROD || id == rc_world::block::BAZOOKA || id == rc_world::block::MEGA_BAZOOKA || is_item(id) && id < CHICKEN_EGG || rc_world::block::is_enchanted(id) || rc_world::block::is_armor(id) || rc_world::block::is_hammer(id) { 1 } else { MAX } }
+pub fn max_of(id: u16) -> u8 { if id == rc_world::block::REMOTE || id == rc_world::block::FLINT_STEEL || id == rc_world::block::FISHING_ROD || id == rc_world::block::BAZOOKA || id == rc_world::block::MEGA_BAZOOKA || is_item(id) && id < CHICKEN_EGG || rc_world::block::is_enchanted(id) || rc_world::block::is_armor(id) || rc_world::block::is_hammer(id) { 1 } else { MAX } }
 pub const ARMOR: usize = 36; pub const OFF: usize = 40; pub const CRAFT: usize = 41; pub const OUT: usize = 50; pub const FIN: usize = 51; pub const FFUEL: usize = 52; pub const FOUT: usize = 53; pub const CH: usize = 54; pub const CHN: usize = 27; pub const N: usize = CH + CHN;   // grade: 9 slots (o inventário usa 4)
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -58,6 +58,7 @@ fn recipe(g: &[u16]) -> Stack {
     if g.len() == 4 && g.contains(&FLINT_STEEL) && g.iter().filter(|&&i| i == IRON_INGOT).count() == 3 { return Stack { id: BAZOOKA, n: 1, wear: 0 } }
     if g.len() == 4 && g.iter().all(|&i| i == rc_world::block::TORCH) { return Stack { id: rc_world::block::GLOWSTONE, n: 1, wear: 0 } }
     if g.len() == 2 && g.contains(&rc_world::block::GLOWSTONE) && g.contains(&IRON_INGOT) { return Stack { id: rc_world::block::TELAO, n: 4, wear: 0 } }
+    if g.len() == 2 && g.contains(&rc_world::block::TELAO) && g.contains(&IRON_INGOT) { return Stack { id: rc_world::block::REMOTE, n: 1, wear: 0 } }
     if g.len() == 2 && g.contains(&rc_world::block::TORCH) && g.contains(&IRON_INGOT) { return Stack { id: rc_world::block::LANTERN, n: 1, wear: 0 } }
     if g.len() == 3 && g.iter().all(|&i| i == GRAVEL) { return Stack { id: FLINT, n: 1, wear: 0 } }
     if g.len() == 2 && g.contains(&FLINT) && g.contains(&IRON_INGOT) { return Stack { id: FLINT_STEEL, n: 1, wear: 0 } }
@@ -378,7 +379,7 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
 // ---------- Criativo (178x154): abas em cima, catálogo 9x5, hotbar embaixo ----------
 pub const SURVIVAL: usize = 4;
 /// (nome, ícone, itens). A aba `SURVIVAL` mostra o inventário comum.
-const TOOL_IDS: [u16; 45] = { let mut a = [rc_world::block::FLINT_STEEL; 45]; let mut i = 0; while i < 37 { a[i] = if i < 25 { ITEM0 + i as u16 } else { rc_world::block::ARMOR0 + (i - 25) as u16 }; i += 1 } a[38] = rc_world::block::BAZOOKA; a[39] = rc_world::block::MEGA_BAZOOKA; let mut k = 0; while k < 5 { a[40 + k] = rc_world::block::HAMMER0 + k as u16; k += 1 } a };   // ferramentas e armaduras
+const TOOL_IDS: [u16; 46] = { let mut a = [rc_world::block::FLINT_STEEL; 46]; a[45] = rc_world::block::REMOTE; let mut i = 0; while i < 37 { a[i] = if i < 25 { ITEM0 + i as u16 } else { rc_world::block::ARMOR0 + (i - 25) as u16 }; i += 1 } a[38] = rc_world::block::BAZOOKA; a[39] = rc_world::block::MEGA_BAZOOKA; let mut k = 0; while k < 5 { a[40 + k] = rc_world::block::HAMMER0 + k as u16; k += 1 } a };   // ferramentas e armaduras
 const WOOD_IDS: [u16; 59] = { use rc_world::block::{SLAB1, STAIR1, WOOD1};
     let old = [29, 33, 37, 41, 45, 26, 30, 34, 38, 42, 46, 48, 50, 52, 54, 56, 58, 60, 62, 66, 74, 82, 90, 98, 106, 114, 122]; let mut a = [0; 59]; let mut i = 0; while i < 27 { a[i] = old[i]; i += 1 }
     let mut k = 0; while k < 3 { a[27 + k * 2] = WOOD1 + k as u16 * 4; a[28 + k * 2] = WOOD1 + k as u16 * 4 + 3; k += 1 }

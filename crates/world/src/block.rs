@@ -345,7 +345,9 @@ pub const ENCH0: u16 = COOKED_HORSE + 1;
 /// Couro (boi e cavalo) e a armadura dele (no fim p/ não mudar ids salvos).
 pub const LEATHER: u16 = ENCH0 + 25;
 pub const LEATHER_ARMOR0: u16 = LEATHER + 1;
-pub const ITEM_END: u16 = LEATHER_ARMOR0 + 4;
+/// Controle remoto do Telão.
+pub const REMOTE: u16 = LEATHER_ARMOR0 + 4;
+pub const ITEM_END: u16 = REMOTE + 1;
 /// (material: ferro, ouro, diamante, couro; peça: capacete, peitoral, calças, botas).
 pub fn armor_of(id: u16) -> Option<(usize, usize)> {
     if (ARMOR0..ARMOR_END).contains(&id) { Some((((id - ARMOR0) / 4) as usize, ((id - ARMOR0) % 4) as usize)) }
