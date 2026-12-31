@@ -299,6 +299,7 @@ pub fn item_name(id: u16) -> &'static str {
     if (LEAF0..LEAF_END).contains(&id) { return ["Folhas de Abeto", "Folhas de Bétula", "Folhas da Selva", "Folhas de Acácia", "Folhas de Carvalho Escuro"][(id - LEAF0) as usize] }
     if id == rc_world::block::MAGMA { return "Bloco de Magma" }
     if id == rc_world::block::FIRE { return "Fogo" }
+    if id == rc_world::block::TELAO { return "Telão" }
     if id == rc_world::block::GLOWSTONE { return "Pedra Luminosa" }
     if id == rc_world::block::LANTERN { return "Lanterna do Mar" }
     if id == SNOW { return "Bloco de Neve" }

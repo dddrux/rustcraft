@@ -24,6 +24,7 @@ fn vanilla_of(id: u16) -> (u8, u8) {
     if (WOOD1..NEW_END).contains(&id) { let k = id - WOOD1; return (219 + (k / 16) as u8, (k % 16) as u8) }
     // galhos: uma cerca do 1.12.2 por espécie; o data guarda eixo e grossura
     if id == MAGMA { return (213, 0) }
+    if id == crate::block::TELAO { return (255, 0) }
     if id == crate::block::FIRE { return (51, 0) }
     if id == crate::block::GLOWSTONE { return (89, 0) }
     if id == crate::block::LANTERN { return (169, 0) }
@@ -78,6 +79,7 @@ fn from_vanilla(id: u16, data: u8) -> u16 {
     if id == 161 && data == 2 { return crate::block::CHERRY_LEAVES }
     if id == 172 { return crate::block::TERRACOTTA }
     if id == 252 { return crate::block::MOON_DUST }
+    if id == 255 { return crate::block::TELAO }
     if id == 155 { return crate::block::MOON_SHARD }
     if id == 83 { return crate::block::CANE }
     if id == 154 { return crate::block::HOPPER0 + [0u16, 0, 4, 3, 2, 1][(data as usize).min(5)] }

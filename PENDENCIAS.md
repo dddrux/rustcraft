@@ -1,5 +1,9 @@
 # PENDÊNCIAS (só o que falta; atualizar a cada patch; histórico em patches/INDEX.md)
 
+## Conferir no jogo (patch 307, bloco Telão)
+- [ ] Juntar blocos e ver a tela crescer (até 16x9); clicar e escolher o vídeo na tela gráfica; textura do bloco (VIS)
+- [ ] Telão não fica salvo ao sair do mundo; uma tela por vez; falta controle de volume na tela gráfica e colar link (Ctrl+V)
+
 ## Conferir no jogo (telão /tv)
 - [ ] 2 aparelhos (Windows, Linux, Android): imagem, som e sincronia; som no Windows (novo, winmm); FPS no celular (VIS)
 - [ ] Android como anfitrião (sem ffmpeg); cliente web não vê o telão

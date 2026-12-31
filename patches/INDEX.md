@@ -255,3 +255,4 @@
 | 304 | world/game | patch-304.zip (após o 303): biomas maiores, Campos de Trigo (trigais com trilhas), plantações/capim/flores se dobram quando o jogador ou zumbi passa | 1 falha antiga (occlusion) |
 | 305 | tudo | patch-305.zip: reúne 302, 303 e 304 num só (aplicar direto após o 301) | 1 falha antiga (occlusion) |
 | 306 | game | patch-306.zip (após o 305): nuvens refeitas (cúmulos em 8 fatias de ruído com base cinzenta e topo claro, cirros no alto) | 1 falha antiga (occlusion) |
+| 307 | game/world | patch-307.zip (após o 306): bloco Telão adaptável (até 16x9) e tela gráfica de escolha de vídeo | 1 falha antiga (occlusion) |

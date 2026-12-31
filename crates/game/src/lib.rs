@@ -6,6 +6,7 @@ pub mod furnace;
 mod chest;
 mod tv;
 mod tvsrc;
+mod tvui;
 mod jpeg;
 mod machine;
 pub mod chicken;
@@ -354,7 +355,9 @@ impl Game {
             Event::Button { btn: 1, down: true } => {
                 let held = self.player.hotbar.held();
                 let aim = self.player.target(&self.world).map(|h| (h.pos, self.world.get(h.pos))).filter(|_| !self.sneaking());
-                if let Some((p, rc_world::block::FURNACE | rc_world::block::FURNACE_LIT)) = aim { self.open_furnace(p) }
+                let telao = self.player.target(&self.world).filter(|h| held != rc_world::block::TELAO && self.world.get(h.pos) == rc_world::block::TELAO);
+                if let Some(h) = telao { self.telao_open(h.pos, [h.prev.x - h.pos.x, h.prev.y - h.pos.y, h.prev.z - h.pos.z]) }
+                else if let Some((p, rc_world::block::FURNACE | rc_world::block::FURNACE_LIT)) = aim { self.open_furnace(p) }
                 else if matches!(aim, Some((_, rc_world::block::LANTERN))) && (rc_world::block::ITEM0..rc_world::block::CHICKEN_EGG).contains(&held) { self.enchant() }
                 else if let Some((p, rc_world::block::CHEST)) = aim { self.open_chest(p) }
                 else if let Some((p, rc_world::block::HOPPER0..=HOPPER_LAST)) = aim { self.open_chest(p) }
@@ -389,6 +392,7 @@ impl Game {
         false
     }
     fn handle_menu(&mut self, e: Event) -> bool {
+        if self.menu == menu::TV { self.tvui_input(e); return matches!(e, Event::Quit) }
         let mut st = rc_core::settings::get();
         if let Event::Button { btn: 0, down: true } = e {
             if menu::hit(self.menu, &st, self.size.0, self.size.1, self.cur.0, self.cur.1).is_some() { if let Some(s) = &self.sounds { s.click() } }
@@ -463,7 +467,7 @@ impl Game {
             (menu::DIRECT, _) => { self.menu_click(menu::MULTI); }
             (menu::OPTIONS, _) => self.menu = self.options_back(),
             (menu::GRAPHICS | menu::CONTROLS, _) => self.menu = menu::OPTIONS,
-            (menu::PAUSE, _) => self.menu = 0,
+            (menu::PAUSE | menu::TV, _) => self.menu = 0,
             (_, true) => self.set_inv(false),
             _ => { self.menu = menu::PAUSE; self.attack = false; self.cur = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0) }
         }
@@ -481,7 +485,7 @@ impl Game {
     }
     /// Botões da versão web: -1 fora do jogo (título/menu), 0 sobrevivência, 1 criativo.
     /// Para o teclado virtual: 1 = há campo de texto aberto, 0 = jogando (dá para abrir o chat), -1 = nem um nem outro.
-    pub fn typing(&self) -> i32 { if self.chat.open || matches!(self.menu, menu::CREATE | menu::DIRECT) { 1 } else if self.menu == 0 && !self.title && !self.inv_open { 0 } else { -1 } }
+    pub fn typing(&self) -> i32 { if self.chat.open || matches!(self.menu, menu::CREATE | menu::DIRECT | menu::TV) { 1 } else if self.menu == 0 && !self.title && !self.inv_open { 0 } else { -1 } }
     pub fn mode(&self) -> i32 { if self.title || self.menu != 0 { -1 } else { self.player.creative as i32 } }
     pub fn toggle_mode(&mut self) { let on = !self.player.creative; if self.mode() >= 0 { self.set_creative(on) } }
     pub fn set_creative(&mut self, on: bool) {

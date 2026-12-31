@@ -3,7 +3,7 @@
 use std::sync::OnceLock;
 
 /// Nomes = `Block::tex` (textures/blocks/<nome>.png). `grass_side` é escolhido pelo mesher nas laterais da grama.
-pub const NAMES: [&str; 340] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
+pub const NAMES: [&str; 341] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
     "sand", "gravel", "log_oak", "log_oak_top", "leaves_oak", "brick", "coal_ore", "iron_ore", "gold_ore", "diamond_ore", "tallgrass", "flower_dandelion", "flower_rose", "torch",
     "planks_spruce", "planks_birch", "planks_jungle", "planks_acacia", "planks_big_oak",
     "log_spruce", "log_birch", "log_jungle", "log_acacia", "log_big_oak",
@@ -14,7 +14,7 @@ pub const NAMES: [&str; 340] = ["stone", "dirt", "grass_top", "grass_side", "cob
     "flower_blue_orchid", "flower_allium", "flower_houstonia", "flower_tulip_red", "flower_tulip_orange", "flower_tulip_white", "flower_tulip_pink", "flower_oxeye_daisy", "flower_cornflower", "flower_lavender", "leaves_cherry", "terracotta",
     "door_top", "door_bottom", "moon_dust", "moon_shard",
     "planks_cherry", "planks_mangrove", "planks_pale", "log_cherry", "log_mangrove", "log_pale", "log_cherry_top", "log_mangrove_top", "log_pale_top", "leaves_mangrove", "leaves_pale",
-    "granite", "polished_granite", "diorite", "polished_diorite", "andesite", "polished_andesite", "sandstone", "mossy_cobblestone", "mossy_stonebrick", "calcite",
+    "granite", "polished_granite", "diorite", "polished_diorite", "andesite", "polished_andesite", "sandstone", "mossy_cobblestone", "mossy_stonebrick", "calcite", "telao",
 ];
 /// Porta de carvalho: moldura, janela com grade em cima, duas almofadas em relevo embaixo, dobradiças e puxador.
 fn door(top: bool) -> art::Tex {
@@ -169,6 +169,8 @@ pub fn base(name: &str) -> Option<[u32; 256]> {
     }
     if name == "water" { return Some(std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); if (x + 3 * (y / 4)) % 9 < 3 && y % 4 == 1 { 0xFF5A93E6 } else if (x * 7 + y * 13) % 11 == 0 { 0xFF2F63BE } else { 0xFF3A72CF } })) }
     if name == "fire" { return Some(std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); let top = [6, 3, 8, 5, 1, 7, 4, 9][(x * 3 + x / 5) % 8]; if y < top || y < top + 3 && (x + y) % 3 == 0 { 0 } else if y > 11 && x % 5 != 0 { 0xFFFFE14A } else if y > 7 { 0xFFFF9A1E } else { 0xFFE0481A } })) }
+    // telão desligado: moldura grafite e tela escura com reflexo
+    if name == "telao" { return Some(std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); if x == 0 || x == 15 || y == 0 || y == 15 { 0xFF3A3A42 } else if x + y == 8 || x + y == 10 { 0xFF23232C } else { 0xFF0C0C10 } })) }
     if name == "glowstone" { return Some(std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); if (x * 5 + y * 3) % 7 < 2 { 0xFFFFF0A8 } else if (x + y * 7) % 5 == 0 { 0xFF9A6A2E } else { 0xFFE0AE52 } })) }
     if name == "sea_lantern" { return Some(std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); if x % 15 == 0 || y % 15 == 0 { 0xFF6E9E98 } else if (x + y) % 4 == 0 { 0xFFFFFFFF } else { 0xFFCDEDE6 } })) }
     if name == "magma" { return Some(std::array::from_fn(|i| { let (x, y) = (i % 16, i / 16); if (x * 3 + y * 5) % 11 < 2 || (x + y * 7) % 13 == 0 { 0xFFFF8A1E } else if (x * 7 + y) % 5 == 0 { 0xFF6A2410 } else { 0xFF3A160C } })) }

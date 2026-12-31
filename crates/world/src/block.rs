@@ -39,6 +39,8 @@ pub const MOSSY_BRICK: u16 = SLAB1 + 26;
 pub const CALCITE: u16 = MOSSY_BRICK + 1;
 pub const STAIR1: u16 = CALCITE + 1;
 pub const NEW_END: u16 = STAIR1 + 13 * 8;
+/// Bloco do telão (no fim p/ não mudar ids salvos).
+pub const TELAO: u16 = NEW_END;
 pub const GRANITE: u16 = ROCK0;
 pub const DIORITE: u16 = ROCK0 + 2;
 pub const ANDESITE: u16 = ROCK0 + 4;
@@ -473,6 +475,7 @@ pub fn vanilla() -> Blocks {
     put("mossy_stone_bricks".into(), true, 1.5, "mossy_stonebrick");
     put("calcite".into(), true, 0.9, "calcite");
     for (m, t) in M1 { for v in 0..8 { put(format!("{m}_stairs_{v}"), false, 1.8, t) } }
+    put("telao".into(), true, 1.5, "telao");
     r
 }
 

@@ -42,6 +42,8 @@ pub struct Tv {
     typing: bool,
     /// blocos da parede-tela e o id deles (quebrou = desliga)
     wall: (Vec<BlockPos>, u16),
+    /// bloco Telão que manda na tela, e a direção dela
+    anchor: Option<(BlockPos, u8)>,
     volume: Option<u32>,
 }
 
@@ -77,7 +79,7 @@ impl Tv {
     }
     fn clear_image(&mut self) { self.frame = Default::default(); self.decoder = None; self.pending = None; self.last = None; }
     fn off(&mut self) {
-        self.source = None; self.screen = None; self.typing = false; self.wall = Default::default();
+        self.source = None; self.screen = None; self.typing = false; self.wall = Default::default(); self.anchor = None;
         self.clear_image();
         self.send(&packet(b'O', &[]));
     }
@@ -113,6 +115,19 @@ impl Game {
         let dir = ((self.player.yaw / std::f32::consts::FRAC_PI_2).round() as i32).rem_euclid(4) as f32;
         let (f, p) = (forward(dir), self.player.pos);
         (Screen { pos: [p[0] + f[0] * 7.0, p[1].floor() + 1.0, p[2] + f[1] * 7.0], dir, w: 8.0, h: 4.5 }, vec![], 0)
+    }
+    /// A tela passa para o bloco Telão `a`.
+    pub(crate) fn tv_anchor(&mut self, a: BlockPos, dir: u8) {
+        self.tv.anchor = Some((a, dir));
+        self.tv.wall = (vec![a], rc_world::block::TELAO);
+        self.tv_resize();
+    }
+    fn tv_resize(&mut self) {
+        let Some((a, dir)) = self.tv.anchor else { return };
+        if !self.world.loaded(a) || self.world.get(a) != rc_world::block::TELAO { return }
+        let (pos, w, h) = self.telao_shape(a, dir);
+        let s = Screen { pos, dir: dir as f32, w, h };
+        if self.tv.screen != Some(s) { self.tv.screen = Some(s); self.tv.send(&packet(b'S', &s.data())); }
     }
     /// Ponto da tela na mira, em 0..65535.
     fn tv_aim(&self) -> Option<[u16; 2]> {
@@ -165,6 +180,9 @@ impl Game {
     }
     fn tv_click(&mut self, e: Event) -> bool {
         if !matches!(e, Event::Button { btn: 1, down: true } | Event::Scroll(_)) { return false }
+        // com o bloco Telão na mão o clique coloca blocos; agachado (ou em vídeo de um Telão) abre a escolha
+        let right = matches!(e, Event::Button { .. });
+        if right && (self.player.hotbar.held() == rc_world::block::TELAO || self.tv.anchor.is_some() && (self.player.sneak || !self.tv.web)) { return false }
         let Some([x, y]) = self.tv_aim() else { return false };
         let mut d = [x.to_le_bytes(), y.to_le_bytes()].concat();
         match e {
@@ -248,6 +266,7 @@ impl Game {
             _ => {}
         }
         self.tv.accept();
+        if !guest && self.ticks % 5 == 0 { self.tv_resize() }
         // parede-tela quebrada
         if self.tv.wall.0.iter().any(|&b| self.world.loaded(b) && self.world.get(b) != self.tv.wall.1) { self.tv.off() }
         // pedidos dos convidados: só com o telão liberado, e endereço só http(s)
