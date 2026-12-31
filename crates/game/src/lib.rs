@@ -1827,7 +1827,9 @@ impl Game {
         let separate = SPAWN.get().is_some();
         if DIRECT.load(std::sync::atomic::Ordering::Relaxed) { self.menu = menu::MAIN } else { self.open_launcher() }
         self.cur = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0);
-        if !separate && rc_core::settings::get().fullscreen && std::env::var_os("RC_DIVIDIR").is_none() { self.fs = true; p.fullscreen(true) }   // começa em tela cheia (Options)
+        // o jogo aberto pelo launcher começa sempre em tela cheia (F11 sai)
+        let direct = DIRECT.load(std::sync::atomic::Ordering::Relaxed);
+        if !separate && (direct || rc_core::settings::get().fullscreen) && std::env::var_os("RC_DIVIDIR").is_none() { self.fs = true; p.fullscreen(true) }   // começa em tela cheia (Options)
         self.split_boot(p);
         let (last, acc) = (p.now(), 0.0);
         let fr = (p.now(), 0u32);

@@ -220,17 +220,36 @@ fn face(b: &mut Batch, k: &skin::Skin, x: f32, y: f32, px: f32) {
     } } }
 }
 
-/// Líquido do JOGAR enquanto o jogo abre: enche da esquerda para a direita com a frente ondulando.
+/// Líquido do JOGAR enquanto o jogo abre: sobe de baixo para cima com duas ondas, crista clara e bolhas.
+/// `k` = 0..1 do enchimento; cheio, fica da cor do botão.
 fn liquid(b: &mut Batch, x: f32, y: f32, w: f32, h: f32, s: f32, k: f32, t: f32) {
-    let px = 2.0 * s;
-    let rows = (h / px) as usize;
-    for j in 0..rows {
-        let wave = ((t * 6.0 + j as f32 * 0.7).sin() * 2.5).round() * px * (1.0 - k);
-        let end = (w * k + wave).clamp(0.0, w);
-        if end <= 0.0 { continue }
-        let (top, glow) = (y + j as f32 * px, ((j as f32 + t * 9.0) as usize % 6 == 0) as u32);
-        quad(b, x, top, x + end, top + px, if glow == 1 { 0x55A83AFF } else { 0x3C8527FF });
-        quad(b, x + (end - px).max(0.0), top, x + end, top + px, 0xA8E890FF);
+    let cols = (w / s).round() as i32;
+    let rows = (h / s).round();
+    let calm = (k * std::f32::consts::PI).sin().max(0.0).sqrt();   // onda some no começo e no fim
+    let level = k * k * (3.0 - 2.0 * k) * rows;
+    // altura (em pixels do jogo) da superfície na coluna `i`
+    let surface = |i: i32, phase: f32, lift: f32| {
+        let i = i as f32;
+        let wave = (i * 0.13 + t * 5.0 + phase).sin() * 2.2 + (i * 0.29 - t * 3.4 + phase * 2.0).sin() * 1.1;
+        (level + (wave + lift) * calm).round().clamp(0.0, rows)
+    };
+    let mut column = |i: i32, from: f32, to: f32, c: u32| {   // de `from` a `to`, medidos a partir do fundo
+        if to > from { let cx = x + i as f32 * s; quad(b, cx, y + h - to * s, cx + s, y + h - from * s, c) }
+    };
+    for i in 0..cols { column(i, 0.0, surface(i, 2.4, 2.5), 0x6FBF4F70) }   // onda de trás
+    for i in 0..cols {
+        let top = surface(i, 0.0, 0.0);
+        column(i, 0.0, top.min(5.0), 0x2F6D1EFF);
+        column(i, 5.0, top, 0x3C8527FF);
+        column(i, (top - 4.0).max(0.0), top, 0x52A636FF);
+        if top < rows { column(i, (top - 1.0).max(0.0), top, 0xC4F5A8FF) }
+    }
+    for n in 0..11 {   // bolhas subindo
+        let seed = n as f32 * 0.618;
+        let i = ((seed.fract() * (cols - 4) as f32) + (t * 4.0 + seed * 9.0).sin() * 1.5) as i32 + 1;
+        let up = (t * (0.7 + (seed * 3.0).fract() * 0.8) + seed * 5.0).fract() * rows;
+        let size = if n % 3 == 0 { 2.0 } else { 1.0 };
+        if up + size < surface(i, 0.0, 0.0) - 2.0 { for d in 0..size as i32 { column(i + d, up, up + size, 0xC4F5A8A0) } }
     }
 }
 
