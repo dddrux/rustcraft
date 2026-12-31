@@ -1,8 +1,11 @@
 # PENDÊNCIAS (só o que falta; atualizar a cada patch; histórico em patches/INDEX.md)
 
+## Conferir no jogo (patch 310)
+- [ ] Skins: Adicionar (Linux e Windows), trocar e Remover; carregamento de 2 s ao apertar JOGAR (VIS)
+
 ## Conferir no jogo (patch 309)
 - [ ] Launcher ao abrir (Início, Skins, nick, Atualizar, JOGAR) e moldura nova em Linux e Windows (VIS)
-- [ ] Falta: fechar/minimizar acender ao passar o mouse; adicionar skin por seletor de arquivo; boneco 3D girando
+- [ ] Falta: fechar/minimizar acender ao passar o mouse; boneco 3D girando
 
 ## Conferir no jogo (patch 308)
 - [ ] 2 PCs: vídeo do telão fluido no convidado; outros jogadores andando com o menu aberto (VIS)

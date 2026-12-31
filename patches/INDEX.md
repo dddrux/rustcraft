@@ -258,3 +258,4 @@
 | 307 | game/world | patch-307.zip (após o 306): bloco Telão adaptável (até 16x9) e tela gráfica de escolha de vídeo | 1 falha antiga (occlusion) |
 | 308 | game | patch-308.zip (após o 307): telão sem trancos no convidado (TCP sem atraso) e menu não congela o multiplayer | 1 falha antiga (occlusion) |
 | 309 | game/platform | patch-309.zip (após o 308): launcher inicial (Início, Skins, nick, Atualizar, JOGAR) e moldura da janela no estilo do exemplo | 1 falha antiga (occlusion) |
+| 310 | game | patch-310.zip (após o 309): adicionar/remover skin no launcher e carregamento de 2 s ao JOGAR | 1 falha antiga (occlusion) |

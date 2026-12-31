@@ -1863,6 +1863,7 @@ impl Game {
                 self.intro += dt
             }
             self.net_tick();
+            self.launcher_tick();
             if self.runs() { self.alpha = (acc / TICK_SECS) as f32 }   // pausado: interpolação congelada (senão o boneco treme)
             if p.surface_changed() { gfx.new_surface(&mut |i, g| p.vk_surface(i, g)) }
             let k = 1.0 / sc as f32;
