@@ -190,6 +190,8 @@ impl Game {
         let [x0, y0, z0, x1, y1, z1] = rc_world::block::boxes_in(CHEST, near).0[0];
         let (h, cut) = (y1 - y0, y0 + (y1 - y0) * CUT);
         let tex = self.blocks.get(CHEST).tex;
+        let (mut u0, mut du) = ([0.0f32; 3], [1.0f32; 3]);   // baú duplo: cada tampa leva metade da textura
+        if let Some((dx, dz)) = rc_world::block::chest_side(near) { let a = if dx != 0 { 0 } else { 2 }; du[a] = 0.5; if dx + dz < 0 { u0[a] = 0.5 } }
         let centre = [l.p.x as f32 + (x0 + x1) / 2.0, l.p.y as f32, l.p.z as f32 + (z0 + z1) / 2.0];
         let k = (l.prev as f32 + (l.t as f32 - l.prev as f32) * self.alpha) / LID as f32;
         let (sin, cos) = lid_angle(k, self.chest == Some(l.p) || self.chest2 == Some(l.p)).sin_cos();
@@ -197,7 +199,7 @@ impl Game {
         for lid in [false, true] {
             let (lo, hi) = if lid { (cut, y1) } else { (y0, cut) };
             let start = b.vertices.len();
-            cube(b, CHEST, tex, 0, &l.light, [centre[0], centre[1] + (lo + hi) / 2.0, centre[2]], [x1 - x0, hi - lo, z1 - z0], [0.0; 2], [0.0, (lo - y0) / h, 0.0], [1.0, (hi - lo) / h, 1.0]);
+            cube(b, CHEST, tex, 0, &l.light, [centre[0], centre[1] + (lo + hi) / 2.0, centre[2]], [x1 - x0, hi - lo, z1 - z0], [0.0; 2], [u0[0], (lo - y0) / h, u0[2]], [du[0], (hi - lo) / h, du[2]]);
             // faces de dentro (topo da caixa e fundo da tampa) ficam escuras
             for q in b.vertices[start..].chunks_mut(4) {
                 if q.iter().all(|v| (v.pos[1] - centre[1] - cut).abs() < 1e-4) {

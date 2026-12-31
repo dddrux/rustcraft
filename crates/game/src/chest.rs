@@ -128,3 +128,35 @@ impl Game {
         }
     }
 }
+
+#[cfg(test)]
+mod double_tests {
+    use super::*;
+    use rc_gfx::Backend;
+    /// Abrir o baú grande derrubava o jogo (título da tela fora da lista); as metades dividem a textura.
+    #[test] fn double_chest_opens_and_splits_texture() {
+        for (dx, dz) in [(1, 0), (0, 1)] {
+            let mut g = Game::new(&[]);
+            g.tick();
+            let (a, b) = (BlockPos::new(3, 100, 3), BlockPos::new(3 + dx, 100, 3 + dz));
+            g.world.set(a, CHEST);
+            g.world.set(b, CHEST);
+            let m = crate::mesh::chunk(&g.world, &g.blocks, a.chunk());
+            let tile = rc_gfx::atlas::tile(rc_gfx::atlas::top_of(g.blocks.get(CHEST).tex), 0);
+            let axis = if dx != 0 { 0 } else { 1 };
+            for (p, want) in [(a, (0, 128)), (b, (128, 256))] {
+                let lo = if dx != 0 { p.x } else { p.z } as f32;
+                let i = if dx != 0 { 0 } else { 2 };
+                let u: Vec<u16> = m.vertices.iter().filter(|v| v.tile == tile && v.pos[1] > 100.5 && v.pos[i] >= lo && v.pos[i] <= lo + 1.0
+                    && (v.pos[i] - lo - 0.5).abs() > 0.4).map(|v| v.uv[axis]).collect();
+                assert!(!u.is_empty() && u.iter().all(|&u| u >= want.0 && u <= want.1), "{dx}{dz}: {u:?}");
+            }
+            let mut s = rc_gfx::soft::Soft::new(427, 240);
+            g.title = false; g.menu = 0; g.loading = false;
+            g.open_chest(a);
+            assert_eq!(g.table, 5);
+            for _ in 0..12 { g.tick(); g.frame(&mut s) }
+            assert!(s.framebuffer().is_some());
+        }
+    }
+}

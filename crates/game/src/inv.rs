@@ -347,7 +347,7 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
     let (s, (ox, oy)) = (scale(h), origin(w, h));
     quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x00000090);
     let r = |b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32, c: u32| quad(b, ox + x0 * s, oy + y0 * s, ox + x1 * s, oy + y1 * s, c);
-    let (up, down) = if table == 5 { (16.0, 30.0) } else { (0.0, 0.0) };
+    let (up, down) = if table == 5 { (28.0, 30.0) } else { (0.0, 0.0) };
     crate::invui::panel(&mut b, ox - 8.0 * s, oy - (6.0 + up) * s, 192.0 * s, (178.0 + up + down) * s, s);
     quad(&mut b, ox - 2.0 * s, oy + (145.0 + down) * s, ox + 178.0 * s, oy + (146.0 + down) * s, 0xFFFFFF30);   // separa a barra rápida
     if table == 0 {
@@ -376,7 +376,7 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
     if creative { tabs(&mut b, (ox, oy), s, SURVIVAL, bl) }
     let over_trash = creative && creative_at(w, h, SURVIVAL, cur.0, cur.1) == Pick::Trash;
     if creative { trash(&mut b, ox + TRASH_BAG.0 as f32 * s, oy + TRASH_BAG.1 as f32 * s, s, over_trash) }
-    crate::font::draw_ex(&mut b, ox + match table { 0 => 100.0, 1 => 30.0, 3 => 0.0, 4 => 38.0, _ => 50.0 } * s, oy + if table != 0 { 2.0 } else { 8.0 } * s, s, ["Fabricar", "Bancada", "Fornalha", "Baú", "Funil"][table as usize], TEXT, true);
+    crate::font::draw_ex(&mut b, ox + match table { 0 => 100.0, 1 => 30.0, 3 => 0.0, 4 => 38.0, 5 => -2.0, _ => 50.0 } * s, oy + match table { 0 => 8.0, 5 => -28.0, _ => 2.0 } * s, s, ["Fabricar", "Bancada", "Fornalha", "Baú", "Funil", "Baú grande"][table as usize], TEXT, true);
     for i in 0..N { let Some((x, y)) = slot_xy(i, table) else { continue }; item(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, inv.s[i], bl) }
     item(&mut b, cur.0 - 9.0 * s, cur.1 - 9.0 * s, s, inv.cursor, bl);
     if inv.cursor.is_empty() && over_trash { crate::hud::tooltip(&mut b, w as f32, s, cur, "Lixeira (Shift: limpa tudo)") }

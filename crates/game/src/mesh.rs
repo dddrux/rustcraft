@@ -313,7 +313,12 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                     let mut p = [0.0f32; 3];
                     p[a] = plane; p[u] = bb[u + du * 3]; p[v] = bb[v + dv * 3];
                     // baú: a textura inteira (com a borda) cabe na caixa menor
-                    let t: [f32; 3] = if chest { std::array::from_fn(|k| (p[k] - bb[k]) / (bb[k + 3] - bb[k])) } else { p };
+                    let mut t: [f32; 3] = if chest { std::array::from_fn(|k| (p[k] - bb[k]) / (bb[k + 3] - bb[k])) } else { p };
+                    // baú duplo: uma textura só nas duas metades (uma fechadura, sem borda no meio)
+                    if let Some((dx, dz)) = chest.then(|| rc_world::block::chest_side(|dx, dz| ids[at((x as i32 + dx) as usize, y, (z as i32 + dz) as usize)])).flatten() {
+                        let k = if dx != 0 { 0 } else { 2 };
+                        t[k] = (t[k] + if dx + dz < 0 { 1.0 } else { 0.0 }) / 2.0;
+                    }
                     let (tx, ty) = match a { 0 => (if s > 0 { 1.0 - t[2] } else { t[2] }, 1.0 - t[1]), 1 => (t[0], t[2]), _ => (if s > 0 { t[0] } else { 1.0 - t[0] }, 1.0 - t[1]) };
                     b.vertices.push(Vertex { pos: [o[0] + p[0], o[1] + p[1], o[2] + p[2]], uv: [(tx * 256.0) as u16, (ty * 256.0) as u16], rgba: lit(sky_v, torch_v), tile });
                 }
