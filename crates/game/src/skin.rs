@@ -3,7 +3,7 @@ use std::sync::RwLock;
 
 const DEFAULT: &[u8] = include_bytes!("../../../assets/skins/padrao.png");
 /// Parte do corpo: canto da camada base e da 2ª camada no PNG, e o tamanho da caixa (largura, altura, fundo).
-pub struct Part { uv: [usize; 2], over: [usize; 2], size: [usize; 3] }
+pub struct Part { pub(crate) uv: [usize; 2], pub(crate) over: [usize; 2], pub(crate) size: [usize; 3] }
 pub const HEAD: Part = Part { uv: [0, 0], over: [32, 0], size: [8, 8, 8] };
 pub const TORSO: Part = Part { uv: [16, 16], over: [16, 32], size: [8, 12, 4] };
 pub const ARM_R: Part = Part { uv: [40, 16], over: [40, 32], size: [4, 12, 4] };
@@ -66,6 +66,15 @@ impl Skin {
 }
 
 static CURRENT: RwLock<Option<&'static Skin>> = RwLock::new(None);
+
+impl Skin { pub(crate) fn pixel(&self, x: usize, y: usize) -> u32 { self.0.get(y * 64 + x).copied().unwrap_or(0) } }
+pub(crate) fn default_skin() -> Skin { Skin::from_png(DEFAULT).expect("skin padrão inválida") }
+/// Volta à skin padrão.
+pub(crate) fn reset() -> std::io::Result<()> {
+    if std::path::Path::new("skin.png").exists() { std::fs::rename("skin.png", "skin.anterior.png")? }
+    *CURRENT.write().unwrap() = None;
+    Ok(())
+}
 
 /// A skin em uso.
 pub fn current() -> &'static Skin {

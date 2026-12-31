@@ -1,5 +1,12 @@
 # PENDÊNCIAS (só o que falta; atualizar a cada patch; histórico em patches/INDEX.md)
 
+## Conferir no jogo (patch 309)
+- [ ] Launcher ao abrir (Início, Skins, nick, Atualizar, JOGAR) e moldura nova em Linux e Windows (VIS)
+- [ ] Falta: fechar/minimizar acender ao passar o mouse; adicionar skin por seletor de arquivo; boneco 3D girando
+
+## Conferir no jogo (patch 308)
+- [ ] 2 PCs: vídeo do telão fluido no convidado; outros jogadores andando com o menu aberto (VIS)
+
 ## Conferir no jogo (patch 307, bloco Telão)
 - [ ] Juntar blocos e ver a tela crescer (até 16x9); clicar e escolher o vídeo na tela gráfica; textura do bloco (VIS)
 - [ ] Telão não fica salvo ao sair do mundo; uma tela por vez; falta controle de volume na tela gráfica e colar link (Ctrl+V)

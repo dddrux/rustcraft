@@ -244,20 +244,24 @@ impl X11 {
     fn draw_bar(&mut self) {
         if self.fs { return }
         let (w, bar, btn) = (self.outer.0 as i16, BAR as i16, BTN as i16);
-        self.color(0x202020); self.shapes(70, &[0, 0, w, bar]);
-        self.color(0xe0e0e0);
+        self.color(0x0b0b0f); self.shapes(70, &[0, 0, w, bar]);
+        self.color(0x33333a); self.shapes(70, &[0, bar - 2, w, 2]);
+        self.color(0xa0a0a0);
         // ImageText8 (Latin-1), cortado antes dos botões
         let max = ((w as i32 - 3 * BTN - 16) / 6).clamp(0, 255) as usize;
         let s: Vec<u8> = self.title.chars().map(|c| u8::try_from(c as u32).unwrap_or(b'?')).take(max).collect();
         let mut b = vec![]; for n in [self.top, self.base | 9] { b.extend(n.to_le_bytes()) }
-        for n in [10i16, bar / 2 + 4] { b.extend(n.to_le_bytes()) }
+        for n in [14i16, bar / 2 + 4] { b.extend(n.to_le_bytes()) }
         b.extend(&s); b.resize(b.len() + pad(s.len()), 0);
         let _ = self.c.req(76, s.len() as u8, &b);
         let (cy, mid) = (bar / 2, |i: i16| w - btn * i - btn / 2);
         let (m, x, c) = (mid(2), mid(1), mid(0));
-        self.shapes(66, &[m - 5, cy, m + 5, cy]);
-        self.shapes(67, &[x - 5, cy - 5, 10, 10]);
-        self.shapes(66, &[c - 5, cy - 5, c + 5, cy + 5, c - 5, cy + 5, c + 5, cy - 5]);
+        self.color(0xc8c8c8);
+        for d in 0..2 {   // traço de 2 px, como no launcher
+            self.shapes(66, &[m - 5, cy + d, m + 5, cy + d]);
+            self.shapes(67, &[x - 5 + d, cy - 5 + d, 10 - 2 * d, 10 - 2 * d]);
+            self.shapes(66, &[c - 5 + d, cy - 5, c + 5 + d, cy + 5, c - 5 + d, cy + 5, c + 5 + d, cy - 5]);
+        }
     }
     /// ClientMessage à raiz: é assim que se pede algo ao gerenciador de janelas.
     fn wm(&mut self, name: &str, data: [u32; 5]) {

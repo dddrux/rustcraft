@@ -65,7 +65,7 @@ impl Tv {
     fn accept(&mut self) {
         let Some(l) = &self.listener else { return };
         while let Ok((mut s, _)) = l.accept() {
-            if self.clients.len() >= 8 || s.set_nonblocking(false).is_err() { continue }
+            if self.clients.len() >= 8 || s.set_nonblocking(false).is_err() || s.set_nodelay(true).is_err() { continue }
             let _ = s.set_write_timeout(Some(Duration::from_secs(5)));
             let Ok(mut up) = s.try_clone() else { continue };
             let (tx, rx) = mpsc::sync_channel::<Packet>(12);

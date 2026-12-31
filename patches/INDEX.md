@@ -256,3 +256,5 @@
 | 305 | tudo | patch-305.zip: reúne 302, 303 e 304 num só (aplicar direto após o 301) | 1 falha antiga (occlusion) |
 | 306 | game | patch-306.zip (após o 305): nuvens refeitas (cúmulos em 8 fatias de ruído com base cinzenta e topo claro, cirros no alto) | 1 falha antiga (occlusion) |
 | 307 | game/world | patch-307.zip (após o 306): bloco Telão adaptável (até 16x9) e tela gráfica de escolha de vídeo | 1 falha antiga (occlusion) |
+| 308 | game | patch-308.zip (após o 307): telão sem trancos no convidado (TCP sem atraso) e menu não congela o multiplayer | 1 falha antiga (occlusion) |
+| 309 | game/platform | patch-309.zip (após o 308): launcher inicial (Início, Skins, nick, Atualizar, JOGAR) e moldura da janela no estilo do exemplo | 1 falha antiga (occlusion) |

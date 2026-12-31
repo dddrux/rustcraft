@@ -92,15 +92,18 @@ unsafe fn paint(h: Hwnd) {
     let mut r = Rect { l: 0, t: 0, r: 0, b: 0 }; GetClientRect(h, &mut r);
     let brush = GetStockObject(18);   // DC_BRUSH (cores em 0x00BBGGRR)
     SetDCBrushColor(dc, 0x181818); FillRect(dc, &r, brush);
-    SetDCBrushColor(dc, 0x202020); FillRect(dc, &Rect { l: 0, t: 0, r: r.r, b: BAR }, brush);
+    SetDCBrushColor(dc, 0x0f0b0b); FillRect(dc, &Rect { l: 0, t: 0, r: r.r, b: BAR }, brush);
+    SetDCBrushColor(dc, 0x3a3333); FillRect(dc, &Rect { l: 0, t: BAR - 2, r: r.r, b: BAR }, brush);
     let mut s = [0u16; 128]; let n = GetWindowTextW(h, s.as_mut_ptr(), 128);
-    SelectObject(dc, GetStockObject(17)); SetBkMode(dc, 1); SetTextColor(dc, 0xe0e0e0);
-    TextOutW(dc, 10, BAR / 2 - 7, s.as_ptr(), n);
-    SelectObject(dc, GetStockObject(19)); SetDCPenColor(dc, 0xe0e0e0);   // DC_PEN
+    SelectObject(dc, GetStockObject(17)); SetBkMode(dc, 1); SetTextColor(dc, 0xa0a0a0);
+    TextOutW(dc, 14, BAR / 2 - 7, s.as_ptr(), n);
+    SelectObject(dc, GetStockObject(19)); SetDCPenColor(dc, 0xc8c8c8);   // DC_PEN
     let line = |a: i32, b: i32, c: i32, d: i32| { MoveToEx(dc, a, b, std::ptr::null_mut()); LineTo(dc, c, d); };
     let (cy, mid) = (BAR / 2, |i: i32| r.r - BTN * i - BTN / 2);
     let (m, x, c) = (mid(2), mid(1), mid(0));
-    line(m - 5, cy, m + 6, cy);
+    line(m - 5, cy, m + 6, cy); line(m - 5, cy + 1, m + 6, cy + 1);
+    line(x - 4, cy - 4, x + 4, cy - 4); line(x + 4, cy - 4, x + 4, cy + 4); line(x + 4, cy + 4, x - 4, cy + 4); line(x - 4, cy + 4, x - 4, cy - 4);
+    line(c - 4, cy - 5, c + 7, cy + 6); line(c - 4, cy + 5, c + 7, cy - 6);
     line(x - 5, cy - 5, x + 5, cy - 5); line(x + 5, cy - 5, x + 5, cy + 5); line(x + 5, cy + 5, x - 5, cy + 5); line(x - 5, cy + 5, x - 5, cy - 5);
     line(c - 5, cy - 5, c + 6, cy + 6); line(c - 5, cy + 5, c + 6, cy - 6);
     EndPaint(h, &ps);

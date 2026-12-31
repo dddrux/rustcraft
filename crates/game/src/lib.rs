@@ -7,6 +7,8 @@ mod chest;
 mod tv;
 mod tvsrc;
 mod tvui;
+mod launcher;
+pub use launcher::CHECK;
 mod jpeg;
 mod machine;
 pub mod chicken;
@@ -392,6 +394,7 @@ impl Game {
         false
     }
     fn handle_menu(&mut self, e: Event) -> bool {
+        if self.menu == menu::LAUNCHER { self.launcher_input(e); return matches!(e, Event::Quit) }
         if self.menu == menu::TV { self.tvui_input(e); return matches!(e, Event::Quit) }
         let mut st = rc_core::settings::get();
         if let Event::Button { btn: 0, down: true } = e {
@@ -461,7 +464,7 @@ impl Game {
         if self.chat.open { self.chat.open = false; return }
         if self.menu == menu::CONTROLS && binds::SCREEN.lock().unwrap().1.take().is_some() { return }
         match (self.menu, self.inv_open) {
-            (menu::MAIN | menu::DEAD, _) => {}
+            (menu::MAIN | menu::DEAD | menu::LAUNCHER, _) => {}
             (menu::WORLDS | menu::MULTIPLAYER, _) => { self.menu = menu::MAIN; self.finder = None }
             (menu::CREATE | menu::DELETE, _) => self.open_screen(menu::WORLDS),
             (menu::DIRECT, _) => { self.menu_click(menu::MULTI); }
@@ -485,7 +488,7 @@ impl Game {
     }
     /// Botões da versão web: -1 fora do jogo (título/menu), 0 sobrevivência, 1 criativo.
     /// Para o teclado virtual: 1 = há campo de texto aberto, 0 = jogando (dá para abrir o chat), -1 = nem um nem outro.
-    pub fn typing(&self) -> i32 { if self.chat.open || matches!(self.menu, menu::CREATE | menu::DIRECT | menu::TV) { 1 } else if self.menu == 0 && !self.title && !self.inv_open { 0 } else { -1 } }
+    pub fn typing(&self) -> i32 { if self.chat.open || matches!(self.menu, menu::CREATE | menu::DIRECT | menu::TV) || self.menu == menu::LAUNCHER && launcher::editing() { 1 } else if self.menu == 0 && !self.title && !self.inv_open { 0 } else { -1 } }
     pub fn mode(&self) -> i32 { if self.title || self.menu != 0 { -1 } else { self.player.creative as i32 } }
     pub fn toggle_mode(&mut self) { let on = !self.player.creative; if self.mode() >= 0 { self.set_creative(on) } }
     pub fn set_creative(&mut self, on: bool) {
@@ -1041,6 +1044,8 @@ impl Game {
         }
     }
 
+    /// O mundo anda? Menu pausa o jogo sozinho; no multiplayer só a tela de morte pausa (senão os outros travam).
+    fn runs(&self) -> bool { self.menu == 0 || self.net.is_some() && !self.title && self.menu != menu::DEAD }
     pub fn tick(&mut self) {
         if self.loading { self.stream(); self.tick_peers(); self.tick_pvp(); return }   // mundo abrindo: sem física, mas rede e chunks seguem
         self.ticks += 1;
@@ -1797,7 +1802,7 @@ impl Game {
         self.music = music::Music::open();
         self.sounds = sound::Sounds::open();   // só no jogo de verdade (testes ficam mudos)
         let lost = false;   // perdeu o foco com a câmera ligada: só volta a prender no clique
-        self.menu = menu::MAIN; self.cur = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0);
+        self.open_launcher(); self.cur = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0);
         if rc_core::settings::get().fullscreen { self.fs = true; p.fullscreen(true) }   // começa em tela cheia (Options)
         let (last, acc) = (p.now(), 0.0);
         let fr = (p.now(), 0u32);
@@ -1850,7 +1855,7 @@ impl Game {
             let err = now - vt;
             let step = if err.abs() > 0.1 || raw > 4.0 * smooth { vt = now; raw } else { vt += smooth + err * 0.08; smooth + err * 0.08 };   // trava no relógio real: hitch grande = ressincroniza
             acc += step.clamp(0.0, 0.25);
-            while acc >= TICK_SECS { if self.menu == 0 { self.tick() } else if !self.title { self.stream() } self.music_tick(); acc -= TICK_SECS }   // menu pausa o jogo, não o carregamento
+            while acc >= TICK_SECS { if self.runs() { self.tick() } else if !self.title { self.stream() } self.music_tick(); acc -= TICK_SECS }   // menu pausa o jogo, não o carregamento
             let dt = (raw as f32).min(0.05);   // engasgo ao criar o mundo não pula a animação
             self.clock += dt;
             if self.loading {
@@ -1858,7 +1863,7 @@ impl Game {
                 self.intro += dt
             }
             self.net_tick();
-            if self.menu == 0 { self.alpha = (acc / TICK_SECS) as f32 }   // pausado: interpolação congelada (senão o boneco treme)
+            if self.runs() { self.alpha = (acc / TICK_SECS) as f32 }   // pausado: interpolação congelada (senão o boneco treme)
             if p.surface_changed() { gfx.new_surface(&mut |i, g| p.vk_surface(i, g)) }
             let k = 1.0 / sc as f32;
             self.overlay = p.overlay().into_iter().map(|(r, c)| (r.map(|v| v * k), c)).collect();

@@ -112,6 +112,7 @@ pub fn receive(host: SocketAddr) -> Source {
         loop {
             if tx.send(packet(b'.', &[])).is_err() { return }
             if let Ok(mut s) = TcpStream::connect_timeout(&host, Duration::from_secs(3)) {
+                let _ = s.set_nodelay(true);
                 if let Ok(mut up) = s.try_clone() {
                     let irx = irx.clone();
                     std::thread::spawn(move || {
@@ -128,7 +129,8 @@ pub fn receive(host: SocketAddr) -> Source {
     });
     Source { rx, input: Some(itx), thread: None }
 }
-pub fn write(s: &mut impl Write, p: &[u8]) -> std::io::Result<()> { s.write_all(&(p.len() as u32).to_le_bytes())?; s.write_all(p) }
+/// Tamanho e dados numa escrita só: em duas, o TCP segura a segunda até o ACK (vídeo aos trancos no convidado).
+pub fn write(s: &mut impl Write, p: &[u8]) -> std::io::Result<()> { s.write_all(&[&(p.len() as u32).to_le_bytes()[..], p].concat()) }
 pub fn read(s: &mut impl Read, max: usize) -> Option<Vec<u8>> {
     let mut len = [0u8; 4];
     s.read_exact(&mut len).ok()?;
@@ -354,4 +356,20 @@ pub fn browser(url: String, size: (u32, u32)) -> Source {
         }
     });
     Source { rx, input: Some(itx), thread: Some(thread) }
+}
+
+#[cfg(test)]
+mod tests {
+    struct Count(usize, Vec<u8>);
+    impl std::io::Write for Count {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> { self.0 += 1; self.1.extend_from_slice(b); Ok(b.len()) }
+        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+    }
+    #[test]
+    fn pacote_vai_numa_escrita_so() {
+        let mut c = Count(0, vec![]);
+        super::write(&mut c, b"Vabc").unwrap();
+        assert_eq!(c.0, 1);
+        assert_eq!(super::read(&mut &c.1[..], 16).unwrap(), b"Vabc");
+    }
 }

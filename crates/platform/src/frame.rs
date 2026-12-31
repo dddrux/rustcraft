@@ -1,8 +1,8 @@
 //! Moldura própria (sem a do sistema): medidas e teste de clique, comuns a X11 e Win32.
 //! A janela externa desenha barra e bordas; o jogo renderiza numa janela filha.
-pub const BAR: i32 = 32;
+pub const BAR: i32 = 44;
 pub const EDGE: i32 = 4;
-pub const BTN: i32 = 46;
+pub const BTN: i32 = 48;
 
 /// `Resize` usa a numeração do _NET_WM_MOVERESIZE: 0 = canto sup. esq., em sentido horário até 7 = esquerda.
 #[derive(Clone, Copy, Debug, PartialEq)]
