@@ -119,6 +119,36 @@ impl Game {
         }
     }
     /// Gotas ao cair na água.
+    /// Impacto na superfície (`p` na altura da água): coroa de gotas, borrifo fino e espuma se abrindo. `k` = força.
+    pub(crate) fn water_splash(&mut self, p: [f32; 3], k: f32) {
+        const G: f32 = 0.025;
+        let seed = (self.ticks as u32).wrapping_mul(31);
+        for i in 0..(56.0 * k) as u32 {
+            let n = seed.wrapping_add(i * 7);
+            let a = i as f32 * 2.399 + noise(n, 1) * 0.5;   // ângulo áureo: coroa sem buracos
+            let (sn, cs) = a.sin_cos();
+            let fine = i % 2 == 1;
+            let out = (0.02 + noise(n, 2) * if fine { 0.07 } else { 0.035 }) * k.sqrt();
+            let up = (0.07 + noise(n, 3) * if fine { 0.16 } else { 0.09 }) * k.sqrt();
+            let color = [0xFFFFFFFF, 0xD6ECFFFF, 0x9CC8F4FF, 0x6FA6E8FF][(i % 4) as usize];
+            let size = if fine { 0.007 + noise(n, 4) * 0.008 } else { 0.014 + noise(n, 4) * 0.02 };
+            // vive só até voltar à água
+            self.particle([p[0] + cs * 0.09, p[1] + 0.02, p[2] + sn * 0.09], [cs * out, up, sn * out], (up * 2.0 / G) as u32 + 1, color, size, G);
+        }
+        for i in 0..(24.0 * k) as u32 {
+            let a = i as f32 / (24.0 * k).floor() * std::f32::consts::TAU;
+            let v = 0.035 * k.sqrt() * (0.8 + noise(seed.wrapping_add(i), 5) * 0.4);
+            self.particle([p[0] + a.cos() * 0.1, p[1] + 0.015, p[2] + a.sin() * 0.1], [a.cos() * v, 0.0, a.sin() * v], 9 + i % 6, 0xE8F6FFFF, 0.022, 0.0);
+        }
+    }
+    /// Jato central que sobe logo depois do impacto, quando a água se fecha.
+    pub(crate) fn water_jet(&mut self, p: [f32; 3], k: f32) {
+        for i in 0..9u32 {
+            let n = (self.ticks as u32).wrapping_add(i * 13);
+            let v = [(noise(n, 1) - 0.5) * 0.012, (0.07 + i as f32 * 0.017) * k, (noise(n, 2) - 0.5) * 0.012];
+            self.particle([p[0], p[1] + 0.03, p[2]], v, (v[1] * 80.0) as u32 + 1, if i > 5 { 0xFFFFFFFF } else { 0xB8DCFFFF }, 0.03 - i as f32 * 0.002, 0.025);
+        }
+    }
     pub(crate) fn splash(&mut self, p: [f32; 3]) {
         for i in 0..40u32 {
             let n = i.wrapping_add((self.ticks as u32).wrapping_mul(17));

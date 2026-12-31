@@ -432,7 +432,7 @@ use std::path::Path;
     let st = Settings::default();
     for m in [PAUSE, OPTIONS, GRAPHICS, CONTROLS] { for b in buttons(m, &st, 854, 480) { assert_eq!(hit(m, &st, 854, 480, b.x + b.w / 2.0, b.y + b.h / 2.0), Some(b.id), "{m} {}", b.label); } }
     assert!(buttons(PAUSE, &st, 854, 480).iter().all(|b| b.frac.is_none()));
-    assert_eq!((buttons(PAUSE, &st, 854, 480).len(), buttons(OPTIONS, &st, 854, 480).len(), buttons(GRAPHICS, &st, 854, 480).len()), (5, 11, 17));
+    assert_eq!((buttons(PAUSE, &st, 854, 480).len(), buttons(OPTIONS, &st, 854, 480).len(), buttons(GRAPHICS, &st, 854, 480).len()), (8, 11, 17));
     assert_eq!(buttons(PERKS, &st, 854, 480).len(), 6);
     assert!(!draw(PERKS, false, &st, 854, 480, (0.0, 0.0)).vertices.is_empty());
     let mut f = Settings::default(); f.step(23, 1); assert_eq!(label(23, &f), "Mostrar FPS: Sim"); assert!(Settings::parse(&f.to_text()).show_fps);

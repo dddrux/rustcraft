@@ -34,9 +34,10 @@ impl Game {
                     if self.player.hotbar.inv.give(item) { self.player.hotbar.sync() }
                     else { self.spawn(item, self.player.pos, [0.0; 2], 10, 1) }
                     if !self.player.creative { self.player.vit.xp += 1 + (self.ticks % 6) as u32 }
-                    self.splash(b.pos);
+                    self.water_splash(b.pos, 1.5);
                     self.player.wear_slot(self.player.hotbar.sel, 1);
                 }
+                if b.wet > 0 && item == 0 { self.water_splash(b.pos, 0.4) }
                 self.reel = Some(Reel { from: b.pos, item, t: 0 });
             }
             None => {
@@ -69,7 +70,7 @@ impl Game {
                     let mut top = next[1].floor();
                     while self.block_at([next[0], top + 1.0, next[2]]) == WATER { top += 1.0 }
                     (b.pos, b.vel, b.wet, b.wait) = ([next[0], top + 0.88, next[2]], [0.0; 3], 1, self.wait_time());
-                    self.splash(b.pos);
+                    self.water_splash(b.pos, 1.0);
                     if let Some(s) = &self.sounds { s.swim() }
                     break
                 }
@@ -81,9 +82,11 @@ impl Game {
             b.wet += 1;
             b.wait -= 1;
             if b.wait == BITE {
-                self.splash(b.pos);
+                self.water_splash(b.pos, 0.8);
                 if let Some(s) = &self.sounds { s.splash() }
             }
+            if b.wet == 5 { self.water_jet(b.pos, 1.0) }
+            if b.wait == BITE - 4 { self.water_jet(b.pos, 0.8) }
             if b.wait == 0 { b.wait = self.wait_time() }   // escapou: outro virá
         }
         self.bobber = Some(b);

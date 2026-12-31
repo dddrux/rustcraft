@@ -156,6 +156,7 @@ impl Game {
             menu::MULTI => { self.open_screen(menu::MULTIPLAYER); self.search() }
             menu::OPTS => self.menu = menu::OPTIONS,
             menu::QUIT => return true,
+            menu::TO_TITLE => self.to_title(),
             menu::DONE => self.esc(),
             menu::REFRESH => { self.open_screen(menu::MULTIPLAYER); self.search() }
             menu::CREATE_NEW => self.open_screen(menu::CREATE),
@@ -219,6 +220,16 @@ impl Game {
         }
         false
     }
+    /// Pausa → menu principal: salva, encerra a rede e descarta o mundo.
+    fn to_title(&mut self) {
+        if self.net.as_ref().is_some_and(|n| !n.is_host()) { self.save_guest() } else { self.save() }
+        if self.split.on() { self.split.ask = true }   // o `split_tick` fecha a 2ª janela
+        self.net = None; self.finder = None; self.tv = Default::default();
+        { let mut u = UI.lock().unwrap(); u.lan = false; u.msg.clear() }
+        self.loading = false;
+        self.reset_world(SEED);
+        self.menu = menu::MAIN; self.title = true;
+    }
     fn create_world(&mut self) {
         let Some(root) = self.root.clone() else { return };
         let (name, seed, creative) = { let u = UI.lock().unwrap(); (u.field[0].trim().to_string(), rc_world::World::typed_seed(seed_of(&u.field[1]), u.flat), u.creative) };
@@ -276,5 +287,14 @@ mod testes_criar {
         assert_eq!(h.world.get(rc_core::BlockPos::new(5, 3, 5)), rc_world::block::GRASS);
         assert_eq!(h.world.get(rc_core::BlockPos::new(5, 4, 5)), 0);
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod menu_principal {
+    #[test] fn volta_ao_titulo_sem_mundo_aberto() {
+        let mut g = crate::Game::new(&[]);
+        g.menu_click(crate::menu::TO_TITLE);
+        assert!(g.title && g.menu == crate::menu::MAIN && g.net.is_none() && g.save_path.is_none());
     }
 }

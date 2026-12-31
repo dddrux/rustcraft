@@ -11,6 +11,7 @@ pub const WORLDS: u8 = 7; pub const CREATE: u8 = 8; pub const DIRECT: u8 = 9; pu
 pub const TV: u8 = 12; pub const LAUNCHER: u8 = 13; pub const DEAD: u8 = 11; pub const RESPAWN: usize = 47;
 pub const PLAY: usize = 30; pub const CREATE_NEW: usize = 31; pub const CREATE_OK: usize = 32; pub const DELETE_ASK: usize = 33; pub const DELETE_OK: usize = 34; pub const JOIN: usize = 35; pub const DIRECT_OPEN: usize = 36; pub const DIRECT_OK: usize = 37; pub const LAN: usize = 38; pub const FIELD: usize = 47; pub const MODE: usize = 50; pub const FLAT: usize = 51;
 pub const CONVERT: u8 = 16; pub const CONVERT_COPY: usize = 57; pub const CONVERT_OK: usize = 58;
+pub const TO_TITLE: usize = 59;
 pub const SINGLE: usize = 40; pub const MULTI: usize = 41; pub const PORT: usize = 42; pub const REFRESH: usize = 44; pub const QUIT: usize = 45; pub const WORLD: usize = 100; pub const OPTS: usize = 46;
 pub const PERKS: u8 = 14; pub const PERKS_BTN: usize = 48; pub const PERK0: usize = 60;
 pub const PROGRESS: u8 = 15; pub const PROGRESS_BTN: usize = 49; pub const SPLIT_BTN: usize = 50;
@@ -70,7 +71,7 @@ pub fn buttons(menu: u8, st: &Settings, w: u32, h: u32) -> Vec<Btn> {
         WORLDS | MULTIPLAYER | CREATE | DIRECT | DELETE | CONVERT => crate::screens::buttons(menu, &|id, x, y, bw, l| Btn { id, x: ox + x * s, y: oy + y * s, w: bw * s, h: if id >= WORLD { 27.0 * s } else { 20.0 * s }, label: l, frac: None }),
         PERKS => { let p = *crate::progress::UI.lock().unwrap(); crate::progress::TALENTS.iter().enumerate().map(|(k, t)| b(PERK0 + k, 45.0, 52.0 + 24.0 * k as f32, 230.0).named(&format!("{} {}/{}: {}", t.0, p.talents[k], crate::progress::RANKS, t.1))).chain([done]).collect() }
         PROGRESS => vec![b(PERKS_BTN, 60.0, 212.0, 98.0).named("Melhorias"), b(DONE, 162.0, 212.0, 98.0)],
-        PAUSE => vec![b(0, 60.0, 72.0, 200.0).named("Voltar ao jogo"), b(PERKS_BTN, 60.0, 108.0, 98.0).named("Melhorias"), b(PROGRESS_BTN, 162.0, 108.0, 98.0).named("Progresso"), b(1, 60.0, 144.0, 98.0).named("Opções..."), b(LAN, 162.0, 144.0, 98.0), b(3, 60.0, 168.0, 200.0).named("Sair do jogo"), b(SPLIT_BTN, 60.0, 192.0, 200.0).named("Tela dividida")].into_iter().filter(|k| k.id != LAN || !crate::net::UI.lock().unwrap().lan).collect(),
+        PAUSE => vec![b(0, 60.0, 72.0, 200.0).named("Voltar ao jogo"), b(PERKS_BTN, 60.0, 108.0, 98.0).named("Melhorias"), b(PROGRESS_BTN, 162.0, 108.0, 98.0).named("Progresso"), b(1, 60.0, 144.0, 98.0).named("Opções..."), b(LAN, 162.0, 144.0, 98.0), b(TO_TITLE, 60.0, 168.0, 98.0).named("Menu principal"), b(3, 162.0, 168.0, 98.0).named("Sair do jogo"), b(SPLIT_BTN, 60.0, 192.0, 200.0).named("Tela dividida")].into_iter().filter(|k| k.id != LAN || !crate::net::UI.lock().unwrap().lan).collect(),
         OPTIONS => [(2, 1, 41.0), (16, 17, 61.0), (15, 18, 93.0), (19, 23, 125.0), (GFX, CTRL, 157.0)].iter()
             .flat_map(|&(a, c, y)| [b(a, l, y, 150.0).tall(18.0 * s), b(c, r, y, 150.0).tall(18.0 * s)]).chain([done]).collect(),
         GRAPHICS => [(0, 25, 35.0), (3, 5, 52.0), (24, 12, 69.0), (13, 8, 86.0), (22, 9, 113.0), (10, 14, 130.0), (11, 7, 147.0), (4, 6, 174.0)].iter()
