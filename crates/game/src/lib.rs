@@ -483,7 +483,7 @@ impl Game {
         match (self.menu, self.inv_open) {
             (menu::MAIN | menu::DEAD | menu::LAUNCHER, _) => {}
             (menu::WORLDS | menu::MULTIPLAYER, _) => { self.menu = menu::MAIN; self.finder = None }
-            (menu::CREATE | menu::DELETE, _) => self.open_screen(menu::WORLDS),
+            (menu::CREATE | menu::DELETE | menu::CONVERT, _) => self.open_screen(menu::WORLDS),
             (menu::DIRECT, _) => { self.menu_click(menu::MULTI); }
             (menu::OPTIONS, _) => self.menu = self.options_back(),
             (menu::GRAPHICS | menu::CONTROLS, _) => self.menu = menu::OPTIONS,

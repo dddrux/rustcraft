@@ -18,6 +18,20 @@ pub fn worlds(root: &Path) -> Vec<(String, PathBuf, u32)> {
     v.sort_by(|a, b| b.0.cmp(&a.0));
     v.into_iter().map(|(_, n, s, d)| (n, d, s)).collect()
 }
+/// Copia o mundo para `into/<nome>` (sem sobrescrever cópia anterior).
+fn backup(from: &Path, into: &Path, name: &str) -> std::io::Result<()> {
+    fn tree(from: &Path, to: &Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(to)?;
+        for e in std::fs::read_dir(from)? {
+            let e = e?;
+            if e.file_type()?.is_dir() { tree(&e.path(), &to.join(e.file_name()))? } else { std::fs::copy(e.path(), to.join(e.file_name()))?; }
+        }
+        Ok(())
+    }
+    let (mut to, mut n) = (into.join(name), 2);
+    while to.exists() { to = into.join(format!("{name} {n}")); n += 1 }
+    tree(from, &to)
+}
 /// Semente digitada: número direto, texto vira hash, vazio = relógio.
 fn seed_of(t: &str) -> u32 {
     let t = t.trim();
@@ -52,6 +66,7 @@ pub(crate) fn buttons(m: u8, b: &dyn Fn(usize, f32, f32, f32, String) -> Btn) ->
             let port = if u.focus == 3 { String::new() } else if u.port.is_empty() { "25565".into() } else { u.port.to_string() };
             vec![field(menu::FIELD + 2, 70.0, 2, ""), b(menu::PORT, 60.0, 120.0, 200.0, port), t(menu::DIRECT_OK, 5.0, 208.0, 150.0, "Entrar no servidor"), t(menu::DONE, 165.0, 208.0, 150.0, "Cancelar")]
         }
+        menu::CONVERT => vec![t(menu::CONVERT_COPY, 60.0, 156.0, 200.0, "Fazer cópia e converter"), t(menu::CONVERT_OK, 60.0, 180.0, 200.0, "Já tenho cópia: converter"), t(menu::DONE, 60.0, 204.0, 200.0, "Cancelar")],
         _ => vec![t(menu::DELETE_OK, 5.0, 144.0, 150.0, "Excluir"), t(menu::DONE, 165.0, 144.0, 150.0, "Cancelar")],
     }
 }
@@ -88,6 +103,8 @@ pub(crate) fn texts(m: u8) -> Vec<(f32, String)> {
         menu::MULTIPLAYER => msg(172.0, "Procurando mundos na rede...", u.found.len()),
         menu::CREATE => vec![(58.0, "Nome do mundo".into()), (108.0, "Semente".into()), (172.0, u.msg.clone())],
         menu::DIRECT => vec![(58.0, "Endereço do servidor".into()), (108.0, "Porta".into()), (170.0, u.msg.clone())],
+        menu::CONVERT => vec![(58.0, "Este mundo usa o formato antigo.".into()), (74.0, "Ele será convertido para um mais rápido.".into()),
+            (96.0, "FAÇA UMA CÓPIA DO MUNDO antes.".into()), (112.0, "Versões antigas do jogo não abrem".into()), (124.0, "o mundo convertido.".into()), (140.0, u.msg.clone())],
         _ => { let n = u.sel.and_then(|i| u.worlds.get(i)).map_or("", |w| w.0.as_str()); vec![(80.0, format!("Excluir o mundo '{n}'?")), (96.0, "Isso não pode ser desfeito.".into())] }
     }
 }
@@ -99,7 +116,7 @@ impl Game {
         let list = if m == menu::WORLDS { self.root.as_deref().map(worlds) } else { None };
         let mut u = UI.lock().unwrap();
         if let Some(l) = list { u.worlds = l }
-        if m != menu::DELETE { u.sel = None; u.scroll = 0; u.msg.clear() }
+        if m != menu::DELETE && m != menu::CONVERT { u.sel = None; u.scroll = 0; u.msg.clear() }
         u.focus = match m { menu::CREATE => 0, menu::DIRECT => 2, _ => 9 };
         if m == menu::CREATE { u.field[0].clear(); u.field[1].clear(); u.creative = false; u.flat = false; }
     }
@@ -147,7 +164,19 @@ impl Game {
             i if (menu::FIELD..menu::FIELD + 3).contains(&i) => UI.lock().unwrap().focus = i - menu::FIELD,
             menu::PLAY => {
                 let w = { let u = UI.lock().unwrap(); u.sel.and_then(|i| u.worlds.get(i).cloned()) };
-                if let Some((_, dir, seed)) = w { self.start_world(Some(dir), seed) }
+                if let Some((_, dir, seed)) = w {
+                    if rc_world::save::needs_conversion(&dir) { UI.lock().unwrap().msg.clear(); self.menu = menu::CONVERT }
+                    else { self.start_world(Some(dir), seed) }
+                }
+            }
+            menu::CONVERT_COPY | menu::CONVERT_OK => {
+                let w = { let u = UI.lock().unwrap(); u.sel.and_then(|i| u.worlds.get(i).cloned()) };
+                let Some((name, dir, seed)) = w else { return false };
+                let copied = match (&self.root, id == menu::CONVERT_COPY) { (Some(root), true) => backup(&dir, &root.join("copias"), &name), _ => Ok(()) };
+                match copied.and_then(|_| rc_world::save::convert(&dir)) {
+                    Ok(()) => self.start_world(Some(dir), seed),
+                    Err(e) => UI.lock().unwrap().msg = format!("falhou: {e}"),
+                }
             }
             menu::MODE => { let mut u = UI.lock().unwrap(); u.creative = !u.creative }
             menu::FLAT => { let mut u = UI.lock().unwrap(); u.flat = !u.flat }
@@ -198,13 +227,15 @@ impl Game {
         let mut n = 2;
         while dir.exists() { dir = root.join("saves").join(format!("{base} {n}")); n += 1 }
         if let Err(e) = std::fs::create_dir_all(&dir) { UI.lock().unwrap().msg = format!("falha ao criar: {e}"); return }
+        let first = self.title;
         self.start_world(Some(dir), seed);
+        if first { self.intro = 0.0 }
         self.player.creative = creative;
         self.save();   // já aparece na lista mesmo sem edições
     }
     /// Sai do menu para um mundo novo em folha (`dir` = None: convidado, nunca grava).
     fn start_world(&mut self, dir: Option<PathBuf>, seed: u32) {
-        self.intro = if self.title { 0.0 } else { crate::title::BREAK };
+        self.intro = crate::title::BREAK;   // sem a lua se partindo; só `create_world` a mostra
         self.loading = self.title;   // só na janela: sem quadros (testes, sem tela) abre direto
         self.reset_world(seed);
         if let Some(d) = dir { self.open_save(d) }

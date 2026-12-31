@@ -1,6 +1,7 @@
 //! Save no formato Anvil do Minecraft Java 1.12.2 (DataVersion 1343): `<mundo>/level.dat` (NBT + gzip) e
-//! `<mundo>/region/r.X.Z.mca` (32x32 chunks, setores de 4 KiB, NBT + zlib). Abre no Minecraft 1.12.2 e em editores Anvil.
+//! Mundo: `level.dat` (NBT) + `region/r.X.Z.rcr` (ver `fast.rs`). Regiões Anvil antigas (`.mca`) são convertidas.
 //! Blocos são traduzidos entre os ids internos e os ids vanilla (`VANILLA`); ids desconhecidos viram ar ao carregar.
+use crate::fast;
 use crate::flate::{gzip_compress, gzip_decompress, zlib_compress, zlib_decompress};
 use crate::nbt::{compound, Tag};
 use crate::{Chunk, World};
@@ -97,30 +98,6 @@ fn bad(m: &str) -> io::Error { io::Error::new(io::ErrorKind::InvalidData, m.to_s
 // ---------- chunk <-> NBT ----------
 fn nibbles(v: impl Fn(usize) -> u8) -> Vec<u8> { (0..2048).map(|i| v(2 * i) & 15 | (v(2 * i + 1) & 15) << 4).collect() }
 
-fn chunk_bytes(c: &Chunk, k: ChunkPos, seed: u32, now: i64) -> Vec<u8> {
-    let mut secs = vec![];
-    let mut heights = vec![0i32; 256];
-    for (y, s) in c.sections.iter().enumerate() {
-        let Some(s) = s else { continue };
-        if s.iter().all(|&b| b == 0) { continue }
-        for (i, &b) in s.iter().enumerate() { if b != 0 { let h = &mut heights[i & 255]; *h = (*h).max((y * 16 + (i >> 8)) as i32 + 1) } }
-        secs.push(compound([("Y", Tag::Byte(y as i8)),
-            ("Blocks", Tag::Bytes(s.iter().map(|&b| vanilla_of(b as u16).0).collect())),
-            ("Data", Tag::Bytes(nibbles(|i| vanilla_of(s[i] as u16).1))),
-            ("BlockLight", Tag::Bytes(vec![0; 2048])), ("SkyLight", Tag::Bytes(vec![0xFF; 2048]))]));
-    }
-    let biomes = (0..256).map(|i| match World::biome(seed, k.x * 16 + (i & 15), k.z * 16 + (i >> 4)) {
-        crate::Biome::Plains => 1, crate::Biome::Desert => 2, crate::Biome::Mountains => 3, crate::Biome::Forest => 4, crate::world::Biome::Birch => 27, crate::world::Biome::Taiga => 5, crate::world::Biome::Swamp => 6, crate::world::Biome::Savanna => 35, crate::world::Biome::Jungle => 21, crate::world::Biome::DarkForest => 29, crate::world::Biome::Snow => 12, crate::Biome::Shards => 1, crate::Biome::Cherry => 4, crate::Biome::Meadow | crate::Biome::Lavender => 1,
-        crate::Biome::GiantTaiga => 32, crate::Biome::OldBirch => 155, crate::Biome::FlowerForest => 132, crate::Biome::PaleGarden => 29, crate::Biome::Mangrove => 6, crate::Biome::Oasis => 17, crate::Biome::Badlands => 37, crate::Biome::WheatFields => 1 }).collect();
-    let level = compound([("xPos", Tag::Int(k.x)), ("zPos", Tag::Int(k.z)), ("LastUpdate", Tag::Long(0)), ("LightPopulated", Tag::Byte(0)),
-        ("TerrainPopulated", Tag::Byte(1)), ("V", Tag::Byte(1)), ("InhabitedTime", Tag::Long(0)), ("Biomes", Tag::Bytes(biomes)),
-        ("HeightMap", Tag::Ints(heights)), ("Sections", Tag::List(10, secs)), ("Entities", Tag::List(10, vec![])), ("TileEntities", Tag::List(10, vec![]))]);
-    let _ = now;
-    let mut p = vec![2u8];   // 2 = zlib
-    p.extend(zlib_compress(&compound([("DataVersion", Tag::Int(DATA_VERSION)), ("Level", level)]).to_bytes("")));
-    p
-}
-
 fn decode_chunk(payload: &[u8]) -> io::Result<(Option<(i32, i32)>, Chunk)> {
     let (&kind, data) = payload.split_first().ok_or_else(|| bad("chunk vazio"))?;
     let raw = match kind { 1 => gzip_decompress(data, MAX_CHUNK)?, 2 => zlib_decompress(data, MAX_CHUNK)?, _ => return Err(bad("compressão de chunk desconhecida")) };
@@ -161,20 +138,35 @@ fn read_region(path: &Path) -> io::Result<Vec<Option<Vec<u8>>>> {
     }
     Ok(slots)
 }
-fn write_region(path: &Path, slots: &[Option<Vec<u8>>], ts: u32) -> io::Result<()> {
-    let mut o = vec![0u8; 8192];
-    for (i, s) in slots.iter().enumerate() {
-        let Some(p) = s else { continue };
-        let sectors = (4 + p.len()).div_ceil(4096);
-        let loc = (((o.len() / 4096) as u32) << 8 | sectors as u32).to_be_bytes();
-        o[i * 4..i * 4 + 4].copy_from_slice(&loc);
-        o[4096 + i * 4..4096 + i * 4 + 4].copy_from_slice(&ts.to_be_bytes());
-        o.extend((p.len() as u32).to_be_bytes()); o.extend(p);
-        o.resize((o.len() + 4095) / 4096 * 4096, 0);
+/// Arquivos `r.X.Z.<ext>` de `dir/region`.
+fn regions(dir: &Path, ext: &str) -> io::Result<Vec<(i32, i32, std::path::PathBuf)>> {
+    let rd = match std::fs::read_dir(dir.join("region")) { Ok(r) => r, Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(vec![]), Err(e) => return Err(e) };
+    let mut v = vec![];
+    for e in rd {
+        let path = e?.path();
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let p: Vec<&str> = name.split('.').collect();
+        if let ["r", x, z, e] = p[..] { if e == ext { if let (Ok(x), Ok(z)) = (x.parse(), z.parse()) { v.push((x, z, path)) } } }
     }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, o)?;
-    std::fs::rename(&tmp, path)
+    Ok(v)
+}
+/// O mundo ainda está no formato antigo (Anvil)?
+pub fn needs_conversion(dir: &Path) -> bool { regions(dir, "mca").map_or(false, |v| !v.is_empty()) }
+/// Converte as regiões para o formato rápido. Os `.mca` só saem de `region/` (para `region_antigo/`) depois de tudo gravado.
+pub fn convert(dir: &Path) -> io::Result<()> {
+    let old = regions(dir, "mca")?;
+    if old.is_empty() { return Ok(()) }
+    for (_, _, path) in &old {
+        let mut slots = vec![None; 1024];
+        for (i, s) in read_region(path)?.into_iter().enumerate() {
+            if let Some(s) = s { slots[i] = Some(fast::encode(&decode_chunk(&s)?.1)) }
+        }
+        fast::write(&path.with_extension("rcr"), &slots)?;
+    }
+    let keep = dir.join("region_antigo");
+    std::fs::create_dir_all(&keep)?;
+    for (_, _, path) in old { std::fs::rename(&path, keep.join(path.file_name().unwrap()))? }
+    Ok(())
 }
 
 /// Semente gravada no `level.dat` de `dir`.
@@ -199,20 +191,21 @@ impl World {
     /// Grava o mundo em `dir` (pasta de save 1.12.2). Escreve só chunks novos ou editados desde o último save;
     /// os demais ficam como estão nas regiões. Arquivos via temporário + rename: queda no meio não corrompe.
     pub fn save(&mut self, dir: &Path, seed: u32, p: &SavedPlayer) -> io::Result<()> {
+        convert(dir)?;
         let reg = dir.join("region");
         std::fs::create_dir_all(&reg)?;
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
         let mut by: HashMap<(i32, i32), Vec<(ChunkPos, &Chunk)>> = HashMap::new();
         for (k, c) in self.all_chunks() { by.entry((k.x >> 5, k.z >> 5)).or_default().push((k, c)) }
         for ((rx, rz), list) in by {
-            let path = reg.join(format!("r.{rx}.{rz}.mca"));
-            let mut slots = read_region(&path)?;
+            let path = reg.join(format!("r.{rx}.{rz}.rcr"));
+            let mut slots = fast::read(&path)?;
             let mut changed = false;
             for (k, c) in list {
                 let i = (k.x & 31) as usize + (k.z & 31) as usize * 32;
-                if slots[i].is_none() || self.saveq.contains(&k) { slots[i] = Some(chunk_bytes(c, k, seed, now)); changed = true }
+                if slots[i].is_none() || self.saveq.contains(&k) { slots[i] = Some(fast::encode(c)); changed = true }
             }
-            if changed { write_region(&path, &slots, (now / 1000) as u32)? }
+            if changed { fast::write(&path, &slots)? }
         }
         let [x, y, z] = p.pos.map(|v| v as f64);
         let player = compound([("Dimension", Tag::Int(0)), ("Pos", Tag::List(6, vec![Tag::Double(x), Tag::Double(y), Tag::Double(z)])),
@@ -255,18 +248,12 @@ impl World {
         let sp = SavedPlayer { pos: [f(pos, 0)? as f32, f(pos, 1)? as f32, f(pos, 2)? as f32], yaw: (f(rot, 0)? as f32).to_radians(), pitch: (f(rot, 1)? as f32).to_radians(),
             flying: pl.and_then(|p| p.get("abilities")).and_then(|a| a.get("flying")).and_then(Tag::int) == Some(1),
             creative: pl.and_then(|p| p.get("playerGameType")).and_then(Tag::int) == Some(1) };
+        convert(dir)?;
         let mut chunks = vec![];
-        if let Ok(rd) = std::fs::read_dir(dir.join("region")) {
-            for e in rd.flatten() {
-                let name = e.file_name().to_string_lossy().into_owned();
-                let mut it = name.strip_prefix("r.").and_then(|n| n.strip_suffix(".mca")).into_iter().flat_map(|n| n.split('.'));
-                let (Some(Ok(rx)), Some(Ok(rz))) = (it.next().map(str::parse::<i32>), it.next().map(str::parse::<i32>)) else { continue };
-                for (i, s) in read_region(&e.path())?.into_iter().enumerate() {
-                    let Some(s) = s else { continue };
-                    let (pos, c) = decode_chunk(&s)?;
-                    let (cx, cz) = pos.unwrap_or((rx * 32 + (i & 31) as i32, rz * 32 + (i >> 5) as i32));
-                    chunks.push((ChunkPos { x: cx, z: cz }, c));
-                }
+        for (rx, rz, path) in regions(dir, "rcr")? {
+            for (i, s) in fast::read(&path)?.into_iter().enumerate() {
+                let Some(s) = s else { continue };
+                chunks.push((ChunkPos { x: rx * 32 + (i & 31) as i32, z: rz * 32 + (i >> 5) as i32 }, fast::decode(&s)?));
             }
         }
         for (k, c) in chunks { self.restore_chunk(k, c) }

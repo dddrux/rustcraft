@@ -502,9 +502,9 @@ use std::path::Path;
     assert!(r.load(&f, 8).is_err()); assert_eq!(r.get(a), AIR);
     assert_eq!(r.load(&f, 7).unwrap(), p); assert_eq!((r.get(a), r.get(b)), (DIRT, GRASS));
     r.drop_far(rc_core::ChunkPos { x: 100, z: 100 }, 1); assert_eq!(r.get(a), AIR); r.drop_far(a.chunk(), 1); assert_eq!(r.get(a), DIRT);
-    // formato Anvil 1.12.2: level.dat + region/r.X.Z.mca com cabeçalho de 8 KiB e setores de 4 KiB
-    let m = std::fs::read(f.join("region/r.-1.0.mca")).unwrap(); assert!(m.len() % 4096 == 0 && m.len() > 8192);
-    let m = std::fs::read(f.join("region/r.0.0.mca")).unwrap(); assert!(m.len() % 4096 == 0);
+    // level.dat + region/r.X.Z.rcr
+    let m = std::fs::read(f.join("region/r.-1.0.rcr")).unwrap(); assert!(m.starts_with(b"RCR1") && m.len() > 4100);
+    let m = std::fs::read(f.join("region/r.0.0.rcr")).unwrap(); assert!(m.starts_with(b"RCR1"));
     let d = std::fs::read(f.join("level.dat")).unwrap(); assert_eq!(d[..2], [0x1f, 0x8b]);
     std::fs::write(f.join("level.dat"), &d[..d.len() - 3]).unwrap();
     let mut c = World::default(); assert!(c.load(&f, 7).is_err()); assert_eq!(c.get(a), AIR);

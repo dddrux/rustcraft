@@ -10,6 +10,7 @@ pub const MAIN: u8 = 5; pub const MULTIPLAYER: u8 = 6;
 pub const WORLDS: u8 = 7; pub const CREATE: u8 = 8; pub const DIRECT: u8 = 9; pub const DELETE: u8 = 10;
 pub const TV: u8 = 12; pub const LAUNCHER: u8 = 13; pub const DEAD: u8 = 11; pub const RESPAWN: usize = 47;
 pub const PLAY: usize = 30; pub const CREATE_NEW: usize = 31; pub const CREATE_OK: usize = 32; pub const DELETE_ASK: usize = 33; pub const DELETE_OK: usize = 34; pub const JOIN: usize = 35; pub const DIRECT_OPEN: usize = 36; pub const DIRECT_OK: usize = 37; pub const LAN: usize = 38; pub const FIELD: usize = 47; pub const MODE: usize = 50; pub const FLAT: usize = 51;
+pub const CONVERT: u8 = 16; pub const CONVERT_COPY: usize = 57; pub const CONVERT_OK: usize = 58;
 pub const SINGLE: usize = 40; pub const MULTI: usize = 41; pub const PORT: usize = 42; pub const REFRESH: usize = 44; pub const QUIT: usize = 45; pub const WORLD: usize = 100; pub const OPTS: usize = 46;
 pub const PERKS: u8 = 14; pub const PERKS_BTN: usize = 48; pub const PERK0: usize = 60;
 pub const PROGRESS: u8 = 15; pub const PROGRESS_BTN: usize = 49; pub const SPLIT_BTN: usize = 50;
@@ -66,7 +67,7 @@ pub fn buttons(menu: u8, st: &Settings, w: u32, h: u32) -> Vec<Btn> {
         TV => vec![],
         DEAD => vec![b(RESPAWN, 60.0, 120.0, 200.0)],
         MAIN => vec![b(SINGLE, 60.0, 138.0, 200.0), b(MULTI, 60.0, 162.0, 200.0), b(OPTS, 60.0, 192.0, 98.0), b(QUIT, 162.0, 192.0, 98.0)],
-        WORLDS | MULTIPLAYER | CREATE | DIRECT | DELETE => crate::screens::buttons(menu, &|id, x, y, bw, l| Btn { id, x: ox + x * s, y: oy + y * s, w: bw * s, h: if id >= WORLD { 27.0 * s } else { 20.0 * s }, label: l, frac: None }),
+        WORLDS | MULTIPLAYER | CREATE | DIRECT | DELETE | CONVERT => crate::screens::buttons(menu, &|id, x, y, bw, l| Btn { id, x: ox + x * s, y: oy + y * s, w: bw * s, h: if id >= WORLD { 27.0 * s } else { 20.0 * s }, label: l, frac: None }),
         PERKS => { let p = *crate::progress::UI.lock().unwrap(); crate::progress::TALENTS.iter().enumerate().map(|(k, t)| b(PERK0 + k, 45.0, 52.0 + 24.0 * k as f32, 230.0).named(&format!("{} {}/{}: {}", t.0, p.talents[k], crate::progress::RANKS, t.1))).chain([done]).collect() }
         PROGRESS => vec![b(PERKS_BTN, 60.0, 212.0, 98.0).named("Melhorias"), b(DONE, 162.0, 212.0, 98.0)],
         PAUSE => vec![b(0, 60.0, 72.0, 200.0).named("Voltar ao jogo"), b(PERKS_BTN, 60.0, 108.0, 98.0).named("Melhorias"), b(PROGRESS_BTN, 162.0, 108.0, 98.0).named("Progresso"), b(1, 60.0, 144.0, 98.0).named("Opções..."), b(LAN, 162.0, 144.0, 98.0), b(3, 60.0, 168.0, 200.0).named("Sair do jogo"), b(SPLIT_BTN, 60.0, 192.0, 200.0).named("Tela dividida")].into_iter().filter(|k| k.id != LAN || !crate::net::UI.lock().unwrap().lan).collect(),
@@ -165,7 +166,7 @@ pub fn draw_at(menu: u8, title: bool, st: &Settings, w: u32, h: u32, cur: (f32, 
     }
     if menu >= MAIN && menu != MAIN && menu != DEAD && menu != TV && menu != PERKS && menu != PROGRESS { for (y, t) in crate::screens::texts(menu) { center(&mut b, w as f32, oy + y * s, s, &t, 0xA0A0A0FF) } }
     if menu == PAUSE { let u = crate::net::UI.lock().unwrap(); if u.lan { center(&mut b, w as f32, oy + 218.0 * s, s, &u.msg, 0xA0A0A0FF) } }
-    let (t, y) = match menu { TV => ("", 0.0), MAIN | DIRECT | DELETE => ("", 0.0), WORLDS => ("Selecionar mundo", 9.0), CREATE => ("Criar novo mundo", 20.0), MULTIPLAYER => ("Multijogador", 12.0), PAUSE => ("Jogo pausado", 40.0), PERKS => ("Melhorias", 14.0), PROGRESS => ("Progressão", 4.0), DEAD => ("Você morreu!", 60.0), OPTIONS => ("Opções", 15.0), GRAPHICS => ("Vídeo", 12.0), _ => ("Controles", 15.0) };
+    let (t, y) = match menu { TV => ("", 0.0), MAIN | DIRECT | DELETE => ("", 0.0), CONVERT => ("Atualizar o mundo", 30.0), WORLDS => ("Selecionar mundo", 9.0), CREATE => ("Criar novo mundo", 20.0), MULTIPLAYER => ("Multijogador", 12.0), PAUSE => ("Jogo pausado", 40.0), PERKS => ("Melhorias", 14.0), PROGRESS => ("Progressão", 4.0), DEAD => ("Você morreu!", 60.0), OPTIONS => ("Opções", 15.0), GRAPHICS => ("Vídeo", 12.0), _ => ("Controles", 15.0) };
     center(&mut b, w as f32, oy + y * s, s, t, 0xFFFFFFFF);
     if menu == PROGRESS { progress(&mut b, w as f32, oy, s) }
     if menu == PERKS {

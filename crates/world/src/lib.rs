@@ -6,6 +6,7 @@ pub mod gen;
 pub mod flate;
 pub mod nbt;
 pub mod save;
+mod fast;
 pub mod world;
 mod terrain;
 mod ruins;
