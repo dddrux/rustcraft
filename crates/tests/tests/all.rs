@@ -2174,3 +2174,8 @@ fn progressao_melhorias_e_salvamento() {
     assert_eq!(Progress::from_text(&p.to_text()), p);
     assert_eq!(Progress::from_text("v 20\n"), Progress::default());
 }
+
+#[test] fn normal_before_discard() {
+    let (_, f) = rc_gfx::gl::shadowed(rc_gfx::gl::sources(false, false, (256, 256)));
+    assert!(f.find("vec3 n = normal()").unwrap() < f.find("discard;").unwrap());
+}

@@ -133,7 +133,7 @@ pub fn shadowed((v, f): (String, String)) -> (String, String) {
         .replace("vt = t; ", "vt = t; { float r = c.a*day; vk = vec2(mix(smoothstep(0.12, 0.4, c.a), 1.0, ent), (t > 0.5 && abs(c.a - c.b) > 0.001) ? clamp((c.b - r*0.6) / max(c.b, 0.001), 0.0, 1.0) : 0.0); } ");
     let code = "uniform sampler2D hm; uniform vec3 sun; uniform vec3 sunc; uniform vec3 ambc; uniform vec3 cam; uniform float maxh; uniform float steps; uniform float time; varying highp vec3 wp; varying vec2 vk;
 #if defined(GL_OES_standard_derivatives) || !defined(GL_ES)
-vec3 normal(){ return normalize(cross(dFdx(wp), dFdy(wp))); }
+vec3 normal(){ vec3 c = cross(dFdx(wp), dFdy(wp)); float l = length(c); return l > 0.0 ? c/l : vec3(0.0, 1.0, 0.0); }
 #else
 vec3 normal(){ return vec3(0.0, 1.0, 0.0); }
 #endif
@@ -277,8 +277,8 @@ vec3 wetted(vec3 col, vec3 n, float w, float tl){
   }
   return col;
 }
-void main(){";
-    let light = "  { float dist = length(vv); vec3 n = normal();
+void main(){ vec3 n = normal(); /* antes do discard: depois dele a derivada fica indefinida */";
+    let light = "  { float dist = length(vv);
     float direct = sqrt(max(dot(n, normalize(vec3(sun.xy, 0.35))), 0.0)) * sun.z * step(0.001, vk.x);
     float a = 1.0 - smoothstep(64.0, 96.0, dist); if (direct > 0.0 && a > 0.0 && steps > 0.0) direct *= mix(1.0, min(sunlit(n), mobshade(n)), a);
     float cl = sin(wp.x*0.045 + time*0.1) + sin(wp.z*0.061 - time*0.2) + sin((wp.x + wp.z)*0.029 + time*0.1);   // sombra das nuvens passando

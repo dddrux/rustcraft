@@ -279,3 +279,4 @@
 | 328 | game | patch-328.zip (após o 327): tela Progresso (pausa ou /progresso) com nível, XP, barra e os 14 objetivos marcados | ver testes |
 | 329 | game | patch-329.zip (após o 328): capítulos da história não dão mais itens; continuam dando XP | ver testes |
 | 330 | game/platform | patch-330.zip (após o 329): tela dividida com dois clientes (2º processo entra pela LAN), um controle por jogador | testes passaram; 2 clientes conectados em Xvfb |
+| 331 | gfx | patch-331.zip (após o 330): shaders em GPU integrada no Windows: normal calculada antes do discard e protegida contra NaN (pontos brancos em folhas e capim) | GLSL validado; falta rodar ./teste.sh |
