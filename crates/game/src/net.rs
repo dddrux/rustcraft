@@ -6,8 +6,8 @@ use std::net::SocketAddr;
 use std::sync::Mutex;
 
 /// Estado que o menu mostra: porta digitada, mundos achados e aviso.
-pub struct Ui { pub creative: bool, pub flat: bool, pub worlds: Vec<(String, std::path::PathBuf, u32)>, pub sel: Option<usize>, pub scroll: usize, pub field: [String; 3], pub focus: usize, pub lan: bool, pub port: String, pub found: Vec<(String, SocketAddr)>, pub msg: String }
-pub static UI: Mutex<Ui> = Mutex::new(Ui { creative: false, flat: false, worlds: Vec::new(), sel: None, scroll: 0, field: [String::new(), String::new(), String::new()], focus: 9, lan: false, port: String::new(), found: Vec::new(), msg: String::new() });
+pub struct Ui { pub creative: bool, pub flat: bool, pub worlds: Vec<(String, std::path::PathBuf, u32)>, pub sel: Option<usize>, pub scroll: usize, pub field: [crate::edit::Field; 3], pub focus: usize, pub lan: bool, pub port: crate::edit::Field, pub found: Vec<(String, SocketAddr)>, pub msg: String }
+pub static UI: Mutex<Ui> = Mutex::new(Ui { creative: false, flat: false, worlds: Vec::new(), sel: None, scroll: 0, field: [crate::edit::Field::new(), crate::edit::Field::new(), crate::edit::Field::new()], focus: 9, lan: false, port: crate::edit::Field::new(), found: Vec::new(), msg: String::new() });
 
 /// Porta de 5 dígitos (10000..=65535); vazio = 25565.
 pub fn port() -> Option<u16> {

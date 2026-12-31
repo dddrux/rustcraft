@@ -97,6 +97,11 @@ pub fn draw(menu: u8, title: bool, st: &Settings, w: u32, h: u32, cur: (f32, f32
 pub fn draw_at(menu: u8, title: bool, st: &Settings, w: u32, h: u32, cur: (f32, f32), t: f32) -> Batch {
     let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 };
     let s = scale(h);
+    if crate::files::active(menu) {
+        if menu == LAUNCHER { crate::title::background(&mut b, w as f32, h as f32, s, t, false) } else { quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x00000080) }
+        crate::files::draw(&mut b, w, h, cur);
+        return b;
+    }
     if menu == LAUNCHER { crate::launcher::draw(&mut b, w, h, cur, t); return b }
     // antes do mundo: galáxia e lua; no jogo: fundo translúcido (o mundo aparece atrás)
     if menu == DEAD { quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x60000090) }
@@ -114,6 +119,11 @@ pub fn draw_at(menu: u8, title: bool, st: &Settings, w: u32, h: u32, cur: (f32, 
     }
     for k in buttons(menu, st, w, h) {
         if k.id >= WORLD { crate::screens::row(&mut b, &k, hov == Some(k.id), s) } else if crate::screens::disabled(k.id) { button(&mut b, &k, false, s); quad(&mut b, k.x, k.y, k.x + k.w, k.y + k.h, 0x00000090) } else { button(&mut b, &k, hov == Some(k.id), s) }
+    }
+    let caret = t.fract() < 0.5;
+    for k in buttons(menu, st, w, h) {
+        if menu == TV && k.id == crate::tvui::LINK { crate::tvui::draw_link(&mut b, &k, s, caret) }
+        crate::screens::field_overlay(&mut b, menu, &k, s, caret);
     }
     if menu >= MAIN && menu != MAIN && menu != DEAD && menu != TV { for (y, t) in crate::screens::texts(menu) { center(&mut b, w as f32, oy + y * s, s, &t, 0xA0A0A0FF) } }
     if menu == PAUSE { let u = crate::net::UI.lock().unwrap(); if u.lan { center(&mut b, w as f32, oy + 192.0 * s, s, &u.msg, 0xA0A0A0FF) } }

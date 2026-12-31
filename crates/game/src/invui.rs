@@ -6,8 +6,8 @@ use rc_world::block::*;
 
 /// Rolagem e busca do catálogo criativo; rolagem do livro de receitas.
 #[derive(Default)]
-pub struct Cat { pub scroll: usize, pub query: String, pub book: usize }
-pub static CAT: std::sync::Mutex<Cat> = std::sync::Mutex::new(Cat { scroll: 0, query: String::new(), book: 0 });
+pub struct Cat { pub scroll: usize, pub query: crate::edit::Field, pub book: usize }
+pub static CAT: std::sync::Mutex<Cat> = std::sync::Mutex::new(Cat { scroll: 0, query: crate::edit::Field::new(), book: 0 });
 
 /// Fundo de grupo no estilo da hotbar: só um véu translúcido, sem bordas.
 pub fn panel(b: &mut Batch, x: f32, y: f32, w: f32, h: f32, s: f32) {

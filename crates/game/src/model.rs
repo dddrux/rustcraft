@@ -130,8 +130,15 @@ fn world(c: &Ctx, pivot: V3, rot: V3, q: V3) -> V3 {
     [c.feet[0] + x * c.cy - z * c.sy, c.feet[1] + y, c.feet[2] + x * c.sy + z * c.cy]
 }
 
-/// Dobra a metade de baixo de um membro (cotovelo/joelho) em torno de y = `joint`.
-fn bend(q: V3, joint: f32, a: f32) -> V3 { let r = rot3([q[0], q[1] - joint, q[2]], [a, 0.0, 0.0]); [r[0], r[1] + joint, r[2]] }
+/// Dobra um membro (cotovelo/joelho) em y = `joint`. As duas metades se encontram no plano da bissetriz
+/// (meia-esquadria): sem fresta por fora nem pontas entrando uma na outra, e a textura segue contínua.
+fn bend(q: V3, joint: f32, a: f32, lower: bool) -> V3 {
+    let a = a.clamp(-2.35, 2.35);
+    let mut y = q[1] - joint;
+    if y.abs() < 0.01 { y = q[2] * (a * 0.5).tan() * if lower { 1.0 } else { -1.0 } }
+    let r = rot3([q[0], y, q[2]], [if lower { a } else { 0.0 }, 0.0, 0.0]);
+    [r[0], r[1] + joint, r[2]]
+}
 
 /// Corpo completo na posição interpolada do jogador. `s` = animação interpolada, `sneak` = agachado.
 pub fn player(p: &Player, s: &Snap, sneak: bool) -> Batch { body(p, s, sneak, None, false).0 }
@@ -337,11 +344,12 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         let elbow = elbow + (-0.2 - 1.4 * pull - elbow) * cw;
         let elbow = elbow + (if x0 < -2.0 { -1.9 } else { -0.2 } - elbow) * carry;
         let (base, over, wide) = (skin_px(part, false, x0 + 2.0, -2.0), skin_px(part, true, x0 + 2.0, -2.0), |q| grow(q, [x0 + 2.0, 4.0, 0.0], [1.12, 1.01, 1.12]));
-        for (y0, y1, a) in [(-2.0, 4.0, 0.0), (4.0, 10.0, elbow)] {
-            paint(&mut b, [x0, y0, -2.0], [x0 + 4.0, y1, 2.0], &|q| world(&c, piv, rot, bend(q, 4.0, a)), &level, &base);
+        for (y0, y1, low) in [(-2.0, 4.0, false), (4.0, 10.0, true)] {
+            let cap = if low { 2 } else { 3 };   // face interna da dobra: não desenha
+            paint(&mut b, [x0, y0, -2.0], [x0 + 4.0, y1, 2.0], &|q| world(&c, piv, rot, bend(q, 4.0, elbow, low)), &level, &|i, p| if i == cap { 0 } else { base(i, p) });
             // manga: sem tampa no cotovelo, só no ombro e no punho
-            paint(&mut b, [x0, y0, -2.0], [x0 + 4.0, y1, 2.0], &|q| world(&c, piv, rot, bend(wide(q), 4.0, a)), &level, &|i, p| if i == if y0 < 0.0 { 3 } else { 2 } { 0 } else { over(i, p) });
-            if let Some(m) = armor::worn(p, 1) { armor::arm(&mut b, m, x0, y0 < 0.0, &|q| world(&c, piv, rot, bend(q, 4.0, a)), &level) }
+            paint(&mut b, [x0, y0, -2.0], [x0 + 4.0, y1, 2.0], &|q| world(&c, piv, rot, bend(wide(q), 4.0, elbow, low)), &level, &|i, p| if i == cap { 0 } else { over(i, p) });
+            if let Some(m) = armor::worn(p, 1) { armor::arm(&mut b, m, x0, y0 < 0.0, &|q| world(&c, piv, rot, bend(q, 4.0, elbow, low)), &level) }
         }
     }
     // pernas: o joelho dobra quando a perna vem para a frente
@@ -407,11 +415,12 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         let knee = knee + if front { 1.5 * wu + 0.15 * wd } else { 0.25 * wu + 1.0 * wd };
         reach = reach.max(6.0 * rot[0].cos() + 6.0 * (rot[0] + knee).cos());
         let (base, over, wide) = (skin_px(part, false, 0.0, 0.0), skin_px(part, true, 0.0, 0.0), |q| grow(q, [0.0, 6.0, 0.0], [1.1, 1.008, 1.1]));
-        for (y0, y1, a) in [(0.0, 6.0, 0.0), (6.0, 12.0, knee)] {
-            paint(&mut b, [-2.0, y0, -2.0], [2.0, y1, 2.0], &|q| world(&c, piv, rot, bend(q, 6.0, a)), &level, &base);
-            paint(&mut b, [-2.0, y0, -2.0], [2.0, y1, 2.0], &|q| world(&c, piv, rot, bend(wide(q), 6.0, a)), &level, &|i, p| if i == if y0 == 0.0 { 3 } else { 2 } { 0 } else { over(i, p) });
-            if let Some(m) = armor::worn(p, 2) { armor::leg(&mut b, m, y0, &|q| world(&c, piv, rot, bend(q, 6.0, a)), &level) }
-            if let Some(m) = armor::worn(p, 3).filter(|_| y0 > 0.0) { armor::boot(&mut b, m, &|q| world(&c, piv, rot, bend(q, 6.0, a)), &level) }
+        for (y0, y1, low) in [(0.0, 6.0, false), (6.0, 12.0, true)] {
+            let cap = if low { 2 } else { 3 };
+            paint(&mut b, [-2.0, y0, -2.0], [2.0, y1, 2.0], &|q| world(&c, piv, rot, bend(q, 6.0, knee, low)), &level, &|i, p| if i == cap { 0 } else { base(i, p) });
+            paint(&mut b, [-2.0, y0, -2.0], [2.0, y1, 2.0], &|q| world(&c, piv, rot, bend(wide(q), 6.0, knee, low)), &level, &|i, p| if i == cap { 0 } else { over(i, p) });
+            if let Some(m) = armor::worn(p, 2) { armor::leg(&mut b, m, y0, &|q| world(&c, piv, rot, bend(q, 6.0, knee, low)), &level) }
+            if let Some(m) = armor::worn(p, 3).filter(|_| y0 > 0.0) { armor::boot(&mut b, m, &|q| world(&c, piv, rot, bend(q, 6.0, knee, low)), &level) }
         }
     }
     // cabeça: segue yaw/pitch do olhar (relativo ao corpo)
@@ -443,7 +452,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         // o item vai na mão: mesmo ombro, mesma rotação e mesma dobra de cotovelo do braço direito
         let e = elbow(ra[0]); let e = e + (elbow_e - e) * w_e;
         let e = e + (-0.2 - 1.4 * pull - e) * cw;
-        let tf = |v: V3| world(&c, rp, ra, bend(ap(&m, v).map(|x| x * 16.0), 4.0, e));
+        let tf = |v: V3| world(&c, rp, ra, bend(ap(&m, v).map(|x| x * 16.0), 4.0, e, true));
         block_item(&mut b, &tf, item, bl, &|_, n| { let l = level(n); if l > 0.99 { 0 } else if l > 0.7 { 1 } else if l > 0.6 { 2 } else { 3 } });
     }
     // segunda mão: mesmo desenho, no braço esquerdo
@@ -453,7 +462,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         for t in [grot(-90.0, 0), grot(180.0, 1), tr(-1.0 / 16.0, 0.125, -0.625)].into_iter().chain(disp).chain([tr(-0.5, -0.5, -0.5)]) { m = mul(&m, &t) }
         let e = elbow(la[0]); let e = e + (elbow_e - e) * w_e;
         let e = e + (-0.2 - 1.4 * pull - e) * cw;
-        let tf = |v: V3| world(&c, lp, la, bend(ap(&m, v).map(|x| x * 16.0), 4.0, e));
+        let tf = |v: V3| world(&c, lp, la, bend(ap(&m, v).map(|x| x * 16.0), 4.0, e, true));
         block_item(&mut b, &tf, off, bl, &|_, n| { let l = level(n); if l > 0.99 { 0 } else if l > 0.7 { 1 } else if l > 0.6 { 2 } else { 3 } });
     }
     // corpo inteiro: inclina em torno do quadril, sobe/desce no passo e afunda ao pousar

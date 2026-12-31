@@ -107,7 +107,7 @@ impl Game {
                 let (w, hh) = (x1 - x0 + 1, y1 - y0 + 1);
                 if (2..=16).contains(&w) && (2..=9).contains(&hh) && cells.len() == (w * hh) as usize {
                     let mid = (x0 + x1) as f32 / 2.0;
-                    let pos = [h.pos.x as f32 + 0.5 + right[0] as f32 * mid - f[0] * 0.56, (h.pos.y + y0) as f32, h.pos.z as f32 + 0.5 + right[1] as f32 * mid - f[1] * 0.56];
+                    let pos = [h.pos.x as f32 + 0.5 + right[0] as f32 * mid - f[0] * 0.505, (h.pos.y + y0) as f32, h.pos.z as f32 + 0.5 + right[1] as f32 * mid - f[1] * 0.505];
                     return (Screen { pos, dir: dir as f32, w: w as f32, h: hh as f32 }, cells.iter().map(|c| at(c.0, c.1)).collect(), id);
                 }
             }
@@ -144,10 +144,18 @@ impl Game {
         let (u, v) = ((u - 0.5) * s.w / iw + 0.5, (v - 0.5) * s.h / ih + 0.5);
         ((0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v)).then(|| [(u * 65535.0) as u16, (v * 65535.0) as u16])
     }
+    /// Borda do próprio bloco que fica à mostra em volta da imagem (0 = telão solto, sem blocos atrás).
+    fn tv_bezel(&self, s: Screen) -> f32 {
+        let f = forward(s.dir);
+        let back = BlockPos::new((s.pos[0] + f[0] * 0.3).floor() as i32, (s.pos[1] + 0.5).floor() as i32, (s.pos[2] + f[1] * 0.3).floor() as i32);
+        // com largura par o centro cai na divisa: olha um pouco para o lado
+        let side = BlockPos::new((s.pos[0] + f[0] * 0.3 - f[1] * 0.25).floor() as i32, back.y, (s.pos[2] + f[1] * 0.3 + f[0] * 0.25).floor() as i32);
+        if self.world.get(back) != 0 || self.world.get(side) != 0 { 1.0 / 16.0 } else { 0.0 }
+    }
     fn tv_fit(&self, s: Screen) -> (f32, f32) {
-        let (w, h) = (self.tv.frame.0, self.tv.frame.1);
-        if w == 0 || h == 0 { return (s.w, s.h) }
-        let k = (s.w / w as f32).min(s.h / h as f32);
+        let (w, h, e) = (self.tv.frame.0, self.tv.frame.1, 2.0 * self.tv_bezel(s));
+        if w == 0 || h == 0 { return (s.w - e, s.h - e) }
+        let k = ((s.w - e) / w as f32).min((s.h - e) / h as f32);
         (w as f32 * k, h as f32 * k)
     }
     /// Entrada local: o anfitrião aplica direto; o convidado manda ao anfitrião.
@@ -158,14 +166,19 @@ impl Game {
     pub(crate) fn tv_input(&mut self, e: Event) -> bool {
         if self.tv.screen.is_none() { self.tv.typing = false; return false }
         if self.tv.typing {
+            let (shift, ctrl) = (self.keys[16], self.keys[17]);
+            let mods = if ctrl { 2 } else { 0 } | if shift { 8 } else { 0 };   // bits do CDP
             match e {
                 Event::Key { code: keys::ESC, down: true } => { self.tv.typing = false; self.print(0xffffffff, "Teclado solto".into()) }
-                Event::Key { code: c @ (keys::BACKSPACE | keys::TAB | keys::ENTER | keys::DELETE | keys::LEFT..=keys::DOWN), down: true } => self.tv_act(packet(b'K', &[c as u8])),
-                Event::Char(c) if !c.is_control() => self.tv_act(packet(b'T', c.to_string().as_bytes())),
+                Event::Key { code: 86, down: true } if ctrl => { let t = crate::edit::clipboard(); if !t.is_empty() { self.tv_act(packet(b'T', t.as_bytes())) } }
+                Event::Key { code: c @ (keys::BACKSPACE | keys::TAB | keys::ENTER | keys::DELETE | keys::END | keys::HOME | keys::LEFT..=keys::DOWN), down: true } => self.tv_act(packet(b'K', &[c as u8, mods])),
+                Event::Key { code: 65, down: true } if ctrl => self.tv_act(packet(b'K', &[65, mods])),
+                Event::Char(c) if !c.is_control() && !ctrl => self.tv_act(packet(b'T', c.to_string().as_bytes())),
                 Event::Key { .. } | Event::Char(_) => {}
                 _ => return self.tv_click(e),
             }
             self.keys = [false; 256];
+            (self.keys[16], self.keys[17]) = (shift, ctrl);
             return true;
         }
         if let Event::Key { code: 75, down: true } = e {   // K: teclado na tela
@@ -207,7 +220,7 @@ impl Game {
             "pausar" => self.tv_act(packet(b'P', &[])),
             "voltar" => self.tv_act(packet(b'B', &[])),
             "recarregar" => self.tv_act(packet(b'R', &[])),
-            "enter" => self.tv_act(packet(b'K', &[keys::ENTER as u8])),
+            "enter" => self.tv_act(packet(b'K', &[keys::ENTER as u8, 0])),
             "digitar" => self.tv_act(packet(b'T', rest.as_bytes())),
             _ => {
                 let video = word == "video" && !rest.is_empty();
@@ -306,7 +319,7 @@ impl Game {
         self.tv.textured = gfx.video(img.0 as u32, img.1 as u32, &img.2);
         self.tv.frame = img;
     }
-    /// Moldura + imagem. Sem textura (Vulkan): quadrados coloridos, 160 de largura.
+    /// Imagem sobre os blocos (telão solto ganha moldura própria). Sem textura (Vulkan): quadrados coloridos, 160 de largura.
     pub(crate) fn tv_batch(&self) -> Option<Vec<Batch>> {
         let s = self.tv.screen?;
         let f = forward(s.dir);
@@ -322,21 +335,25 @@ impl Game {
         let rect = |b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32, lift: f32, rgba: u32| quad(b, [at(x0, y0, lift), at(x1, y0, lift), at(x1, y1, lift), at(x0, y1, lift)], [[0; 2]; 4], rgba, 0);
         let mut flat = batch(Pipeline::Translucent);   // alfa 254: o soft testa a profundidade
         let front = (self.player.pos[0] - s.pos[0]) * f[0] + (self.player.pos[2] - s.pos[2]) * f[1] < 0.0;
+        let e = self.tv_bezel(s);
         if !front {
-            rect(&mut flat, s.w + 0.2, -0.2, -0.2, s.h + 0.2, 0.0, 0x181818fe);
+            // em blocos, quem forma o verso são eles
+            if e == 0.0 { rect(&mut flat, s.w + 0.2, -0.2, -0.2, s.h + 0.2, 0.0, 0x181818fe) }
             return Some(vec![flat]);
         }
-        rect(&mut flat, -0.2, -0.2, s.w + 0.2, s.h + 0.2, -0.02, 0x181818fe);
+        if e == 0.0 { rect(&mut flat, -0.2, -0.2, s.w + 0.2, s.h + 0.2, -0.02, 0x181818fe) }
         let (w, h, px) = (self.tv.frame.0, self.tv.frame.1, &self.tv.frame.2);
         let (iw, ih) = self.tv_fit(s);
         let (x0, y0) = ((s.w - iw) / 2.0, (s.h - ih) / 2.0);
         if px.is_empty() {
-            rect(&mut flat, 0.0, 0.0, s.w, s.h, 0.0, 0x050505fe);
+            rect(&mut flat, e, e, s.w - e, s.h - e, 0.0, 0x050505fe);
         } else if self.tv.textured {
+            rect(&mut flat, e, e, s.w - e, s.h - e, 0.0, 0x050505fe);   // sobra da proporção fica preta, não bloco
             let mut image = batch(Pipeline::Opaque);
-            quad(&mut image, [at(x0, y0, 0.01), at(x0 + iw, y0, 0.01), at(x0 + iw, y0 + ih, 0.01), at(x0, y0 + ih, 0.01)], [[0, 4096], [4096, 4096], [4096, 0], [0, 0]], 0xffffffff, rc_gfx::VIDEO);
+            quad(&mut image, [at(x0, y0, 0.005), at(x0 + iw, y0, 0.005), at(x0 + iw, y0 + ih, 0.005), at(x0, y0 + ih, 0.005)], [[0, 4096], [4096, 4096], [4096, 0], [0, 0]], 0xffffffff, rc_gfx::VIDEO);
             return Some(vec![image, flat]);
         } else {
+            rect(&mut flat, e, e, s.w - e, s.h - e, 0.0, 0x050505fe);
             let step = w.div_ceil(160);
             let (cols, rows) = (w / step, h / step);
             for row in 0..rows {
@@ -346,7 +363,7 @@ impl Game {
                 while x < cols {
                     let (k, start) = (c(x), x);
                     while x < cols && c(x) == k { x += 1 }   // funde pixels iguais: menos triângulos
-                    rect(&mut flat, x0 + start as f32 * pw, top - ph, x0 + x as f32 * pw, top, 0.01, k.swap_bytes() & !255 | 254);
+                    rect(&mut flat, x0 + start as f32 * pw, top - ph, x0 + x as f32 * pw, top, 0.005, k.swap_bytes() & !255 | 254);
                 }
             }
         }

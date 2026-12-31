@@ -365,8 +365,9 @@ impl Platform for X11 {
             match ty {
                 2 | 3 => {
                     // auto-repeat do X = KeyRelease seguido de KeyPress (mesmo tempo/tecla): descarta o par.
-                    if ty == 3 && raw.get(i).is_some_and(|n| n[0] & 0x7f == 2 && n[1] == det && n[4..8] == e[4..8]) { i += 1; continue }
+                    // (nas teclas de edição só o release é descartado, para segurar e repetir)
                     let sym = self.keymap.get(det.wrapping_sub(self.min_kc) as usize).copied().unwrap_or(0);
+                    if ty == 3 && raw.get(i).is_some_and(|n| n[0] & 0x7f == 2 && n[1] == det && n[4..8] == e[4..8]) { if !matches!(sym, 0xff08 | 0xffff | 0xff51 | 0xff53) { i += 1 } continue }
                     let code = keys::from_keysym(sym);
                     if code != 0 { out.push(Event::Key { code, down: ty == 2 }) }
                     // texto digitado (chat): coluna com Shift; Caps Lock vale para letras; teclas mortas viram o sinal

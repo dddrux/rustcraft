@@ -1,6 +1,6 @@
 //! Launcher inicial: Início (logo, atualizar, JOGAR) e Skins (nick e skin), no estilo dos menus do jogo.
 use crate::hud::{put_text, quad, ring};
-use crate::{menu, skin, Game};
+use crate::{edit::Field, files, menu, skin, Game};
 use rc_gfx::Batch;
 use rc_platform::{keys, Event};
 use std::sync::Mutex;
@@ -12,29 +12,12 @@ pub static CHECK: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
 enum Act { Home, Skins, Play, Update, Save, Wear(usize), More, Add, Remove }
 struct Card { name: String, png: Option<Vec<u8>>, skin: skin::Skin, path: Option<std::path::PathBuf> }
 #[derive(Default)]
-struct Ui { skins: bool, nick: String, msg: String, cards: Vec<Card>, page: usize, on: usize, /// `clock` em que o JOGAR foi apertado
-    start: Option<f32>, picking: Option<std::sync::mpsc::Receiver<Option<std::path::PathBuf>>> }
-static UI: Mutex<Ui> = Mutex::new(Ui { skins: false, nick: String::new(), msg: String::new(), cards: Vec::new(), page: 0, on: 0, start: None, picking: None });
+struct Ui { skins: bool, nick: Field, msg: String, cards: Vec<Card>, page: usize, on: usize, /// `clock` em que o JOGAR foi apertado
+    start: Option<f32> }
+static UI: Mutex<Ui> = Mutex::new(Ui { skins: false, nick: Field::new(), msg: String::new(), cards: Vec::new(), page: 0, on: 0, start: None });
 const PER: usize = 4;
 /// Duração do carregamento entre o launcher e o jogo (s).
 const LOAD: f32 = 2.0;
-
-/// Janela "abrir arquivo" do sistema (zenity/kdialog no Linux, PowerShell no Windows); `Err` = não há nenhuma.
-fn ask_file() -> Result<Option<std::path::PathBuf>, ()> {
-    use std::process::Command;
-    let tools: [(&str, &[&str]); 2] = if cfg!(windows) {
-        [("powershell", &["-NoProfile", "-STA", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Filter='Skin PNG|*.png'; if($d.ShowDialog() -eq 'OK'){$d.FileName}"]), ("", &[])]
-    } else {
-        [("zenity", &["--file-selection", "--title=Escolha a skin", "--file-filter=*.png"]), ("kdialog", &["--getopenfilename", ".", "*.png"])]
-    };
-    for (program, args) in tools {
-        if let Ok(o) = Command::new(program).args(args).output() {
-            let p = String::from_utf8_lossy(&o.stdout).trim().to_string();
-            return Ok((!p.is_empty()).then(|| p.into()));
-        }
-    }
-    Err(())
-}
 
 /// Copia o PNG para `skins/` sem sobrescrever outro.
 fn import(from: &std::path::Path) -> Result<std::path::PathBuf, String> {
@@ -142,7 +125,7 @@ pub(crate) fn draw(b: &mut Batch, w: u32, h: u32, cur: (f32, f32), t: f32) {
     if u.skins {
         ring(b, 84.0 * s, 8.0 * s, 128.0 * s, 20.0 * s, s, 0x999999FF);
         quad(b, 85.0 * s, 9.0 * s, 211.0 * s, 27.0 * s, 0x000000FF);
-        put_text(b, 90.0 * s, 14.0 * s, s, &format!("{}{}", u.nick, if t.fract() < 0.5 { "_" } else { "" }), 0xFFFFFFFF);
+        u.nick.draw(b, 90.0 * s, 14.0 * s, s, 118.0 * s, 0xFFFFFFFF, t.fract() < 0.5);
         put_text(b, 84.0 * s, 34.0 * s, s, &u.msg, 0xFFD84AFF);
     } else {
         let lw = (w - 100.0 * s).min(230.0 * s);
@@ -176,24 +159,25 @@ pub(crate) fn draw(b: &mut Batch, w: u32, h: u32, cur: (f32, f32), t: f32) {
 impl Game {
     pub(crate) fn open_launcher(&mut self) {
         *UI.lock().unwrap() = Ui::default();
+        files::close(menu::LAUNCHER);
         self.menu = menu::LAUNCHER;
     }
-    /// Uma vez por volta do laço: skin escolhida na janela de arquivo e fim do carregamento.
+    /// Uma vez por volta do laço: fim do carregamento.
     pub(crate) fn launcher_tick(&mut self) {
         if self.menu != menu::LAUNCHER { return }
         let mut u = UI.lock().unwrap();
         if u.start.is_some_and(|t0| self.clock - t0 >= LOAD) { u.start = None; self.menu = menu::MAIN; return }
-        let Some(got) = u.picking.as_ref().and_then(|r| r.try_recv().ok()) else { return };
-        u.picking = None;
-        if got.as_ref().is_some_and(|p| p.as_os_str().is_empty()) { u.msg = "Instale o zenity, ou copie o PNG para a pasta skins".into(); return }
-        match got.map(|p| import(&p)) {
-            Some(Ok(to)) => {
-                (u.cards, u.on) = cards();
-                if let Some(i) = u.cards.iter().position(|c| c.path.as_ref() == Some(&to)) { u.page = i / PER; wear(&mut u, i) }
-            }
-            Some(Err(e)) => u.msg = e,
-            None => u.msg.clear(),
-        }
+    }
+    /// Arquivos vindos do gerenciador (vazio = cancelou; a lista é relida porque pode ter havido exclusão).
+    pub(crate) fn launcher_picked(&mut self, got: Vec<std::path::PathBuf>) {
+        let mut u = UI.lock().unwrap();
+        u.msg.clear();
+        let (mut last, mut err) = (None, None);
+        for p in got { match import(&p) { Ok(to) => last = Some(to), Err(e) => err = Some(e) } }
+        (u.cards, u.on) = cards();
+        u.page = 0;
+        if let Some(i) = last.and_then(|to| u.cards.iter().position(|c| c.path.as_ref() == Some(&to))) { u.page = i / PER; wear(&mut u, i) }
+        if let Some(e) = err { u.msg = e }
     }
     pub(crate) fn launcher_input(&mut self, e: Event) {
         if UI.lock().unwrap().start.is_some() && !matches!(e, Event::Resize { .. }) { return }
@@ -201,9 +185,8 @@ impl Game {
             Event::MouseMove { dx, dy } => self.cur = ((self.cur.0 + dx).clamp(0.0, self.size.0 as f32), (self.cur.1 + dy).clamp(0.0, self.size.1 as f32)),
             Event::MousePos { x, y } => self.cur = (x, y),
             Event::Resize { w, h } => self.size = (w, h),
-            Event::Char(c) if c.is_alphanumeric() || c == '_' => { let mut u = UI.lock().unwrap(); if u.skins && u.nick.chars().count() < 16 { u.nick.push(c) } }
-            Event::Key { code: keys::BACKSPACE, down: true } => { UI.lock().unwrap().nick.pop(); }
             Event::Key { code: keys::ENTER, down: true } => { let skins = editing(); self.launcher_act(if skins { Act::Save } else { Act::Play }) }
+            Event::Char(_) | Event::Key { down: true, .. } => { let (sh, ct) = (self.keys[16], self.keys[17]); let mut u = UI.lock().unwrap(); if u.skins { u.nick.input(e, sh, ct, 16, |c| c.is_alphanumeric() || c == '_'); } }
             Event::Button { btn: 0, down: true } => {
                 let (x, y) = self.cur;
                 let hit = layout(&UI.lock().unwrap(), self.size.0 as f32, self.size.1 as f32).into_iter().find(|([a, b, w, h], ..)| x >= *a && x < a + w && y >= *b && y < b + h);
@@ -216,7 +199,7 @@ impl Game {
         let mut u = UI.lock().unwrap();
         match act {
             Act::Home => { u.skins = false; u.msg.clear() }
-            Act::Skins => { (u.cards, u.on) = cards(); u.page = 0; u.nick = crate::social::my_nick(); u.msg.clear(); u.skins = true }
+            Act::Skins => { (u.cards, u.on) = cards(); u.page = 0; u.nick.set(crate::social::my_nick()); u.msg.clear(); u.skins = true }
             Act::Play => { u.skins = false; u.start = Some(self.clock) }
             Act::Update => {
                 u.skins = false;
@@ -224,17 +207,11 @@ impl Game {
             }
             Act::Save => {
                 if u.nick.chars().count() < 3 { u.msg = "Use de 3 a 16 letras, números ou _".into() }
-                else if std::fs::write("nick.txt", &u.nick).is_ok() { self.nick = u.nick.clone(); u.msg = "Nick salvo.".into() }
+                else if std::fs::write("nick.txt", &*u.nick).is_ok() { self.nick = u.nick.to_string(); u.msg = "Nick salvo.".into() }
                 else { u.msg = "Não deu para salvar o nick".into() }
             }
             Act::Wear(i) => wear(&mut u, i),
-            Act::Add if u.picking.is_none() => {
-                let (tx, rx) = std::sync::mpsc::channel();
-                std::thread::spawn(move || match ask_file() { Ok(p) => { let _ = tx.send(p); } Err(()) => { let _ = tx.send(Some("".into())); } });
-                u.picking = Some(rx);
-                u.msg = "Escolha o PNG na janela que abriu".into();
-            }
-            Act::Add => {}
+            Act::Add => files::open(menu::LAUNCHER, files::SKINS),
             Act::Remove => {
                 let Some(p) = u.cards.get(u.on).and_then(|c| c.path.clone()) else { return };
                 match std::fs::rename(&p, p.with_extension("png.removida")) {

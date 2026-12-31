@@ -259,3 +259,5 @@
 | 308 | game | patch-308.zip (após o 307): telão sem trancos no convidado (TCP sem atraso) e menu não congela o multiplayer | 1 falha antiga (occlusion) |
 | 309 | game/platform | patch-309.zip (após o 308): launcher inicial (Início, Skins, nick, Atualizar, JOGAR) e moldura da janela no estilo do exemplo | 1 falha antiga (occlusion) |
 | 310 | game | patch-310.zip (após o 309): adicionar/remover skin no launcher e carregamento de 2 s ao JOGAR | 1 falha antiga (occlusion) |
+| 311 | game/platform | patch-311.zip (após o 310): gerenciador de arquivos embutido (skins e Telão) e seleção de texto (Shift+setas, Ctrl+A/C/X/V, Ctrl+Del) em todos os campos | 1 falha antiga (occlusion) |
+| 312 | game | patch-312.zip (após o 311): telão rente aos blocos (eles formam a tela), dobras de cotovelo/joelho em meia-esquadria e skins de braço fino | 1 falha antiga (occlusion) |

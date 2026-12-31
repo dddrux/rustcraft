@@ -5,7 +5,7 @@ use rc_gfx::{Batch, Pipeline};
 use rc_platform::Event;
 
 #[derive(Default)]
-pub struct Chat { pub open: bool, input: String, lines: Vec<(u64, u32, String)>, sent: Vec<String>, at: usize }
+pub struct Chat { pub open: bool, input: crate::edit::Field, lines: Vec<(u64, u32, String)>, sent: Vec<String>, at: usize }
 
 const WHITE: u32 = 0xFFFF_FFFF; const RED: u32 = 0xFF55_55FF; const GRAY: u32 = 0xAAAA_AAFF;
 const CMDS: [(&str, &str); 19] = [("historia", "/historia"), ("gamemode", "/gamemode <survival|creative>"), ("clear", "/clear [player]"), ("fill", "/fill <x1> <y1> <z1> <x2> <y2> <z2> <block>"), ("give", "/give <player> <item> [amount]"),
@@ -39,23 +39,24 @@ impl Game {
         self.print(WHITE, t);
     }
     pub(crate) fn open_chat(&mut self, c: char) {
-        self.chat.open = true; self.chat.input = if c == '/' { "/".into() } else { String::new() }; self.chat.at = self.chat.sent.len();
+        self.chat.open = true; self.chat.input.set(if c == '/' { "/" } else { "" }); self.chat.at = self.chat.sent.len();
         self.keys = [false; 256]; self.attack = false;
     }
     pub(crate) fn chat_input(&mut self, e: Event) {
+        let (shift, ctrl) = (self.keys[16], self.keys[17]);
         self.keys = [false; 256];
+        (self.keys[16], self.keys[17]) = (shift, ctrl);
         let c = &mut self.chat;
+        if c.input.input(e, shift, ctrl, 200, |_| true) { return }
         match e {
-            Event::Char(ch) if c.input.chars().count() < 200 => c.input.push(ch),
-            Event::Key { code: 8, down: true } => { c.input.pop(); }
-            Event::Key { code: 38, down: true } if c.at > 0 => { c.at -= 1; c.input = c.sent[c.at].clone() }
-            Event::Key { code: 40, down: true } if c.at < c.sent.len() => { c.at += 1; c.input = c.sent.get(c.at).cloned().unwrap_or_default() }
+            Event::Key { code: 38, down: true } if c.at > 0 => { c.at -= 1; c.input.set(c.sent[c.at].clone()) }
+            Event::Key { code: 40, down: true } if c.at < c.sent.len() => { c.at += 1; c.input.set(c.sent.get(c.at).cloned().unwrap_or_default()) }
             Event::Key { code: 9, down: true } => {   // Tab completa comando ou bloco
                 let i = c.input.rfind(' ').map_or(0, |i| i + 1);
                 let w = c.input[i..].to_string();
                 let found = if i == 0 { w.strip_prefix('/').and_then(|p| CMDS.iter().find(|x| x.0.starts_with(p))).map(|x| format!("/{}", x.0)) }
                     else { NAMES.iter().find(|n| !w.is_empty() && n.starts_with(&w)).map(|n| n.to_string()) };
-                if let Some(f) = found { c.input.truncate(i); c.input.push_str(&f) }
+                if let Some(f) = found { let t = format!("{}{f}", &c.input[..i]); c.input.set(t) }
             }
             Event::Key { code: 13, down: true } => {
                 c.open = false;
@@ -206,7 +207,7 @@ impl Game {
         if self.chat.open {
             let y = self.size.1 as f32 - 12.0 * s;
             hud::quad(&mut b, 2.0 * s, y - 2.0 * s, self.size.0 as f32 - 2.0 * s, y + 10.0 * s, 0x0000_0090);
-            hud::put_text(&mut b, 4.0 * s, y, s, &format!("{}_", self.chat.input), WHITE);
+            self.chat.input.draw(&mut b, 4.0 * s, y, s, self.size.0 as f32 - 8.0 * s, WHITE, true);
         }
         b
     }

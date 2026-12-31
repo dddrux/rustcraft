@@ -293,10 +293,13 @@ fn input(ws: &mut Ws, p: &[u8], size: (u32, u32)) -> Option<()> {
             ws.call("Input.dispatchMouseEvent", &format!("\"type\":\"mouseWheel\",\"x\":{x},\"y\":{y},\"deltaX\":0,\"deltaY\":{}", -(d[4] as i8 as i32).signum() * 120))?;
         }
         [b'T', t @ ..] => ws.call("Input.insertText", &format!("\"text\":{}", quote(&String::from_utf8_lossy(t))))?,
-        [b'K', code] => {
-            let (name, text) = match code { 8 => ("Backspace", ""), 9 => ("Tab", ""), 13 => ("Enter", "\\r"), 27 => ("Escape", ""), 37 => ("ArrowLeft", ""), 38 => ("ArrowUp", ""), 39 => ("ArrowRight", ""), 40 => ("ArrowDown", ""), 46 => ("Delete", ""), _ => return Some(()) };
+        [b'K', code, mods] => {
+            let (name, text) = match code { 8 => ("Backspace", ""), 9 => ("Tab", ""), 13 => ("Enter", "\\r"), 27 => ("Escape", ""), 35 => ("End", ""), 36 => ("Home", ""), 37 => ("ArrowLeft", ""), 38 => ("ArrowUp", ""), 39 => ("ArrowRight", ""), 40 => ("ArrowDown", ""), 46 => ("Delete", ""), 65 => ("a", ""), _ => return Some(()) };
+            // o navegador sem janela não aplica os atalhos de edição sozinho: vão como comandos
+            let command = match (code, mods & 2 != 0) { (65, true) => "selectAll", (8, true) => "deleteWordBackward", (46, true) => "deleteWordForward", _ => "" };
             for kind in ["keyDown", "keyUp"] {
-                ws.call("Input.dispatchKeyEvent", &format!("\"type\":\"{kind}\",\"key\":\"{name}\",\"code\":\"{name}\",\"windowsVirtualKeyCode\":{code},\"text\":\"{}\"", if kind == "keyDown" { text } else { "" }))?;
+                let extra = if kind == "keyDown" && !command.is_empty() { format!(",\"commands\":[\"{command}\"]") } else { String::new() };
+                ws.call("Input.dispatchKeyEvent", &format!("\"type\":\"{kind}\",\"key\":\"{name}\",\"code\":\"{name}\",\"modifiers\":{mods},\"windowsVirtualKeyCode\":{code},\"text\":\"{}\"{extra}", if kind == "keyDown" { text } else { "" }))?;
             }
         }
         [b'U', u @ ..] => ws.call("Page.navigate", &format!("\"url\":{}", quote(&String::from_utf8_lossy(u))))?,

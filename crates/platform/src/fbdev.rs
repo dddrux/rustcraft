@@ -21,7 +21,7 @@ fn key(c: u16) -> u32 {
         1 => ESC, 2..=10 => 49 + (c - 2) as u32, 11 => 48, 14 => BACKSPACE, 15 => TAB, 28 => ENTER, 57 => SPACE, 52 | 83 => 190,
         16..=25 => b"QWERTYUIOP"[(c - 16) as usize] as u32, 30..=38 => b"ASDFGHJKL"[(c - 30) as usize] as u32, 44..=50 => b"ZXCVBNM"[(c - 44) as usize] as u32,
         29 | 97 => CTRL, 42 | 54 => SHIFT, 56 | 100 => ALT, 59..=68 => F1 + (c - 59) as u32, 87 => F1 + 10, 88 => F1 + 11,
-        103 => UP, 105 => LEFT, 106 => RIGHT, 108 => DOWN, 111 => DELETE, _ => 0,
+        103 => UP, 105 => LEFT, 106 => RIGHT, 108 => DOWN, 111 => DELETE, 102 => HOME, 107 => END, _ => 0,
     }
 }
 

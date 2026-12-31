@@ -1,8 +1,8 @@
 //! Bloco Telão: blocos juntos num plano viram uma tela só (tamanho adaptável, até 16x9) e o botão direito
 //! abre a tela gráfica de escolha do vídeo.
-use crate::{menu, Game};
+use crate::{edit::Field, files, menu, Game};
 use rc_core::BlockPos;
-use rc_platform::{keys, Event};
+use rc_platform::Event;
 use std::sync::Mutex;
 
 const ROWS: usize = 4;
@@ -13,18 +13,19 @@ const SITE: usize = 72;
 const PAUSE: usize = 73;
 const STOP: usize = 74;
 const CLOSE: usize = 75;
-const LINK: usize = 76;
+pub(crate) const LINK: usize = 76;
+const BROWSE: usize = 77;
 
 #[derive(Default)]
-struct Ui { files: Vec<String>, page: usize, link: String }
-static UI: Mutex<Ui> = Mutex::new(Ui { files: Vec::new(), page: 0, link: String::new() });
+struct Ui { files: Vec<String>, page: usize, link: Field }
+static UI: Mutex<Ui> = Mutex::new(Ui { files: Vec::new(), page: 0, link: Field::new() });
 
 /// Vídeos da pasta `videos/` do jogo e da pasta de vídeos do usuário.
 fn list() -> Vec<String> {
     let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
     let mut out: Vec<String> = ["videos".into(), format!("{home}/Vídeos"), format!("{home}/Videos")].iter()
         .filter_map(|d| std::fs::read_dir(d).ok()).flat_map(|d| d.flatten()).map(|f| f.path())
-        .filter(|p| p.extension().and_then(|e| e.to_str()).is_some_and(|e| ["mp4", "mkv", "webm", "avi", "mov", "m4v", "mp3", "ogg"].contains(&e.to_ascii_lowercase().as_str())))
+        .filter(|p| p.extension().and_then(|e| e.to_str()).is_some_and(|e| files::VIDEOS.contains(&e.to_ascii_lowercase().as_str())))
         .filter_map(|p| p.to_str().map(String::from)).collect();
     out.sort();
     out
@@ -40,8 +41,10 @@ pub(crate) fn buttons(b: &dyn Fn(usize, f32, f32, f32, String) -> menu::Btn) -> 
     let u = UI.lock().unwrap();
     let mut v: Vec<menu::Btn> = u.files.iter().skip(u.page * ROWS).take(ROWS).enumerate()
         .map(|(i, f)| b(FILE + i, 40.0, 30.0 + i as f32 * 22.0, 240.0, short(f.rsplit(['/', '\\']).next().unwrap_or(f), false))).collect();
-    if u.files.len() > ROWS { v.push(b(MORE, 100.0, 118.0, 120.0, "Mais vídeos...".into())) }
-    let link = if u.link.is_empty() { "Digite o link aqui".into() } else { short(&u.link, true) };
+    if u.files.len() > ROWS { v.push(b(MORE, 40.0, 118.0, 118.0, "Mais vídeos...".into())) }
+    v.push(b(BROWSE, 162.0, 118.0, 118.0, "Arquivos...".into()));
+    // com texto, o rótulo fica vazio: `draw_link` desenha por cima (seleção e cursor)
+    let link = if u.link.is_empty() { "Digite o link aqui".into() } else { String::new() };
     v.push(b(LINK, 40.0, 144.0, 240.0, link));
     v.push(b(VIDEO, 40.0, 168.0, 118.0, "Tocar vídeo".into()));
     v.push(b(SITE, 162.0, 168.0, 118.0, "Abrir site".into()));
@@ -49,6 +52,11 @@ pub(crate) fn buttons(b: &dyn Fn(usize, f32, f32, f32, String) -> menu::Btn) -> 
     v.push(b(STOP, 121.0, 194.0, 78.0, "Desligar".into()));
     v.push(b(CLOSE, 202.0, 194.0, 78.0, "Fechar".into()));
     v
+}
+
+pub(crate) fn draw_link(b: &mut rc_gfx::Batch, k: &menu::Btn, s: f32, caret: bool) {
+    let u = UI.lock().unwrap();
+    if !u.link.is_empty() { u.link.draw(b, k.x + 4.0 * s, k.y + 6.0 * s, s, k.w - 8.0 * s, 0xFFFFFFFF, caret) }
 }
 
 /// Maior retângulo cheio que contém a origem (15 para cada lado, 8 para cima e baixo; no máximo 16x9).
@@ -77,7 +85,7 @@ impl Game {
         let right = [-f[1], f[0]];
         let (x0, x1, y0, y1) = rect(|x, y| self.world.get(BlockPos::new(a.x + right[0] * x, a.y + y, a.z + right[1] * x)) == rc_world::block::TELAO);
         let mid = (x0 + x1) as f32 / 2.0;
-        let pos = [a.x as f32 + 0.5 + right[0] as f32 * mid - f[0] as f32 * 0.56, (a.y + y0) as f32, a.z as f32 + 0.5 + right[1] as f32 * mid - f[1] as f32 * 0.56];
+        let pos = [a.x as f32 + 0.5 + right[0] as f32 * mid - f[0] as f32 * 0.505, (a.y + y0) as f32, a.z as f32 + 0.5 + right[1] as f32 * mid - f[1] as f32 * 0.505];
         (pos, (x1 - x0 + 1) as f32, (y1 - y0 + 1) as f32)
     }
     /// Botão direito num bloco Telão: a tela passa para ele e abre a escolha de vídeo.
@@ -92,7 +100,7 @@ impl Game {
         self.keys = [false; 256];
         self.cur = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0);
     }
-    fn telao_play(&mut self, arg: String) {
+    pub(crate) fn telao_play(&mut self, arg: String) {
         self.menu = 0;
         if let Err(e) = self.tv_command(&arg) { self.print(0xff5555ff, e) }
     }
@@ -101,8 +109,7 @@ impl Game {
             Event::MouseMove { dx, dy } => self.cur = ((self.cur.0 + dx).clamp(0.0, self.size.0 as f32), (self.cur.1 + dy).clamp(0.0, self.size.1 as f32)),
             Event::MousePos { x, y } => self.cur = (x, y),
             Event::Resize { w, h } => self.size = (w, h),
-            Event::Char(c) if !c.is_control() => { let mut u = UI.lock().unwrap(); if u.link.len() < 390 { u.link.push(c) } }
-            Event::Key { code: keys::BACKSPACE, down: true } => { UI.lock().unwrap().link.pop(); }
+            Event::Char(_) | Event::Key { down: true, .. } => { let (sh, ct) = (self.keys[16], self.keys[17]); UI.lock().unwrap().link.input(e, sh, ct, 390, |_| true); }
             Event::Button { btn: 0, down: true } => {
                 let Some(i) = menu::hit(menu::TV, &rc_core::settings::get(), self.size.0, self.size.1, self.cur.0, self.cur.1) else { return };
                 if let Some(s) = &self.sounds { s.click() }
@@ -117,6 +124,8 @@ impl Game {
                     PAUSE => self.telao_play("pausar".into()),
                     STOP => self.telao_play("parar".into()),
                     CLOSE => self.menu = 0,
+                    BROWSE if self.guest() => { self.menu = 0; self.print(0xff5555ff, "Só o anfitrião escolhe arquivos".into()) }
+                    BROWSE => files::open(menu::TV, files::VIDEOS),
                     _ => if let Some(f) = file { self.telao_play(f) }
                 }
             }

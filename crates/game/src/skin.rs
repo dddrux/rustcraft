@@ -30,7 +30,10 @@ impl Skin {
     /// Cor do ponto `p` na face `i` (0 -x, 1 +x, 2 topo, 3 base, 4 frente, 5 costas).
     /// `p`: x e z a partir do centro da caixa, y a partir do topo dela. 0 = transparente (só na 2ª camada).
     pub fn color(&self, part: &Part, over: bool, i: usize, p: [f32; 3]) -> u32 {
-        let [w, h, d] = part.size;
+        let [mut w, h, d] = part.size;
+        // modelo fino: o PNG tem braços de 3 px; as colunas esticam na caixa de 4 px sem pegar o vazio
+        let mut p = p;
+        if w == 4 && (part.uv == ARM_R.uv || part.uv == ARM_L.uv) && self.slim() { w = 3; p[0] *= 0.75 }
         let at = |v: f32, n: usize| (v.max(0.0) as usize).min(n - 1);
         let (x, y, z) = (p[0] + w as f32 / 2.0, p[1], p[2] + d as f32 / 2.0);
         let (u, v) = match i {
@@ -45,6 +48,9 @@ impl Skin {
         let c = self.0[(o[1] + v) * 64 + o[0] + u];
         if over { if c & 0xFF < 128 { 0 } else { c | 0xFF } } else { c | 0xFF }
     }
+
+    /// Skin no modelo fino: a 4ª coluna do braço direito é transparente.
+    fn slim(&self) -> bool { (20..32).all(|y| self.pixel(54, y) & 0xFF == 0 && self.pixel(55, y) & 0xFF == 0) }
 
     pub fn from_png(data: &[u8]) -> Option<Skin> {
         let (w, h, px) = decode(data)?;
@@ -156,6 +162,13 @@ fn decode(d: &[u8]) -> Option<(usize, usize, Vec<u32>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn braco_fino_nao_pega_o_vazio() {
+        let mut px = vec![0x336699FFu32; 64 * 64];
+        for y in 16..32 { for x in 54..56 { px[y * 64 + x] = 0 } }
+        let s = super::Skin::from_pixels(px);
+        for i in 0..6 { for x in [-1.9f32, 1.9] { for y in [0.5f32, 11.5] { assert_eq!(s.color(&super::ARM_R, false, i, [x, y, 0.0]) >> 8, 0x336699) } } }
+    }
     #[test]
     fn skin_padrao_antiga_e_invalida() {
         let s = Skin::from_png(DEFAULT).unwrap();

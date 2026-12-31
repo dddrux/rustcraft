@@ -460,8 +460,14 @@ pub fn creative_gui(w: u32, h: u32, tab: usize, inv: &Inventory, cur: (f32, f32)
     tabs(&mut b, (ox, oy), s, tab, bl);
     let items = page(tab);
     let total = tab_items(tab).len();
-    let title = if tab == SEARCH { format!("Busca: {}_  ({total})", crate::invui::CAT.lock().unwrap().query) } else { format!("{}  ({total})", TABS[tab].0) };
+    let title = if tab == SEARCH { "Busca: ".into() } else { format!("{}  ({total})", TABS[tab].0) };
     crate::font::draw_ex(&mut b, ox - 2.0 * s, oy + 2.0 * s, s, &title, TEXT, true);
+    if tab == SEARCH {
+        let q = crate::invui::CAT.lock().unwrap().query.clone();
+        let x = ox - 2.0 * s + (crate::font::width(&title) + 1.0) * s;
+        q.draw(&mut b, x, oy + 2.0 * s, s, 110.0 * s, TEXT, true);
+        crate::font::draw_ex(&mut b, x + (crate::font::width(&q).min(110.0) + 8.0) * s, oy + 2.0 * s, s, &format!("({total})"), TEXT, true);
+    }
     // barra de rolagem
     let rows = total.div_ceil(9).max(6) as f32;
     let at = crate::invui::CAT.lock().unwrap().scroll as f32;

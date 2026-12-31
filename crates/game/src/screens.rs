@@ -29,7 +29,7 @@ fn seed_of(t: &str) -> u32 {
 pub(crate) fn buttons(m: u8, b: &dyn Fn(usize, f32, f32, f32, String) -> Btn) -> Vec<Btn> {
     let u = UI.lock().unwrap();
     let t = |id, x, y, w, l: &str| b(id, x, y, w, l.to_string());
-    let field = |id, y, i: usize, hint: &str| { let v = &u.field[i]; let l = if u.focus == i { format!("{v}_") } else if v.is_empty() { hint.into() } else { v.clone() }; b(id, 60.0, y, 200.0, l) };
+    let field = |id, y, i: usize, hint: &str| { let v = &u.field[i]; let l = if u.focus == i { String::new() } else if v.is_empty() { hint.into() } else { v.to_string() }; b(id, 60.0, y, 200.0, l) };
     let row = |i: usize, name: &str, sub: String| b(menu::WORLD + i, 30.0, 26.0 + 29.0 * (i - u.scroll) as f32, 260.0, format!("{name}\n{sub}"));
     match m {
         menu::WORLDS => {
@@ -39,7 +39,7 @@ pub(crate) fn buttons(m: u8, b: &dyn Fn(usize, f32, f32, f32, String) -> Btn) ->
             v
         }
         menu::MULTIPLAYER => {
-            let port = if u.focus == 3 { format!("Porta: {}_", u.port) } else if u.port.is_empty() { "Porta: 25565".into() } else { format!("Porta: {}", u.port) };
+            let port = if u.focus == 3 { String::new() } else if u.port.is_empty() { "Porta: 25565".into() } else { format!("Porta: {}", u.port) };
             let mut v = vec![t(menu::JOIN, 5.0, 184.0, 150.0, "Entrar no servidor"), t(menu::DIRECT_OPEN, 165.0, 184.0, 150.0, "Conexão direta"),
                 b(menu::PORT, 5.0, 208.0, 100.0, port), t(menu::REFRESH, 110.0, 208.0, 100.0, "Atualizar"), t(menu::DONE, 215.0, 208.0, 100.0, "Cancelar")];
             v.extend(u.found.iter().enumerate().skip(u.scroll).take(ROWS).map(|(i, f)| row(i, &f.0, f.1.to_string())));
@@ -49,7 +49,7 @@ pub(crate) fn buttons(m: u8, b: &dyn Fn(usize, f32, f32, f32, String) -> Btn) ->
             t(menu::MODE, 5.0, 146.0, 150.0, if u.creative { "Modo: Criativo" } else { "Modo: Sobrevivência" }), t(menu::FLAT, 165.0, 146.0, 150.0, if u.flat { "Mundo: Plano" } else { "Mundo: Normal" }),
             t(menu::CREATE_OK, 5.0, 208.0, 150.0, "Criar novo mundo"), t(menu::DONE, 165.0, 208.0, 150.0, "Cancelar")],
         menu::DIRECT => {
-            let port = if u.focus == 3 { format!("{}_", u.port) } else if u.port.is_empty() { "25565".into() } else { u.port.clone() };
+            let port = if u.focus == 3 { String::new() } else if u.port.is_empty() { "25565".into() } else { u.port.to_string() };
             vec![field(menu::FIELD + 2, 70.0, 2, ""), b(menu::PORT, 60.0, 120.0, 200.0, port), t(menu::DIRECT_OK, 5.0, 208.0, 150.0, "Entrar no servidor"), t(menu::DONE, 165.0, 208.0, 150.0, "Cancelar")]
         }
         _ => vec![t(menu::DELETE_OK, 5.0, 144.0, 150.0, "Excluir"), t(menu::DONE, 165.0, 144.0, 150.0, "Cancelar")],
@@ -68,6 +68,16 @@ pub(crate) fn row(b: &mut Batch, k: &Btn, hov: bool, s: f32) {
     let (name, sub) = k.label.split_once('\n').unwrap_or((&k.label, ""));
     put_text(b, k.x + 29.0 * s, k.y + 4.0 * s, s, name, 0xFFFFFFFF);
     put_text(b, k.x + 29.0 * s, k.y + 16.0 * s, s, sub, 0x9C9CB0FF);
+}
+/// Campo com foco: o botão fica sem rótulo e o texto (com seleção e cursor) vai por cima.
+pub(crate) fn field_overlay(b: &mut Batch, m: u8, k: &Btn, s: f32, caret: bool) {
+    let u = UI.lock().unwrap();
+    let id = match (m, u.focus) { (menu::CREATE | menu::DIRECT, f @ 0..=2) => menu::FIELD + f, (menu::MULTIPLAYER | menu::DIRECT, 3) => menu::PORT, _ => return };
+    if k.id != id { return }
+    let (mut x, y) = (k.x + 4.0 * s, k.y + 6.0 * s);
+    if m == menu::MULTIPLAYER { put_text(b, x, y, s, "Porta: ", 0xD8D8E0FF); x += (crate::font::width("Porta: ") + 1.0) * s }
+    let t = if u.focus == 3 { &u.port } else { &u.field[u.focus] };
+    t.draw(b, x, y, s, k.x + k.w - 4.0 * s - x, 0xFFFFFFFF, caret);
 }
 /// Textos soltos (rótulos de campo e avisos): (y lógico, texto).
 pub(crate) fn texts(m: u8) -> Vec<(f32, String)> {
@@ -103,7 +113,7 @@ impl Game {
             Event::Key { code: 13, down: true } => { let id = match m { menu::WORLDS => menu::PLAY, menu::CREATE => menu::CREATE_OK, menu::DIRECT => menu::DIRECT_OK, menu::MULTIPLAYER => menu::JOIN, _ => return }; self.menu_click(id); }
             Event::Key { code: 9, down: true } => { let mut u = UI.lock().unwrap(); u.focus = match (m, u.focus) { (menu::CREATE, 0) => 1, (menu::CREATE, _) => 0, (menu::DIRECT, 2) => 3, (menu::DIRECT, _) => 2, (_, f) => f } }
             Event::Key { code, down: true } => {
-                let shift = self.keys[16];
+                let (shift, ctrl) = (self.keys[16], self.keys[17]);
                 let mut u = UI.lock().unwrap();
                 let f = u.focus;
                 if f > 3 { return }
@@ -116,7 +126,7 @@ impl Game {
                 };
                 let max = [16, 20, 40, 5][f];
                 let t = if f == 3 { &mut u.port } else { &mut u.field[f] };
-                if code == 8 { t.pop(); } else if let Some(c) = c { if t.len() < max { t.push(c) } }
+                match c { Some(c) if !ctrl => t.insert(c.encode_utf8(&mut [0; 4]), max), _ => { t.input(e, shift, ctrl, max, |c| match f { 3 => c.is_ascii_digit(), 2 => c.is_ascii_alphanumeric() || ".-:".contains(c), _ => true }); } }
             }
             _ => {}
         }
@@ -151,7 +161,7 @@ impl Game {
             }
             menu::JOIN => { let a = { let u = UI.lock().unwrap(); u.sel.and_then(|i| u.found.get(i)).map(|f| f.1) }; if let Some(a) = a { self.join(Net::join(a)) } }
             menu::DIRECT_OK => {
-                let host = UI.lock().unwrap().field[2].clone();
+                let host = UI.lock().unwrap().field[2].to_string();
                 match net::port().and_then(|p| (host.as_str(), p).to_socket_addrs().ok()).and_then(|mut a| a.find(|a| a.is_ipv4())) {
                     Some(a) if !host.is_empty() => self.join(Net::join(a)),
                     _ => UI.lock().unwrap().msg = "endereço ou porta inválidos".into(),

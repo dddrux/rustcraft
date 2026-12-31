@@ -8,6 +8,8 @@ mod tv;
 mod tvsrc;
 mod tvui;
 mod launcher;
+mod edit;
+mod files;
 pub use launcher::CHECK;
 mod jpeg;
 mod machine;
@@ -265,8 +267,8 @@ impl Game {
             if catalog && self.tab == inv::SEARCH {
                 let mut c = invui::CAT.lock().unwrap();
                 match e {
-                    Event::Char(ch) if ch.is_alphabetic() || ch == ' ' => { if c.query.len() < 24 { c.query.push(ch) } c.scroll = 0; return false }
-                    Event::Key { code: 8, down: true } => { c.query.pop(); c.scroll = 0; return false }
+                    Event::Char(_) | Event::Key { code: 8 | 35..=37 | 39 | 46, down: true } => { let (sh, ct) = (self.keys[16], self.keys[17]); c.query.input(e, sh, ct, 24, |ch| ch.is_alphabetic() || ch == ' '); c.scroll = 0; return false }
+                    Event::Key { code: 65 | 67 | 86 | 88, down: true } if self.keys[17] => { let sh = self.keys[16]; c.query.input(e, sh, true, 24, |ch| ch.is_alphabetic() || ch == ' '); c.scroll = 0; return false }
                     Event::Key { code: 32 | 65..=90, down: true } => return false,
                     _ => {}
                 }
@@ -394,6 +396,7 @@ impl Game {
         false
     }
     fn handle_menu(&mut self, e: Event) -> bool {
+        if files::active(self.menu) { self.files_input(e); return matches!(e, Event::Quit) }
         if self.menu == menu::LAUNCHER { self.launcher_input(e); return matches!(e, Event::Quit) }
         if self.menu == menu::TV { self.tvui_input(e); return matches!(e, Event::Quit) }
         let mut st = rc_core::settings::get();
@@ -460,6 +463,7 @@ impl Game {
     /// ESC: volta um nível (Options → pausa → jogo; inventário → jogo); no jogo abre a pausa.
     pub fn esc(&mut self) {
         if self.loading { return }
+        if files::close(self.menu) { return }
         if self.emote.take().is_some() || self.dialog.take().is_some() { return }
         if self.chat.open { self.chat.open = false; return }
         if self.menu == menu::CONTROLS && binds::SCREEN.lock().unwrap().1.take().is_some() { return }
