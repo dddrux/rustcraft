@@ -28,6 +28,7 @@ pub struct Snap {
     pub cheer: f32,   // 0..1: os dois braços para o alto (comemorando)
     pub air: f32,     // 0..1: no ar (pulo/queda)
     pub eat: f32,     // 0..1: comida levada à boca
+    pub press: f32,   // 1..0: botão do controle remoto sendo apertado
     pub land: f32,    // amortecimento ao pousar, sobe rápido e volta a 0
     pub hit: f32,     // força do último impacto (alvo de `land`)
     pub pose: u8, pub pw: f32,   // emote e quanto ele já entrou (0..1)
@@ -51,12 +52,12 @@ pub struct Snap {
 
 pub struct Anim { pub prev: Snap, pub cur: Snap, swing_t: i32, swinging: bool, turning: bool, body_v: f32, stepping: Option<(usize, f32, f32)>, y0: Option<f32>, was_ground: bool, /// Id do item que a mão está mostrando (troca na hora).
     pub shown: u16, /// Ticks comendo (0 = não está) e o item que começou a ser comido.
-    pub eat_t: u8, pub eat_id: u16, combo: u8, last: u8, idle: u8 }
+    pub eat_t: u8, pub eat_id: u16, combo: u8, last: u8, idle: u8, pub press_t: u8 }
 
 impl Anim {
     pub fn new(p: &Player) -> Self {
         let s = Snap { body: p.yaw, equip: 1.0, fy: [p.yaw; 2], up: 1.0, down: 1.0, lead: 1.0, arm_pitch: p.pitch.to_degrees(), arm_yaw: p.yaw.to_degrees(), ..Default::default() };
-        Self { prev: s, cur: s, swing_t: 0, swinging: false, turning: false, body_v: 0.0, stepping: None, y0: None, was_ground: p.ground, shown: p.hotbar.held(), eat_t: 0, eat_id: 0, combo: 0, last: 0, idle: 0 }
+        Self { prev: s, cur: s, swing_t: 0, swinging: false, turning: false, body_v: 0.0, stepping: None, y0: None, was_ground: p.ground, shown: p.hotbar.held(), eat_t: 0, eat_id: 0, combo: 0, last: 0, idle: 0, press_t: 0 }
     }
     /// Começa um golpe (clique esquerdo, quebrar ou colocar bloco); ignorado se o golpe atual ainda está na 1ª metade.
     /// Próximo golpe do combo (volta ao 1º depois de uma pausa).
@@ -83,6 +84,8 @@ impl Anim {
         let body = c.body;
         c.swing = self.swing_t.max(0) as f32 / len as f32;
         c.combo = self.combo;
+        c.press = self.press_t as f32 / 8.0;
+        self.press_t = self.press_t.saturating_sub(1);
         c.eat += ((self.eat_t > 0) as u8 as f32 - c.eat) * 0.4;
         c.amt = if p.climb.is_some() { 0.0 } else { c.amt + ((d * 4.0).min(1.0) - c.amt) * 0.3 };
         // de costas (mesmo critério do yaw do corpo): a passada roda ao contrário; parado, mantém o último sentido
@@ -189,7 +192,7 @@ impl Anim {
         Snap { zed: false, baby: 0.0, fy: std::array::from_fn(|i| a.fy[i] + wrap(b.fy[i] - a.fy[i]) * t), fl: std::array::from_fn(|i| lerp(a.fl[i], b.fl[i], t)), up: phase(a.up, b.up), down: phase(a.down, b.down), lead: b.lead, oy: lerp(a.oy, b.oy, t), limb: lerp(a.limb, b.limb, t), amt: lerp(a.amt, b.amt, t), body: a.body + wrap(b.body - a.body) * t, swing: (a.swing + sw * t).min(1.0),
             equip: lerp(a.equip, b.equip, t), arm_pitch: lerp(a.arm_pitch, b.arm_pitch, t), arm_yaw: lerp(a.arm_yaw, b.arm_yaw, t),
             walk: lerp(a.walk, b.walk, t), combo: b.combo, bob: lerp(a.bob, b.bob, t), tilt: lerp(a.tilt, b.tilt, t), age: lerp(a.age, b.age, t), wave: lerp(a.wave, b.wave, t), cheer: lerp(a.cheer, b.cheer, t),
-            swim: lerp(a.swim, b.swim, t), air: lerp(a.air, b.air, t), land: lerp(a.land, b.land, t), eat: lerp(a.eat, b.eat, t), hit: b.hit, pose: b.pose, pw: lerp(a.pw, b.pw, t), run: lerp(a.run, b.run, t), water: lerp(a.water, b.water, t), bank: lerp(a.bank, b.bank, t), vy: lerp(a.vy, b.vy, t), fly: lerp(a.fly, b.fly, t), back: lerp(a.back, b.back, t), climb: lerp(a.climb, b.climb, t), ck: lerp(a.ck, b.ck, t), spd: b.spd, acc: lerp(a.acc, b.acc, t) }
+            swim: lerp(a.swim, b.swim, t), air: lerp(a.air, b.air, t), land: lerp(a.land, b.land, t), eat: lerp(a.eat, b.eat, t), press: if b.press > a.press { b.press } else { lerp(a.press, b.press, t) }, hit: b.hit, pose: b.pose, pw: lerp(a.pw, b.pw, t), run: lerp(a.run, b.run, t), water: lerp(a.water, b.water, t), bank: lerp(a.bank, b.bank, t), vy: lerp(a.vy, b.vy, t), fly: lerp(a.fly, b.fly, t), back: lerp(a.back, b.back, t), climb: lerp(a.climb, b.climb, t), ck: lerp(a.ck, b.ck, t), spd: b.spd, acc: lerp(a.acc, b.acc, t) }
     }
     pub fn swinging(&self) -> bool { self.swinging }
 }

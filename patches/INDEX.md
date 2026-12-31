@@ -266,3 +266,4 @@
 | 315 | game/world/gfx | patch-315.zip (após o 314): trigo alto (2 blocos) nos Campos de Trigo, sem terra arada; vizinhos balançam junto | 1 falha antiga (occlusion) |
 | 316 | game | patch-316.zip (após o 315): trigo curvo em gomos com efeito de mola, farfalhar e palha voando ao atravessar | 1 falha antiga (occlusion) |
 | 317 | game/audio | patch-317.zip (após o 316): telão sem triângulos pretos, não desenha/decodifica longe (/tv distancia), pause/avanço sincronizado | 1 falha antiga (occlusion) |
+| 318 | game | patch-318.zip (após o 317): Controle Remoto 3D segurado apontando para a tela, com animação de apertar (tranco, botão, ondas) | 1 falha antiga (occlusion) |

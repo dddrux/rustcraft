@@ -116,6 +116,29 @@ pub fn hand(p: &Player, eye: V3, s: &Snap, item: u16, bl: &Blocks) -> Batch {
     b
 }
 
+/// Controle remoto em 3D: x = largura, y = espessura, z = comprimento (frente em -z). `press` 1..0 = apertando.
+pub(crate) fn remote(b: &mut Batch, tf: &dyn Fn(V3) -> V3, press: f32) {
+    let mut part = |lo: V3, hi: V3, c: u32, glow: bool| cuboid(b, lo, hi, tf, &|i, _| Some((if glow { c } else { shade(c, atlas::LEVELS[match i { 3 => 0, 2 => 3, 0 | 1 => 1, _ => 2 }]) }, 0)));
+    let down = if press > 0.4 { 0.006 } else { 0.0 };   // botão afundado
+    part([-0.045, -0.022, -0.15], [0.045, 0.018, 0.14], 0x26262EFF, false);   // corpo
+    part([-0.035, 0.018, -0.145], [0.035, 0.022, 0.13], 0x3A3A46FF, false);   // face
+    part([-0.028, 0.022, -0.13], [-0.004, 0.032, -0.105], 0xE03030FF, false);   // liga
+    part([-0.018, 0.022, -0.07], [0.018, 0.032 - down, -0.034], 0x50C060FF, false);   // play/pausa
+    for x in [-0.032, 0.012] { part([x, 0.022, -0.02], [x + 0.02, 0.03, 0.0], 0xC8C8D0FF, false) }   // voltar/avançar
+    for k in 0..6 { let (x, z) = (-0.028 + (k % 3) as f32 * 0.022, 0.025 + (k / 3) as f32 * 0.03); part([x, 0.022, z], [x + 0.012, 0.028, z + 0.016], 0x8890A0FF, false) }
+    let lit = press > 0.0;
+    part([-0.014, -0.008, -0.158], [0.014, 0.008, -0.15], if lit { 0xFF5050FF } else { 0x601818FF }, lit);   // emissor
+    if lit {   // três ondas de sinal saindo da ponta
+        let t = 1.0 - press;
+        for i in 0..3 {
+            let k = t * 1.4 - i as f32 * 0.22;
+            if !(0.0..=1.0).contains(&k) { continue }
+            let (z, w) = (-0.17 - 0.3 * k, 0.012 + 0.05 * k);
+            part([-w, 0.004, z], [w, 0.01, z + 0.008], 0x70E0FFFF, true);
+        }
+    }
+}
+
 /// Itens, tochas e plantas são desenhados como sprite com espessura, não como cubo.
 pub fn is_flat(id: u16) -> bool { rc_world::block::is_item(id) || rc_world::block::is_torch(id) || rc_world::block::is_plant(id) }
 

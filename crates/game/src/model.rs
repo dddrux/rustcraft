@@ -330,6 +330,11 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     // comendo: mão direita na boca, mastigando
     let chew = -1.6 + (s.age * PI * 0.5).sin() * 0.15;
     for (i, t) in [chew, -0.55, 0.0].into_iter().enumerate() { ra[i] += (t - ra[i]) * s.eat * free_arm }
+    // controle remoto: braço estendido apontando para onde se olha; ao apertar, um tranco para a frente
+    if item == rc_world::block::REMOTE {
+        let push = if s.press > 0.0 { ((1.0 - s.press) * PI).sin() } else { 0.0 };
+        for (i, t) in [-1.42 + p.pitch - 0.2 * push, -0.1, 0.0].into_iter().enumerate() { ra[i] += (t - ra[i]) * s.equip * free_arm }
+    }
     // bazuca no ombro: direita no cabo (cotovelo bem dobrado), esquerda cruzada segurando por baixo
     let bazooka = matches!(item, rc_world::block::BAZOOKA | rc_world::block::MEGA_BAZOOKA);
     let carry = if bazooka { free_arm * s.equip } else { 0.0 };
@@ -443,7 +448,9 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         // (translação y 2.5/16, rot X 75 e Y 45, escala 0.375); tudo no espaço do braço direito, então segue o balanço/golpe.
         let mut m = ID;
         // "thirdperson_righthand": handheld (ferramentas), generated (demais itens planos) ou bloco
-        let disp = if is_tool(item) { [tr(0.0, 4.0 / 16.0, 0.5 / 16.0), grot(-90.0, 1), grot(55.0, 2), sc(0.85)] }
+        let held_remote = item == rc_world::block::REMOTE;
+        let disp = if held_remote { [tr(0.0, 0.0, 0.0), ID, ID, sc(0.7)] }
+            else if is_tool(item) { [tr(0.0, 4.0 / 16.0, 0.5 / 16.0), grot(-90.0, 1), grot(55.0, 2), sc(0.85)] }
             else if crate::items3d::grip(item) == Some(false) { [tr(0.0, 2.0 / 16.0, 2.0 / 16.0), grot(90.0, 0), grot(180.0, 1), sc(0.45)] }   // em pé, virado para a frente
             else if is_flat(item) { [tr(0.0, 3.0 / 16.0, 1.0 / 16.0), ID, ID, sc(0.55)] }
             else { [tr(0.0, 2.5 / 16.0, 0.0), grot(75.0, 0), grot(45.0, 1), sc(0.375)] };
@@ -453,7 +460,8 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         let e = elbow(ra[0]); let e = e + (elbow_e - e) * w_e;
         let e = e + (-0.2 - 1.4 * pull - e) * cw;
         let tf = |v: V3| world(&c, rp, ra, bend(ap(&m, v).map(|x| x * 16.0), 4.0, e, true));
-        block_item(&mut b, &tf, item, bl, &|_, n| { let l = level(n); if l > 0.99 { 0 } else if l > 0.7 { 1 } else if l > 0.6 { 2 } else { 3 } });
+        if held_remote { crate::hand::remote(&mut b, &|q| tf(q.map(|v| v + 0.5)), s.press) }
+        else { block_item(&mut b, &tf, item, bl, &|_, n| { let l = level(n); if l > 0.99 { 0 } else if l > 0.7 { 1 } else if l > 0.6 { 2 } else { 3 } }) }
     }
     // segunda mão: mesmo desenho, no braço esquerdo
     if let Some((_, bl)) = held.filter(|_| off != 0 && !bazooka) {

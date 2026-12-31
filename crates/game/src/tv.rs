@@ -181,6 +181,8 @@ impl Game {
     }
     /// true = o evento era para o telão.
     pub(crate) fn tv_input(&mut self, e: Event) -> bool {
+        // apertar o controle anima a mão, com ou sem telão ligado
+        if matches!(e, Event::Button { btn: 1, down: true }) && self.player.hotbar.held() == rc_world::block::REMOTE { self.anim.press_t = 8 }
         if self.tv.screen.is_none() { self.tv.typing = false; return false }
         if self.tv.typing {
             let (shift, ctrl) = (self.keys[16], self.keys[17]);
