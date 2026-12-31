@@ -54,6 +54,19 @@ fn cell(c: char) -> ([u8; 10], u32) {
     for b in r.iter_mut() { *b <<= lead }
     let w = ext(&r); (r, if w == 0 { 5 } else { w })
 }
+/// Texto como retângulos `[x, y, largura, altura]` em pixels, para quem desenha fora do jogo (moldura da janela).
+/// `y = 0` é o topo das maiúsculas.
+pub fn rects(t: &str, s: i32) -> Vec<[i32; 4]> {
+    let (mut out, mut cx) = (vec![], 0);
+    for ch in t.chars() {
+        let (r, w) = cell(ch);
+        for (i, bits) in r.iter().enumerate() { for k in 0..5 {
+            if bits >> (4 - k) & 1 == 1 { out.push([(cx + k) * s, (i as i32 - 1) * s, s, s]) }
+        } }
+        cx += w as i32 + 1;
+    }
+    out
+}
 /// Largura do texto em unidades (multiplique pela escala).
 pub fn width(t: &str) -> f32 { (t.chars().map(|c| cell(c).1 + 1).sum::<u32>() as f32 - 1.0).max(0.0) }
 /// Texto com sombra; `s` = escala, (x, y) = canto superior esquerdo da linha das maiúsculas.

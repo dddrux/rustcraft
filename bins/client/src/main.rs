@@ -33,7 +33,24 @@ fn main() {
     if !std::path::Path::new("assets").exists() { for d in ["/home/live/apps/rustcraft", "/usr/share/rustcraft"] { if std::path::Path::new(d).join("assets").exists() { let _ = std::env::set_current_dir(d); break } } }
     // Pacote portátil aberto de outra pasta (atalho, duplo clique): entra na pasta do executável.
     if !std::path::Path::new("assets").exists() { if let Some(d) = std::env::current_exe().ok().as_deref().and_then(|e| e.parent()) { if d.join("assets").exists() { let _ = std::env::set_current_dir(d); } } }
+    // `--jogo` = aberto pelo launcher (a tela dividida também entra direto no jogo).
+    let jogo = std::env::args().any(|a| a == "--jogo") || std::env::var_os("RC_DIVIDIR").is_some();
+    // Windows e Linux com janela: este processo é o launcher e o jogo abre em outro.
+    let desktop = !jogo && (cfg!(windows) || cfg!(all(target_os = "linux", not(target_env = "musl"))) && std::env::var_os("DISPLAY").is_some());
+    let titulo = if desktop { "Rustcraft Launcher" } else { "Rustcraft" };
+    rc_platform::frame::set_title(rc_game::title_art(titulo, 2));
     // Janela nativa (X11/Win32); sem ela (SSH, CI) cai em headless por 60 quadros.
-    let mut p: Box<dyn Platform> = native("Rustcraft", 854, 480).unwrap_or_else(|e| { eprintln!("sem janela ({e}); modo headless"); Box::new(Headless::new(60)) });
+    let mut p: Box<dyn Platform> = native(titulo, 854, 480).unwrap_or_else(|e| { eprintln!("sem janela ({e}); modo headless"); Box::new(Headless::new(60)) });
+    // o caminho é lido agora: depois de uma atualização o `current_exe` apontaria para o arquivo antigo
+    if let (true, Ok(exe)) = (desktop && p.windowed(), std::env::current_exe()) {
+        let _ = EXE.set(exe);
+        let _ = rc_game::SPAWN.set(abrir_jogo);
+    }
+    rc_game::DIRECT.store(jogo, std::sync::atomic::Ordering::Relaxed);
     rc_client::run(p.as_mut());
+}
+#[cfg(not(target_os = "ios"))] static EXE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+#[cfg(not(target_os = "ios"))]
+fn abrir_jogo() -> std::io::Result<std::process::Child> {
+    std::process::Command::new(EXE.get().ok_or(std::io::ErrorKind::NotFound)?).arg("--jogo").spawn()
 }

@@ -11,4 +11,4 @@ for id in "$@"; do
 done
 (( ${#files[@]} )) || { echo "nada para publicar" >&2; exit 1; }
 gh release create "v$RC_VERSION" "${files[@]}" --repo dddrux/rustcraft --latest \
-  --title "Rustcraft v$RC_VERSION" --notes "Plataformas: $*"
+  --title "Rustcraft v$RC_VERSION" --notes-file NOTAS.md

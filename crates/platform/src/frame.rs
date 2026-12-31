@@ -4,6 +4,15 @@ pub const BAR: i32 = 44;
 pub const EDGE: i32 = 4;
 pub const BTN: i32 = 48;
 
+/// Título já desenhado na fonte do jogo (quem tem a fonte é o `rc-game`): retângulos `[x, y, w, h]`.
+static TITLE: std::sync::OnceLock<Vec<[i32; 4]>> = std::sync::OnceLock::new();
+pub fn set_title(art: Vec<[i32; 4]>) { let _ = TITLE.set(art); }
+/// Retângulos do título na barra de largura `w`, sem invadir os botões. A sombra é o mesmo desenho 2 px abaixo.
+pub fn title(w: i32) -> impl Iterator<Item = [i32; 4]> {
+    let max = w - 3 * BTN - 8;
+    TITLE.get().into_iter().flatten().map(|&[x, y, rw, rh]| [x + 14, y + BAR / 2 - 7, rw, rh]).filter(move |r| r[0] + r[2] <= max)
+}
+
 /// `Resize` usa a numeração do _NET_WM_MOVERESIZE: 0 = canto sup. esq., em sentido horário até 7 = esquerda.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Hit { Resize(u32), Move, Min, Max, Close, Game }

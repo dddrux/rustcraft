@@ -1,5 +1,9 @@
 # PENDÊNCIAS (só o que falta; atualizar a cada patch; histórico em patches/INDEX.md)
 
+## Conferir no jogo (patch 334)
+- [ ] Windows: launcher abre separado, JOGAR abre o jogo, título na fonte e botões acendendo (só checagem de tipos) (VIS)
+- [ ] Linux real: animações, boneco girando, botão vermelho até fechar o jogo; Novidades após atualizar; celular igual, com a aba Novidades (VIS)
+
 ## Conferir no jogo (patch 330)
 - [ ] Tela dividida (Pausa ou /dividir): 1 e 2 controles, janelas lado a lado no gerenciador de janelas real, inventário do jogador 2, fechar e reabrir (VIS)
 

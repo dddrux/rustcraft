@@ -102,7 +102,7 @@ pub struct X11 {
     wm_delete: u32, root: u32, net: (u32, u32), min_kc: u8, keymap: Vec<u32>, shiftmap: Vec<u32>,
     grab: bool, focused: bool, xi_major: u8, shm_major: u8, base: u32, seg_ptr: *mut u8, seg_len: usize, retry: bool, warping: u8, t0: Instant, last: Option<(i32, i32)>, size: (u32, u32), pending: Vec<Event>, early: Vec<[u8; 32]>,
     gl: Option<super::glx::Glx>,
-    pad: crate::gamepad::Pad, pad_used: bool, top: u32, outer: (u32, u32), fs: bool, title: String, click: u32, screen: (u16, u16),   // moldura própria (`top` = janela externa; `win` = área do jogo)
+    pad: crate::gamepad::Pad, pad_used: bool, top: u32, outer: (u32, u32), fs: bool, hover: Option<Hit>, click: u32, screen: (u16, u16),   // moldura própria (`top` = janela externa; `win` = área do jogo)
 }
 
 impl X11 {
@@ -141,21 +141,17 @@ impl X11 {
 
         let mut x = X11 { pad: crate::gamepad::Pad::open("/dev/input/js0"), pad_used: false, c, win, gc, depth, msb: order == 1, max_req, wm_delete: 0, root, net: (0, 0), min_kc, keymap: vec![], shiftmap: vec![],
             grab: false, focused: true, xi_major: 0, shm_major: 0, base, seg_ptr: std::ptr::null_mut(), seg_len: 0, retry: false, warping: 0, t0: Instant::now(), last: None, size: (w, h), pending: vec![Event::Resize { w, h }], early: vec![], gl: None,
-            top: base | 8, outer: (w + 2 * EDGE as u32, h + (BAR + EDGE) as u32), fs: false, title: title.into(), click: 0, screen: (u16le(&d, sc + 20), u16le(&d, sc + 22)) };
+            top: base | 8, outer: (w + 2 * EDGE as u32, h + (BAR + EDGE) as u32), fs: false, hover: None, click: 0, screen: (u16le(&d, sc + 20), u16le(&d, sc + 22)) };
 
         // --- moldura: janela externa sem decoração do sistema; o jogo vai numa filha ---
         let top = x.top;
         let mut b = vec![]; for v in [top, root] { b.extend(v.to_le_bytes()) }
         for v in [0i16, 0, x.outer.0 as i16, x.outer.1 as i16, 0, 1] { b.extend(v.to_le_bytes()) }
         // BackPixel, EventMask: Key±, Button±, Exposure, StructureNotify, FocusChange
-        for v in [0u32, 0x2 | 0x800, 0x181818, 1 | 2 | 4 | 8 | 0x8000 | 0x20000 | 0x200000] { b.extend(v.to_le_bytes()) }
+        for v in [0u32, 0x2 | 0x800, 0x181818, 1 | 2 | 4 | 8 | 0x20 | 0x40 | 0x8000 | 0x20000 | 0x200000] { b.extend(v.to_le_bytes()) }
         x.c.req(1, 0, &b)?;
         let mut b = vec![]; for v in [base | 9, top, 0] { b.extend(v.to_le_bytes()) }
         x.c.req(55, 0, &b)?;                                                         // GC da barra
-        let mut b = (base | 10).to_le_bytes().to_vec(); b.extend([5, 0, 0, 0]); b.extend(b"fixed\0\0\0");
-        x.c.req(45, 0, &b)?;                                                         // OpenFont
-        let mut b = vec![]; for v in [base | 9, 0x4000, base | 10] { b.extend(v.to_le_bytes()) }
-        x.c.req(56, 0, &b)?;
 
         // --- janela do jogo + GC ---
         let ev_mask: u32 = 1 | 2 | 4 | 8 | 0x40 | 0x8000 | 0x20000;   // Key±, Button±, PointerMotion, Exposure, StructureNotify (foco: só na externa)
@@ -246,17 +242,20 @@ impl X11 {
         let (w, bar, btn) = (self.outer.0 as i16, BAR as i16, BTN as i16);
         self.color(0x0b0b0f); self.shapes(70, &[0, 0, w, bar]);
         self.color(0x33333a); self.shapes(70, &[0, bar - 2, w, 2]);
-        self.color(0xa0a0a0);
-        // ImageText8 (Latin-1), cortado antes dos botões
-        let max = ((w as i32 - 3 * BTN - 16) / 6).clamp(0, 255) as usize;
-        let s: Vec<u8> = self.title.chars().map(|c| u8::try_from(c as u32).unwrap_or(b'?')).take(max).collect();
-        let mut b = vec![]; for n in [self.top, self.base | 9] { b.extend(n.to_le_bytes()) }
-        for n in [14i16, bar / 2 + 4] { b.extend(n.to_le_bytes()) }
-        b.extend(&s); b.resize(b.len() + pad(s.len()), 0);
-        let _ = self.c.req(76, s.len() as u8, &b);
+        // título na fonte do jogo, com sombra
+        for (rgb, d) in [(0x45454a, 2), (0xa0a0a0, 0)] {
+            let art: Vec<i16> = frame::title(w as i32).flat_map(|[x, y, rw, rh]| [x + d, y + d, rw, rh].map(|v| v as i16)).collect();
+            self.color(rgb); if !art.is_empty() { self.shapes(70, &art) }
+        }
+        // botão sob o ponteiro acende (fechar em vermelho)
+        if let Some(h) = self.hover {
+            let i = match h { Hit::Close => 0, Hit::Max => 1, _ => 2 };
+            self.color(if h == Hit::Close { 0xc42b1c } else { 0x26262a });
+            self.shapes(70, &[w - btn * (i + 1), 0, btn, bar - 2]);
+        }
         let (cy, mid) = (bar / 2, |i: i16| w - btn * i - btn / 2);
         let (m, x, c) = (mid(2), mid(1), mid(0));
-        self.color(0xc8c8c8);
+        self.color(if self.hover.is_some() { 0xffffff } else { 0xc8c8c8 });
         for d in 0..2 {   // traço de 2 px, como no launcher
             self.shapes(66, &[m - 5, cy + d, m + 5, cy + d]);
             self.shapes(67, &[x - 5 + d, cy - 5 + d, 10 - 2 * d, 10 - 2 * d]);
@@ -293,6 +292,11 @@ impl X11 {
         }
         self.click = time;
         false
+    }
+    /// Realce dos botões da moldura; redesenha só quando muda.
+    fn set_hover(&mut self, h: Option<Hit>) {
+        let h = h.filter(|h| matches!(h, Hit::Min | Hit::Max | Hit::Close));
+        if h != self.hover { self.hover = h; self.draw_bar() }
     }
     fn ext(&mut self, name: &str) -> Option<u8> {
         let mut b = (name.len() as u16).to_le_bytes().to_vec(); b.extend([0, 0]); b.extend(name.as_bytes()); b.resize(4 + name.len() + pad(name.len()), 0);
@@ -350,6 +354,7 @@ impl X11 {
 }
 
 impl Platform for X11 {
+    fn windowed(&self) -> bool { true }
     fn poll(&mut self) -> Vec<Event> {
         let mut raw = std::mem::take(&mut self.early);
         let mut open = true;
@@ -389,6 +394,8 @@ impl Platform for X11 {
                     match det { 1 => out.push(Event::Button { btn: 0, down }), 3 => out.push(Event::Button { btn: 1, down }), 2 => out.push(Event::Button { btn: 2, down }),
                                 4 if down => out.push(Event::Scroll(1)), 5 if down => out.push(Event::Scroll(-1)), _ => {} }
                 }
+                6 if u32le(&e, 12) == self.top => self.set_hover(Some(frame::hit(i16le(&e, 24), i16le(&e, 26), self.outer.0 as i32, self.outer.1 as i32))),
+                8 if u32le(&e, 12) == self.top => self.set_hover(None),   // LeaveNotify
                 6 => {
                     let p = (i16le(&e, 24), i16le(&e, 26));
                     if self.warping > 0 {   // descarta eventos antigos até o eco do warp (cursor no centro)

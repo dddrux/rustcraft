@@ -12,7 +12,7 @@ pub(crate) fn quad(b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32, c: u32) {
 pub const PAL: [u32; 26] = [0, 0x808080FF, 0x5D9C3CFF, 0x866043FF, 0x7A7A7AFF, 0x9C7F4EFF, 0x333333FF, 0xDBCB8EFF, 0x7F7B77FF, 0x5A4421FF, 0x377F1FFF, 0xA84F3BFF, 0x3A3A3AFF, 0xC49A7CFF, 0xE6C93AFF, 0x3CC8D4FF, 0x5D9C3CFF, 0xF5D93AFF, 0xD33A2CFF, 0x9C7F4EFF, 0x9C7F4EFF, 0xFFB11EFF, 0xFFB11EFF, 0xFFB11EFF, 0xFFB11EFF, 0xFFB11EFF];
 
 /// Quadrilátero qualquer (paralelogramo do cubo isométrico), cor RGBA.
-fn pq(b: &mut Batch, p: [(f32, f32); 4], c: u32) {
+pub(crate) fn pq(b: &mut Batch, p: [(f32, f32); 4], c: u32) {
     let i = b.vertices.len() as u32;
     for (x, y) in p { b.vertices.push(Vertex { pos: [x, y, 0.0], uv: [0, 0], rgba: c, tile: 0 }) }
     b.indices.extend([i, i + 1, i + 2, i, i + 2, i + 3]);

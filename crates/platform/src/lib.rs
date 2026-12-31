@@ -36,6 +36,8 @@ pub trait Platform {
     fn present(&mut self) {}
     /// Captura o mouse (cursor preso no centro; só deltas). Padrão: no-op.
     fn grab(&mut self, _on: bool) {}
+    /// É uma janela de desktop? (o launcher separado só existe nelas)
+    fn windowed(&self) -> bool { false }
     /// Estado do gamepad (nenhum = `None`).
     fn gamepad(&mut self) -> Option<gamepad::PadState> { None }
     /// Tela dividida: ocupa a metade `Some(0)` esquerda / `Some(1)` direita (`None` = tudo) e passa a ler o controle `pad`.

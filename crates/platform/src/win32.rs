@@ -45,16 +45,12 @@ type Hwnd = isize;
     fn SetCursor(cursor: isize) -> isize;
     fn SystemParametersInfoW(action: u32, p: u32, data: *mut c_void, ini: u32) -> i32;
     fn GetForegroundWindow() -> Hwnd;
-    fn GetWindowTextW(h: Hwnd, s: *mut u16, max: i32) -> i32;
 }
 #[link(name = "gdi32")] extern "system" {
     fn GetStockObject(i: i32) -> isize;
     fn SelectObject(dc: isize, o: isize) -> isize;
     fn SetDCBrushColor(dc: isize, c: u32) -> u32;
     fn SetDCPenColor(dc: isize, c: u32) -> u32;
-    fn SetBkMode(dc: isize, m: i32) -> i32;
-    fn SetTextColor(dc: isize, c: u32) -> u32;
-    fn TextOutW(dc: isize, x: i32, y: i32, s: *const u16, n: i32) -> i32;
     fn MoveToEx(dc: isize, x: i32, y: i32, old: *mut c_void) -> i32;
     fn LineTo(dc: isize, x: i32, y: i32) -> i32;
     fn SetDIBitsToDevice(dc: isize, x: i32, y: i32, w: u32, h: u32, xs: i32, ys: i32, start: u32, lines: u32, bits: *const c_void, bmi: *const BmiHeader, usage: u32) -> i32;
@@ -83,6 +79,8 @@ thread_local! { static Q: RefCell<Q> = RefCell::new(Q::default()); }
 // WS_POPUP | THICKFRAME | SYSMENU | MIN/MAXIMIZEBOX | VISIBLE | CLIPCHILDREN: sem barra do sistema, com Snap e animações
 const STYLE: u32 = 0x8000_0000 | 0x000F_0000 | 0x1000_0000 | 0x0200_0000;
 thread_local! { static FS: Cell<bool> = const { Cell::new(false) }; }
+/// Botão da moldura sob o ponteiro: 0 fechar, 1 maximizar, 2 minimizar, 3 nenhum.
+thread_local! { static HOVER: Cell<i32> = const { Cell::new(3) }; }
 
 /// Posiciona a janela do jogo (`child`) dentro da moldura.
 unsafe fn layout(top: Hwnd, child: Hwnd) {
@@ -97,9 +95,15 @@ unsafe fn paint(h: Hwnd) {
     SetDCBrushColor(dc, 0x181818); FillRect(dc, &r, brush);
     SetDCBrushColor(dc, 0x0f0b0b); FillRect(dc, &Rect { l: 0, t: 0, r: r.r, b: BAR }, brush);
     SetDCBrushColor(dc, 0x3a3333); FillRect(dc, &Rect { l: 0, t: BAR - 2, r: r.r, b: BAR }, brush);
-    let mut s = [0u16; 128]; let n = GetWindowTextW(h, s.as_mut_ptr(), 128);
-    SelectObject(dc, GetStockObject(17)); SetBkMode(dc, 1); SetTextColor(dc, 0xa0a0a0);
-    TextOutW(dc, 14, BAR / 2 - 7, s.as_ptr(), n);
+    for (bgr, d) in [(0x4a4545, 2), (0xa0a0a0, 0)] {   // título na fonte do jogo, com sombra
+        SetDCBrushColor(dc, bgr);
+        for [x, y, w, h] in frame::title(r.r) { FillRect(dc, &Rect { l: x + d, t: y + d, r: x + w + d, b: y + h + d }, brush); }
+    }
+    let hover = HOVER.get();   // botão sob o ponteiro acende (fechar em vermelho)
+    if hover < 3 {
+        SetDCBrushColor(dc, if hover == 0 { 0x1c2bc4 } else { 0x2a2626 });
+        FillRect(dc, &Rect { l: r.r - BTN * (hover + 1), t: 0, r: r.r - BTN * hover, b: BAR - 2 }, brush);
+    }
     SelectObject(dc, GetStockObject(19)); SetDCPenColor(dc, 0xc8c8c8);   // DC_PEN
     let line = |a: i32, b: i32, c: i32, d: i32| { MoveToEx(dc, a, b, std::ptr::null_mut()); LineTo(dc, c, d); };
     let (cy, mid) = (BAR / 2, |i: i32| r.r - BTN * i - BTN / 2);
@@ -208,6 +212,15 @@ impl Win32 {
     }
 }
 impl Win32 {
+    fn hover(&mut self) { unsafe {
+        let mut p = [0, 0];
+        let mut r = Rect { l: 0, t: 0, r: 0, b: 0 }; GetClientRect(self.top, &mut r);
+        let mut now = 3;
+        if !FS.get() && GetForegroundWindow() == self.top && GetCursorPos(&mut p) != 0 && ScreenToClient(self.top, &mut p) != 0 && p[0] >= 0 && p[0] < r.r && p[1] >= 0 {
+            now = match frame::hit(p[0], p[1], r.r, r.b) { Hit::Close => 0, Hit::Max => 1, Hit::Min => 2, _ => 3 };
+        }
+        if now != HOVER.replace(now) { InvalidateRect(self.top, std::ptr::null(), 0); }
+    } }
     /// Mouse preso: cursor oculto, confinado à área do jogo e devolvido ao centro a cada quadro.
     /// Solta sozinho quando a janela perde o primeiro plano.
     fn mouse_look(&mut self) { unsafe {
@@ -227,9 +240,11 @@ impl Win32 {
     } }
 }
 impl Platform for Win32 {
+    fn windowed(&self) -> bool { true }
     fn poll(&mut self) -> Vec<Event> {
         unsafe { let mut m: Msg = std::mem::zeroed(); while PeekMessageW(&mut m, 0, 0, 0, 1) != 0 { TranslateMessage(&m); DispatchMessageW(&m); } }
         self.mouse_look();
+        self.hover();
         Q.with(|q| std::mem::take(&mut q.borrow_mut().ev))
     }
     fn grab(&mut self, on: bool) { Q.with(|q| { let mut q = q.borrow_mut(); q.grab = on }); self.mouse_look() }

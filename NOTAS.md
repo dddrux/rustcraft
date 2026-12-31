@@ -1,0 +1,4 @@
+- Novidades: o launcher mostra o que mudou em cada atualização.
+- Windows e Linux: o launcher abre em janela própria e o jogo abre separado.
+- Launcher com animações e boneco 3D que gira ao arrastar.
+- Título da janela na fonte do Rustcraft.

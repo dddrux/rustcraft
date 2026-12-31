@@ -13,6 +13,47 @@ fn newest(json: &str, name: &str) -> Option<u64> {
     }).max()
 }
 
+/// Texto JSON que começa logo depois de `"chave":`.
+fn string<'a>(json: &'a str, key: &str) -> Option<(String, &'a str)> {
+    let at = json.find(&format!("\"{key}\""))? + key.len() + 2;
+    let rest = json[at..].trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
+    let (mut out, mut it) = (String::new(), rest.char_indices());
+    while let Some((i, c)) = it.next() {
+        match c {
+            '"' => return Some((out, &rest[i + 1..])),
+            '\\' => match it.next()?.1 {
+                'n' => out.push('\n'), 't' => out.push(' '), 'r' => {}
+                'u' => { let hex: String = (0..4).filter_map(|_| it.next().map(|x| x.1)).collect(); out.extend(u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32)) }
+                other => out.push(other),
+            },
+            c => out.push(c),
+        }
+    }
+    None
+}
+
+/// Notas (`body`) da release `v`.
+fn notes(mut json: &str, v: u64) -> Option<String> {
+    let tag = format!("v{v}");
+    while let Some((t, rest)) = string(json, "tag_name") {
+        json = rest;
+        if t == tag {
+            let end = rest.find("\"tag_name\"").unwrap_or(rest.len());   // sem pegar as notas da release seguinte
+            return string(&rest[..end], "body").map(|b| b.0).filter(|b| !b.trim().is_empty());
+        }
+    }
+    None
+}
+
+/// Entrega as notas da versão nova ao launcher.
+fn announce(json: &str, v: u64) {
+    if let (Some(text), Ok(mut n)) = (notes(json, v), rc_game::NEWS.lock()) { *n = Some((v, text)) }
+}
+
+fn status(t: &str) {
+    if let Ok(mut s) = rc_game::STATUS.lock() { *s = Some(t.into()) }
+}
+
 pub fn start() {
     let (Some(v), Some(id)) = (option_env!("RC_VERSION"), option_env!("RC_ALVO")) else { return };
     let Ok(v) = v.parse::<u64>() else { return };
@@ -30,10 +71,13 @@ mod os {
     use rc_platform::jni;
     pub fn update(current: u64, id: &str) {
         let name = format!("rustcraft-{id}.apk");
-        let Some(new) = jni::get(super::API).and_then(|j| super::newest(&j, &name)) else {
+        let json = jni::get(super::API).unwrap_or_default();
+        let Some(new) = super::newest(&json, &name) else {
+            super::status("Falha na busca. Verifique a internet.");
             return eprintln!("atualização: nada para {name} (sem rede, limite da API do GitHub ou sem release)");
         };
-        if new <= current { return }
+        if new <= current { return super::status("Seu jogo está atualizado.") }
+        super::announce(&json, new);
         let url = format!("{}/download/v{new}/{name}", super::REPO);
         super::notify(if jni::open_url(&url) { format!("Atualização v{new}: abra o APK baixado para instalar") } else { format!("Atualização v{new} disponível: {url}") });
     }
@@ -68,10 +112,13 @@ mod os {
         let deb = cfg!(target_os = "linux") && exe.starts_with("/usr");
         let ext = if deb { "deb" } else if cfg!(windows) { "zip" } else { "tar.gz" };
         let name = format!("rustcraft-{id}.{ext}");
-        let Some(new) = curl(&["--max-time", "30", super::API]).and_then(|j| super::newest(&j, &name)) else {
+        let json = curl(&["--max-time", "30", super::API]).unwrap_or_default();
+        let Some(new) = super::newest(&json, &name) else {
+            super::status("Falha na busca. Verifique a internet.");
             return eprintln!("atualização: nada para {name} (sem rede, limite da API do GitHub ou sem release)");
         };
-        if new <= current { return }
+        if new <= current { return super::status("Seu jogo está atualizado.") }
+        super::announce(&json, new);
         // pasta do .deb é do sistema: baixa no temporário; a portátil baixa ao lado do jogo
         let work = if deb { std::env::temp_dir().join(format!("rustcraft-{}", std::process::id())) } else { dir.join(".update") };
         let _ = fs::remove_dir_all(&work);
@@ -114,6 +161,13 @@ mod os {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn notas_da_release_certa() {
+        let j = r#"[{"tag_name": "v3","body": "- Linha \"um\"\r\n- atualiza\u00e7\u00e3o"},{"tag_name":"v2","body":""},{"tag_name":"v1"},{"tag_name":"v0","body":"x"}]"#;
+        assert_eq!(super::notes(j, 3).as_deref(), Some("- Linha \"um\"\n- atualização"));
+        assert_eq!(super::notes(j, 2), None);
+        assert_eq!(super::notes(j, 1), None);
+    }
     #[test]
     fn ignora_release_sem_o_arquivo_da_plataforma() {
         let j = r#""u":"x/releases/download/v3/rustcraft-linux64.deb" "u":"x/releases/download/v2/rustcraft-win64.zip" "u":"x/releases/download/v1/rustcraft-win64.zip""#;

@@ -1,20 +1,41 @@
-//! Launcher inicial: Início (logo, atualizar, JOGAR) e Skins (nick e skin), no estilo dos menus do jogo.
-use crate::hud::{put_text, quad, ring};
+//! Launcher: Início (logo, atualizar, JOGAR), Skins (nick e skin) e Novidades (notas de atualização).
+//! Dois modos: dentro do jogo (celular, console) ou em janela própria (Windows/Linux, `SPAWN` registrado),
+//! em que o JOGAR abre o jogo em outro processo e só este modo tem as animações.
+use crate::hud::{pq, put_text, quad, ring};
 use crate::{edit::Field, files, menu, skin, Game};
 use rc_gfx::Batch;
 use rc_platform::{keys, Event};
-use std::sync::Mutex;
+use std::{process::Child, sync::{atomic::AtomicBool, Mutex, OnceLock}};
+
+/// Registrado pelo cliente no desktop: abre o jogo em outro processo (liga o launcher separado).
+pub static SPAWN: OnceLock<fn() -> std::io::Result<Child>> = OnceLock::new();
+/// Este processo é o jogo aberto pelo launcher: vai direto ao menu principal.
+pub static DIRECT: AtomicBool = AtomicBool::new(false);
+/// Notas de uma versão mais nova que a instalada: (versão, texto da release).
+pub static NEWS: Mutex<Option<(u64, String)>> = Mutex::new(None);
+/// Resultado da última busca de atualização (só o launcher mostra).
+pub static STATUS: Mutex<Option<String>> = Mutex::new(None);
+/// Notas desta versão, embutidas no binário (o `release.sh` publica o mesmo arquivo).
+const NOTES: &str = include_str!("../../../NOTAS.md");
+fn separate() -> bool { SPAWN.get().is_some() }
 
 /// Chamado pelo botão Atualizar (o cliente registra a busca de releases).
 pub static CHECK: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
 
 #[derive(Clone, Copy, PartialEq)]
-enum Act { Home, Skins, Play, Update, Save, Wear(usize), More, Add, Remove }
+enum Act { Home, Skins, News, Who, Play, Update, Save, Wear(usize), More, Add, Remove, Up, Down }
+#[derive(Clone, Copy, PartialEq, Default)]
+enum View { #[default] Home, Skins, News }
 struct Card { name: String, png: Option<Vec<u8>>, skin: skin::Skin, path: Option<std::path::PathBuf> }
 #[derive(Default)]
-struct Ui { skins: bool, nick: Field, msg: String, cards: Vec<Card>, page: usize, on: usize, /// `clock` em que o JOGAR foi apertado
-    start: Option<f32> }
-static UI: Mutex<Ui> = Mutex::new(Ui { skins: false, nick: Field::new(), msg: String::new(), cards: Vec::new(), page: 0, on: 0, start: None });
+struct Ui { view: View, nick: Field, msg: String, cards: Vec<Card>, page: usize, on: usize, /// `clock` em que o JOGAR foi apertado
+    start: Option<f32>,
+    /// jogo aberto pelo launcher separado, e `clock` da última troca (abriu/fechou)
+    child: Option<Child>, child_t: f32, scroll: usize,
+    /// animações: quanto cada botão está realçado (0..1), relógios e o giro do boneco
+    ease: Vec<(Act, f32)>, last_t: f32, born: Option<f32>, view_t: f32, pick_t: f32, held: bool, drag: Option<f32>, yaw: f32 }
+static UI: Mutex<Ui> = Mutex::new(Ui { view: View::Home, nick: Field::new(), msg: String::new(), cards: Vec::new(), page: 0, on: 0, start: None,
+    child: None, child_t: -9.0, scroll: 0, ease: Vec::new(), last_t: 0.0, born: None, view_t: -9.0, pick_t: -9.0, held: false, drag: None, yaw: 0.5 });
 const PER: usize = 4;
 /// Duração do carregamento entre o launcher e o jogo (s).
 const LOAD: f32 = 2.0;
@@ -38,7 +59,42 @@ fn wear(u: &mut Ui, i: usize) {
     match done { Ok(()) => { let _ = std::fs::remove_file("skin.txt"); u.on = i; u.msg = "Skin aplicada.".into() } Err(e) => u.msg = e.to_string() }
 }
 
-pub(crate) fn editing() -> bool { UI.lock().unwrap().skins }
+pub(crate) fn editing() -> bool { UI.lock().unwrap().view == View::Skins }
+/// O jogo aberto por este launcher ainda está rodando?
+pub(crate) fn running() -> bool { UI.lock().unwrap().child.is_some() }
+/// Launcher parado atrás do jogo: pode desenhar devagar.
+pub(crate) fn idle(clock: f32) -> bool { let u = UI.lock().unwrap(); u.child.is_some() && clock - u.child_t > 1.0 }
+
+/// Quebra o texto em linhas de até `max` unidades da fonte.
+fn wrap(text: &str, max: f32) -> Vec<String> {
+    let mut out = vec![];
+    for line in text.lines() {
+        let line = line.trim_start_matches('#').trim_end();
+        let mut cur = String::new();
+        for word in line.split_whitespace() {
+            let next = if cur.is_empty() { word.to_string() } else { format!("{cur} {word}") };
+            if !cur.is_empty() && crate::font::width(&next) > max { out.push(std::mem::replace(&mut cur, word.to_string())) } else { cur = next }
+        }
+        out.push(cur);
+    }
+    out
+}
+/// Linhas do painel de novidades: a versão nova (se houver) e depois a instalada.
+fn news(max: f32) -> Vec<String> {
+    let mut text = String::new();
+    if let Some((v, n)) = NEWS.lock().unwrap().as_ref() { text = format!("Nova versão {v}\n{}\n\nVersão instalada\n", n.trim()) }
+    text.push_str(NOTES.trim());
+    wrap(&text, max)
+}
+/// (largura em unidades, linhas visíveis) do painel de novidades.
+fn panel(w: f32, h: f32, s: f32) -> (f32, usize) { (w / s - 96.0, (((h / s - 34.0) - 40.0) / 11.0).max(1.0) as usize) }
+/// Primeira abertura depois de atualizar? Guarda a versão já vista em `versao.txt`.
+fn updated() -> bool {
+    let Some(v) = option_env!("RC_VERSION") else { return false };
+    if std::fs::read_to_string("versao.txt").is_ok_and(|old| old.trim() == v) { return false }
+    let _ = std::fs::write("versao.txt", v);
+    true
+}
 
 /// Padrão + PNGs de `skins/` e `assets/skins/`.
 fn cards() -> (Vec<Card>, usize) {
@@ -63,11 +119,18 @@ fn layout(u: &Ui, w: f32, h: f32) -> Vec<([f32; 4], String, Act)> {
     let mut v = vec![
         (r(4.0 * s, 6.0 * s, 68.0, 20.0), "Início".into(), Act::Home),
         (r(4.0 * s, 30.0 * s, 68.0, 20.0), "Skins".into(), Act::Skins),
-        (r(4.0 * s, h - 24.0 * s, 68.0, 20.0), crate::social::my_nick(), Act::Skins),
-        (r(w - 110.0 * s, h - 29.0 * s, 104.0, 24.0), "JOGAR".into(), Act::Play),
+        (r(4.0 * s, 54.0 * s, 68.0, 20.0), "Novidades".into(), Act::News),
+        (r(4.0 * s, h - 24.0 * s, 68.0, 20.0), crate::social::my_nick(), Act::Who),
+        (r(w - 110.0 * s, h - 29.0 * s, 104.0, 24.0), if u.child.is_some() { "JOGANDO" } else { "JOGAR" }.into(), Act::Play),
         (r(w - 184.0 * s, h - 29.0 * s, 70.0, 24.0), "Atualizar".into(), Act::Update),
     ];
-    if u.skins {
+    if u.view == View::News {
+        let (max, fit) = panel(w, h, s);
+        let n = news(max).len();
+        if u.scroll > 0 { v.push((r(w - 96.0 * s, 6.0 * s, 42.0, 16.0), "Subir".into(), Act::Up)) }
+        if u.scroll + fit < n { v.push((r(w - 50.0 * s, 6.0 * s, 46.0, 16.0), "Descer".into(), Act::Down)) }
+    }
+    if u.view == View::Skins {
         v.push((r(84.0 * s + 134.0 * s, 8.0 * s, 70.0, 20.0), "Salvar nick".into(), Act::Save));
         let cw = ((w - 84.0 * s) / s / PER as f32 - 6.0).min(70.0);
         for (k, i) in (u.page * PER..u.cards.len().min((u.page + 1) * PER)).enumerate() {
@@ -97,12 +160,87 @@ fn doll(b: &mut Batch, k: &skin::Skin, x: f32, y: f32, px: f32) {
     }
 }
 
+/// Desloca e esmaece tudo o que foi desenhado desde o vértice `from`.
+fn shift(b: &mut Batch, from: usize, dx: f32, dy: f32, alpha: f32) {
+    for v in &mut b.vertices[from..] {
+        v.pos[0] += dx; v.pos[1] += dy;
+        v.rgba = v.rgba & !255 | ((v.rgba & 255) as f32 * alpha) as u32;
+    }
+}
+/// Progresso 0..1 de uma animação em `n` degraus (o `steps()` do CSS).
+fn steps(t: f32, delay: f32, dur: f32, n: f32) -> f32 { (((t - delay) / dur).clamp(0.0, 1.0) * n).floor() / n }
+/// Mistura duas cores RGBA.
+fn mix(a: u32, c: u32, k: f32) -> u32 { (0..4).fold(0, |out, i| { let (x, y) = ((a >> (i * 8) & 255) as f32, (c >> (i * 8) & 255) as f32); out | ((x + (y - x) * k) as u32) << (i * 8) }) }
+
+/// Boneco 3D: cada pixel visível da skin vira um paralelogramo. Cabe no retângulo `[x, y, w, h]`.
+fn model(b: &mut Batch, k: &skin::Skin, [x, y, w, h]: [f32; 4], yaw: f32) {
+    let unit = (w / 18.0).min(h / 34.0);
+    let ((sy, cy), (sp, cp)) = (yaw.sin_cos(), 0.2f32.sin_cos());
+    let turn = |p: [f32; 3]| { let rz = p[2] * cy - p[0] * sy; [p[0] * cy + p[2] * sy, p[1] * cp + rz * sp, rz * cp - p[1] * sp] };
+    let mut parts = [(&skin::HEAD, 0.0, -12.0), (&skin::TORSO, 0.0, -2.0), (&skin::ARM_R, -6.0, -2.0), (&skin::ARM_L, 6.0, -2.0), (&skin::LEG_R, -2.0, 10.0), (&skin::LEG_L, 2.0, 10.0)];
+    parts.sort_by(|a, c| turn([a.1, a.2, 0.0])[2].total_cmp(&turn([c.1, c.2, 0.0])[2]));
+    for (i, (part, px, py)) in parts.into_iter().enumerate() {
+        let [pw, ph, pd] = part.size.map(|v| v as f32);
+        let head = i < parts.len() && part.uv == skin::HEAD.uv;
+        for (layer, (uv, grow)) in [(part.uv, 0.0), (part.over, if head { 0.5 } else { 0.25 })].into_iter().enumerate() {
+            let [gw, gh, gd] = [pw, ph, pd].map(|v| v / 2.0 + grow);
+            let ([u, v], [tw, th, td]) = (uv.map(|v| v as usize), part.size.map(|v| v as usize));
+            // origem, eixo U, eixo V, recorte na textura, sombra
+            let faces = [
+                ([-gw, -gh, gd], [2.0 * gw, 0.0, 0.0], [0.0, 2.0 * gh, 0.0], (u + td, v + td, tw, th), 0.0),
+                ([-gw, -gh, -gd], [0.0, 0.0, 2.0 * gd], [0.0, 2.0 * gh, 0.0], (u, v + td, td, th), 0.25),
+                ([gw, -gh, gd], [0.0, 0.0, -2.0 * gd], [0.0, 2.0 * gh, 0.0], (u + td + tw, v + td, td, th), 0.25),
+                ([gw, -gh, -gd], [-2.0 * gw, 0.0, 0.0], [0.0, 2.0 * gh, 0.0], (u + 2 * td + tw, v + td, tw, th), 0.1),
+                ([-gw, -gh, -gd], [2.0 * gw, 0.0, 0.0], [0.0, 0.0, 2.0 * gd], (u + td, v, tw, td), 0.0),
+                ([-gw, gh, gd], [2.0 * gw, 0.0, 0.0], [0.0, 0.0, -2.0 * gd], (u + td + tw, v, tw, td), 0.4),
+            ];
+            for (o, au, av, (tx, ty, cols, rows), shade) in faces {
+                let (o, au, av) = (turn([o[0] + px, o[1] + py, o[2]]), turn(au), turn(av));
+                if au[0] * av[1] - au[1] * av[0] <= 0.0 { continue }   // face virada para trás
+                let at = |i: usize, j: usize| {
+                    let (a, c) = (i as f32 / cols as f32, j as f32 / rows as f32);
+                    (x + w / 2.0 + (o[0] + au[0] * a + av[0] * c) * unit, y + h / 2.0 + (o[1] + au[1] * a + av[1] * c) * unit)
+                };
+                for j in 0..rows { for i in 0..cols {
+                    let c = k.pixel(tx + i, ty + j);
+                    if c & 255 < 128 { continue }
+                    let c = if layer == 0 { mix(c | 255, 0x000000FF, shade) } else { c | 255 };
+                    pq(b, [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)], c);
+                } }
+            }
+        }
+    }
+}
+
+/// Rosto 8x8 (com o chapéu) para o canto do menu.
+fn face(b: &mut Batch, k: &skin::Skin, x: f32, y: f32, px: f32) {
+    for u in [8usize, 40] { for j in 0..8 { for i in 0..8 {
+        let c = k.pixel(u + i, 8 + j);
+        if c & 255 >= 128 { quad(b, x + i as f32 * px, y + j as f32 * px, x + (i + 1) as f32 * px, y + (j + 1) as f32 * px, c | 255) }
+    } } }
+}
+
+/// Líquido do JOGAR enquanto o jogo abre: enche da esquerda para a direita com a frente ondulando.
+fn liquid(b: &mut Batch, x: f32, y: f32, w: f32, h: f32, s: f32, k: f32, t: f32) {
+    let px = 2.0 * s;
+    let rows = (h / px) as usize;
+    for j in 0..rows {
+        let wave = ((t * 6.0 + j as f32 * 0.7).sin() * 2.5).round() * px * (1.0 - k);
+        let end = (w * k + wave).clamp(0.0, w);
+        if end <= 0.0 { continue }
+        let (top, glow) = (y + j as f32 * px, ((j as f32 + t * 9.0) as usize % 6 == 0) as u32);
+        quad(b, x, top, x + end, top + px, if glow == 1 { 0x55A83AFF } else { 0x3C8527FF });
+        quad(b, x + (end - px).max(0.0), top, x + end, top + px, 0xA8E890FF);
+    }
+}
+
 pub(crate) fn draw(b: &mut Batch, w: u32, h: u32, cur: (f32, f32), t: f32) {
-    let u = UI.lock().unwrap();
+    let mut u = UI.lock().unwrap();
     let (w, h) = (w as f32, h as f32);
     let s = menu::scale(h as u32);
+    let sep = separate();
     crate::title::background(b, w, h, s, t, false);
-    if let Some(t0) = u.start {   // carregamento: logo, barra em blocos e porcentagem
+    if let (false, Some(t0)) = (sep, u.start) {   // carregamento: logo, barra em blocos e porcentagem
         let k = ((t - t0) / LOAD).clamp(0.0, 1.0);
         crate::title::logo(b, w / 2.0, h * 0.28, (w * 0.7).min(230.0 * s));
         let (x, y) = (w / 2.0 - 82.0 * s, h * 0.66);
@@ -116,57 +254,157 @@ pub(crate) fn draw(b: &mut Batch, w: u32, h: u32, cur: (f32, f32), t: f32) {
         put_text(b, ((w - crate::font::width(&text) * s) / 2.0).round(), y + 20.0 * s, s, &text, 0xD8D8E0FF);
         return;
     }
+    let buttons = layout(&u, w, h);
+    // realce de cada botão anda em direção ao alvo (0,12 s)
+    let dt = (t - u.last_t).clamp(0.0, 0.1); u.last_t = t;
+    let inside = |[x, y, bw, bh]: [f32; 4]| cur.0 >= x && cur.0 < x + bw && cur.1 >= y && cur.1 < y + bh;
+    for (r, _, act) in &buttons {
+        let on = match *act { Act::Home => u.view == View::Home, Act::Skins => u.view == View::Skins, Act::News => u.view == View::News, Act::Wear(i) => i == u.on, _ => false };
+        let goal = if inside(*r) || on && matches!(act, Act::Home | Act::Skins | Act::News) { 1.0 } else { 0.0 };
+        match u.ease.iter_mut().find(|e| e.0 == *act) { Some(e) => e.1 += (goal - e.1).clamp(-dt / 0.12, dt / 0.12), None => u.ease.push((*act, 0.0)) }
+    }
+    let born = t - *u.born.get_or_insert(t);
+    let age = |k: f32| if sep { k } else { 1.0 };
+    let enter = age(steps(born, 0.0, 0.25, 5.0));
+    let foot = age(steps(born, 0.0, 0.35, 7.0));
+    let view = age(steps(t - u.view_t, 0.0, 0.3, 6.0));
+
+    let from = b.vertices.len();
     quad(b, 0.0, 0.0, 76.0 * s, h, 0x00000090);
-    quad(b, 76.0 * s, h - 34.0 * s, w, h, 0x00000090);
     quad(b, 76.0 * s, 0.0, 77.0 * s, h, 0xFFFFFF28);
+    shift(b, from, 0.0, 0.0, enter);
+    let from = b.vertices.len();
+    quad(b, 76.0 * s, h - 34.0 * s, w, h, 0x00000090);
     quad(b, 77.0 * s, h - 34.0 * s, w, h - 33.0 * s, 0xFFFFFF28);
     put_text(b, 84.0 * s, h - 27.0 * s, s, "Rustcraft", 0xD8D8E0FF);
     put_text(b, 84.0 * s, h - 15.0 * s, s, &format!("Versão {}", option_env!("RC_VERSION").unwrap_or("dev")), 0xA0A0A0FF);
-    if u.skins {
-        ring(b, 84.0 * s, 8.0 * s, 128.0 * s, 20.0 * s, s, 0x999999FF);
-        quad(b, 85.0 * s, 9.0 * s, 211.0 * s, 27.0 * s, 0x000000FF);
-        u.nick.draw(b, 90.0 * s, 14.0 * s, s, 118.0 * s, 0xFFFFFFFF, t.fract() < 0.5);
-        put_text(b, 84.0 * s, 34.0 * s, s, &u.msg, 0xFFD84AFF);
-    } else {
-        let lw = (w - 100.0 * s).min(230.0 * s);
-        crate::title::logo(b, (w + 76.0 * s) / 2.0, h * 0.32, lw);
-        if let Some(n) = crate::NOTICE.lock().ok().and_then(|n| n.clone()).or_else(|| (!u.msg.is_empty()).then(|| u.msg.clone())) {
-            put_text(b, 84.0 * s, h - 46.0 * s, s, &n, 0xFFD84AFF);
+    shift(b, from, 0.0, 12.0 * s * (1.0 - foot), foot);
+
+    let from = b.vertices.len();
+    let notice = STATUS.lock().ok().and_then(|n| n.clone()).filter(|_| u.msg.starts_with("Buscando"));
+    let update = crate::NOTICE.lock().ok().and_then(|n| n.clone());
+    match u.view {
+        View::Skins => {
+            ring(b, 84.0 * s, 8.0 * s, 128.0 * s, 20.0 * s, s, 0x999999FF);
+            quad(b, 85.0 * s, 9.0 * s, 211.0 * s, 27.0 * s, 0x000000FF);
+            u.nick.draw(b, 90.0 * s, 14.0 * s, s, 118.0 * s, 0xFFFFFFFF, t.fract() < 0.5);
+            put_text(b, 84.0 * s, 34.0 * s, s, &u.msg, 0xFFD84AFF);
+        }
+        View::Home => {
+            let lw = (w - 100.0 * s).min(230.0 * s);
+            let rise = age(steps(born, 0.0, 0.5, 10.0));
+            let logo = b.vertices.len();
+            crate::title::logo(b, (w + 76.0 * s) / 2.0, h * 0.32, lw);
+            shift(b, logo, 0.0, 12.0 * s * (1.0 - rise), rise);
+            if let Some(n) = update.or_else(|| (!u.msg.is_empty()).then(|| u.msg.clone())) {
+                put_text(b, 84.0 * s, h - 46.0 * s, s, &n, 0xFFD84AFF);
+            }
+        }
+        View::News => {
+            let (max, fit) = panel(w, h, s);
+            put_text(b, 84.0 * s, 10.0 * s, s, "Novidades", 0x8FA8FFFF);
+            if let Some(n) = update.or(notice).or_else(|| (!u.msg.is_empty()).then(|| u.msg.clone())) {
+                put_text(b, 84.0 * s, 22.0 * s, s, &n, 0xFFD84AFF);
+            }
+            quad(b, 82.0 * s, 33.0 * s, w - 6.0 * s, h - 38.0 * s, 0x00000090);
+            let lines = news(max);
+            u.scroll = u.scroll.min(lines.len().saturating_sub(fit));
+            for (i, line) in lines.iter().skip(u.scroll).take(fit).enumerate() {
+                put_text(b, 88.0 * s, (38.0 + 11.0 * i as f32) * s, s, line, 0xD8D8E0FF);
+            }
         }
     }
-    for ([x, y, bw, bh], label, act) in layout(&u, w, h) {
-        let hov = cur.0 >= x && cur.0 < x + bw && cur.1 >= y && cur.1 < y + bh;
-        let on = match act { Act::Home => !u.skins, Act::Skins => u.skins && label == "Skins", Act::Wear(i) => i == u.on, _ => false };
-        quad(b, x, y, x + bw, y + bh, if act == Act::Play { 0x3C8527FF } else { 0x00000090 });
-        if hov || on { quad(b, x, y, x + bw, y + bh, 0xFFFFFF18) }
-        ring(b, x, y, bw, bh, s, if hov || on || act == Act::Play { 0xC8C8C8FF } else { 0xFFFFFF28 });
+    shift(b, from, 0.0, 12.0 * s * (1.0 - view), view);
+
+    let mut navs = 0.0;
+    for ([x, y, bw, bh], label, act) in buttons {
+        let hov = inside([x, y, bw, bh]);
+        let on = match act { Act::Home => u.view == View::Home, Act::Skins => u.view == View::Skins, Act::News => u.view == View::News, Act::Wear(i) => i == u.on, _ => false };
+        let ease = age(u.ease.iter().find(|e| e.0 == act).map_or(0.0, |e| e.1));
+        let ease = if sep { (ease * 3.0).round() / 3.0 } else { 0.0 };
+        let from = b.vertices.len();
+        let nav = matches!(act, Act::Home | Act::Skins | Act::News | Act::Who);
+        let play = act == Act::Play;
+        // vermelho enquanto o jogo roda (0,8 s de transição)
+        let red = if !play || !sep { 0.0 } else { let k = ((t - u.child_t) / 0.8).clamp(0.0, 1.0); if u.child.is_some() { k } else { 1.0 - k } };
+        let fill = if play { mix(0x3C8527FF, 0xA3241CFF, red) } else { 0x00000090 };
+        let going = if play && sep { u.start } else { None };
+        quad(b, x, y, x + bw, y + bh, if going.is_some() { 0x00000090 } else { fill });
+        if let Some(t0) = going { liquid(b, x, y, bw, bh, s, ((t - t0) / LOAD).clamp(0.0, 1.0), t) }
+        if (hov && red == 0.0) || on { quad(b, x, y, x + bw, y + bh, 0xFFFFFF18) }
+        let edge = if play { mix(0xC8C8C8FF, 0xFF8A80FF, red) } else if hov || on { 0xC8C8C8FF } else { 0xFFFFFF28 };
+        ring(b, x, y, bw, bh, s, edge);
         let tx = (x + (bw - crate::font::width(&label) * s) / 2.0).round();
+        let color = if hov { 0xFFFFFFFF } else { 0xD8D8E0FF };
+        let ty = (y + bh / 2.0 - 4.0 * s).round();
         if let Act::Wear(i) = act {
             put_text(b, tx, (y + 5.0 * s).round(), s, &label, 0xD8D8E0FF);
-            let px = ((bw - 8.0 * s) / 16.0).min(3.0 * s);
-            doll(b, &u.cards[i].skin, x + (bw - 16.0 * px) / 2.0, y + 20.0 * s, px);
-        } else {
-            put_text(b, tx, (y + bh / 2.0 - 4.0 * s).round(), s, &label, if hov { 0xFFFFFFFF } else { 0xD8D8E0FF });
+            if sep {
+                let yaw = if i == u.on { u.yaw } else { 0.5 };
+                model(b, &u.cards[i].skin, [x + 3.0 * s, y + 18.0 * s, bw - 6.0 * s, bh - 22.0 * s], yaw);
+            } else {
+                let px = ((bw - 8.0 * s) / 16.0).min(3.0 * s);
+                doll(b, &u.cards[i].skin, x + (bw - 16.0 * px) / 2.0, y + 20.0 * s, px);
+            }
+        } else if nav && sep {   // alinhado à esquerda; desliza no realce
+            if act == Act::Who {
+                let mine = std::fs::read("skin.png").ok().and_then(|p| skin::Skin::from_png(&p)).unwrap_or_else(skin::default_skin);
+                face(b, &mine, x + 4.0 * s, y + 4.0 * s, 1.5 * s);
+                let mut name = label.clone();
+                while crate::font::width(&name) > bw / s - 24.0 && name.pop().is_some() {}
+                put_text(b, x + 20.0 * s, ty, s, &name, color);
+            } else {
+                put_text(b, (x + (6.0 + 5.0 * ease) * s).round(), ty, s, &label, color);
+            }
+        } else if going.is_none() {
+            put_text(b, tx, ty, s, &label, color);
         }
-        if act == Act::Play && hov {   // setas de seleção
+        if play && hov && red == 0.0 && going.is_none() {   // setas de seleção
             let d = if t.fract() < 0.5 { 9.0 } else { 12.0 } * s;
-            put_text(b, x + d, y + bh / 2.0 - 4.0 * s, s, ">", 0xFFFFFFFF);
-            put_text(b, x + bw - d - 5.0 * s, y + bh / 2.0 - 4.0 * s, s, "<", 0xFFFFFFFF);
+            put_text(b, x + d, ty, s, ">", 0xFFFFFFFF);
+            put_text(b, x + bw - d - 5.0 * s, ty, s, "<", 0xFFFFFFFF);
+        }
+        if !sep { continue }
+        let press = if u.held && hov { 2.0 * s } else { 0.0 };
+        if nav {   // entram da esquerda, um depois do outro
+            let k = steps(born, 0.07 * navs, 0.35, 7.0); navs += 1.0;
+            shift(b, from, -24.0 * s * (1.0 - k), 0.0, k);
+        } else if let Act::Wear(i) = act {   // levanta no realce; o escolhido dá um pulinho
+            let q = ((t - u.pick_t) / 0.35).clamp(0.0, 1.0);
+            let jump = if i == u.on && q < 1.0 { (q * std::f32::consts::PI).sin() * 6.0 * s } else { 0.0 };
+            shift(b, from, 0.0, (press - 3.0 * s * ease - jump).round() + 12.0 * s * (1.0 - view), view);
+        } else if play || act == Act::Update {
+            shift(b, from, 0.0, press + 12.0 * s * (1.0 - foot), foot);
+        } else {
+            shift(b, from, 0.0, press + 12.0 * s * (1.0 - view), view);
         }
     }
 }
 
 impl Game {
     pub(crate) fn open_launcher(&mut self) {
-        *UI.lock().unwrap() = Ui::default();
+        let mut u = UI.lock().unwrap();
+        *u = Ui { yaw: 0.5, view_t: -9.0, pick_t: -9.0, child_t: -9.0, ..Ui::default() };
+        if updated() { u.view = View::News }
         files::close(menu::LAUNCHER);
         self.menu = menu::LAUNCHER;
     }
-    /// Uma vez por volta do laço: fim do carregamento.
+    /// Uma vez por volta do laço: fim do carregamento e do jogo aberto por fora.
     pub(crate) fn launcher_tick(&mut self) {
         if self.menu != menu::LAUNCHER { return }
         let mut u = UI.lock().unwrap();
-        if u.start.is_some_and(|t0| self.clock - t0 >= LOAD) { u.start = None; self.menu = menu::MAIN; return }
+        if let Some(done) = u.child.as_mut().and_then(|c| c.try_wait().unwrap_or(None)) {
+            u.child = None; u.child_t = self.clock;
+            u.msg = if done.success() { String::new() } else { "O jogo fechou com um erro".into() };
+            self.music = crate::music::Music::open();
+        }
+        if !u.start.is_some_and(|t0| self.clock - t0 >= LOAD) { return }
+        u.start = None;
+        let Some(spawn) = SPAWN.get() else { self.menu = menu::MAIN; return };
+        match spawn() {
+            Ok(c) => { u.child = Some(c); u.child_t = self.clock; self.music = None }
+            Err(e) => u.msg = format!("Não deu para abrir o jogo: {e}"),
+        }
     }
     /// Arquivos vindos do gerenciador (vazio = cancelou; a lista é relida porque pode ter havido exclusão).
     pub(crate) fn launcher_picked(&mut self, got: Vec<std::path::PathBuf>) {
@@ -180,16 +418,22 @@ impl Game {
         if let Some(e) = err { u.msg = e }
     }
     pub(crate) fn launcher_input(&mut self, e: Event) {
-        if UI.lock().unwrap().start.is_some() && !matches!(e, Event::Resize { .. }) { return }
+        if !separate() && UI.lock().unwrap().start.is_some() && !matches!(e, Event::Resize { .. }) { return }
         match e {
             Event::MouseMove { dx, dy } => self.cur = ((self.cur.0 + dx).clamp(0.0, self.size.0 as f32), (self.cur.1 + dy).clamp(0.0, self.size.1 as f32)),
-            Event::MousePos { x, y } => self.cur = (x, y),
+            Event::MousePos { x, y } => {
+                self.cur = (x, y);
+                let mut u = UI.lock().unwrap();
+                if let Some(last) = u.drag { u.yaw += (x - last) / 60.0; u.drag = Some(x) }   // arrastar gira o boneco
+            }
+            Event::Button { btn: 0, down: false } => { let mut u = UI.lock().unwrap(); u.held = false; u.drag = None }
+            Event::Scroll(d) => { let mut u = UI.lock().unwrap(); if u.view == View::News { u.scroll = u.scroll.saturating_add_signed(-d as isize * 2) } }
             Event::Resize { w, h } => self.size = (w, h),
             Event::Key { code: keys::ENTER, down: true } => { let skins = editing(); self.launcher_act(if skins { Act::Save } else { Act::Play }) }
-            Event::Char(_) | Event::Key { down: true, .. } => { let (sh, ct) = (self.keys[16], self.keys[17]); let mut u = UI.lock().unwrap(); if u.skins { u.nick.input(e, sh, ct, 16, |c| c.is_alphanumeric() || c == '_'); } }
+            Event::Char(_) | Event::Key { down: true, .. } => { let (sh, ct) = (self.keys[16], self.keys[17]); let mut u = UI.lock().unwrap(); if u.view == View::Skins { u.nick.input(e, sh, ct, 16, |c| c.is_alphanumeric() || c == '_'); } }
             Event::Button { btn: 0, down: true } => {
                 let (x, y) = self.cur;
-                let hit = layout(&UI.lock().unwrap(), self.size.0 as f32, self.size.1 as f32).into_iter().find(|([a, b, w, h], ..)| x >= *a && x < a + w && y >= *b && y < b + h);
+                let hit = { let mut u = UI.lock().unwrap(); u.held = true; layout(&u, self.size.0 as f32, self.size.1 as f32) }.into_iter().find(|([a, b, w, h], ..)| x >= *a && x < a + w && y >= *b && y < b + h);
                 if let Some((_, _, act)) = hit { if let Some(s) = &self.sounds { s.click() } self.launcher_act(act) }
             }
             _ => {}
@@ -197,12 +441,17 @@ impl Game {
     }
     fn launcher_act(&mut self, act: Act) {
         let mut u = UI.lock().unwrap();
+        let before = u.view;
         match act {
-            Act::Home => { u.skins = false; u.msg.clear() }
-            Act::Skins => { (u.cards, u.on) = cards(); u.page = 0; u.nick.set(crate::social::my_nick()); u.msg.clear(); u.skins = true }
-            Act::Play => { u.skins = false; u.start = Some(self.clock) }
+            Act::Home => { u.view = View::Home; u.msg.clear() }
+            Act::Skins | Act::Who => { (u.cards, u.on) = cards(); u.page = 0; u.nick.set(crate::social::my_nick()); u.msg.clear(); u.view = View::Skins }
+            Act::News => { u.view = View::News; u.scroll = 0; u.msg.clear() }
+            Act::Up => u.scroll = u.scroll.saturating_sub(3),
+            Act::Down => u.scroll += 3,
+            Act::Play => if u.start.is_none() && u.child.is_none() { u.view = View::Home; u.msg.clear(); u.start = Some(self.clock) },
             Act::Update => {
-                u.skins = false;
+                u.view = View::News; u.scroll = 0;
+                *STATUS.lock().unwrap() = None;
                 u.msg = match CHECK.get() { Some(f) if option_env!("RC_VERSION").is_some() => { f(); "Buscando atualizações...".into() } _ => "Atualização só nas versões publicadas".into() };
             }
             Act::Save => {
@@ -210,7 +459,9 @@ impl Game {
                 else if std::fs::write("nick.txt", &*u.nick).is_ok() { self.nick = u.nick.to_string(); u.msg = "Nick salvo.".into() }
                 else { u.msg = "Não deu para salvar o nick".into() }
             }
-            Act::Wear(i) => wear(&mut u, i),
+            // no launcher separado, apertar o já escolhido só começa a girar
+            Act::Wear(i) if separate() && i == u.on => u.drag = Some(self.cur.0),
+            Act::Wear(i) => { wear(&mut u, i); u.pick_t = self.clock; u.yaw = 0.5 }
             Act::Add => files::open(menu::LAUNCHER, files::SKINS),
             Act::Remove => {
                 let Some(p) = u.cards.get(u.on).and_then(|c| c.path.clone()) else { return };
@@ -221,5 +472,6 @@ impl Game {
             }
             Act::More => u.page = (u.page + 1) % u.cards.len().div_ceil(PER).max(1),
         }
+        if u.view != before { u.view_t = self.clock }
     }
 }

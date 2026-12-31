@@ -10,7 +10,8 @@ mod tvui;
 mod launcher;
 mod edit;
 mod files;
-pub use launcher::CHECK;
+pub use launcher::{CHECK, DIRECT, NEWS, SPAWN, STATUS};
+pub use font::rects as title_art;
 mod jpeg;
 mod machine;
 pub mod chicken;
@@ -1823,8 +1824,10 @@ impl Game {
         self.music = music::Music::open();
         self.sounds = sound::Sounds::open();   // só no jogo de verdade (testes ficam mudos)
         let lost = false;   // perdeu o foco com a câmera ligada: só volta a prender no clique
-        self.open_launcher(); self.cur = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0);
-        if rc_core::settings::get().fullscreen && std::env::var_os("RC_DIVIDIR").is_none() { self.fs = true; p.fullscreen(true) }   // começa em tela cheia (Options)
+        let separate = SPAWN.get().is_some();
+        if DIRECT.load(std::sync::atomic::Ordering::Relaxed) { self.menu = menu::MAIN } else { self.open_launcher() }
+        self.cur = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0);
+        if !separate && rc_core::settings::get().fullscreen && std::env::var_os("RC_DIVIDIR").is_none() { self.fs = true; p.fullscreen(true) }   // começa em tela cheia (Options)
         self.split_boot(p);
         let (last, acc) = (p.now(), 0.0);
         let fr = (p.now(), 0u32);
@@ -1843,7 +1846,7 @@ impl Game {
         let Loop { mut lost, mut last, mut acc, mut fr, sc, mut up, mut tcpu, mut tswap, mut hist, mut hi, mut vt, mut saved_at } = std::mem::take(st);
             if self.menu == 0 && !self.title { if let Some(t) = NOTICE.try_lock().ok().and_then(|mut n| n.take()) { self.print(0xFFFF_55FF, t) } }
             let mut evs = p.poll();
-            if let Some(s) = p.gamepad() {
+            if let Some(s) = p.gamepad().filter(|_| !launcher::running()) {   // o controle é do jogo aberto
                 let keys = self.binds().0;
                 let cur = (self.cur.0 * sc as f32, self.cur.1 * sc as f32);
                 let size = (self.size.0 * sc, self.size.1 * sc);
@@ -1858,7 +1861,7 @@ impl Game {
                 };
                 if let Event::Resize { w, h } = e { if w > 0 && h > 0 { gfx.resize(w, h) } }
                 match e {   // F11 alterna tela cheia; ESC solta o mouse; clique esquerdo captura de novo
-                    Event::Key { code: 122, down: true } => { self.fs = !self.fs; p.fullscreen(self.fs); let mut s = rc_core::settings::get(); s.fullscreen = self.fs; rc_core::settings::set(s); continue }
+                    Event::Key { code: 122, down: true } if SPAWN.get().is_none() => { self.fs = !self.fs; p.fullscreen(self.fs); let mut s = rc_core::settings::get(); s.fullscreen = self.fs; rc_core::settings::set(s); continue }
                     Event::Key { code: 27, down: true } => { self.esc(); continue }
                     Event::Button { down: true, .. } if lost => { lost = false; if self.camera_on() { continue } }
                     Event::Focus(false) => lost = true,
@@ -1914,6 +1917,7 @@ impl Game {
                     p.blit(w * sc, h * sc, &up)
                 }
             }
+            if launcher::idle(self.clock) { std::thread::sleep(Duration::from_millis(100)) }
             let t = p.now(); tcpu += t - now;
             p.present();
             tswap += p.now() - t;
