@@ -267,3 +267,7 @@
 | 316 | game | patch-316.zip (após o 315): trigo curvo em gomos com efeito de mola, farfalhar e palha voando ao atravessar | 1 falha antiga (occlusion) |
 | 317 | game/audio | patch-317.zip (após o 316): telão sem triângulos pretos, não desenha/decodifica longe (/tv distancia), pause/avanço sincronizado | 1 falha antiga (occlusion) |
 | 318 | game | patch-318.zip (após o 317): Controle Remoto 3D segurado apontando para a tela, com animação de apertar (tranco, botão, ondas) | 1 falha antiga (occlusion) |
+| 319 | game/gfx/platform/core | patch-319.zip (após o 318): desempenho (sem glFinish por quadro no Linux, fila de 2 quadros; oclusão só quando muda; threads de chunk com nice 5; mesher um pouco mais rápido) e acabamento do shader (menos vinheta, sem faixas no céu) | 1 falha antiga (occlusion) |
+| 320 | game | patch-320.zip (após o 319): céu montado numa thread própria (menos CPU por quadro) | 1 falha antiga (occlusion) |
+| 321 | game/tools/build.sh | patch-321.zip (após o 320): Abrir para LAN serve a versão web (porta 8080) a quem não tem o jogo; build.sh põe o wasm (simd128) em assets/web | 1 falha antiga (occlusion) |
+| 322 | game | patch-322.zip (após o 321): vida do ambiente remontada a 60 Hz em vez de todo quadro | 1 falha antiga (occlusion) |

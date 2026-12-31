@@ -9,7 +9,7 @@ use std::ffi::{c_char, c_int, c_ulong, c_void, CString};
 unsafe fn sym<T: Copy>(h: *mut c_void, n: &str) -> Option<T> { let c = CString::new(n).ok()?; let p = dlsym(h, c.as_ptr()); if p.is_null() { None } else { Some(std::mem::transmute_copy(&p)) } }
 unsafe fn open(names: &[&str]) -> Option<*mut c_void> { names.iter().find_map(|n| { let p = dlopen(CString::new(*n).ok()?.as_ptr(), 2); if p.is_null() { None } else { Some(p) } }) }
 
-pub struct Glx {
+pub struct Glx { fences: std::cell::Cell<[usize; 2]>,
     dpy: *mut c_void, ctx: *mut c_void, gl: *mut c_void,
     make: unsafe extern "C" fn(*mut c_void, c_ulong, *mut c_void) -> c_int, swap_: unsafe extern "C" fn(*mut c_void, c_ulong),
     getproc: unsafe extern "C" fn(*const u8) -> *const c_void, destroy: unsafe extern "C" fn(*mut c_void, *mut c_void), close: unsafe extern "C" fn(*mut c_void) -> c_int,
@@ -40,7 +40,7 @@ impl Glx {
         free(vi as *mut c_void);
         if ctx.is_null() { return None }
         Some(Glx { dpy, ctx, gl, make: sym(gl, "glXMakeCurrent")?, swap_: sym(gl, "glXSwapBuffers")?, getproc: sym(gl, "glXGetProcAddressARB")?,
-            destroy: sym(gl, "glXDestroyContext")?, finish: sym(gl, "glFinish")?, close, visual, depth, win: 0 })
+            destroy: sym(gl, "glXDestroyContext")?, finish: sym(gl, "glFinish")?, fences: Default::default(), close, visual, depth, win: 0 })
     } }
 
     /// Torna o contexto corrente na janela `win` (o servidor já precisa conhecê-la: chame após um round-trip do protocolo).
@@ -55,8 +55,20 @@ impl Glx {
     } }
     fn proc_(&self, n: &str) -> Option<*const c_void> { let c = CString::new(n).ok()?; let p = unsafe { (self.getproc)(c.as_ptr() as *const u8) }; if p.is_null() { None } else { Some(p) } }
     pub fn proc(&self, n: &str) -> *const c_void { self.proc_(n).unwrap_or_else(|| unsafe { sym::<*const c_void>(self.gl, n).unwrap_or(std::ptr::null()) }) }
-    /// `glFinish` após a troca: o driver não enfileira quadros prontos (cada um na fila é atraso de entrada).
-    pub fn swap(&self) { unsafe { (self.swap_)(self.dpy, self.win); (self.finish)() } }
+    /// Fila de no máximo 2 quadros na GPU (como o "render ahead" do Sodium): a CPU monta o próximo enquanto a GPU desenha,
+    /// sem deixar o atraso de entrada crescer. Sem `ARB_sync`, volta ao `glFinish`.
+    pub fn swap(&self) { unsafe {
+        (self.swap_)(self.dpy, self.win);
+        let (Some(fence), Some(wait), Some(del)) = (self.proc_("glFenceSync"), self.proc_("glClientWaitSync"), self.proc_("glDeleteSync")) else { return (self.finish)() };
+        let fence = std::mem::transmute::<*const c_void, unsafe extern "C" fn(u32, u32) -> *const c_void>(fence)(0x9117, 0);
+        if fence.is_null() { return (self.finish)() }
+        let [a, b] = self.fences.get();
+        self.fences.set([b, fence as usize]);
+        if a != 0 {   // espera (até 1 s) o quadro de 2 atrás
+            std::mem::transmute::<*const c_void, unsafe extern "C" fn(*const c_void, u32, u64) -> u32>(wait)(a as *const c_void, 1, 1_000_000_000);
+            std::mem::transmute::<*const c_void, unsafe extern "C" fn(*const c_void)>(del)(a as *const c_void);
+        }
+    } }
 }
 impl Drop for Glx { fn drop(&mut self) { unsafe {
     if let Some(m) = sym::<unsafe extern "C" fn(*mut c_void, c_ulong, *mut c_void) -> c_int>(self.gl, "glXMakeCurrent") { m(self.dpy, 0, std::ptr::null_mut()); }

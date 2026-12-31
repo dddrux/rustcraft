@@ -261,3 +261,18 @@ mod harvest_tests {
         assert!(harvest(&w, eye, [0.0, -1.0, 0.0]) && !harvest(&w, eye, [0.0, -1.0, 0.0]));
     }
 }
+
+/// A vida do ambiente (~30 mil vértices) é remontada a 60 Hz; nos quadros entre uma e outra, só copia a pronta.
+/// Os vértices são em coordenadas do mundo, então virar a câmera não exige refazer nada.
+#[derive(Default)]
+pub struct Cache { key: ([i32; 3], i64, bool, bool), last: Option<Batch> }
+
+impl Cache {
+    pub fn get(&mut self, w: &World, eye: [f32; 3], t: f32, day: u64, rain: bool, light: &dyn Fn([f32; 3]) -> f32) -> Batch {
+        // t em ticks (20 por segundo): 3 passos por tick = 60 Hz
+        let key = (eye.map(|v| v.floor() as i32), (t * 3.0).floor() as i64, (13000..23000).contains(&day), rain);
+        if self.key != key { self.last = None; self.key = key }
+        let b = self.last.get_or_insert_with(|| batch(w, eye, t, day, rain, light));
+        Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: b.pipeline, vertices: b.vertices.clone(), indices: b.indices.clone(), id: 0 }
+    }
+}

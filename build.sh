@@ -88,6 +88,18 @@ ndk_linker() {   # alvo do Rust
   linker "$1" "$bin" ndk
 }
 
+# versão web que o "Abrir para LAN" serve a quem não tem o jogo (vai dentro dos assets)
+web_amigos() {
+  local w=wasm32-wasip1
+  command -v rustup >/dev/null && rustup target add $w >/dev/null 2>&1
+  if RC_ALVO=web RUSTFLAGS="-C target-feature=+simd128" cargo build --release -p rc-client --lib --target $w \
+     || RC_ALVO=web RUSTFLAGS="-C target-feature=+simd128" cargo build --release -p rc-client --lib --target $w --features pthread-stubs; then
+    mkdir -p assets/web && cp target/$w/release/rc_client.wasm assets/web/game.wasm
+  else
+    echo "  aviso: sem a versão web (rustup target add $w); o LAN fica só para quem tem o jogo"
+  fi
+}
+
 compila() {   # alvo, args do cargo...
   local t=$1; shift
   cargo build --release --target "$t" "$@" || die "cargo falhou"
@@ -113,6 +125,8 @@ um() {   # índice
       *-android*) ndk_linker $t ;;
     esac
   fi
+
+  case $t in *linux*|*windows*) web_amigos ;; esac   # linux-android também cai em *linux*
 
   case $id in
     ferrix) ./scripts/ferrix-epe.sh || die "ferrix-epe.sh falhou"

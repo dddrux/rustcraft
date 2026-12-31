@@ -24,6 +24,6 @@ pub fn background_thread() {
     #[cfg(target_os = "linux")]
     unsafe {
         extern "C" { fn setpriority(which: i32, who: u32, prio: i32) -> i32; fn gettid() -> i32; }
-        setpriority(0, gettid() as u32, 15);   // PRIO_PROCESS + tid = só esta thread
+        setpriority(0, gettid() as u32, 5);   // PRIO_PROCESS + tid = só esta thread
     }
 }

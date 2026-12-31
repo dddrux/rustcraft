@@ -5,7 +5,14 @@ use std::{collections::HashMap, io::{self, Read, Write}, net::TcpStream, sync::{
 type Tx = mpsc::Sender<Vec<u8>>;
 #[derive(Default)]
 pub struct Room { host: Option<Tx>, guests: HashMap<u8, Tx> }
-impl Room { pub fn hosted(&self) -> bool { self.host.is_some() } }
+#[allow(dead_code)]
+impl Room {
+    pub fn hosted(&self) -> bool { self.host.is_some() }
+    // usados quando o anfitrião é o próprio jogo (crates/game/src/webhost.rs), e não um navegador
+    pub fn attach(&mut self, host: Tx) { self.host = Some(host) }
+    pub fn send(&self, id: u8, d: Vec<u8>) { if let Some(g) = self.guests.get(&id) { let _ = g.send(d); } }
+    pub fn kick(&mut self, id: u8) { self.guests.remove(&id); }
+}
 
 fn sha1(data: &[u8]) -> [u8; 20] {
     let mut h: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];

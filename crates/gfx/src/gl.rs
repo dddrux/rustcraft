@@ -414,10 +414,12 @@ vec3 finish(vec3 base){
   vec2 px = vec2(res.y/res.x, 1.0)*0.008; vec3 sum = vec3(0.0);
   for (int i = 0; i < 8; i++) {
     float a = float(i)*0.7854 + 0.4; float r = mod(float(i), 2.0) < 0.5 ? 1.0 : 2.3;
-    sum += max(texture2D(scr, uv + vec2(cos(a), sin(a))*px*r).rgb - 0.80, 0.0);
+    sum += max(texture2D(scr, uv + vec2(cos(a), sin(a))*px*r).rgb - 0.83, 0.0);
   }
-  vec3 col = base + sum*0.28*(1.0 - base*0.6);
-  return col * (1.0 - 0.24*smoothstep(0.42, 0.78, length(uv - 0.5)));
+  vec3 col = base + sum*0.26*(1.0 - base*0.6);
+  col *= 1.0 - 0.15*smoothstep(0.45, 0.80, length(uv - 0.5));
+  /* ruído de 1/255: tira as faixas do degradê do céu e da névoa */
+  return col + (fract(52.98*fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584)))) - 0.5)/255.0;
 }
 void main(){
   vec3 col = finish(texture2D(scr, uv).rgb);

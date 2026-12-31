@@ -168,7 +168,17 @@ impl Game {
                 }
             }
             menu::LAN => match net::port().ok_or_else(|| "porta inválida".to_string()).and_then(|p| Net::host(p).map(|n| (n, p)).map_err(|e| e.to_string())) {
-                Ok((n, p)) => { self.net = Some(n); let mut u = UI.lock().unwrap(); u.lan = true; u.msg = format!("Aberto na porta {p}") }
+                Ok((mut n, p)) => {
+                    #[allow(unused_mut)] let mut msg = format!("Aberto na porta {p}");
+                    // quem não tem o jogo entra pelo navegador, servido por este aparelho
+                    #[cfg(not(target_arch = "wasm32"))]
+                    match crate::webhost::start(p) {
+                        Ok(w) => { msg = format!("LAN {p} - navegador: {}", w.url); n.web = Some(w) }
+                        Err(e) => msg = format!("Porta {p} (sem web: {e})"),
+                    }
+                    println!("{msg}");
+                    self.net = Some(n); let mut u = UI.lock().unwrap(); u.lan = true; u.msg = msg
+                }
                 Err(e) => UI.lock().unwrap().msg = e,
             },
             i if i >= menu::WORLD => {

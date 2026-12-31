@@ -59,13 +59,18 @@ fn skylight(ids: &[u16], bl: &Blocks, h: usize) -> Vec<u8> {
         l[i] = *sky;
     } }
     // só entra na fila quem tem vizinho a clarear (o ar aberto, quase tudo, fica de fora)
-    for y in 0..(top + 2).min(h) { for z in 0..48 { for x in 0..48 {
-        let v = l[at(x, y, z)];
-        if v < 2 { continue }
-        let dim = |i: usize| !solid[i] && l[i] + 1 < v;
-        let i = at(x, y, z);
-        if x > 0 && dim(i - 1) || x < 47 && dim(i + 1) || z > 0 && dim(i - 48) || z < 47 && dim(i + 48) || y > 0 && dim(i - 2304) || y + 1 < h && dim(i + 2304) { q.push_back((x, y, z)) }
-    } } }
+    // por linha de 48 (o compilador vetoriza): menor vizinho de cada célula; sólido vale 255 e nunca "precisa de luz"
+    let m: Vec<u8> = l.iter().zip(&solid).map(|(&l, &s)| if s { 255 } else { l }).collect();
+    for y in 0..(top + 2).min(h) { for z in 0..48 {
+        let o = at(0, y, z);
+        let mut mn = [255u8; 48];
+        for n in [(z > 0).then(|| o - 48), (z < 47).then(|| o + 48), (y > 0).then(|| o - 2304), (y + 1 < h).then(|| o + 2304)].into_iter().flatten() {
+            for (a, &b) in mn.iter_mut().zip(&m[n..n + 48]) { *a = (*a).min(b) }
+        }
+        for x in 1..48 { mn[x] = mn[x].min(m[o + x - 1]) }
+        for x in 0..47 { mn[x] = mn[x].min(m[o + x + 1]) }
+        for x in 0..48 { let v = l[o + x]; if v >= 2 && mn[x] < v - 1 { q.push_back((x, y, z)) } }
+    } }
     spread(&mut l, &solid, &cut, q, h);
     l
 }
@@ -83,11 +88,12 @@ fn spread(l: &mut [u8], solid: &[bool], cut: &[u8], mut q: std::collections::Vec
     }
 }
 /// Luz das tochas (nível 14, -1 por bloco); vazio = nenhuma tocha por perto.
+// (procura fontes só na cópia local: varrer as seções dos 9 chunks custava ~0,5 ms por chunk)
 fn torchlight(ids: &[u16], w: &World, bl: &Blocks, cp: ChunkPos, h: usize) -> Vec<u8> {
-    let near = (-1..=1).any(|dx| (-1..=1).any(|dz| w.has_torch(ChunkPos { x: cp.x + dx, z: cp.z + dz })));
-    if !near && w.held.is_none() { return vec![] }
     let pr = props();
-    if w.held.is_none() && !ids.iter().any(|&id| pr[id as usize] >> 4 > 0) { return vec![] }
+    // blocos de 32 iguais (ar, pedra: quase tudo) são testados de uma vez, com comparação vetorizada
+    let glows = |id: &u16| pr[*id as usize] >> 4 > 0;
+    if w.held.is_none() && !ids.chunks(32).any(|c| if c.iter().fold(0, |d, &i| d | (i ^ c[0])) == 0 { glows(&c[0]) } else { c.iter().any(glows) }) { return vec![] }
     let (mut l, mut solid, mut q) = (vec![0u8; 48 * 48 * h], vec![false; 48 * 48 * h], std::collections::VecDeque::new());
     let mut cut = vec![0u8; 48 * 48 * h];
     for (i, &id) in ids.iter().enumerate() {
@@ -149,6 +155,8 @@ pub(crate) fn tints(w: &World, cp: ChunkPos) -> [u8; 256] {
     };
     // amostras a cada 4 blocos, alinhadas ao mundo (sem emenda entre chunks)
     let grid: [usize; 225] = std::array::from_fn(|i| tone(bx + (i % 15) as i32 * 4 - 24, bz + (i / 15) as i32 * 4 - 24));
+    // um bioma só em volta (o caso comum): sem degradê para calcular
+    if grid.iter().all(|&t| t == grid[0]) { return [grid[0] as u8; 256] }
     std::array::from_fn(|i| {
         let (x, z) = ((i % 16) as i32, (i / 16) as i32);
         let mut mix = [0f32; 10];

@@ -420,3 +420,31 @@ fn moon(b: &mut Batch, e: D, t: f32, d: D) {
     }
     for p in q { quad(b, e, p) }
 }
+
+/// Céu montado numa thread própria. A malha só depende da hora (a câmera entra como deslocamento), então o quadro
+/// apenas copia a última pronta e a move até o olho, sem refazer estrelas, lua e planeta a cada vez.
+#[derive(Default)]
+pub struct Worker { link: Option<(std::sync::mpsc::Sender<f32>, std::sync::mpsc::Receiver<(f32, Batch)>)>, last: Option<(f32, Batch)>, asked: f32 }
+
+impl Worker {
+    pub fn get(&mut self, e: [f32; 3], ticks: f32) -> Batch {
+        #[cfg(target_arch = "wasm32")] if true { return mesh(e, ticks) }
+        let (tx, rx) = self.link.get_or_insert_with(|| {
+            let (tx, jobs) = std::sync::mpsc::channel::<f32>();
+            let (done, rx) = std::sync::mpsc::channel();
+            // termina sozinha quando o jogo solta o canal
+            std::thread::spawn(move || while let Ok(mut t) = jobs.recv() {
+                while let Ok(n) = jobs.try_recv() { t = n }   // só a hora mais nova interessa
+                if done.send((t, mesh([0.0; 3], t))).is_err() { break }
+            });
+            (tx, rx)
+        });
+        while let Ok(r) = rx.try_recv() { self.last = Some(r) }
+        // primeiro quadro ou salto de hora (/time, dormir): monta na hora para não mostrar o céu errado
+        if self.last.as_ref().map_or(true, |l| (l.0 - ticks).abs() > 4.0) { self.last = Some((ticks, mesh([0.0; 3], ticks))); self.asked = ticks }
+        else if self.asked != ticks { self.asked = ticks; let _ = tx.send(ticks); }
+        let mut b = self.last.as_ref().map(|(_, b)| Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: b.pipeline, vertices: b.vertices.clone(), indices: b.indices.clone(), id: 0 }).unwrap_or_else(empty);
+        for v in &mut b.vertices { for k in 0..3 { v.pos[k] += e[k] } }
+        b
+    }
+}

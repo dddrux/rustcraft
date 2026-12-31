@@ -68,16 +68,16 @@ impl Peer {
         if self.rx.len() > 256 { self.dead = true }
     }
 }
-pub struct Net { host: Option<(TcpListener, UdpSocket)>, pub peers: Vec<Peer>, next: u32 }
+pub struct Net { #[cfg(not(target_arch = "wasm32"))] pub web: Option<crate::webhost::Web>, host: Option<(TcpListener, UdpSocket)>, pub peers: Vec<Peer>, next: u32 }
 impl Net {
     pub fn host(port: u16) -> std::io::Result<Self> {
         let (t, u) = (TcpListener::bind(("0.0.0.0", port))?, UdpSocket::bind(("0.0.0.0", port))?);
         t.set_nonblocking(true)?; u.set_nonblocking(true)?;
-        Ok(Self { host: Some((t, u)), peers: vec![], next: 1 })
+        Ok(Self { #[cfg(not(target_arch = "wasm32"))] web: None, host: Some((t, u)), peers: vec![], next: 1 })
     }
     pub fn join(a: SocketAddr) -> std::io::Result<Self> {
         let s = TcpStream::connect_timeout(&a, std::time::Duration::from_secs(3))?;
-        Ok(Self { host: None, peers: vec![Peer::new(0, s)?], next: 1 })
+        Ok(Self { #[cfg(not(target_arch = "wasm32"))] web: None, host: None, peers: vec![Peer::new(0, s)?], next: 1 })
     }
     pub fn is_host(&self) -> bool { self.host.is_some() }
     /// Anfitrião: onde escuta. Convidado: endereço do anfitrião.
