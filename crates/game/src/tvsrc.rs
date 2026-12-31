@@ -68,7 +68,8 @@ pub fn video(input: String, page: bool) -> Source {
             let out = quiet(tool("RC_YTDLP", "yt-dlp")).args(["--no-playlist", "-g", "-f", "b[height<=480]/b", "--", &input]).output();
             match out.ok().and_then(|o| String::from_utf8(o.stdout).ok()?.lines().next().map(String::from)) { Some(u) => input = u, None => return fail("o yt-dlp não abriu o link (instale o yt-dlp)") }
         }
-        let vf = "fps=30,scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2";
+        // sem `pad`: o quadro sai na proporção do vídeo e a tela se ajusta a ela (barra embutida virava tarja dupla)
+        let vf = "fps=30,scale=iw*sar:ih,setsar=1,scale=640:480:force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2";
         let video = ffmpeg(&["-i", &input], &["-an", "-vf", vf, "-pix_fmt", "yuvj420p", "-c:v", "mjpeg", "-q:v", "6", "-huffman", "default", "-f", "mjpeg"]);
         let audio = ffmpeg(&["-i", &input], &["-vn", "-ac", "1", "-ar", "22050", "-f", "s16le"]);
         let (Ok(mut video), Ok(mut audio)) = (video, audio) else { return fail("ffmpeg não encontrado. Instale ou coloque ao lado do jogo") };
