@@ -336,7 +336,7 @@ pub fn item_name(id: u16) -> &'static str {
     if is_crop(id) { return "Plantação de Trigo" }
     if id == WATER { return "Água" }
     if id == rc_world::block::STONE_BRICK { return "Tijolos de Pedregulho" }
-    if is_branch(id) { return "Galho" }
+    if is_branch(id) { return ["Galho de Carvalho", "Galho de Pinheiro", "Galho de Bétula", "Galho de Selva", "Galho de Acácia", "Galho de Carvalho Escuro"][((id - rc_world::block::BRANCH0) / 6) as usize] }
     if id == CRAFT_TABLE { return "Bancada de Trabalho" }
     if id == FURNACE || id == FURNACE_LIT { return "Fornalha" }
     if id == LEATHER { return "Couro" }

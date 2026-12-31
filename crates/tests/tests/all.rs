@@ -2179,3 +2179,11 @@ fn progressao_melhorias_e_salvamento() {
     let (_, f) = rc_gfx::gl::shadowed(rc_gfx::gl::sources(false, false, (256, 256)));
     assert!(f.find("vec3 n = normal()").unwrap() < f.find("discard;").unwrap());
 }
+
+#[test] fn creative_catalog_is_complete() {
+    use rc_game::inv::{tab_items, SEARCH};
+    let all: Vec<u16> = (0..SEARCH).filter(|&t| t != rc_game::inv::SURVIVAL).flat_map(tab_items).filter(|&i| i != 0).collect();
+    let set: std::collections::HashSet<u16> = all.iter().copied().collect();
+    let mut seen = std::collections::HashSet::new(); let rep: Vec<u16> = all.iter().copied().filter(|i| !seen.insert(*i)).collect(); assert!(rep.is_empty(), "itens repetidos: {rep:?}");
+    for id in 1120..1145 { assert!(set.contains(&id), "falta a ferramenta encantada {id}") }
+}

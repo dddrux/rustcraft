@@ -387,31 +387,53 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
 // ---------- Criativo (178x154): abas em cima, catálogo 9x5, hotbar embaixo ----------
 pub const SURVIVAL: usize = 4;
 /// (nome, ícone, itens). A aba `SURVIVAL` mostra o inventário comum.
-const TOOL_IDS: [u16; 46] = { let mut a = [rc_world::block::FLINT_STEEL; 46]; a[45] = rc_world::block::REMOTE; let mut i = 0; while i < 37 { a[i] = if i < 25 { ITEM0 + i as u16 } else { rc_world::block::ARMOR0 + (i - 25) as u16 }; i += 1 } a[38] = rc_world::block::BAZOOKA; a[39] = rc_world::block::MEGA_BAZOOKA; let mut k = 0; while k < 5 { a[40 + k] = rc_world::block::HAMMER0 + k as u16; k += 1 } a };   // ferramentas e armaduras
-const WOOD_IDS: [u16; 59] = { use rc_world::block::{SLAB1, STAIR1, WOOD1};
-    let old = [29, 33, 37, 41, 45, 26, 30, 34, 38, 42, 46, 48, 50, 52, 54, 56, 58, 60, 62, 66, 74, 82, 90, 98, 106, 114, 122]; let mut a = [0; 59]; let mut i = 0; while i < 27 { a[i] = old[i]; i += 1 }
-    let mut k = 0; while k < 3 { a[27 + k * 2] = WOOD1 + k as u16 * 4; a[28 + k * 2] = WOOD1 + k as u16 * 4 + 3; k += 1 }
-    let mut k = 0; while k < 13 { a[33 + k] = SLAB1 + k as u16 * 2; a[46 + k] = STAIR1 + k as u16 * 8 + 2; k += 1 } a };
-const TABS: [(&str, u16, &[u16]); 7] = [
-    ("Blocos", BRICK, &[rc_world::block::MAGMA, 179, 139, 145, 151, 157, 163, 169, 178, 182, 186, 189, STONE, GRASS, DIRT, COBBLE, PLANKS, BEDROCK, SAND, GRAVEL, LOG, BRICK, rc_world::block::STONE_BRICK, rc_world::block::SNOW, rc_world::block::MOON_DUST, rc_world::block::MOON_SHARD, rc_world::block::WATER, rc_world::block::CRAFT_TABLE, rc_world::block::FURNACE, rc_world::block::NUKE, rc_world::block::BOMB0, rc_world::block::BOMB0 + 1, rc_world::block::BOMB0 + 2, rc_world::block::BOMB0 + 3, rc_world::block::BOMB0 + 4, rc_world::block::CHEST, rc_world::block::HOPPER0, rc_world::block::PISTON, rc_world::block::CANE, rc_world::block::GLOWSTONE, rc_world::block::LANTERN, rc_world::block::TERRACOTTA, rc_world::block::ROCK0, rc_world::block::ROCK0 + 1, rc_world::block::ROCK0 + 2, rc_world::block::ROCK0 + 3, rc_world::block::ROCK0 + 4, rc_world::block::ROCK0 + 5, rc_world::block::ROCK0 + 6, rc_world::block::ROCK0 + 7, rc_world::block::MOSSY_BRICK, rc_world::block::CALCITE, rc_world::block::TELAO]),
-    ("Ferramentas", ITEM0 + 21, &TOOL_IDS),
-    ("Enfeites", POPPY, &[rc_world::block::TABLE, rc_world::block::CHAIR0, rc_world::block::SOFA0, rc_world::block::DOOR0, rc_world::block::TRAP0, TORCH, LEAVES, rc_world::block::LEAF0, rc_world::block::LEAF0 + 1, rc_world::block::LEAF0 + 2, rc_world::block::LEAF0 + 3, rc_world::block::LEAF0 + 4, TALL_GRASS, DANDELION, POPPY, rc_world::block::FLOWER0 + 0, rc_world::block::FLOWER0 + 1, rc_world::block::FLOWER0 + 2, rc_world::block::FLOWER0 + 3, rc_world::block::FLOWER0 + 4, rc_world::block::FLOWER0 + 5, rc_world::block::FLOWER0 + 6, rc_world::block::FLOWER0 + 7, rc_world::block::FLOWER0 + 8, rc_world::block::FLOWER0 + 9, rc_world::block::CHERRY_LEAVES, rc_world::block::LEAF1, rc_world::block::LEAF1 + 1]),
-    ("Materiais", DIAMOND_ORE, &[rc_world::block::LEATHER, rc_world::block::LEATHER_ARMOR0, rc_world::block::LEATHER_ARMOR0 + 1, rc_world::block::LEATHER_ARMOR0 + 2, rc_world::block::LEATHER_ARMOR0 + 3, COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE, rc_world::block::STICK, rc_world::block::WHEAT, rc_world::block::BEETROOT, rc_world::block::CARROT, rc_world::block::POTATO, rc_world::block::BREAD, rc_world::block::DUCK_MEAT, rc_world::block::COOKED_DUCK, rc_world::block::RAW_FISH, rc_world::block::COOKED_FISH, rc_world::block::SEAWEED, rc_world::block::HORSE_MEAT, rc_world::block::COOKED_HORSE, ITEM0 + 26, ITEM0 + 27, ITEM0 + 28, ITEM0 + 29, ITEM0 + 30, ITEM0 + 31, ITEM0 + 32, ITEM0 + 33, ITEM0 + 34, ITEM0 + 35, ITEM0 + 36, ITEM0 + 37, ITEM0 + 38, ITEM0 + 39, ITEM0 + 40, ITEM0 + 41, ITEM0 + 42, ITEM0 + 43, ITEM0 + 44, ITEM0 + 45, ITEM0 + 46, ITEM0 + 47, ITEM0 + 48, ITEM0 + 49, ITEM0 + 50, ITEM0 + 51, ITEM0 + 52, ITEM0 + 53, ITEM0 + 54, rc_world::block::MUTTON, rc_world::block::COOKED_MUTTON, rc_world::block::CAVY_MEAT, rc_world::block::COOKED_CAVY, rc_world::block::SNOWBALL, rc_world::block::CLAY_BALL, rc_world::block::BRICK_ITEM, rc_world::block::COAL, rc_world::block::DIAMOND, rc_world::block::FLINT, rc_world::block::PAPER, rc_world::block::SUGAR]),
-    ("Mochila", PLANKS, &[]),
-    ("Madeiras e escadas", STAIR0 + 2, &WOOD_IDS),
-    ("Ovos de spawn", rc_world::block::COW_EGG, &[rc_world::block::CHICKEN_EGG, rc_world::block::COW_EGG, rc_world::block::PIG_EGG, rc_world::block::SHEEP_EGG, rc_world::block::CAVY_EGG, rc_world::block::DUCK_EGG, rc_world::block::DOG_EGG, rc_world::block::CAT_EGG, rc_world::block::HORSE_EGG, rc_world::block::SADDLE, rc_world::block::BOAT_ITEM, rc_world::block::FISHING_ROD]),
-];
+/// Cada grupo começa numa linha nova do catálogo (0 = casa vazia).
+fn rows(groups: &[&[u16]]) -> Vec<u16> {
+    let mut v = Vec::new();
+    for g in groups { v.extend_from_slice(g); v.resize(v.len().next_multiple_of(9), 0); }
+    v
+}
+/// (nome, ícone). A aba `SURVIVAL` mostra o inventário comum.
+const TABS: [(&str, u16); 8] = [("Blocos", 2), ("Ferramentas e armaduras", ITEM0 + 21), ("Natureza", POPPY), ("Comida e materiais", ITEM0 + 82), ("Mochila", PLANKS),
+    ("Madeira e pedra", STAIR0 + 2), ("Ovos de spawn", rc_world::block::COW_EGG), ("Móveis e máquinas", rc_world::block::TABLE)];
+static ITEMS: std::sync::LazyLock<[Vec<u16>; 8]> = std::sync::LazyLock::new(|| [
+    // Blocos: terreno, minérios, luz e outros
+    rows(&[&[2, 3, 179, 7, 8, 129, 128, 6], &[12, 13, 14, 15, 327, 275], &[175, 262, 263, 277, 276]]),
+    // Ferramentas: um material por linha (espada, picareta, machado, pá, enxada, martelo)
+    {
+        let mut v = Vec::new();
+        for m in 0..5 { let t = ITEM0 + m * 5; v.extend(rows(&[&[t, t + 1, t + 2, t + 3, t + 4, 1093 + m]])); }
+        for m in 0..5 { let t = 1120 + m * 5; v.extend(rows(&[&[t, t + 1, t + 2, t + 3, t + 4]])); }   // encantadas
+        v.extend(rows(&[&[1146, 1147, 1148, 1149, 0, 1064, 1065, 1066, 1067], &[1068, 1069, 1070, 1071, 0, 1072, 1073, 1074, 1075], &[1088, 1089, 1090, 1150, 1104, 1105, 1106]]));
+        v
+    },
+    // Natureza: flores, plantas, sementes e plantações
+    rows(&[&[17, 18, 264, 265, 266, 267, 268, 269, 270], &[271, 272, 273, 16, 232], &[1033, 1034, 1035, 1036], &[178, 182, 186, 189]]),
+    // Comida (cru em cima do assado) e materiais
+    rows(&[&[1031, 1041, 1042, 1043, 1044, 1045, 1046, 1047, 1059], &[1040, 1048, 1049, 1050, 1051, 1052, 1053, 1054, 1060],
+        &[1061, 1101, 1107, 1118, 1079, 1084, 1085, 1086, 1109], &[1062, 1102, 1108, 1119, 1080],
+        &[1063, 1081, 1037, 1038, 1039, 1082, 1087, 1091, 1092], &[1077, 1078, 1076, 1145, 1030, 1032, 1029], &[1026, 1027, 1028]]),
+    Vec::new(),
+    // Uma espécie por linha: tronco, tábuas, laje, escada, folhas, galho. Depois as pedras: bloco, laje, escada.
+    rows(&[&[9, 5, 46, 66, 10, 139], &[26, 29, 48, 74, 133, 145], &[30, 33, 50, 82, 134, 151], &[34, 37, 52, 90, 135, 157], &[38, 41, 54, 98, 136, 163],
+        &[42, 45, 56, 106, 137, 169], &[278, 281, 320, 410, 274], &[282, 285, 322, 418, 290], &[286, 289, 324, 426, 291],
+        &[1, 60], &[4, 58, 114, 0, 0, 299, 314, 386], &[138, 318, 402, 0, 0, 326, 316, 394], &[11, 62, 122],
+        &[292, 300, 330, 0, 0, 293, 302, 338], &[294, 304, 346, 0, 0, 295, 306, 354], &[296, 308, 362, 0, 0, 297, 310, 370], &[298, 312, 378]]),
+    rows(&[&[1025, 1055, 1056, 1057, 1058, 1098, 1099, 1100, 1103]]),
+    // Móveis, máquinas e explosivos
+    rows(&[&[191, 192, 196, 200, 216, 21], &[130, 131, 183, 233, 239, 432], &[190, 256, 257, 258, 259, 260]]),
+]);
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pick { Tab(usize), Item(u16), Slot(usize), Trash, Panel, Outside }
 /// Aba de busca (todos os itens).
 pub const SEARCH: usize = TABS.len();
 /// Itens da aba (na busca: todos, filtrados pelo texto).
 pub fn tab_items(tab: usize) -> Vec<u16> {
-    if tab != SEARCH { return TABS[tab].2.to_vec() }
+    if tab != SEARCH { return ITEMS[tab].clone() }
     let q = crate::invui::plain(&crate::invui::CAT.lock().unwrap().query);
     let mut out: Vec<u16> = Vec::new();
-    for &id in TABS.iter().flat_map(|t| t.2) {
-        if !out.contains(&id) && crate::invui::plain(crate::hud::item_name(id)).contains(&q) { out.push(id) }
+    for &id in ITEMS.iter().flatten() {
+        if id != 0 && !out.contains(&id) && crate::invui::plain(crate::hud::item_name(id)).contains(&q) { out.push(id) }
     }
     out
 }
@@ -423,7 +445,10 @@ fn page(tab: usize) -> Vec<u16> {
 }
 
 /// Abas: coluna à esquerda (Mochila no topo, Busca embaixo).
-fn tab_xy(i: usize) -> (i32, i32) { let k = if i == SURVIVAL { 0 } else if i < SURVIVAL { i + 1 } else { i }; (-28, 4 + 20 * k as i32) }
+fn tab_xy(i: usize) -> (i32, i32) {
+    const ORDER: [usize; 9] = [SURVIVAL, 0, 5, 2, 7, 1, 3, 6, SEARCH];
+    (-28, -2 + 19 * ORDER.iter().position(|&t| t == i).unwrap_or(0) as i32)
+}
 /// Catálogo 9x6 e, na mesma altura do sobrevivência, a barra rápida.
 fn cell(k: usize) -> (i32, i32) { if k < PAGE { (-2 + 20 * (k % 9) as i32, 14 + 20 * (k / 9) as i32) } else { (-2 + 20 * (k - PAGE) as i32, 148) } }
 const PAGE: usize = 54;
@@ -447,13 +472,13 @@ pub fn creative_at(w: u32, h: u32, tab: usize, x: f32, y: f32) -> Pick {
     if !inside((-34, -6), 240, 178) { return Pick::Outside }
     match (0..PAGE + 9).find(|&k| inside(cell(k), 18, 18)) {
         Some(k) if k >= PAGE => Pick::Slot(k - PAGE),
-        Some(k) => page(tab).get(k).map_or(Pick::Panel, |&id| Pick::Item(id)),
+        Some(k) => page(tab).get(k).filter(|&&id| id != 0).map_or(Pick::Panel, |&id| Pick::Item(id)),
         None => Pick::Panel,
     }
 }
 /// Botão de categoria: um slot da hotbar; o escolhido fica claro e com borda.
 fn tabs(b: &mut Batch, (ox, oy): (f32, f32), s: f32, sel: usize, bl: &rc_world::Blocks) {
-    for (i, t) in TABS.iter().copied().chain([("Busca", rc_world::block::PAPER, &[] as &[u16])]).enumerate() {
+    for (i, t) in TABS.iter().copied().chain([("Busca", rc_world::block::PAPER)]).enumerate() {
         let (x, y) = tab_xy(i);
         let (x, y) = (ox + x as f32 * s, oy + y as f32 * s);
         slot(b, x, y, s, i == sel);
@@ -468,14 +493,16 @@ pub fn creative_gui(w: u32, h: u32, tab: usize, inv: &Inventory, cur: (f32, f32)
     crate::invui::panel(&mut b, ox - 34.0 * s, oy - 6.0 * s, 240.0 * s, 178.0 * s, s);
     tabs(&mut b, (ox, oy), s, tab, bl);
     let items = page(tab);
-    let total = tab_items(tab).len();
-    let title = if tab == SEARCH { "Busca: ".into() } else { format!("{}  ({total})", TABS[tab].0) };
+    let all = tab_items(tab);
+    let total = all.len();
+    let count = all.iter().filter(|&&id| id != 0).count();
+    let title = if tab == SEARCH { "Busca: ".into() } else { format!("{}  ({count})", TABS[tab].0) };
     crate::font::draw_ex(&mut b, ox - 2.0 * s, oy + 2.0 * s, s, &title, TEXT, true);
     if tab == SEARCH {
         let q = crate::invui::CAT.lock().unwrap().query.clone();
         let x = ox - 2.0 * s + (crate::font::width(&title) + 1.0) * s;
         q.draw(&mut b, x, oy + 2.0 * s, s, 110.0 * s, TEXT, true);
-        crate::font::draw_ex(&mut b, x + (crate::font::width(&q).min(110.0) + 8.0) * s, oy + 2.0 * s, s, &format!("({total})"), TEXT, true);
+        crate::font::draw_ex(&mut b, x + (crate::font::width(&q).min(110.0) + 8.0) * s, oy + 2.0 * s, s, &format!("({count})"), TEXT, true);
     }
     // barra de rolagem
     let rows = total.div_ceil(9).max(6) as f32;
@@ -490,7 +517,7 @@ pub fn creative_gui(w: u32, h: u32, tab: usize, inv: &Inventory, cur: (f32, f32)
     let hover = match over { Pick::Item(id) => items.iter().position(|&i| i == id), Pick::Slot(i) => Some(PAGE + i), _ => None };
     for k in 0..PAGE + 9 { let (x, y) = cell(k); slot(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, hover == Some(k)) }
     for k in 0..PAGE + 9 {
-        let st = if k >= PAGE { inv.s[k - PAGE] } else { items.get(k).map_or(Stack::default(), |&id| Stack { id, n: 1, wear: 0 }) };
+        let st = if k >= PAGE { inv.s[k - PAGE] } else { items.get(k).filter(|&&id| id != 0).map_or(Stack::default(), |&id| Stack { id, n: 1, wear: 0 }) };
         let (x, y) = cell(k); item(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, st, bl);
         crate::hud::wear_bar(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, st);
     }
