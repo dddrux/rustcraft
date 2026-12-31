@@ -264,3 +264,4 @@
 | 313 | game | patch-313.zip (após o 312): vídeo do telão sem tarja embutida (quadro na proporção do próprio vídeo) | 1 falha antiga (occlusion) |
 | 314 | game/world | patch-314.zip (após o 313): menu do Telão = só o seletor de arquivos; item Controle Remoto (Telão + ferro) com play/pausa, ±10 s e barra de tempo na tela | 1 falha antiga (occlusion) |
 | 315 | game/world/gfx | patch-315.zip (após o 314): trigo alto (2 blocos) nos Campos de Trigo, sem terra arada; vizinhos balançam junto | 1 falha antiga (occlusion) |
+| 316 | game | patch-316.zip (após o 315): trigo curvo em gomos com efeito de mola, farfalhar e palha voando ao atravessar | 1 falha antiga (occlusion) |

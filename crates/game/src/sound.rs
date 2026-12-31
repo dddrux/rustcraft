@@ -87,6 +87,12 @@ impl Sounds {
         if under == AIR { return }
         self.mix(under, Kind::Step, None, weight, if right { 0.12 } else { -0.12 });
     }
+    /// Palha roçando nas pernas: folhas e capim juntos, alternando o lado.
+    pub fn rustle(&self, gain: f32, right: bool) {
+        let side = if right { 0.2 } else { -0.2 };
+        self.mix(rc_world::block::LEAVES, Kind::Step, None, gain * 1.8, side);
+        self.mix(rc_world::block::TALL_GRASS, Kind::Step, None, gain * 0.7, -side);
+    }
     /// Impulso ou aterrissagem: toca na hora.
     pub fn hop(&mut self, under: u16, landed: bool) {
         self.block(under, if landed { Kind::Land } else { Kind::Jump }, None);

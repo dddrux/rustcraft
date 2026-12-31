@@ -4,11 +4,11 @@ use rc_core::BlockPos;
 use rc_gfx::{atlas, Batch, Vertex};
 use rc_world::block::{is_crop, is_flower, CROP_RIPE, TALL_GRASS, WHEAT_TOP};
 
-const REACH: f32 = 0.85;
+const REACH: f32 = 1.0;
 const MAX: usize = 256;
 const COVER: u8 = 4;   // ticks desenhando em pé até a malha nova chegar
 
-pub(crate) struct Stalk { pub(crate) p: BlockPos, id: u16, tint: u8, light: u32, dir: [f32; 2], k: f32, prev: f32, pub(crate) done: u8 }
+pub(crate) struct Stalk { pub(crate) p: BlockPos, id: u16, tint: u8, light: u32, dir: [f32; 2], k: f32, prev: f32, v: f32, pub(crate) done: u8 }
 
 impl Game {
     fn remesh_at(&mut self, p: BlockPos) { let cp = p.chunk(); if !self.pending.contains(&cp) { self.pending.push(cp) } }
@@ -47,7 +47,7 @@ impl Game {
             if self.fx.stalks.iter().any(|s| s.p == p) || self.fx.stalks.len() >= MAX { continue }
             let tint = crate::mesh::tints(&self.world, p.chunk())[(p.z.rem_euclid(16) * 16 + p.x.rem_euclid(16)) as usize];
             let light = crate::mesh::face_light(&self.world, &self.blocks, p).into_iter().max().unwrap_or(0);
-            self.fx.stalks.push(Stalk { p, id, tint, light, dir, k: 0.0, prev: 0.0, done: 0 });
+            self.fx.stalks.push(Stalk { p, id, tint, light, dir, k: 0.0, prev: 0.0, v: 0.0, done: 0 });
             redo.push(p);
         }
         let w = &self.world;
@@ -57,12 +57,32 @@ impl Game {
             let to = push.iter().filter(|q| q.0 == s.p).max_by(|a, b| a.2.total_cmp(&b.2));
             let target = to.map_or(0.0, |q| q.2);
             if let Some(q) = to { s.dir = q.3; if s.done > 0 { s.done = 0; redo.push(s.p) } }
-            // dobra rápido, levanta devagar
-            s.k = if target > s.k { s.k + (target - s.k) * 0.5 } else { (s.k - 0.07).max(target) };
-            if s.k <= 0.0 && s.prev <= 0.0 && to.is_none() { s.done += 1; if s.done == 1 { redo.push(s.p) } }
+            // mola: dobra rápido e, ao soltar, vai e volta até parar em pé
+            if target > s.k { s.v = 0.0; s.k += (target - s.k) * 0.6 } else { s.v = (s.v + (target - s.k) * 0.22) * 0.8; s.k += s.v }
+            if to.is_none() && s.k.abs() < 0.03 && s.v.abs() < 0.03 { (s.k, s.v) = (0.0, 0.0) }
+            if s.k == 0.0 && s.prev == 0.0 && to.is_none() { s.done += 1; if s.done == 1 { redo.push(s.p) } }
             s.done < COVER
         });
         for p in redo { self.remesh_at(p) }
+        self.wade();
+    }
+    /// Cada novo bloco de plantação atravessado pelo jogador: farfalhar e palha voando.
+    fn wade(&mut self) {
+        let cell = |p: [f32; 3]| BlockPos::new(p[0].floor() as i32, (p[1] + 0.2).floor() as i32, p[2].floor() as i32);
+        let (p, q) = (cell(self.player.pos), cell(self.player.prev));
+        let id = self.world.get(p);
+        if p == q || !is_crop(id) { return }
+        let (dx, dz) = (self.player.pos[0] - self.player.prev[0], self.player.pos[2] - self.player.prev[2]);
+        let gain = (dx.hypot(dz) * 4.0).clamp(0.5, 1.3);
+        if let Some(s) = &self.sounds { s.rustle(gain, (p.x + p.z) & 1 == 0) }
+        let tall = if self.world.get(BlockPos::new(p.x, p.y + 1, p.z)) == WHEAT_TOP { 1.7 } else { 0.8 };
+        for i in 0..7u32 {
+            let h = (self.ticks as u32).wrapping_mul(31).wrapping_add(i).wrapping_mul(2_654_435_761);
+            let r = |k: u32| (h >> k & 255) as f32 / 255.0 - 0.5;
+            let color = if i & 1 == 0 { 0xE0C050FF } else { 0xB89A38FF };
+            let at = [self.player.pos[0] + r(0) * 0.8, p.y as f32 + tall + r(8) * 0.4, self.player.pos[2] + r(16) * 0.8];
+            self.particle(at, [dx * 0.4 + r(4) * 0.08, 0.05 + r(12) * 0.06, dz * 0.4 + r(20) * 0.08], 14 + i, color, 0.035, 0.012);
+        }
     }
     pub(crate) fn stalk_mesh(&self, b: &mut Batch) {
         for s in &self.fx.stalks {
@@ -73,19 +93,20 @@ impl Game {
             let k = s.prev + (s.k - s.prev) * self.alpha;
             let (dx, dz, tall, planes) = crate::mesh::plant_shape(s.id, s.p.x, s.p.z);
             let o = [s.p.x as f32 + dx, s.p.y as f32, s.p.z as f32 + dz];
-            let (lean, top) = ([s.dir[0] * 0.65 * k * tall, s.dir[1] * 0.65 * k * tall], tall * (1.0 - 0.55 * k));
-            // trigo alto: as duas metades formam um só talo curvado
-            let (base, lean, top) = if !double { ([0.0; 3], lean, top) } else {
-                let (l, d) = ([s.dir[0] * 0.45 * k, s.dir[1] * 0.45 * k], 0.2 * k);
-                if upper { ([l[0], -d, l[1]], [l[0] * 2.0, l[1] * 2.0], 1.0 - 2.0 * d) } else { ([0.0; 3], l, 1.0 - d) }
-            };
+            // talo curvado em 3 gomos; no trigo alto as duas metades formam um arco só
+            let (n, t0) = if double { (2.0, if upper { 0.5 } else { 0.0 }) } else { (1.0, 0.0) };
+            let (reach, drop) = if double { (0.95 * k, 0.55 * k.abs()) } else { (0.65 * k * tall, 0.5 * k.abs() * tall) };
+            // ponto do arco a `i`/3 desta metade: (desvio x, altura, desvio z)
+            let bend = |i: u16| { let f = i as f32 / 3.0; let t = t0 + f / n; [s.dir[0] * reach * t * t, f * tall - drop * t * t, s.dir[1] * reach * t * t] };
             for &[x0, z0, x1, z1] in planes {
-                let q = b.vertices.len() as u32;
-                for (x, z, up, u, v) in [(x0, z0, false, 4, 252), (x1, z1, false, 252, 252), (x1, z1, true, 252, 4), (x0, z0, true, 4, 4)] {
-                    let (lx, y, lz) = if up { (lean[0], top, lean[1]) } else { (base[0], base[1], base[2]) };
-                    b.vertices.push(Vertex { pos: [o[0] + x + lx, o[1] + y, o[2] + z + lz], uv: [u, v], rgba: s.light, tile });
+                for i in 0..3u16 {
+                    let q = b.vertices.len() as u32;
+                    let (lo, hi, vl, vh) = (bend(i), bend(i + 1), 252 - i * 248 / 3, 252 - (i + 1) * 248 / 3);
+                    for (x, z, c, u, v) in [(x0, z0, lo, 4, vl), (x1, z1, lo, 252, vl), (x1, z1, hi, 252, vh), (x0, z0, hi, 4, vh)] {
+                        b.vertices.push(Vertex { pos: [o[0] + x + c[0], o[1] + c[1], o[2] + z + c[2]], uv: [u, v], rgba: s.light, tile });
+                    }
+                    b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2]);
                 }
-                b.indices.extend([q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2]);
             }
         }
     }

@@ -1,5 +1,8 @@
 # PENDÊNCIAS (só o que falta; atualizar a cada patch; histórico em patches/INDEX.md)
 
+## Conferir no jogo (patch 316)
+- [ ] Andar no trigo: curva, mola, som e palha (VIS)
+
 ## Conferir no jogo (patch 315)
 - [ ] Campos de Trigo (terreno novo): visual do trigo de 2 blocos, balanço dos vizinhos e FPS (VIS)
 
