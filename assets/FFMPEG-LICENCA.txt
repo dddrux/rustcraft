@@ -1,0 +1,2 @@
+FFmpeg (https://ffmpeg.org) é distribuído junto do jogo sob a GPL v3.
+Binários e código-fonte: https://github.com/BtbN/FFmpeg-Builds e https://github.com/chomusuke-mk/vidra-ffmpeg

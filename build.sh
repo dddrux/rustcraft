@@ -140,6 +140,7 @@ um() {   # índice
             rm -rf "$out"; mkdir -p "$out"; cp target/$t/release/librc_client.so "$out/"
             local abi
             case $id in android-arm64) abi=arm64-v8a ;; android-arm32) abi=armeabi-v7a ;; android-x86) abi=x86 ;; *) abi=x86_64 ;; esac
+            ./scripts/ffmpeg.sh "$id" "$out/libffmpeg.so" || { rm -f "$out/libffmpeg.so"; echo "  aviso: APK sem FFmpeg"; }
             ./scripts/apk.sh "$out" $abi || die "APK não gerado (o .so está em $out/)"
             cp "$out/rustcraft.apk" "$out/rustcraft-$id.apk" ;;
     ios)    compila $t -p rc-client --bin rc-client
@@ -156,6 +157,7 @@ um() {   # índice
             rm -rf "$out"; mkdir -p "$out"
             for bin in rc-client rc-server; do cp "target/$t/release/$bin$ext" "$out/" || die "não achei $bin$ext"; done
             cp -r assets "$out/"
+            ./scripts/ffmpeg.sh "$id" "$out/ffmpeg$ext" || { rm -f "$out/ffmpeg$ext"; echo "  aviso: pacote sem FFmpeg"; }
             if [[ $id == pi3-* ]]; then cp scripts/pi3/*.sh "$out/"; chmod +x "$out"/*.sh; fi
             if [[ $t == *windows* ]]; then
               command -v zip >/dev/null || die "falta zip (sudo apt install zip)"

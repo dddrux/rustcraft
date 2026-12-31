@@ -23,6 +23,8 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/a" "$tmp/l/lib/$abi"
 cp -r assets "$tmp/a/assets"
 cp "$out/librc_client.so" "$tmp/l/lib/$abi/"
+# o Android só deixa executar o que vem em lib/ com nome lib*.so
+if [[ -f $out/libffmpeg.so ]]; then cp "$out/libffmpeg.so" "$tmp/l/lib/$abi/"; fi
 ( cd "$tmp/a" && { echo "# $(date +%s)"; find assets -type f | sort; } > filelist.txt )
 
 cat > "$tmp/AndroidManifest.xml" <<'X'

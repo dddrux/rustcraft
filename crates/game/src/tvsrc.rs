@@ -37,6 +37,12 @@ fn quiet(program: impl AsRef<std::ffi::OsStr>) -> Command {
 /// Programa indicado pela variável, ao lado do jogo ou no PATH.
 fn tool(var: &str, name: &str) -> std::ffi::OsString {
     if let Some(p) = std::env::var_os(var) { return p }
+    // Android: o executável é o do sistema; o FFmpeg do APK fica ao lado da nossa biblioteca, como lib<nome>.so
+    #[cfg(target_os = "android")]
+    if let Some(p) = std::fs::read_to_string("/proc/self/maps").ok().and_then(|m| {
+        let lib = m.lines().find_map(|l| l.find('/').map(|i| &l[i..]).filter(|p| p.ends_with("/librc_client.so")))?;
+        Some(std::path::Path::new(lib).with_file_name(format!("lib{name}.so"))).filter(|p| p.is_file())
+    }) { return p.into() }
     let near = std::env::current_exe().ok().map(|e| e.with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX)));
     near.filter(|p| p.is_file()).map_or_else(|| name.into(), Into::into)
 }
