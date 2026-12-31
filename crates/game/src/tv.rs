@@ -47,6 +47,10 @@ pub struct Tv {
     /// bloco Telão que manda na tela, e a direção dela
     anchor: Option<(BlockPos, u8)>,
     volume: Option<u32>,
+    /// Alcance de exibição em blocos (`/tv distancia`); além dele nada é decodificado nem desenhado.
+    range: Option<u32>,
+    far: bool,
+    epoch: u8,
 }
 
 /// JPEG custa alguns ms por quadro: decodifica fora do laço do jogo.
@@ -160,6 +164,11 @@ impl Game {
         let side = BlockPos::new((s.pos[0] + f[0] * 0.3 - f[1] * 0.25).floor() as i32, back.y, (s.pos[2] + f[1] * 0.3 + f[0] * 0.25).floor() as i32);
         if self.world.get(back) != 0 || self.world.get(side) != 0 { 1.0 / 16.0 } else { 0.0 }
     }
+    /// Afastamento da face do bloco: cresce com a distância para a profundidade não "brigar" (triângulos pretos).
+    fn tv_lift(&self, s: Screen) -> f32 {
+        let d = (self.player.pos[0] - s.pos[0]).hypot(self.player.pos[2] - s.pos[2]);
+        (d * 0.002).clamp(0.01, 0.1)
+    }
     fn tv_fit(&self, s: Screen) -> (f32, f32) {
         let (w, h, e) = (self.tv.frame.0, self.tv.frame.1, 2.0 * self.tv_bezel(s));
         if w == 0 || h == 0 { return (s.w - e, s.h - e) }
@@ -239,12 +248,13 @@ impl Game {
         let (s, (pos, dur, paused, _)) = (self.tv.screen?, self.tv.info?);
         let f = forward(s.dir);
         let right = [-f[1], f[0]];
+        let base = self.tv_lift(s);
         if (self.player.pos[0] - s.pos[0]) * f[0] + (self.player.pos[2] - s.pos[2]) * f[1] >= 0.0 { return None }
         let mut b = Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Translucent, vertices: vec![], indices: vec![], id: 0 };
         // pontos no plano da tela, em sentido anti-horário (3 pontos = repete o último)
         let mut poly = |c: [(f32, f32); 4], lift: f32, rgba: u32| {
             let n = b.vertices.len() as u32;
-            for (x, y) in c { b.vertices.push(Vertex { pos: [s.pos[0] + right[0] * (x - s.w / 2.0) - f[0] * lift, s.pos[1] + y, s.pos[2] + right[1] * (x - s.w / 2.0) - f[1] * lift], uv: [0; 2], rgba, tile: 0 }) }
+            for (x, y) in c { b.vertices.push(Vertex { pos: [s.pos[0] + right[0] * (x - s.w / 2.0) - f[0] * (base + lift), s.pos[1] + y, s.pos[2] + right[1] * (x - s.w / 2.0) - f[1] * (base + lift)], uv: [0; 2], rgba, tile: 0 }) }
             b.indices.extend([n, n + 1, n + 2, n, n + 2, n + 3]);
         };
         let rect = |r: [f32; 4]| [(r[0], r[1]), (r[2], r[1]), (r[2], r[3]), (r[0], r[3])];
@@ -285,6 +295,7 @@ impl Game {
         Some(if dur > 0.0 { format!("{} / {}", t(pos), t(dur)) } else { t(pos) })
     }
     pub(crate) fn tv_batch(&self) -> Option<Vec<Batch>> {
+        if self.tv.far { return None }
         let mut v = self.tv_image()?;
         v.extend(self.tv_controls());
         Some(v)
@@ -296,8 +307,12 @@ impl Game {
             self.tv.volume = Some(rest.parse::<u32>().map_err(|_| "Use /tv volume 0-100")?.min(100));
             return Ok(());
         }
+        if word == "distancia" {
+            self.tv.range = Some(rest.parse::<u32>().map_err(|_| "Use /tv distancia 16-256")?.clamp(16, 256));
+            return Ok(());
+        }
         match word {
-            "" => return Err("Use /tv <site|arquivo> | video <link> | pausar | parar | voltar | recarregar | digitar <texto> | enter | liberar | trancar | volume <0-100>".into()),
+            "" => return Err("Use /tv <site|arquivo> | video <link> | pausar | parar | voltar | recarregar | digitar <texto> | enter | liberar | trancar | volume <0-100> | distancia <16-256>".into()),
             "parar" | "liberar" | "trancar" if self.guest() => return Err("Só o anfitrião pode".into()),
             "parar" => self.tv.off(),
             "liberar" | "trancar" => { self.tv.open = word == "liberar"; self.print(0xffffffff, format!("Telão {}", if self.tv.open { "liberado para todos" } else { "só o anfitrião controla" })) }
@@ -348,7 +363,7 @@ impl Game {
         let guest = self.guest();
         // saiu do mundo, ou trocou entre anfitrião e convidado: desliga tudo
         if self.title || (guest && self.tv.host) || (!guest && !self.tv.host && self.tv.source.is_some()) {
-            self.tv = Tv { volume: self.tv.volume, ..Default::default() };
+            self.tv = Tv { volume: self.tv.volume, range: self.tv.range, ..Default::default() };
             if self.title { return }
         }
         match &self.net {
@@ -379,8 +394,14 @@ impl Game {
             let pk = match src.rx.try_recv() { Ok(pk) => pk, Err(mpsc::TryRecvError::Empty) => break, Err(_) => { self.tv.source = None; break } };
             match pk.first() {
                 Some(b'V') if pk.len() > 1 && pk.len() <= PACKET => { self.tv.send(&pk); self.tv.last = Some(pk.clone()); self.tv.pending = Some(pk) }
-                Some(b'I') if pk.len() == 10 => {
+                Some(b'I') if pk.len() == 11 => {
                     self.tv.send(&pk);
+                    // pause/avanço: descarta o som já enfileirado e repete o quadro para quem o perdeu
+                    if pk[10] != self.tv.epoch {
+                        self.tv.epoch = pk[10];
+                        if let Some(snd) = &self.sounds { snd.stream(vec![], 0.0) }
+                    }
+                    if pk[9] != 0 && !guest { if let Some(v) = self.tv.last.clone() { self.tv.send(&v) } }
                     let n = |i: usize| f32::from_le_bytes([pk[i], pk[i + 1], pk[i + 2], pk[i + 3]]);
                     self.tv.info = Some((n(1), n(5), pk[9] != 0, self.ticks));
                 }
@@ -398,6 +419,10 @@ impl Game {
                 _ => {}
             }
         }
+        let far = self.tv.screen.is_some_and(|s| (p[0] - s.pos[0]).hypot(p[2] - s.pos[2]).hypot(p[1] - s.pos[1] - s.h / 2.0) > self.tv.range.unwrap_or(64) as f32);
+        if self.tv.far && !far { self.tv.pending = self.tv.last.clone() }   // voltou: mostra o quadro atual
+        self.tv.far = far;
+        if far { self.tv.pending = None }
         if let Some(pk) = self.tv.pending.take() {
             if let Err(mpsc::TrySendError::Full(pk)) = self.tv.decoder.get_or_insert_with(decoder).0.try_send(pk) { self.tv.pending = Some(pk) }
         }
@@ -413,8 +438,9 @@ impl Game {
         let s = self.tv.screen?;
         let f = forward(s.dir);
         let right = [-f[1], f[0]];
+        let base = self.tv_lift(s);
         // (x, y) no plano da tela, a partir do canto de baixo; `lift` = quanto à frente
-        let at = |x: f32, y: f32, lift: f32| [s.pos[0] + right[0] * (x - s.w / 2.0) - f[0] * lift, s.pos[1] + y, s.pos[2] + right[1] * (x - s.w / 2.0) - f[1] * lift];
+        let at = |x: f32, y: f32, lift: f32| [s.pos[0] + right[0] * (x - s.w / 2.0) - f[0] * (lift + if lift < 0.0 { 0.0 } else { base }), s.pos[1] + y, s.pos[2] + right[1] * (x - s.w / 2.0) - f[1] * (lift + if lift < 0.0 { 0.0 } else { base })];
         let batch = |pipeline| Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline, vertices: vec![], indices: vec![], id: 0 };
         let quad = |b: &mut Batch, c: [[f32; 3]; 4], uv: [[u16; 2]; 4], rgba: u32, tile: u16| {
             let n = b.vertices.len() as u32;
@@ -437,12 +463,18 @@ impl Game {
         if px.is_empty() {
             rect(&mut flat, e, e, s.w - e, s.h - e, 0.0, 0x050505fe);
         } else if self.tv.textured {
-            rect(&mut flat, e, e, s.w - e, s.h - e, 0.0, 0x050505fe);   // sobra da proporção fica preta, não bloco
+            // só as sobras da proporção são pintadas: fundo preto atrás da imagem causava os triângulos
+            for r in [[e, e, s.w - e, y0], [e, y0 + ih, s.w - e, s.h - e], [e, y0, x0, y0 + ih], [x0 + iw, y0, s.w - e, y0 + ih]] {
+                if r[2] - r[0] > 0.001 && r[3] - r[1] > 0.001 { rect(&mut flat, r[0], r[1], r[2], r[3], 0.0, 0x050505fe) }
+            }
             let mut image = batch(Pipeline::Opaque);
             quad(&mut image, [at(x0, y0, 0.005), at(x0 + iw, y0, 0.005), at(x0 + iw, y0 + ih, 0.005), at(x0, y0 + ih, 0.005)], [[0, 4096], [4096, 4096], [4096, 0], [0, 0]], 0xffffffff, rc_gfx::VIDEO);
             return Some(vec![image, flat]);
         } else {
-            rect(&mut flat, e, e, s.w - e, s.h - e, 0.0, 0x050505fe);
+            // só as sobras da proporção são pintadas: fundo preto atrás da imagem causava os triângulos
+            for r in [[e, e, s.w - e, y0], [e, y0 + ih, s.w - e, s.h - e], [e, y0, x0, y0 + ih], [x0 + iw, y0, s.w - e, y0 + ih]] {
+                if r[2] - r[0] > 0.001 && r[3] - r[1] > 0.001 { rect(&mut flat, r[0], r[1], r[2], r[3], 0.0, 0x050505fe) }
+            }
             let step = w.div_ceil(160);
             let (cols, rows) = (w / step, h / step);
             for row in 0..rows {

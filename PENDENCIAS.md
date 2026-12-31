@@ -1,5 +1,8 @@
 # PENDÊNCIAS (só o que falta; atualizar a cada patch; histórico em patches/INDEX.md)
 
+## Conferir no jogo (patch 317)
+- [ ] Telão de perto e de longe (triângulos), corte aos 64 blocos; pause/avanço em 2 PCs com o mesmo patch (VIS)
+
 ## Conferir no jogo (patch 316)
 - [ ] Andar no trigo: curva, mola, som e palha (VIS)
 

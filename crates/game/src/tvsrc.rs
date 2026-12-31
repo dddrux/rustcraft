@@ -72,6 +72,7 @@ pub fn video(input: String, page: bool) -> Source {
         let vf = "fps=30,scale=iw*sar:ih,setsar=1,scale=640:480:force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2";
         let dur = duration(&input);
         let (mut start, mut paused, mut any) = (0.0f32, false, false);
+        let mut epoch = 0u8;   // muda a cada pause/avanço: todos descartam o que estava na fila
         // cada volta = um par de ffmpeg a partir de `start` (saltar é reabrir)
         'seek: loop {
             let ss = format!("{start:.2}");
@@ -84,17 +85,17 @@ pub fn video(input: String, page: bool) -> Source {
                 loop {
                     match irx.try_recv() {
                         Ok(p) => match p.first() {
-                            Some(b'P') => { paused = !paused; told -= Duration::from_secs(1); if end && !paused { start = 0.0; continue 'seek } }
-                            Some(b'J') if p.len() == 5 => { start = f32::from_le_bytes([p[1], p[2], p[3], p[4]]).clamp(0.0, (dur - 0.5).max(0.0)); continue 'seek }
+                            Some(b'P') => { paused = !paused; epoch = epoch.wrapping_add(1); told -= Duration::from_secs(1); if end && !paused { start = 0.0; continue 'seek } }
+                            Some(b'J') if p.len() == 5 => { start = f32::from_le_bytes([p[1], p[2], p[3], p[4]]).clamp(0.0, (dur - 0.5).max(0.0)); epoch = epoch.wrapping_add(1); continue 'seek }
                             _ => {}
                         },
                         Err(mpsc::TryRecvError::Empty) => break,
                         Err(_) => return,
                     }
                 }
-                if told.elapsed() >= Duration::from_millis(500) {
+                if told.elapsed() >= Duration::from_millis(200) {
                     told = Instant::now();
-                    if tx.send(Arc::new(info(start + frames as f32 / 30.0, dur, paused))).is_err() { return }
+                    if tx.send(Arc::new(info(start + frames as f32 / 30.0, dur, paused, epoch))).is_err() { return }
                 }
                 // parado: depois do salto ainda mostra o primeiro quadro
                 if end || paused && frames > 0 { std::thread::sleep(Duration::from_millis(30)); (t0, n) = (Instant::now(), 0); continue }
@@ -124,7 +125,7 @@ pub fn video(input: String, page: bool) -> Source {
 }
 
 /// Pacote de andamento: posição e duração em segundos (0 = desconhecida) e se está parado.
-fn info(pos: f32, dur: f32, paused: bool) -> Vec<u8> { let mut p = vec![b'I']; p.extend(pos.to_le_bytes()); p.extend(dur.to_le_bytes()); p.push(paused as u8); p }
+fn info(pos: f32, dur: f32, paused: bool, epoch: u8) -> Vec<u8> { let mut p = vec![b'I']; p.extend(pos.to_le_bytes()); p.extend(dur.to_le_bytes()); p.push(paused as u8); p.push(epoch); p }
 
 /// Duração lida do cabeçalho que o ffmpeg escreve (`Duration: hh:mm:ss.cc`).
 fn duration(input: &str) -> f32 {

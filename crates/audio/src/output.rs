@@ -65,6 +65,7 @@ struct Mixer { voices: Vec<(Arc<Vec<i16>>, usize, [f32; 2])>, amb: [Option<Amb>;
 impl Mixer {
     fn take(&mut self, m: Msg) {
         match m {
+            Msg::Stream(pcm, _) if pcm.is_empty() => self.tv.clear(),   // pause/avanço do telão
             Msg::Stream(pcm, vol) => {
                 self.tv.extend(pcm);
                 self.tv_vol = vol;
