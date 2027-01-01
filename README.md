@@ -49,7 +49,7 @@ Mundos e opções não fazem parte do pacote de atualização. Para desligar: `R
 - Menu de opções: distância, FOV, sensibilidade, FPS, VSync, renderizador, escala e threads.
 - Teclas configuráveis em **Controles**.
 - Versão web para jogar no celular pela rede local ([guia](docs/WEB.md)).
-- Mods por dados (`mods/<id>/`) ou por código ([guia](docs/MODDING.md)).
+- Mods em `mods/` (pastas ou `.zip`): braços CEM, como os dedos, e mods em código ([guia](docs/MODDING.md)).
 
 ## 📺 Telão multiplayer (estilo WebDisplays)
 

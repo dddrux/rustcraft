@@ -1,4 +1,4 @@
-//! Launcher: Início (logo, atualizar, JOGAR), Skins (nick e skin) e Novidades (notas de atualização).
+//! Launcher: Início (logo, atualizar, JOGAR), Skins (nick e skin), Mods e Novidades (notas de atualização).
 //! Dois modos: dentro do jogo (celular, console) ou em janela própria (Windows/Linux, `SPAWN` registrado),
 //! em que o JOGAR abre o jogo em outro processo e só este modo tem as animações.
 use crate::hud::{pq, put_text, quad, ring};
@@ -23,9 +23,9 @@ fn separate() -> bool { SPAWN.get().is_some() }
 pub static CHECK: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
 
 #[derive(Clone, Copy, PartialEq)]
-enum Act { Home, Skins, News, Who, Play, Update, Save, Wear(usize), More, Add, Remove, Up, Down }
+enum Act { Home, Mods, Toggle(usize), Skins, News, Who, Play, Update, Save, Wear(usize), More, Add, Remove, Up, Down }
 #[derive(Clone, Copy, PartialEq, Default)]
-enum View { #[default] Home, Skins, News }
+enum View { #[default] Home, Mods, Skins, News }
 struct Card { name: String, png: Option<Vec<u8>>, skin: skin::Skin, path: Option<std::path::PathBuf> }
 #[derive(Default)]
 struct Ui { view: View, nick: Field, msg: String, cards: Vec<Card>, page: usize, on: usize, /// `clock` em que o JOGAR foi apertado
@@ -37,6 +37,11 @@ struct Ui { view: View, nick: Field, msg: String, cards: Vec<Card>, page: usize,
 static UI: Mutex<Ui> = Mutex::new(Ui { view: View::Home, nick: Field::new(), msg: String::new(), cards: Vec::new(), page: 0, on: 0, start: None,
     child: None, child_t: -9.0, scroll: 0, ease: Vec::new(), last_t: 0.0, born: None, view_t: -9.0, pick_t: -9.0, held: false, drag: None, yaw: 0.5 });
 const PER: usize = 4;
+/// Linhas de mods que cabem na tela e a primeira visível.
+fn mod_rows(u: &Ui, h: f32, s: f32) -> (usize, usize) {
+    let fit = (((h / s - 64.0) / 38.0) as usize).max(1);
+    (fit, u.scroll.min(crate::mods::with(|m| m.len()).saturating_sub(fit)))
+}
 /// Duração do carregamento entre o launcher e o jogo (s).
 const LOAD: f32 = 2.0;
 
@@ -120,6 +125,7 @@ fn layout(u: &Ui, w: f32, h: f32) -> Vec<([f32; 4], String, Act)> {
         (r(4.0 * s, 6.0 * s, 68.0, 20.0), "Início".into(), Act::Home),
         (r(4.0 * s, 30.0 * s, 68.0, 20.0), "Skins".into(), Act::Skins),
         (r(4.0 * s, 54.0 * s, 68.0, 20.0), "Novidades".into(), Act::News),
+        (r(4.0 * s, 78.0 * s, 68.0, 20.0), "Mods".into(), Act::Mods),
         (r(4.0 * s, h - 24.0 * s, 68.0, 20.0), crate::social::my_nick(), Act::Who),
         (r(w - 110.0 * s, h - 29.0 * s, 104.0, 24.0), if u.child.is_some() { "JOGANDO" } else { "JOGAR" }.into(), Act::Play),
         (r(w - 184.0 * s, h - 29.0 * s, 70.0, 24.0), "Atualizar".into(), Act::Update),
@@ -129,6 +135,17 @@ fn layout(u: &Ui, w: f32, h: f32) -> Vec<([f32; 4], String, Act)> {
         let n = news(max).len();
         if u.scroll > 0 { v.push((r(w - 96.0 * s, 6.0 * s, 42.0, 16.0), "Subir".into(), Act::Up)) }
         if u.scroll + fit < n { v.push((r(w - 50.0 * s, 6.0 * s, 46.0, 16.0), "Descer".into(), Act::Down)) }
+    }
+    if u.view == View::Mods {
+        let (fit, first) = mod_rows(u, h, s);
+        let n = crate::mods::with(|m| {
+            for (k, (i, md)) in m.iter().enumerate().skip(first).take(fit).enumerate() {
+                v.push((r(w - 70.0 * s, (32.0 + 38.0 * k as f32) * s, 62.0, 20.0), if md.on { "Ligado" } else { "Desligado" }.into(), Act::Toggle(i)));
+            }
+            m.len()
+        });
+        if first > 0 { v.push((r(w - 96.0 * s, 6.0 * s, 42.0, 16.0), "Subir".into(), Act::Up)) }
+        if first + fit < n { v.push((r(w - 50.0 * s, 6.0 * s, 46.0, 16.0), "Descer".into(), Act::Down)) }
     }
     if u.view == View::Skins {
         v.push((r(84.0 * s + 134.0 * s, 8.0 * s, 70.0, 20.0), "Salvar nick".into(), Act::Save));
@@ -278,8 +295,8 @@ pub(crate) fn draw(b: &mut Batch, w: u32, h: u32, cur: (f32, f32), t: f32) {
     let dt = (t - u.last_t).clamp(0.0, 0.1); u.last_t = t;
     let inside = |[x, y, bw, bh]: [f32; 4]| cur.0 >= x && cur.0 < x + bw && cur.1 >= y && cur.1 < y + bh;
     for (r, _, act) in &buttons {
-        let on = match *act { Act::Home => u.view == View::Home, Act::Skins => u.view == View::Skins, Act::News => u.view == View::News, Act::Wear(i) => i == u.on, _ => false };
-        let goal = if inside(*r) || on && matches!(act, Act::Home | Act::Skins | Act::News) { 1.0 } else { 0.0 };
+        let on = match *act { Act::Home => u.view == View::Home, Act::Skins => u.view == View::Skins, Act::News => u.view == View::News, Act::Mods => u.view == View::Mods, Act::Wear(i) => i == u.on, _ => false };
+        let goal = if inside(*r) || on && matches!(act, Act::Home | Act::Mods | Act::Skins | Act::News) { 1.0 } else { 0.0 };
         match u.ease.iter_mut().find(|e| e.0 == *act) { Some(e) => e.1 += (goal - e.1).clamp(-dt / 0.12, dt / 0.12), None => u.ease.push((*act, 0.0)) }
     }
     let born = t - *u.born.get_or_insert(t);
@@ -303,6 +320,30 @@ pub(crate) fn draw(b: &mut Batch, w: u32, h: u32, cur: (f32, f32), t: f32) {
     let notice = STATUS.lock().ok().and_then(|n| n.clone()).filter(|_| u.msg.starts_with("Buscando"));
     let update = crate::NOTICE.lock().ok().and_then(|n| n.clone());
     match u.view {
+        View::Mods => {
+            put_text(b, 84.0 * s, 10.0 * s, s, "Mods", 0x8FA8FFFF);
+            let empty = "Coloque pastas ou .zip em mods/";
+            put_text(b, 84.0 * s, 20.0 * s, s, if u.msg.is_empty() { "Pastas ou .zip em mods/" } else { &u.msg }, 0xA0A0A0FF);
+            let (fit, first) = mod_rows(&u, h, s);
+            let max = ((w / s - 196.0).max(40.0)) * s;
+            let cut = |t: &str| { let mut t = t.to_string(); while crate::font::width(&t) * s > max && t.pop().is_some() {} t };
+            crate::mods::with(|m| {
+                if m.is_empty() { put_text(b, 84.0 * s, 40.0 * s, s, empty, 0xD8D8E0FF) }
+                for (k, md) in m.iter().skip(first).take(fit).enumerate() {
+                    let y = (32.0 + 38.0 * k as f32) * s;
+                    quad(b, 82.0 * s, y - 2.0 * s, w - 6.0 * s, y + 34.0 * s, 0x00000090);
+                    quad(b, 84.0 * s, y, 116.0 * s, y + 32.0 * s, 0x404048FF);   // sem foto: quadro vazio
+                    for (i, &c) in md.icon.iter().enumerate() {
+                        let (x, py) = (84.0 * s + (i % crate::mods::ICON) as f32 * s, y + (i / crate::mods::ICON) as f32 * s);
+                        if c & 0xFF > 127 { quad(b, x, py, x + s, py + s, c | 0xFF) }
+                    }
+                    put_text(b, 122.0 * s, y + 2.0 * s, s, &cut(&md.name), 0xFFFFFFFF);
+                    put_text(b, 122.0 * s, y + 13.0 * s, s, &cut(&md.about), 0xA0A0A0FF);
+                    let (status, color) = md.status.label();
+                    put_text(b, 122.0 * s, y + 24.0 * s, s, &cut(status), color);
+                }
+            });
+        }
         View::Skins => {
             ring(b, 84.0 * s, 8.0 * s, 128.0 * s, 20.0 * s, s, 0x999999FF);
             quad(b, 85.0 * s, 9.0 * s, 211.0 * s, 27.0 * s, 0x000000FF);
@@ -338,11 +379,11 @@ pub(crate) fn draw(b: &mut Batch, w: u32, h: u32, cur: (f32, f32), t: f32) {
     let mut navs = 0.0;
     for ([x, y, bw, bh], label, act) in buttons {
         let hov = inside([x, y, bw, bh]);
-        let on = match act { Act::Home => u.view == View::Home, Act::Skins => u.view == View::Skins, Act::News => u.view == View::News, Act::Wear(i) => i == u.on, _ => false };
+        let on = match act { Act::Home => u.view == View::Home, Act::Skins => u.view == View::Skins, Act::News => u.view == View::News, Act::Mods => u.view == View::Mods, Act::Wear(i) => i == u.on, _ => false };
         let ease = age(u.ease.iter().find(|e| e.0 == act).map_or(0.0, |e| e.1));
         let ease = if sep { (ease * 3.0).round() / 3.0 } else { 0.0 };
         let from = b.vertices.len();
-        let nav = matches!(act, Act::Home | Act::Skins | Act::News | Act::Who);
+        let nav = matches!(act, Act::Home | Act::Mods | Act::Skins | Act::News | Act::Who);
         let play = act == Act::Play;
         // vermelho enquanto o jogo roda (0,8 s de transição)
         let red = if !play || !sep { 0.0 } else { let k = ((t - u.child_t) / 0.8).clamp(0.0, 1.0); if u.child.is_some() { k } else { 1.0 - k } };
@@ -446,7 +487,7 @@ impl Game {
                 if let Some(last) = u.drag { u.yaw += (x - last) / 60.0; u.drag = Some(x) }   // arrastar gira o boneco
             }
             Event::Button { btn: 0, down: false } => { let mut u = UI.lock().unwrap(); u.held = false; u.drag = None }
-            Event::Scroll(d) => { let mut u = UI.lock().unwrap(); if u.view == View::News { u.scroll = u.scroll.saturating_add_signed(-d as isize * 2) } }
+            Event::Scroll(d) => { let mut u = UI.lock().unwrap(); if matches!(u.view, View::News | View::Mods) { u.scroll = u.scroll.saturating_add_signed(-d as isize * 2) } }
             Event::Resize { w, h } => self.size = (w, h),
             Event::Key { code: keys::ENTER, down: true } => { let skins = editing(); self.launcher_act(if skins { Act::Save } else { Act::Play }) }
             Event::Char(_) | Event::Key { down: true, .. } => { let (sh, ct) = (self.keys[16], self.keys[17]); let mut u = UI.lock().unwrap(); if u.view == View::Skins { u.nick.input(e, sh, ct, 16, |c| c.is_alphanumeric() || c == '_'); } }
@@ -465,6 +506,8 @@ impl Game {
             Act::Home => { u.view = View::Home; u.msg.clear() }
             Act::Skins | Act::Who => { (u.cards, u.on) = cards(); u.page = 0; u.nick.set(crate::social::my_nick()); u.msg.clear(); u.view = View::Skins }
             Act::News => { u.view = View::News; u.scroll = 0; u.msg.clear() }
+            Act::Mods => { crate::mods::reload(); u.view = View::Mods; u.scroll = 0; u.msg.clear() }
+            Act::Toggle(i) => u.msg = if crate::mods::toggle(i).is_ok() { String::new() } else { "Não deu para salvar".into() },
             Act::Up => u.scroll = u.scroll.saturating_sub(3),
             Act::Down => u.scroll += 3,
             Act::Play => if u.start.is_none() && u.child.is_none() { u.view = View::Home; u.msg.clear(); u.start = Some(self.clock) },

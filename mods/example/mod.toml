@@ -1,2 +1,3 @@
 id = "example"
-# Mods por dados: ver docs/MODDING.md
+name = "Exemplo"
+description = "Mod de exemplo, serve de modelo"

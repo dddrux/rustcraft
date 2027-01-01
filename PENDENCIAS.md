@@ -1,5 +1,21 @@
 # PENDÊNCIAS (só o que falta; atualizar a cada patch; histórico em patches/INDEX.md)
 
+## Mods (FOCO ATUAL: compatibilidade)
+Como funciona hoje (guia completo em docs/MODDING.md):
+- `mods/` aceita pastas e `.zip`; a tela Mods do launcher mostra foto, nome, descrição e Ligado/Desligado (`mods/desativados.txt`). A troca vale no próximo JOGAR.
+- Lê `mod.toml` ou `pack.mcmeta`, foto `icon.png` ou `pack.png` (até 1024 px, sem entrelaçamento) e braços CEM `player.jem`/`player_slim.jem` (`emf/` ou `optifine/`).
+- Dedos: `mods/Fingers1_0.zip` (de Zomphey; conferir a permissão antes de distribuir).
+
+Falta, em ordem:
+- [ ] Conferir no jogo: dedos em 1ª e 3ª pessoa, mãos vazias e com arma, skin normal e fina; tela Mods no PC e no celular (VIS)
+- [ ] CEM: cabeça, tronco e pernas; `animations`; `parent`/`.jpm`; textura própria e `textureSize` diferente de 64x64
+- [ ] Resource pack: texturas de blocos e itens, sons, idiomas; ordem de prioridade entre mods
+- [ ] Dados: blocos, itens e receitas por `mods/<id>/` (hoje só o exemplo compilado registra bloco)
+- [ ] Na tela Mods, detalhar o que de cada mod é ignorado (hoje só o efeito geral)
+- [ ] Conferir no jogo em LAN: anfitrião e convidado (PC, navegador, celular) se veem com dedos (VIS)
+- [ ] Multiplayer: mods são de cada cliente; mod novo do anfitrião ainda não é enviado ao convidado (navegador e celular só têm os dedos embutidos)
+- [ ] Conferir se o atualizador e o APK levam `mods/`
+
 ## Conferir no jogo (patch 334)
 - [ ] Windows: launcher abre separado, JOGAR abre o jogo, título na fonte e botões acendendo (só checagem de tipos) (VIS)
 - [ ] Linux real: animações, boneco girando, botão vermelho até fechar o jogo; Novidades após atualizar; celular igual, com a aba Novidades (VIS)

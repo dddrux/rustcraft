@@ -145,7 +145,7 @@ um() {   # índice
             cp "$out/rustcraft.apk" "$out/rustcraft-$id.apk" ;;
     ios)    compila $t -p rc-client --bin rc-client
             local app=$out/Rustcraft.app; rm -rf "$out"; mkdir -p "$app"
-            cp target/$t/release/rc-client "$app/rustcraft"; cp ios/Info.plist "$app/"; cp -r assets "$app/"
+            cp target/$t/release/rc-client "$app/rustcraft"; cp ios/Info.plist "$app/"; cp -r assets mods "$app/"
             (cd "$out" && zip -qr "rustcraft-$id.zip" Rustcraft.app) || die "zip falhou"
             echo "  falta assinar (codesign) para instalar no aparelho" ;;
     *)      if [[ $id == pi3-* ]]; then
@@ -156,7 +156,7 @@ um() {   # índice
             [[ $t == *windows* ]] && ext=.exe
             rm -rf "$out"; mkdir -p "$out"
             for bin in rc-client rc-server; do cp "target/$t/release/$bin$ext" "$out/" || die "não achei $bin$ext"; done
-            cp -r assets "$out/"
+            cp -r assets mods "$out/"
             ./scripts/ffmpeg.sh "$id" "$out/ffmpeg$ext" || { rm -f "$out/ffmpeg$ext"; echo "  aviso: pacote sem FFmpeg"; }
             if [[ $id == pi3-* ]]; then cp scripts/pi3/*.sh "$out/"; chmod +x "$out"/*.sh; fi
             if [[ $t == *windows* ]]; then

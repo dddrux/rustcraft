@@ -141,6 +141,22 @@ fn bend(q: V3, joint: f32, a: f32, lower: bool) -> V3 {
 }
 
 /// Corpo completo na posição interpolada do jogador. `s` = animação interpolada, `sneak` = agachado.
+/// Braço vindo de um mod: `tf` leva do espaço do braço (origem no ombro) ao mundo. As caixas são cortadas no cotovelo (y = 4).
+pub(crate) fn mod_arm(b: &mut Batch, boxes: &[crate::mods::ArmBox], tf: &dyn Fn(V3, bool) -> V3, lit: &dyn Fn(V3) -> f32) {
+    let k = skin::current();
+    for a in boxes {
+        for (y0, y1, low) in [(a.min[1], a.max[1].min(4.0), false), (a.min[1].max(4.0), a.max[1], true)] {
+            if y1 <= y0 { continue }
+            let cut = if a.min[1] < 4.0 && a.max[1] > 4.0 { if low { 2 } else { 3 } } else { 6 };   // face interna da dobra
+            paint(b, [a.min[0], y0, a.min[2]], [a.max[0], y1, a.max[2]], &|q| tf(a.turn(q), low), lit, &|i, p| {
+                let (x, y) = a.texel(i, p);
+                let c = k.pixel(x, y);
+                if i == cut || a.over && c & 0xFF < 128 { 0 } else { c | 0xFF }
+            });
+        }
+    }
+}
+
 pub fn player(p: &Player, s: &Snap, sneak: bool) -> Batch { body(p, s, sneak, None, false).0 }
 /// Rastro da lâmina em 3ª pessoa durante um golpe de espada (translúcido); `None` fora do corte.
 pub fn trail(p: &Player, s: &Snap, sneak: bool, item: u16, bl: &Blocks) -> Option<Batch> {
@@ -367,17 +383,21 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     let elbow_e = match k_e { 1 => -0.15, 5 => -0.7, 6 => -0.75 - p.ride[1] * 0.5, 2 => -0.5, 4 => -1.5, _ => -0.05 };
     // cotovelos: dobram mais quando o braço vai à frente; ~80° correndo
     let elbow = |a: f32| -(0.5 * rise + 0.35 * fall + 0.14 * calm + 0.05 * breath + 0.12 * amt + 1.2 * run + (-a).clamp(0.0, 1.2) * 0.45 * gait);
+    let custom = if s.zed { None } else { crate::mods::arms(skin::current().slim()) };   // zumbi não usa modelo de jogador
     for (piv, rot, x0, part) in [(rp, ra, -3.0, &ARM_R), (lp, la, -1.0, &ARM_L)] {
         let e0 = elbow(rot[0]); let elbow = e0 + (elbow_e - e0) * w_e;
         let elbow = elbow + (-0.2 - 1.4 * pull - elbow) * cw;
         let elbow = elbow + (if x0 < -2.0 { -1.9 } else { -0.2 } - elbow) * carry;
         let elbow = posed(elbow, if x0 < -2.0 { 3 } else { 7 }, 1.0);
         let (base, over, wide) = (skin_px(part, false, x0 + 2.0, -2.0), skin_px(part, true, x0 + 2.0, -2.0), |q| grow(q, [x0 + 2.0, 4.0, 0.0], [1.12, 1.01, 1.12]));
+        if let Some(arms) = &custom { mod_arm(&mut b, &arms[(x0 > -2.0) as usize], &|q, low| world(&c, piv, rot, bend(q, 4.0, elbow, low)), &level) }
         for (y0, y1, low) in [(-2.0, 4.0, false), (4.0, 10.0, true)] {
-            let cap = if low { 2 } else { 3 };   // face interna da dobra: não desenha
-            paint(&mut b, [x0, y0, -2.0], [x0 + 4.0, y1, 2.0], &|q| world(&c, piv, rot, bend(q, 4.0, elbow, low)), &level, &|i, p| if i == cap { 0 } else { base(i, p) });
-            // manga: sem tampa no cotovelo, só no ombro e no punho
-            paint(&mut b, [x0, y0, -2.0], [x0 + 4.0, y1, 2.0], &|q| world(&c, piv, rot, bend(wide(q), 4.0, elbow, low)), &level, &|i, p| if i == cap { 0 } else { over(i, p) });
+            if custom.is_none() {
+                let cap = if low { 2 } else { 3 };   // face interna da dobra: não desenha
+                paint(&mut b, [x0, y0, -2.0], [x0 + 4.0, y1, 2.0], &|q| world(&c, piv, rot, bend(q, 4.0, elbow, low)), &level, &|i, p| if i == cap { 0 } else { base(i, p) });
+                // manga: sem tampa no cotovelo, só no ombro e no punho
+                paint(&mut b, [x0, y0, -2.0], [x0 + 4.0, y1, 2.0], &|q| world(&c, piv, rot, bend(wide(q), 4.0, elbow, low)), &level, &|i, p| if i == cap { 0 } else { over(i, p) });
+            }
             if let Some(m) = armor::worn(p, 1) { armor::arm(&mut b, m, x0, y0 < 0.0, &|q| world(&c, piv, rot, bend(q, 4.0, elbow, low)), &level) }
         }
     }

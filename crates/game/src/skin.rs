@@ -50,10 +50,10 @@ impl Skin {
     }
 
     /// Skin no modelo fino: a 4ª coluna do braço direito é transparente.
-    fn slim(&self) -> bool { (20..32).all(|y| self.pixel(54, y) & 0xFF == 0 && self.pixel(55, y) & 0xFF == 0) }
+    pub(crate) fn slim(&self) -> bool { (20..32).all(|y| self.pixel(54, y) & 0xFF == 0 && self.pixel(55, y) & 0xFF == 0) }
 
     pub fn from_png(data: &[u8]) -> Option<Skin> {
-        let (w, h, px) = decode(data)?;
+        let (w, h, px) = decode(data, 64)?;
         if w != 64 || (h != 64 && h != 32) { return None }
         let mut s = px;
         if h == 32 {
@@ -101,7 +101,7 @@ pub fn wear(png: &[u8]) -> std::io::Result<()> {
 }
 
 /// PNG sem entrelaçamento: RGB/RGBA/cinza de 8 bits ou paleta de 1 a 8 bits. Devolve pixels 0xRRGGBBAA.
-fn decode(d: &[u8]) -> Option<(usize, usize, Vec<u32>)> {
+pub(crate) fn decode(d: &[u8], max: usize) -> Option<(usize, usize, Vec<u32>)> {
     if !d.starts_with(b"\x89PNG\r\n\x1a\n") { return None }
     let be = |b: &[u8]| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize;
     let (mut p, mut head, mut pal, mut trns, mut idat) = (8, None, &d[..0], &d[..0], Vec::new());
@@ -119,7 +119,7 @@ fn decode(d: &[u8]) -> Option<(usize, usize, Vec<u32>)> {
     }
     let (w, h, bits, kind, lace) = head?;
     let ch = match kind { 0 | 3 => 1, 2 => 3, 4 => 2, 6 => 4, _ => return None };
-    if lace != 0 || w == 0 || h == 0 || w > 64 || h > 64 || !(bits == 8 || kind == 3 && matches!(bits, 1 | 2 | 4)) { return None }
+    if lace != 0 || w == 0 || h == 0 || w > max || h > max || !(bits == 8 || kind == 3 && matches!(bits, 1 | 2 | 4)) { return None }
     let (row, step) = ((w * ch * bits + 7) / 8, ch);
     let mut raw = rc_world::flate::zlib_decompress(&idat, (row + 1) * h).ok()?;
     if raw.len() < (row + 1) * h { return None }

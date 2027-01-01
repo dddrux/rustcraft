@@ -20,6 +20,7 @@ pub mod lod;
 pub mod occlusion;
 pub mod hand;
 mod items3d;
+mod mods;
 pub mod hud;
 mod loading;
 mod title;
