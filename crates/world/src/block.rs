@@ -43,6 +43,34 @@ pub const NEW_END: u16 = STAIR1 + 13 * 8;
 pub const TELAO: u16 = NEW_END;
 /// Metade de cima do trigo alto (Campos de Trigo); a base é o `CROP_RIPE` comum.
 pub const WHEAT_TOP: u16 = TELAO + 1;
+/// Blocos urbanos (no fim p/ não mudar ids salvos): asfalto, faixa (eixo x/z), calçada, poste, luminária, banco (4 lados) e 16 concretos.
+pub const ASPHALT: u16 = WHEAT_TOP + 1;
+pub const LINE_X: u16 = ASPHALT + 1;
+pub const LINE_Z: u16 = ASPHALT + 2;
+pub const SIDEWALK: u16 = ASPHALT + 3;
+pub const STREET_POST: u16 = ASPHALT + 4;
+pub const STREET_LAMP: u16 = ASPHALT + 5;
+/// Lado do encosto: 0:+x 1:-x 2:+z 3:-z (como a cadeira).
+pub const BENCH0: u16 = ASPHALT + 6;
+pub const CONCRETE0: u16 = BENCH0 + 4;
+pub const URBAN_END: u16 = CONCRETE0 + 16;
+pub fn is_urban(id: u16) -> bool { (ASPHALT..URBAN_END).contains(&id) }
+pub fn is_bench(id: u16) -> bool { (BENCH0..CONCRETE0).contains(&id) }
+/// Poste, luminária e banco: menores que o bloco.
+pub fn is_street_prop(id: u16) -> bool { (STREET_POST..CONCRETE0).contains(&id) }
+fn street_boxes(id: u16) -> ([[f32; 6]; 6], usize) {
+    let px = |a: [u8; 6]| a.map(|v| v as f32 / 16.0);
+    let mut b = [[0.0; 6]; 6];
+    if id == STREET_POST { b[0] = px([7, 0, 7, 9, 16, 9]); return (b, 1) }
+    if id == STREET_LAMP { (b[0], b[1], b[2]) = (px([7, 0, 7, 9, 6, 9]), px([4, 6, 4, 12, 12, 12]), px([3, 12, 3, 13, 14, 13])); return (b, 3) }
+    // banco com o encosto em +z: assento, dois pés, encosto e dois apoios
+    let base = [[0, 6, 3, 16, 8, 13], [1, 0, 4, 3, 6, 12], [13, 0, 4, 15, 6, 12], [0, 10, 12, 16, 15, 14], [1, 8, 12, 3, 10, 14], [13, 8, 12, 15, 10, 14]];
+    for (o, a) in b.iter_mut().zip(base) {
+        let [x0, y0, z0, x1, y1, z1] = a;
+        *o = px(match id - BENCH0 { 0 => [z0, y0, x0, z1, y1, x1], 1 => [16 - z1, y0, x0, 16 - z0, y1, x1], 3 => [x0, y0, 16 - z1, x1, y1, 16 - z0], _ => a });
+    }
+    (b, 6)
+}
 pub const GRANITE: u16 = ROCK0;
 pub const DIORITE: u16 = ROCK0 + 2;
 pub const ANDESITE: u16 = ROCK0 + 4;
@@ -73,7 +101,7 @@ pub const STAIR_MATS: [u16; 8] = [PLANKS, 29, 33, 37, 41, 45, COBBLE, BRICK];
 pub fn is_planks(id: u16) -> bool { id == PLANKS || is_wood_id(id) && (id - WOOD0) % 4 == 3 }
 pub fn is_slab(id: u16) -> bool { (SLAB0..STAIR0).contains(&id) || (SLAB1..MOSSY_BRICK).contains(&id) }
 pub fn is_stair(id: u16) -> bool { (STAIR0..BLOCKS_END).contains(&id) || (STAIR1..NEW_END).contains(&id) }
-pub fn is_shaped(id: u16) -> bool { is_slab(id) || is_stair(id) || is_branch(id) || is_furniture(id) || is_machine(id) || id == CHEST }
+pub fn is_shaped(id: u16) -> bool { is_slab(id) || is_stair(id) || is_branch(id) || is_furniture(id) || is_machine(id) || id == CHEST || is_street_prop(id) }
 /// Galhos (troncos finos das árvores): id = BRANCH0 + espécie*6 + eixo*2 + grossura (0 fino, 1 grosso). Soltam o tronco comum.
 pub const BRANCH0: u16 = STONE_BRICK + 1;
 pub const BRANCH_END: u16 = BRANCH0 + 36;
@@ -152,7 +180,7 @@ pub fn is_trapdoor(id: u16) -> bool { (TRAP0..FURN_END).contains(&id) }
 pub fn is_furniture(id: u16) -> bool { (TABLE..FURN_END).contains(&id) }
 pub fn is_door(id: u16) -> bool { (DOOR0..TRAP0).contains(&id) }
 /// O móvel como item (sem lado, aberta nem metade); os demais voltam iguais.
-pub fn furniture_base(id: u16) -> u16 { if is_trapdoor(id) { TRAP0 } else if is_door(id) { DOOR0 } else if (SOFA0..DOOR0).contains(&id) { SOFA0 } else if (CHAIR0..SOFA0).contains(&id) { CHAIR0 } else { id } }
+pub fn furniture_base(id: u16) -> u16 { if is_bench(id) { BENCH0 } else if id == LINE_Z { LINE_X } else if is_trapdoor(id) { TRAP0 } else if is_door(id) { DOOR0 } else if (SOFA0..DOOR0).contains(&id) { SOFA0 } else if (CHAIR0..SOFA0).contains(&id) { CHAIR0 } else { id } }
 fn furniture_boxes(id: u16) -> ([[f32; 6]; 6], usize) {
     const P: f32 = 1.0 / 16.0;
     let mut b = [[0.0; 6]; 6];
@@ -220,10 +248,11 @@ pub fn log_base(id: u16) -> u16 { match id { i if is_branch(i) => match (i - BRA
 pub fn log_axis(id: u16) -> usize { match id { i if is_branch(i) => ((i - BRANCH0) % 6 / 2) as usize, LOG_X => 0, LOG_Z => 2, i if is_wood_id(i) && (i - WOOD0) % 4 == 1 => 0, i if is_wood_id(i) && (i - WOOD0) % 4 == 2 => 2, _ => 1 } }
 pub fn log_on_axis(id: u16, axis: usize) -> u16 { let b = log_base(id); match (b == LOG, axis) { (true, 0) => LOG_X, (true, 2) => LOG_Z, (false, 0) => b + 1, (false, 2) => b + 2, _ => b } }
 /// Bloco "parente" (cor e ferramenta): madeiras novas -> carvalho.
-pub fn like(id: u16) -> u16 { let f = full_of(id); if is_leaves(f) { LEAVES } else if is_log(f) { LOG } else if is_planks(f) || is_furniture(f) || is_piston(f) || is_head(f) { PLANKS } else if is_hopper(f) { COBBLE } else if is_rock(f) { STONE } else { f } }
+pub fn like(id: u16) -> u16 { let f = full_of(id); if is_leaves(f) { LEAVES } else if is_log(f) { LOG } else if is_planks(f) || is_furniture(f) || is_piston(f) || is_head(f) { PLANKS } else if is_hopper(f) { COBBLE } else if is_bench(f) { PLANKS } else if is_rock(f) || is_urban(f) { STONE } else { f } }
 /// Caixas [x0,y0,z0,x1,y1,z1] dentro da célula e quantas valem. Escada: [0] metade cheia, [1] degrau.
 pub fn boxes(id: u16) -> ([[f32; 6]; 6], usize) {
     if is_furniture(id) { return furniture_boxes(id) }
+    if is_street_prop(id) { return street_boxes(id) }
     if is_machine(id) { return machine_boxes(id) }
     if id == CHEST { let mut b = [[0.0; 6]; 6]; b[0] = CHEST_BOX; return (b, 1) }
     let mut b = [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]; 6];
@@ -493,6 +522,13 @@ pub fn vanilla() -> Blocks {
     for (m, t) in M1 { for v in 0..8 { put(format!("{m}_stairs_{v}"), false, 1.8, t) } }
     put("telao".into(), true, 1.5, "telao");
     put("wheat_top".into(), false, 0.0, "wheat_2");
+    for (n, t, o, h) in [("asphalt", "asphalt", true, 1.5), ("asphalt_line_x", "asphalt_line_x", true, 1.5), ("asphalt_line_z", "asphalt_line_z", true, 1.5), ("sidewalk", "sidewalk", true, 1.5), ("street_post", "street_metal", false, 1.5)] {
+        r.register(n, Block { opaque: o, light: 0, hardness: h, tex: t });
+    }
+    r.register("street_lamp", Block { opaque: false, light: 15, hardness: 0.5, tex: "street_lamp" });
+    for i in 0..4 { r.register(Box::leak(format!("bench_{i}").into_boxed_str()), Block { opaque: false, light: 0, hardness: 2.0, tex: "planks_spruce" }); }
+    const CONC: [&str; 16] = ["concrete_0", "concrete_1", "concrete_2", "concrete_3", "concrete_4", "concrete_5", "concrete_6", "concrete_7", "concrete_8", "concrete_9", "concrete_10", "concrete_11", "concrete_12", "concrete_13", "concrete_14", "concrete_15"];
+    for t in CONC { r.register(t, Block { opaque: true, light: 0, hardness: 1.8, tex: t }); }
     r
 }
 
@@ -519,7 +555,18 @@ pub const NEW_FLOWERS: [(&str, &str, &str); 10] = [("blue_orchid", "flower_blue_
     ("cornflower", "flower_cornflower", "Centáurea"), ("lavender", "flower_lavender", "Lavanda")];
 pub fn is_flower(id: u16) -> bool { id == DANDELION || id == POPPY || (FLOWER0..CHERRY_LEAVES).contains(&id) }
 /// Nível de luz que o bloco emite (0 = nenhum).
-pub fn emits(id: u16) -> u8 { match id { FIRE | GLOWSTONE | LANTERN => 15, FURNACE_LIT => 13, MAGMA => 10, MOON_SHARD => 9, i if is_torch(i) => 14, _ => 0 } }
+pub fn emits(id: u16) -> u8 { match id { FIRE | GLOWSTONE | LANTERN => 15, FURNACE_LIT => 13, MAGMA => 10, MOON_SHARD => 9, STREET_LAMP => 15, i if is_torch(i) => 14, _ => 0 } }
 /// O que o fogo consome: folhas, madeira e derivados, mato, flores e cana.
 pub fn flammable(id: u16) -> bool { matches!(like(id), LEAVES | LOG | PLANKS) && !is_piston(id) && !is_head(id) || id == TALL_GRASS || is_flower(id) || id == CANE }
 pub fn is_bomb(id: u16) -> bool { (BOMB0..BOMB_END).contains(&id) }
+
+#[cfg(test)]
+mod urban_tests {
+    use super::*;
+    #[test] fn urbanos_registrados() {
+        let b = vanilla();
+        for (n, id) in [("asphalt", ASPHALT), ("sidewalk", SIDEWALK), ("street_lamp", STREET_LAMP), ("bench_0", BENCH0), ("concrete_0", CONCRETE0), ("concrete_15", URBAN_END - 1)] { assert_eq!(b.id(n), Some(id), "{n}") }
+        assert_eq!(b.len(), URBAN_END as usize);
+        for i in 0..4 { let (bx, n) = boxes(BENCH0 + i); assert!(bx[..n].iter().all(|c| (0..3).all(|a| c[a] >= 0.0 && c[a] < c[a + 3] && c[a + 3] <= 1.0))) }
+    }
+}

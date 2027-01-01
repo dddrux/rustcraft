@@ -192,6 +192,10 @@ impl Player {
             let a = (0..3).max_by(|&a, &b| f[a].abs().total_cmp(&f[b].abs())).unwrap_or(1);
             let mut d = [0; 3]; d[a] = if f[a] > 0.0 { -1 } else { 1 };
             id = rc_world::block::PISTON0 + rc_world::block::DIRS.iter().position(|x| *x == d).unwrap_or(1) as u16;
+        } else if id == rc_world::block::BENCH0 || id == rc_world::block::LINE_X {   // banco: encosto do lado de lá; faixa: no sentido do olhar
+            let (x, z) = (-self.yaw.sin(), self.yaw.cos());
+            if id == rc_world::block::LINE_X { if x.abs() <= z.abs() { id = rc_world::block::LINE_Z } }
+            else { id += if x.abs() > z.abs() { if x > 0.0 { 0 } else { 1 } } else if z > 0.0 { 2 } else { 3 } }
         } else if is_log(id) { id = log_on_axis(id, if n[0] != 0 { 0 } else if n[2] != 0 { 2 } else { 1 }) }
         else if is_torch(id) {
             id = if n[1] > 0 { TORCH } else if let Some(t) = WALL_TORCHES.iter().find(|t| t.1 == n) { t.0 } else { return false };

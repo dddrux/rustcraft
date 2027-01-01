@@ -38,6 +38,9 @@ fn vanilla_of(id: u16) -> (u8, u8) {
     if id == crate::block::MOON_SHARD { return (155, 0) }
     if id == crate::block::FARMLAND { return (60, 7) }
     if id == crate::block::WHEAT_TOP { return (59, 8) }
+    // urbanos: concreto no id do 1.12.2 (251); o resto no 250
+    if (crate::block::CONCRETE0..crate::block::URBAN_END).contains(&id) { return (251, (id - crate::block::CONCRETE0) as u8) }
+    if crate::block::is_urban(id) { return (250, (id - crate::block::ASPHALT) as u8) }
     if (BEET0..=BEET_RIPE).contains(&id) { return (207, [0, 1, 3][(id - BEET0) as usize]) }
     if id == CHEST { return (54, 3) }
     if id == CANE { return (83, 0) }
@@ -67,6 +70,8 @@ fn vanilla_of(id: u16) -> (u8, u8) {
 }
 fn from_vanilla(id: u16, data: u8) -> u16 {
     if (219..=228).contains(&id) { let n = crate::block::WOOD1 + (id - 219) * 16 + data as u16; return if n < crate::block::NEW_END { n } else { 0 } }
+    if id == 251 { return crate::block::CONCRETE0 + (data & 15) as u16 }
+    if id == 250 { return if data < 10 { crate::block::ASPHALT + data as u16 } else { 0 } }
     if id == 60 { return crate::block::FARMLAND }
     if id == 64 { return crate::block::DOOR0 + data as u16 }
     if id == 96 { return crate::block::TRAP0 + data as u16 }
@@ -275,5 +280,12 @@ mod agua_autosave {
         let p = rc_core::BlockPos::new(1, 2, 3);
         w.wet.insert(p, 4);
         assert_eq!(w.take_save().wet.get(&p), Some(&4));
+    }
+}
+
+#[cfg(test)]
+mod urban_save {
+    #[test] fn urbanos_salvam_e_voltam() {
+        for id in crate::block::ASPHALT..crate::block::URBAN_END { let (v, d) = super::vanilla_of(id); assert_eq!(super::from_vanilla(v as u16, d), id) }
     }
 }

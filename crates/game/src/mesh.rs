@@ -75,7 +75,7 @@ fn skylight(ids: &[u16], bl: &Blocks, h: usize) -> Vec<u8> {
     l
 }
 /// Face cheia de laje/escada, que a luz não atravessa: 1 = topo, 2 = base.
-fn cut_of(id: u16) -> u8 { if !is_shaped(id) || rc_world::block::is_branch(id) || rc_world::block::is_furniture(id) { 0 } else if boxes(id).0[0][4] == 0.5 { 2 } else { 1 } }
+fn cut_of(id: u16) -> u8 { if !is_shaped(id) || rc_world::block::is_branch(id) || rc_world::block::is_furniture(id) || rc_world::block::is_street_prop(id) { 0 } else if boxes(id).0[0][4] == 0.5 { 2 } else { 1 } }
 fn spread(l: &mut [u8], solid: &[bool], cut: &[u8], mut q: std::collections::VecDeque<(usize, usize, usize)>, h: usize) {
     let at = |x: usize, y: usize, z: usize| (y * 48 + z) * 48 + x;
     while let Some((x, y, z)) = q.pop_front() {

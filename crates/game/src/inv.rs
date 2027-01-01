@@ -111,7 +111,7 @@ fn smelt_xp(id: u16) -> u32 {
     match id { GOLD_INGOT => 10, IRON_INGOT => 7, STONE => 1, CHARCOAL => 2, i if crate::survival::food_value(i).is_some() => 3, _ => 0 }
 }
 /// O que quebrar um bloco entrega (None = nada).
-pub fn drop_of(id: u16) -> Option<u16> { match id { AIR | BEDROCK | rc_world::block::FIRE => None, i if rc_world::block::is_leaves(i) => None, STONE => Some(COBBLE), rc_world::block::COAL_ORE => Some(rc_world::block::COAL), rc_world::block::DIAMOND_ORE => Some(rc_world::block::DIAMOND), rc_world::block::SNOW => Some(rc_world::block::SNOWBALL), GRASS => Some(DIRT), rc_world::block::FARMLAND => Some(DIRT), i if is_log(i) => Some(log_base(i)), i if is_slab(i) => Some(i - (i - SLAB0) % 2), i if is_stair(i) => Some(i - (i - STAIR0) % 8 + 2), i if is_torch(i) => Some(TORCH), i if rc_world::block::is_furniture(i) => Some(rc_world::block::furniture_base(i)), FURNACE_LIT => Some(FURNACE), i if rc_world::block::is_hopper(i) => Some(rc_world::block::HOPPER0), i if rc_world::block::is_piston(i) => Some(rc_world::block::PISTON), i if rc_world::block::is_head(i) => None, i => Some(i) } }
+pub fn drop_of(id: u16) -> Option<u16> { match id { AIR | BEDROCK | rc_world::block::FIRE => None, i if rc_world::block::is_leaves(i) => None, STONE => Some(COBBLE), rc_world::block::COAL_ORE => Some(rc_world::block::COAL), rc_world::block::DIAMOND_ORE => Some(rc_world::block::DIAMOND), rc_world::block::SNOW => Some(rc_world::block::SNOWBALL), GRASS => Some(DIRT), rc_world::block::FARMLAND => Some(DIRT), i if is_log(i) => Some(log_base(i)), i if is_slab(i) => Some(i - (i - SLAB0) % 2), i if is_stair(i) => Some(i - (i - STAIR0) % 8 + 2), i if is_torch(i) => Some(TORCH), i if rc_world::block::is_bench(i) => Some(rc_world::block::BENCH0), rc_world::block::LINE_Z => Some(rc_world::block::LINE_X), i if rc_world::block::is_furniture(i) => Some(rc_world::block::furniture_base(i)), FURNACE_LIT => Some(FURNACE), i if rc_world::block::is_hopper(i) => Some(rc_world::block::HOPPER0), i if rc_world::block::is_piston(i) => Some(rc_world::block::PISTON), i if rc_world::block::is_head(i) => None, i => Some(i) } }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Inventory { pub s: [Stack; N], /// segunda mão
@@ -398,7 +398,11 @@ const TABS: [(&str, u16); 8] = [("Blocos", 2), ("Ferramentas e armaduras", ITEM0
     ("Madeira e pedra", STAIR0 + 2), ("Ovos de spawn", rc_world::block::COW_EGG), ("Móveis e máquinas", rc_world::block::TABLE)];
 static ITEMS: std::sync::LazyLock<[Vec<u16>; 8]> = std::sync::LazyLock::new(|| [
     // Blocos: terreno, minérios, luz e outros
-    rows(&[&[2, 3, 179, 7, 8, 129, 128, 6], &[12, 13, 14, 15, 327, 275], &[175, 262, 263, 277, 276]]),
+    {
+        use rc_world::block::{ASPHALT, BENCH0, CONCRETE0, LINE_X, SIDEWALK, STREET_LAMP, STREET_POST};
+        let concrete: Vec<u16> = (CONCRETE0..CONCRETE0 + 16).collect();
+        rows(&[&[2, 3, 179, 7, 8, 129, 128, 6], &[12, 13, 14, 15, 327, 275], &[175, 262, 263, 277, 276], &[ASPHALT, LINE_X, SIDEWALK, STREET_POST, STREET_LAMP, BENCH0], &concrete[..8], &concrete[8..]])
+    },
     // Ferramentas: um material por linha (espada, picareta, machado, pá, enxada, martelo)
     {
         let mut v = Vec::new();

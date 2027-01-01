@@ -3,7 +3,7 @@
 use std::sync::OnceLock;
 
 /// Nomes = `Block::tex` (textures/blocks/<nome>.png). `grass_side` é escolhido pelo mesher nas laterais da grama.
-pub const NAMES: [&str; 342] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
+pub const NAMES: [&str; 364] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
     "sand", "gravel", "log_oak", "log_oak_top", "leaves_oak", "brick", "coal_ore", "iron_ore", "gold_ore", "diamond_ore", "tallgrass", "flower_dandelion", "flower_rose", "torch",
     "planks_spruce", "planks_birch", "planks_jungle", "planks_acacia", "planks_big_oak",
     "log_spruce", "log_birch", "log_jungle", "log_acacia", "log_big_oak",
@@ -15,7 +15,35 @@ pub const NAMES: [&str; 342] = ["stone", "dirt", "grass_top", "grass_side", "cob
     "door_top", "door_bottom", "moon_dust", "moon_shard",
     "planks_cherry", "planks_mangrove", "planks_pale", "log_cherry", "log_mangrove", "log_pale", "log_cherry_top", "log_mangrove_top", "log_pale_top", "leaves_mangrove", "leaves_pale",
     "granite", "polished_granite", "diorite", "polished_diorite", "andesite", "polished_andesite", "sandstone", "mossy_cobblestone", "mossy_stonebrick", "calcite", "telao", "wheat_stalk",
+    "asphalt", "asphalt_line_x", "asphalt_line_z", "sidewalk", "street_metal", "street_lamp",
+    "concrete_0", "concrete_1", "concrete_2", "concrete_3", "concrete_4", "concrete_5", "concrete_6", "concrete_7", "concrete_8", "concrete_9", "concrete_10", "concrete_11", "concrete_12", "concrete_13", "concrete_14", "concrete_15",
 ];
+/// Ruas: asfalto granulado, faixa amarela, bloquetes de calçada, metal do poste, luminária e concreto liso colorido.
+fn urban(name: &str) -> Option<[u32; 256]> {
+    let noise = |x: usize, y: usize| (x * 37 + y * 91 + x * y * 17 + x * x * 5) % 23;
+    let gray = |v: u32| 0xFF00_0000 | v * 0x01_0101;
+    let asphalt = |x, y| gray(match noise(x, y) { 0 => 92, 1 | 2 => 72, 3..=6 => 46, _ => 56 });
+    let each = |f: &dyn Fn(usize, usize) -> u32| Some(std::array::from_fn(|i| f(i % 16, i / 16)));
+    if let Some(n) = name.strip_prefix("concrete_") {
+        const C: [u32; 16] = [0xCFD5D6, 0xE06101, 0xA9309F, 0x2489C7, 0xF1AF15, 0x5EA918, 0xD6658F, 0x36393D, 0x7D7D73, 0x157788, 0x64209C, 0x2D2F8F, 0x603C20, 0x495B24, 0x8E2121, 0x080A0F];
+        let c = C[n.parse::<usize>().ok()?.min(15)];
+        return each(&|x, y| { let d = match noise(x, y) { 0 | 1 => 4, 2 => 0, _ => 2 }; let f = |s: u32| (((c >> s) & 255) + d).saturating_sub(2).min(255) << s; 0xFF00_0000 | f(16) | f(8) | f(0) });
+    }
+    match name {
+        "asphalt" => each(&asphalt),
+        "asphalt_line_x" | "asphalt_line_z" => each(&|x, y| { let (along, across) = if name.ends_with('x') { (x, y) } else { (y, x) };
+            if (7..9).contains(&across) && (2..14).contains(&along) { if noise(x, y) == 0 { 0xFFC99A1E } else { 0xFFEDBB2A } } else { asphalt(x, y) } }),
+        // bloquetes 8x4 com juntas desencontradas
+        "sidewalk" => each(&|x, y| { let (row, xx) = (y / 4, (x + if y / 4 % 2 == 0 { 0 } else { 4 }) % 16);
+            if y % 4 == 3 || xx % 8 == 7 { return gray(92) }
+            let v = [168, 156, 176, 148][(row * 3 + xx / 8) % 4];
+            gray(if y % 4 == 0 { v + 14 } else if noise(x, y) < 3 { v - 10 } else { v }) }),
+        "street_metal" => each(&|x, y| gray(if y % 8 == 0 { 80 } else if x % 4 == 1 { 66 } else { 48 })),
+        // linhas 0-3: chapéu; 4-9: vidro aceso; 10-15: haste
+        "street_lamp" => each(&|x, y| if !(4..10).contains(&y) { gray(if x % 4 == 1 { 66 } else { 48 }) } else if x == 4 || x == 11 { gray(52) } else if (7..9).contains(&x) { 0xFFFFFBE0 } else { 0xFFFFDF86 }),
+        _ => None,
+    }
+}
 /// Porta de carvalho: moldura, janela com grade em cima, duas almofadas em relevo embaixo, dobradiças e puxador.
 fn door(top: bool) -> art::Tex {
     let mut t = art::planks();
@@ -179,6 +207,7 @@ pub fn base(name: &str) -> Option<[u32; 256]> {
     if let Some((n, i)) = name.split_once('@') { let mut c = color(i.parse::<usize>().ok()? + 1);
         if n == "leaves_oak" { c = (c >> 1 & 0x7F7F7F) + (c >> 3 & 0x1F1F1F) + (c >> 4 & 0x0F0F0F) }   // ~69%
         return Some(tint(base(n)?, c, n == "grass_side")) }
+    if let Some(t) = urban(name) { return Some(t) }
     if let Some(t) = wood(name) { return Some(t) }
     if let Some(t) = rock(name) { return Some(t) }
     if let Some(t) = art::new_flower(name) { return Some(t) }

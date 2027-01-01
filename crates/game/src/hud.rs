@@ -299,6 +299,12 @@ pub fn item_name(id: u16) -> &'static str {
     if id == rc_world::block::MOON_DUST { return "Poeira dos Cacos" }
     if id == rc_world::block::MOON_SHARD { return "Caco de Lua" }
     if (LEAF0..LEAF_END).contains(&id) { return ["Folhas de Abeto", "Folhas de Bétula", "Folhas da Selva", "Folhas de Acácia", "Folhas de Carvalho Escuro"][(id - LEAF0) as usize] }
+    if rc_world::block::is_urban(id) {
+        use rc_world::block::{ASPHALT, is_bench, CONCRETE0};
+        if is_bench(id) { return "Banco de Praça" }
+        if id >= CONCRETE0 { return ["Concreto Branco", "Concreto Laranja", "Concreto Magenta", "Concreto Azul-Claro", "Concreto Amarelo", "Concreto Verde-Limão", "Concreto Rosa", "Concreto Cinza", "Concreto Cinza-Claro", "Concreto Ciano", "Concreto Roxo", "Concreto Azul", "Concreto Marrom", "Concreto Verde", "Concreto Vermelho", "Concreto Preto"][(id - CONCRETE0) as usize] }
+        return ["Asfalto", "Asfalto com Faixa", "Asfalto com Faixa", "Tijolos de Calçada", "Poste de Rua", "Luminária de Rua"][(id - ASPHALT) as usize]
+    }
     if id == rc_world::block::MAGMA { return "Bloco de Magma" }
     if id == rc_world::block::FIRE { return "Fogo" }
     if id == rc_world::block::TELAO { return "Telão" }

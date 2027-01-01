@@ -377,6 +377,7 @@ impl Game {
                 else if let Some((p, rc_world::block::CHEST)) = aim { self.open_chest(p) }
                 else if let Some((p, rc_world::block::HOPPER0..=HOPPER_LAST)) = aim { self.open_chest(p) }
                 else if let Some((p, rc_world::block::PISTON0..=PISTON_LAST)) = aim { if self.toggle_piston(p) { self.anim.punch() } }
+                else if let Some((p, id)) = aim.filter(|a| rc_world::block::is_bench(a.1) && !self.sneaking()) { self.sit_bench(p, (id - rc_world::block::BENCH0) as usize) }
                 else if let Some((p, _)) = aim.filter(|a| progress::is_sofa(a.1)) { self.sleep(p) }
                 else if let Some((p, rc_world::block::DOOR0..=DOOR_LAST)) = aim { player::toggle_door(&mut self.world, p); self.anim.punch(); let from = self.heard(); if let Some(s) = &self.sounds { s.block(rc_world::block::DOOR0, sound::Kind::Place, from) } }
                 else if !self.sneaking() && self.player.target(&self.world).is_some_and(|h| self.world.get(h.pos) == rc_world::block::CRAFT_TABLE) { self.set_inv(true); self.player.hotbar.inv.wide = true; self.table = 1 }
@@ -1252,6 +1253,16 @@ impl Game {
             _ => p.pose != 0,
         })
     }
+    /// Senta no banco: um pouco à frente do encosto, de costas para ele.
+    fn sit_bench(&mut self, at: rc_core::BlockPos, side: usize) {
+        use std::f32::consts::{FRAC_PI_2, PI};
+        let (dx, dz, yaw) = [(-0.18, 0.0, FRAC_PI_2), (0.18, 0.0, -FRAC_PI_2), (0.0, -0.18, PI), (0.0, 0.18, 0.0)][side.min(3)];
+        self.player.pos = [at.x as f32 + 0.5 + dx, at.y as f32 + 0.5, at.z as f32 + 0.5 + dz];
+        self.player.yaw = yaw;
+        self.player.ground = true;
+        self.pick_emote(0);
+    }
+
     fn pick_emote(&mut self, i: usize) {
         self.emote = None;
         if i >= 5 {   // gestos: só de pé, vistos em 3ª pessoa

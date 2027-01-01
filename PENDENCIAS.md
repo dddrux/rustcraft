@@ -1,5 +1,9 @@
 # PENDÊNCIAS (só o que falta; atualizar a cada patch; histórico em patches/INDEX.md)
 
+## Ruas (patch 345)
+- [ ] Conferir no jogo: poste, luminária, sentar no banco e texturas (VIS)
+- [ ] Receitas de sobrevivência dos blocos urbanos
+
 ## Mods (FOCO ATUAL: compatibilidade)
 Como funciona hoje (guia completo em docs/MODDING.md):
 - `mods/` aceita pastas e `.zip`; a tela Mods do launcher mostra foto, nome, descrição e Ligado/Desligado (`mods/desativados.txt`). A troca vale no próximo JOGAR.

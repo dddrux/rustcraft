@@ -290,3 +290,4 @@
 | 342 | água | algas em pixel no estilo dos blocos; corpo reposicionado na câmera em 1ª pessoa ao nadar | aplicado |
 | 343 | emotes | câmera em 1ª pessoa ao rastejar: corpo reposicionado | aplicado |
 | 344 | celular | seta ↑ tira do bolso; selfie (6 poses, dedos do mod), traseira, zoom, filtros, grade, luz; fotos em fotos/*.png | aplicado |
+| 345 | ruas | asfalto, faixa, tijolos de calçada, poste, luminária, banco de praça (sentar) e 16 concretos; aba Blocos | testes ok (só occlusion, que já falhava) |
