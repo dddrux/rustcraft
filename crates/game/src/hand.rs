@@ -70,7 +70,7 @@ pub fn hand(p: &Player, eye: V3, s: &Snap, item: u16, bl: &Blocks) -> Batch {
             let thick = unit([along[1] * wide[2] - along[2] * wide[1], along[2] * wide[0] - along[0] * wide[2], along[0] * wide[1] - along[1] * wide[0]]);
             let at = |q: V3, k: f32| to_world(ap(&m, std::array::from_fn(|i| s0[i] + along[i] * q[1] + (wide[i] * (q[0] + 6.0) + thick[i] * q[2]) * k)));
             if let Some(arms) = crate::mods::arms(crate::skin::current().slim()) {
-                crate::model::mod_arm(&mut b, &arms[0], &|q, _| at([q[0] - 5.0, q[1] + 2.0, q[2]], 1.0), &light);
+                crate::model::mod_arm(&mut b, &arms[0], f32::MAX, &|q, _| at([q[0] - 5.0, q[1] + 2.0, q[2]], 1.0), &light);
             } else {
                 paint(&mut b, [-8.0, 0.0, -2.0], [-4.0, 12.0, 2.0], &|q| at(q, 1.0), &light, &skin_px(&ARM_R, false, -6.0, 0.0));
                 paint(&mut b, [-8.0, 0.0, -2.0], [-4.0, 12.0, 2.0], &|q| at(q, 1.12), &light, &skin_px(&ARM_R, true, -6.0, 0.0));
@@ -91,7 +91,7 @@ pub fn hand(p: &Player, eye: V3, s: &Snap, item: u16, bl: &Blocks) -> Batch {
         let tf = |q: V3| to_world(ap(&m, q));
         // braço: x -8..-4, y 0..12 (para baixo no espaço do modelo), z -2..2 px
         if let Some(arms) = crate::mods::arms(crate::skin::current().slim()) {
-            crate::model::mod_arm(&mut b, &arms[0], &|q, _| tf([q[0] - 5.0, q[1] + 2.0, q[2]]), &light);
+            crate::model::mod_arm(&mut b, &arms[0], f32::MAX, &|q, _| tf([q[0] - 5.0, q[1] + 2.0, q[2]]), &light);
         } else {
             paint(&mut b, [-8.0, 0.0, -2.0], [-4.0, 12.0, 2.0], &tf, &light, &skin_px(&ARM_R, false, -6.0, 0.0));
             let sleeve = |q: V3| tf([-6.0 + (q[0] + 6.0) * 1.12, q[1], q[2] * 1.12]);

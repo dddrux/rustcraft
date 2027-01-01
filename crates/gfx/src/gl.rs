@@ -871,6 +871,7 @@ impl Gl {
 
 impl Backend for Gl {
     fn name(&self) -> &'static str { "gl" }
+    fn capture(&mut self) -> Option<(u32, u32, Vec<u32>)> { Some(self.read()) }
     fn info(&self) -> String { self.info.clone() }
     fn native_present(&self) -> bool { true }
     fn wants_heights(&self) -> bool { self.shadow.is_some() }

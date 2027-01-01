@@ -142,10 +142,10 @@ fn bend(q: V3, joint: f32, a: f32, lower: bool) -> V3 {
 
 /// Corpo completo na posição interpolada do jogador. `s` = animação interpolada, `sneak` = agachado.
 /// Braço vindo de um mod: `tf` leva do espaço do braço (origem no ombro) ao mundo. As caixas são cortadas no cotovelo (y = 4).
-pub(crate) fn mod_arm(b: &mut Batch, boxes: &[crate::mods::ArmBox], tf: &dyn Fn(V3, bool) -> V3, lit: &dyn Fn(V3) -> f32) {
+pub(crate) fn mod_arm(b: &mut Batch, boxes: &[crate::mods::ArmBox], wrist: f32, tf: &dyn Fn(V3, bool) -> V3, lit: &dyn Fn(V3) -> f32) {
     let k = skin::current();
     for a in boxes {
-        for (y0, y1, low) in [(a.min[1], a.max[1].min(4.0), false), (a.min[1].max(4.0), a.max[1], true)] {
+        for (y0, y1, low) in [(a.min[1], a.max[1].min(4.0), false), (a.min[1].max(4.0), a.max[1].min(wrist), true)] {
             if y1 <= y0 { continue }
             let cut = if a.min[1] < 4.0 && a.max[1] > 4.0 { if low { 2 } else { 3 } } else { 6 };   // face interna da dobra
             paint(b, [a.min[0], y0, a.min[2]], [a.max[0], y1, a.max[2]], &|q| tf(a.turn(q), low), lit, &|i, p| {
@@ -187,9 +187,13 @@ pub fn first_person(p: &Player, s: &Snap, sneak: bool, item: u16, bl: &Blocks) -
     let cam = head_sway(p, s, sneak);   // o que a câmera já andou junto com a cabeça
     let (sy, cy) = (s.body.sin(), s.body.cos());
     let (dx, dz) = (cam[0] - head[0] + sy * RECUO, cam[2] - head[2] - cy * RECUO);
-    // nadando o corpo deita: fica abaixo da câmera, com as braçadas entrando na visão
-    let (dx, dz) = (dx + sy * NADO_RECUO * s.swim, dz - cy * NADO_RECUO * s.swim);
-    let dy = -head[1] * s.fly.max(s.swim) - NADO_BAIXO * s.swim;   // voando inclinado a cabeça desce: sobe o corpo junto para ele não ficar solto lá embaixo
+    // nadando ou rastejando o corpo deita: fica abaixo da câmera, com as braçadas entrando na visão
+    // rastejar (emote) deita o corpo do mesmo jeito que o nado
+    let flat = s.swim.max(if s.pose == 2 { s.pw } else { 0.0 });
+    // rastejando os braços ficam menos à frente e mais baixos, para não taparem a visão
+    let (recuo, baixo) = if s.pose == 2 && s.swim < 0.5 { (-0.12, 0.34) } else { (NADO_RECUO, NADO_BAIXO) };
+    let (dx, dz) = (dx + sy * recuo * flat, dz - cy * recuo * flat);
+    let dy = -head[1] * s.fly.max(flat) - baixo * flat;   // voando inclinado a cabeça desce: sobe o corpo junto para ele não ficar solto lá embaixo
     for v in &mut b.vertices { v.pos[0] += dx; v.pos[1] += dy; v.pos[2] += dz }
     crate::items3d::rod_move(|q| [q[0] + dx, q[1] + dy, q[2] + dz]);
     b
@@ -391,19 +395,43 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     // cotovelos: dobram mais quando o braço vai à frente; ~80° correndo
     let elbow = |a: f32| -(0.5 * rise + 0.35 * fall + 0.14 * calm + 0.05 * breath + 0.12 * amt + 1.2 * run + (-a).clamp(0.0, 1.2) * 0.45 * gait);
     let custom = if s.zed { None } else { crate::mods::arms(skin::current().slim()) };   // zumbi não usa modelo de jogador
+    let mut bent = [elbow(ra[0]), elbow(la[0])];
+    if s.cell > 0.0 { crate::phone::arms(s.cell, s.selfie, s.cpose, p.pitch, wrap(p.yaw - s.body), s.age, &mut ra, &mut la, &mut bent) }
     for (piv, rot, x0, part) in [(rp, ra, -3.0, &ARM_R), (lp, la, -1.0, &ARM_L)] {
         let e0 = elbow(rot[0]); let elbow = e0 + (elbow_e - e0) * w_e;
         let elbow = elbow + (-0.2 - 1.4 * pull - elbow) * cw;
         let elbow = elbow + (if x0 < -2.0 { -1.9 } else { -0.2 } - elbow) * carry;
         let elbow = posed(elbow, if x0 < -2.0 { 3 } else { 7 }, 1.0);
+        let elbow = if s.cell > 0.0 { bent[(x0 > -2.0) as usize] } else { elbow };
+        // gesto: o antebraço termina no punho e a mão é montada dedo a dedo
+        let fingers = x0 > -2.0 && s.cell > 0.7 && s.selfie && s.cpose != 0;
+        if s.cell > 0.35 {
+            let tf = |q: V3| world(&c, piv, rot, bend(q, 4.0, elbow, true));
+            let solid = |b: &mut Batch, min: V3, max: V3, col: u32| paint(b, min, max, &tf, &level, &|_, _| col);
+            if x0 < -2.0 && !s.selfie {   // aparelho (na selfie a lente é a própria vista): corpo escuro, tela virada para quem segura, lente atrás
+                solid(&mut b, [-2.5, 10.0, -3.5], [0.5, 10.8, 2.0], 0x1C1C_22FF);
+                solid(&mut b, [-2.2, 9.9, -3.1], [0.2, 10.0, 1.6], 0x6FA8_D0FF);
+                solid(&mut b, [-0.4, 10.8, -3.1], [0.2, 10.9, -2.5], 0x0505_08FF);
+            }
+            if fingers {
+                let skin = skin_px(part, false, x0 + 2.0, -2.0)(3, [1.0, 10.0, 0.0]);
+                let dim = (skin >> 1 & 0x7F7F_7F00) + (skin >> 2 & 0x3F3F_3F00) | 0xFF;   // 75%: dedo dobrado
+                for (min, max, bent_in) in crate::phone::hand(s.cpose) {
+                    solid(&mut b, min, max, if bent_in { dim } else { skin });
+                }
+            }
+        }
         let (base, over, wide) = (skin_px(part, false, x0 + 2.0, -2.0), skin_px(part, true, x0 + 2.0, -2.0), |q| grow(q, [x0 + 2.0, 4.0, 0.0], [1.12, 1.01, 1.12]));
-        if let Some(arms) = &custom { mod_arm(&mut b, &arms[(x0 > -2.0) as usize], &|q, low| world(&c, piv, rot, bend(q, 4.0, elbow, low)), &level) }
-        for (y0, y1, low) in [(-2.0, 4.0, false), (4.0, 10.0, true)] {
+        // selfie: o antebraço do celular passa por trás da lente e sai pelo canto do quadro (sem mãozona na frente)
+        let len = if x0 < -2.0 && s.selfie { 1.0 + 0.9 * ((s.cell - 0.4) / 0.6).max(0.0) } else { 1.0 };
+        let far = |q: V3| if q[1] > 4.0 { [q[0], 4.0 + (q[1] - 4.0) * len, q[2]] } else { q };
+        if let Some(arms) = &custom { mod_arm(&mut b, &arms[(x0 > -2.0) as usize], if fingers { 7.0 } else { f32::MAX }, &|q, low| world(&c, piv, rot, bend(far(q), 4.0, elbow, low)), &level) }
+        for (y0, y1, low) in [(-2.0, 4.0, false), (4.0, if fingers { 7.0 } else { 10.0 }, true)] {
             if custom.is_none() {
                 let cap = if low { 2 } else { 3 };   // face interna da dobra: não desenha
-                paint(&mut b, [x0, y0, -2.0], [x0 + 4.0, y1, 2.0], &|q| world(&c, piv, rot, bend(q, 4.0, elbow, low)), &level, &|i, p| if i == cap { 0 } else { base(i, p) });
+                paint(&mut b, [x0, y0, -2.0], [x0 + 4.0, y1, 2.0], &|q| world(&c, piv, rot, bend(far(q), 4.0, elbow, low)), &level, &|i, p| if i == cap { 0 } else { base(i, p) });
                 // manga: sem tampa no cotovelo, só no ombro e no punho
-                paint(&mut b, [x0, y0, -2.0], [x0 + 4.0, y1, 2.0], &|q| world(&c, piv, rot, bend(wide(q), 4.0, elbow, low)), &level, &|i, p| if i == cap { 0 } else { over(i, p) });
+                paint(&mut b, [x0, y0, -2.0], [x0 + 4.0, y1, 2.0], &|q| world(&c, piv, rot, bend(far(wide(q)), 4.0, elbow, low)), &level, &|i, p| if i == cap { 0 } else { over(i, p) });
             }
             if let Some(m) = armor::worn(p, 1) { armor::arm(&mut b, m, x0, y0 < 0.0, &|q| world(&c, piv, rot, bend(q, 4.0, elbow, low)), &level) }
         }
@@ -486,6 +514,8 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     let (piv, rot) = ([0.0, ck - 0.3 * breath, 0.0], [head_rx - 0.025 * breath + 0.3 * fall + 0.15 * s.land, { let y = wrap(p.yaw - s.body); y + (y.clamp(-1.3, 1.3) - y) * cw }, shift * 0.02 + roll * 0.7]);
     let head_e = match k_e { 1 => [p.pitch, wrap(p.yaw - s.body).clamp(-1.3, 1.3), 0.0], 2 => [-1.25, 0.0, 0.0], 4 => [0.12, 0.45, 0.18], _ => [0.0; 3] };
     let rot: V3 = std::array::from_fn(|i| rot[i] + (head_e[i] - rot[i]) * w_e);
+    // selfie: o rosto vira para a lente, que fica à direita do olhar
+    let rot: V3 = if s.selfie { [rot[0], rot[1] + 0.55 * s.cell, rot[2]] } else { rot };
     let tf = |q: V3| world(&c, piv, rot, grow(q, [0.0; 3], [1.0 + s.baby; 3]));
     if !headless { paint(&mut b, [-4.0, -8.0, -4.0], [4.0, 0.0, 4.0], &tf, &level, &skin_px(&HEAD, false, 0.0, -8.0)) }
     if !headless { paint(&mut b, [-4.0, -8.0, -4.0], [4.0, 0.0, 4.0], &|q| tf(grow(q, [0.0, -4.0, 0.0], [1.125; 3])), &level, &skin_px(&HEAD, true, 0.0, -8.0)) }

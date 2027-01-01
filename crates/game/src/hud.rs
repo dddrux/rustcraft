@@ -2,6 +2,8 @@ use crate::mesh::shade;
 use rc_gfx::{atlas, Batch, Pipeline, Vertex};
 use rc_world::Blocks;
 
+pub(crate) fn empty_ui() -> Batch { Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 } }
+
 pub(crate) fn quad(b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32, c: u32) {
     let i = b.vertices.len() as u32;
     for (x, y) in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)] { b.vertices.push(Vertex { pos: [x, y, 0.0], uv: [0, 0], rgba: c, tile: 0 }) }

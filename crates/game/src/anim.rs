@@ -24,6 +24,8 @@ pub struct Snap {
     pub bob: f32,     // amplitude do balanço
     pub tilt: f32,    // inclinação da câmera ao pular/cair (cameraPitch do vanilla, graus)
     pub age: f32,
+    /// Celular na mão: 0..1 quanto já saiu; câmera frontal, pose e rosto (preenchidos no desenho).
+    pub cell: f32, pub selfie: bool, pub cpose: u8,
     pub wave: f32,    // 0..1: braço direito erguido acenando
     pub swim: f32,    // 0..1: dentro d'água
     pub cheer: f32,   // 0..1: os dois braços para o alto (comemorando)
@@ -191,7 +193,7 @@ impl Anim {
         let (a, b) = (&self.prev, &self.cur);
         let mut sw = b.swing - a.swing; if sw < 0.0 { sw += 1.0 }
         let phase = |a: f32, b: f32| if b < a { b } else { lerp(a, b, t) };   // recomeçou: não volta para trás
-        Snap { zed: false, baby: 0.0, fy: std::array::from_fn(|i| a.fy[i] + wrap(b.fy[i] - a.fy[i]) * t), fl: std::array::from_fn(|i| lerp(a.fl[i], b.fl[i], t)), up: phase(a.up, b.up), down: phase(a.down, b.down), lead: b.lead, oy: lerp(a.oy, b.oy, t), limb: lerp(a.limb, b.limb, t), amt: lerp(a.amt, b.amt, t), body: a.body + wrap(b.body - a.body) * t, swing: (a.swing + sw * t).min(1.0),
+        Snap { cell: 0.0, selfie: false, cpose: 0, zed: false, baby: 0.0, fy: std::array::from_fn(|i| a.fy[i] + wrap(b.fy[i] - a.fy[i]) * t), fl: std::array::from_fn(|i| lerp(a.fl[i], b.fl[i], t)), up: phase(a.up, b.up), down: phase(a.down, b.down), lead: b.lead, oy: lerp(a.oy, b.oy, t), limb: lerp(a.limb, b.limb, t), amt: lerp(a.amt, b.amt, t), body: a.body + wrap(b.body - a.body) * t, swing: (a.swing + sw * t).min(1.0),
             equip: lerp(a.equip, b.equip, t), arm_pitch: lerp(a.arm_pitch, b.arm_pitch, t), arm_yaw: lerp(a.arm_yaw, b.arm_yaw, t),
             walk: lerp(a.walk, b.walk, t), guard: lerp(a.guard, b.guard, t), combo: b.combo, bob: lerp(a.bob, b.bob, t), tilt: lerp(a.tilt, b.tilt, t), age: lerp(a.age, b.age, t), wave: lerp(a.wave, b.wave, t), cheer: lerp(a.cheer, b.cheer, t),
             swim: lerp(a.swim, b.swim, t), air: lerp(a.air, b.air, t), land: lerp(a.land, b.land, t), eat: lerp(a.eat, b.eat, t), press: if b.press > a.press { b.press } else { lerp(a.press, b.press, t) }, hit: b.hit, pose: b.pose, pw: lerp(a.pw, b.pw, t), run: lerp(a.run, b.run, t), water: lerp(a.water, b.water, t), bank: lerp(a.bank, b.bank, t), vy: lerp(a.vy, b.vy, t), fly: lerp(a.fly, b.fly, t), back: lerp(a.back, b.back, t), climb: lerp(a.climb, b.climb, t), ck: lerp(a.ck, b.ck, t), spd: b.spd, acc: lerp(a.acc, b.acc, t) }

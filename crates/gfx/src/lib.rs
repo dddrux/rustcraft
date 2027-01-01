@@ -89,6 +89,8 @@ pub trait Backend {
     /// Fatia `y` (0..32) da grade do que barra a luz: 64×64 RGBA (z*64+x), alfa 255 = bloco.
     fn shadow_voxels(&mut self, _y: usize, _rgba: &[u8]) {}
     fn framebuffer(&self) -> Option<(u32, u32, &[u32])> { None }
+    /// Cópia do último quadro (ARGB, de cima p/ baixo), p/ as fotos do celular.
+    fn capture(&mut self) -> Option<(u32, u32, Vec<u32>)> { self.framebuffer().map(|(w, h, p)| (w, h, p.to_vec())) }
 }
 
 /// true = o renderizador GL é por software na CPU (llvmpipe/softpipe/swrast): o driver da GPU não carregou (ou `DRI_PRIME` apontou p/ uma GPU sem driver).
