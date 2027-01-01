@@ -60,6 +60,7 @@ fn recipe(g: &[u16]) -> Stack {
     if g.len() == 2 && g.contains(&rc_world::block::GLOWSTONE) && g.contains(&IRON_INGOT) { return Stack { id: rc_world::block::TELAO, n: 4, wear: 0 } }
     if g.len() == 2 && g.contains(&rc_world::block::TELAO) && g.contains(&IRON_INGOT) { return Stack { id: rc_world::block::REMOTE, n: 1, wear: 0 } }
     if g.len() == 2 && g.contains(&rc_world::block::TORCH) && g.contains(&IRON_INGOT) { return Stack { id: rc_world::block::LANTERN, n: 1, wear: 0 } }
+    if g.len() == 1 && g[0] == rc_world::block::BONE { return Stack { id: rc_world::block::BONE_MEAL, n: 3, wear: 0 } }
     if g.len() == 3 && g.iter().all(|&i| i == GRAVEL) { return Stack { id: FLINT, n: 1, wear: 0 } }
     if g.len() == 2 && g.contains(&FLINT) && g.contains(&IRON_INGOT) { return Stack { id: FLINT_STEEL, n: 1, wear: 0 } }
     if g.len() == 9 && g.iter().filter(|&&i| i == IRON_INGOT).count() == 8 && g.contains(&DIAMOND) { return Stack { id: NUKE, n: 1, wear: 0 } }
@@ -416,7 +417,7 @@ static ITEMS: std::sync::LazyLock<[Vec<u16>; 8]> = std::sync::LazyLock::new(|| [
         use rc_world::block::{ASPHALT, BENCH0, CONCRETE0, LINE_X, SIDEWALK, STREET_LAMP, STREET_POST};
         let deco = |a: u16, n: u16| (a..a + n).collect::<Vec<u16>>();
         let concrete: Vec<u16> = (CONCRETE0..CONCRETE0 + 16).collect();
-        rows(&[&[2, 3, 179, 7, 8, 129, 128, 6], &[12, 13, 14, 15, 327, 275], &[175, 262, 263, 277, 276], &[ASPHALT, LINE_X, SIDEWALK, STREET_POST, STREET_LAMP, BENCH0], &concrete[..8], &concrete[8..], &[rc_world::block::LAMP_OFF], &deco(rc_world::block::GLASS0, 17), &deco(rc_world::block::PANE0, 17), &deco(rc_world::block::WOOL0, 16), &deco(rc_world::block::CLAY0, 16), &deco(rc_world::block::LUMI0, 16), &[rc_world::block::COFFEE, rc_world::block::STOOL, rc_world::block::FRIDGE0, rc_world::block::SHELF0]])
+        rows(&[&[2, 3, 179, 7, 8, 129, 128, 6], &[12, 13, 14, 15, 327, 275], &[175, 262, 263, 277, 276], &[ASPHALT, LINE_X, SIDEWALK, STREET_POST, STREET_LAMP, BENCH0], &concrete[..8], &concrete[8..], &deco(rc_world::block::SAPLING0, 5), &[rc_world::block::BONE_MEAL, rc_world::block::LAMP_OFF], &deco(rc_world::block::GLASS0, 17), &deco(rc_world::block::PANE0, 17), &deco(rc_world::block::WOOL0, 16), &deco(rc_world::block::CLAY0, 16), &deco(rc_world::block::LUMI0, 16), &[rc_world::block::COFFEE, rc_world::block::STOOL, rc_world::block::FRIDGE0, rc_world::block::SHELF0]])
     },
     // Ferramentas: um material por linha (espada, picareta, machado, pá, enxada, martelo)
     {

@@ -296,3 +296,4 @@
 | 348 | ruas | banco se junta em fileira (braços só nas pontas), poste de cidade com duas lanternas | só occlusion falha |
 | 349 | inventário | visual 1.12.2: janela cinza em relevo, slots fundos, abas em cima e embaixo, grade 9x5 com rolagem | só occlusion falha |
 | 350 | construção | World Edit (//pos1 //pos2 //set //replace //walls //copy //paste //stack //undo) e botões Forma/Tamanho no Esc (fileira, parede, chão, quadrado) | só occlusion falha |
+| 351 | plantio | 5 mudas (crescem sozinhas ou com adubo), item Adubo (1 osso = 3), folhas soltam muda de carvalho | só occlusion falha (já falhava) |

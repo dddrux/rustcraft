@@ -3,7 +3,7 @@
 use std::sync::OnceLock;
 
 /// Nomes = `Block::tex` (textures/blocks/<nome>.png). `grass_side` é escolhido pelo mesher nas laterais da grama.
-pub const NAMES: [&str; 433] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
+pub const NAMES: [&str; 438] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
     "sand", "gravel", "log_oak", "log_oak_top", "leaves_oak", "brick", "coal_ore", "iron_ore", "gold_ore", "diamond_ore", "tallgrass", "flower_dandelion", "flower_rose", "torch",
     "planks_spruce", "planks_birch", "planks_jungle", "planks_acacia", "planks_big_oak",
     "log_spruce", "log_birch", "log_jungle", "log_acacia", "log_big_oak",
@@ -19,6 +19,7 @@ pub const NAMES: [&str; 433] = ["stone", "dirt", "grass_top", "grass_side", "cob
     "concrete_0", "concrete_1", "concrete_2", "concrete_3", "concrete_4", "concrete_5", "concrete_6", "concrete_7", "concrete_8", "concrete_9", "concrete_10", "concrete_11", "concrete_12", "concrete_13", "concrete_14", "concrete_15",
     "glass_0", "glass_1", "glass_2", "glass_3", "glass_4", "glass_5", "glass_6", "glass_7", "glass_8", "glass_9", "glass_10", "glass_11", "glass_12", "glass_13", "glass_14", "glass_15", "glass_16", "lamp_off", "lamp_on", "wool_0", "wool_1", "wool_2", "wool_3", "wool_4", "wool_5", "wool_6", "wool_7", "wool_8", "wool_9", "wool_10", "wool_11", "wool_12", "wool_13", "wool_14", "wool_15", "clay_0", "clay_1", "clay_2", "clay_3", "clay_4", "clay_5", "clay_6", "clay_7", "clay_8", "clay_9", "clay_10", "clay_11", "clay_12", "clay_13", "clay_14", "clay_15",
     "lumi_0", "lumi_1", "lumi_2", "lumi_3", "lumi_4", "lumi_5", "lumi_6", "lumi_7", "lumi_8", "lumi_9", "lumi_10", "lumi_11", "lumi_12", "lumi_13", "lumi_14", "lumi_15", "fridge", "shelf",
+    "sapling_0", "sapling_1", "sapling_2", "sapling_3", "sapling_4",
 ];
 /// As 16 cores do 1.12.2, na ordem do vanilla.
 const DYES: [u32; 16] = [0xCFD5D6, 0xE06101, 0xA9309F, 0x2489C7, 0xF1AF15, 0x5EA918, 0xD6658F, 0x36393D, 0x7D7D73, 0x157788, 0x64209C, 0x2D2F8F, 0x603C20, 0x495B24, 0x8E2121, 0x080A0F];
@@ -58,6 +59,16 @@ fn urban(name: &str) -> Option<[u32; 256]> {
     if let Some(n) = name.strip_prefix("lumi_") {
         let c = DYES[n.parse::<usize>().ok()?.min(15)];
         return each(&|x, y| { let d = x.abs_diff(8).max(y.abs_diff(8)); if x % 15 == 0 || y % 15 == 0 { mix(c, 10, 30) } else { mix(c, 16, [150, 120, 90, 70, 50, 35, 20, 10, 10][d.min(8)] + u32::from(noise(x, y) < 3) * 8) } });
+    }
+    // mudas: caule e uma copinha com o jeito da árvore adulta
+    if let Some(n) = name.strip_prefix("sapling_") {
+        let k = n.parse::<usize>().ok()?.min(4);
+        let leaf = [0x3E8A2E, 0x8DBB4A, 0x2F9E5A, 0xF1C21B, 0x5C7F2A][k];
+        return each(&|x, y| { let (dx, dy) = (x as i32 - 8, y as i32);
+            let crown = match k { 1 => dy >= 2 && dy <= 11 && dx.abs() <= 5 && (dy < 5 || dx.abs() % 2 == 1), 2 => dy >= 2 && dy <= 7 && (dx.abs() - (dy - 2)).abs() <= 1 && dx.abs() <= 6,
+                4 => dy >= 3 && dy <= 6 && dx.abs() <= 6, _ => dx * dx + (dy - 6) * (dy - 6) <= 17 };
+            if crown && noise(x, y) > 2 { mix(leaf, if noise(y, x) < 8 { 12 } else { 16 }, 8) }
+            else if dy >= 6 && (dx == 0 || k == 4 && dx == -1) { 0xFF6B4A2A } else { 0 } });
     }
     match name {
         "fridge" => each(&|x, y| gray(if y == 6 { 120 } else if x % 15 == 0 || y % 15 == 0 { 190 } else if noise(x, y) < 3 { 226 } else { 234 })),

@@ -322,6 +322,8 @@ pub fn item_name(id: u16) -> &'static str {
     if id == FLINT { return "Pederneira" }
     if rc_world::block::is_hammer(id) { return ["Martelo de Madeira", "Martelo de Pedra", "Martelo de Ferro", "Martelo de Ouro", "Martelo de Diamante"][(id - rc_world::block::HAMMER0) as usize] }
     if id == rc_world::block::REMOTE { return "Controle Remoto" }
+    if id == rc_world::block::BONE_MEAL { return "Adubo" }
+    if rc_world::block::is_sapling(id) { return ["Muda de Carvalho", "Muda de Salgueiro", "Muda de Palmeira", "Muda de Ipê", "Muda de Baobá"][(id - rc_world::block::SAPLING0) as usize] }
     if id == PAPER { return "Papel" }
     if id == SUGAR { return "Açúcar" }
     if id == FLINT_STEEL { return "Isqueiro" }
@@ -511,6 +513,11 @@ pub fn sprite(id: u16) -> [u32; 256] {
         if !(5..=10).contains(&x) || !(1..=14).contains(&y) { 0 } else if x == 5 || x == 10 || y == 1 || y == 14 { 0x101014FF }
         else if y == 3 && (7..=8).contains(&x) { 0xE03030FF } else if (6..=8).contains(&y) && (x == 7 || x == 8 || y == 7) { 0xC8C8D0FF }
         else if y >= 10 && y % 2 == 0 && x % 2 == 0 { 0x8890A0FF } else { 0x30303AFF } }) }
+    if id == rc_world::block::BONE_MEAL { return std::array::from_fn(|k| {   // saquinho amarrado com um broto
+        let (x, y) = ((k % 16) as i32, (k / 16) as i32);
+        if y <= 3 && (x - 8).abs() == 4 - y && y >= 1 || x == 8 && (2..=4).contains(&y) { 0x4FA83AFF }
+        else if y == 5 && (6..=10).contains(&x) { 0x5A3A22FF }
+        else if y >= 6 && y <= 14 && (x - 8).abs() <= (y - 4).min(5) { if (x * 7 + y * 3) % 11 == 0 { 0xF4F0E0FF } else { 0xC9A86AFF } } else { 0 } }) }
     if id == PAPER { return std::array::from_fn(|k| {   // folha com o canto dobrado
         let (x, y) = ((k % 16) as i32, (k / 16) as i32);
         if !(3..=12).contains(&x) || !(2..=13).contains(&y) || x - y > 7 { 0 } else if x - y == 7 || x == 3 || y == 13 || x == 12 { 0xB8B8B0FF } else if y % 3 == 0 && (5..=10).contains(&x) { 0xD4D4CCFF } else { 0xF6F6F0FF } }) }

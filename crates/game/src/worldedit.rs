@@ -4,7 +4,7 @@ use rc_core::BlockPos;
 
 const MAX: i64 = 32768;
 
-pub const TREES: [&str; 4] = ["salgueiro", "palmeira", "ipe", "baoba"];
+pub const TREES: [&str; 5] = ["carvalho", "salgueiro", "palmeira", "ipe", "baoba"];
 /// Blocos de uma árvore, relativos à base do tronco. Troncos vêm por último para ficarem por cima da lista.
 fn tree(kind: &str) -> Option<Vec<([i32; 3], u16)>> {
     use rc_world::block::{LEAVES, LOG, WOOL0};
@@ -12,8 +12,9 @@ fn tree(kind: &str) -> Option<Vec<([i32; 3], u16)>> {
     let mut ball = |v: &mut std::collections::BTreeMap<[i32; 3], u16>, c: [i32; 3], r: i32, flat: i32, id: u16| {
         for x in -r..=r { for z in -r..=r { for y in -r / flat..=r / flat { if x * x + z * z + y * y * flat * flat <= r * r + 1 { v.insert([c[0] + x, c[1] + y, c[2] + z], id); } } } }
     };
-    let (height, wide) = match kind { "salgueiro" => (6, 0), "palmeira" => (8, 0), "ipe" => (6, 0), "baoba" => (9, 1), _ => return None };
+    let (height, wide) = match kind { "salgueiro" => (6, 0), "palmeira" => (8, 0), "ipe" => (6, 0), "baoba" => (9, 1), "carvalho" => (5, 0), _ => return None };
     match kind {
+        "carvalho" => ball(&mut v, [0, 5, 0], 2, 1, LEAVES),
         "salgueiro" => {   // copa larga com ramos pendurados
             ball(&mut v, [0, 6, 0], 4, 2, LEAVES);
             for (x, z) in [(4, 0), (-4, 0), (0, 4), (0, -4), (3, 2), (-3, -2), (2, -3), (-2, 3)] { for y in 2..6 { v.insert([x, y, z], LEAVES); } }
@@ -26,6 +27,19 @@ fn tree(kind: &str) -> Option<Vec<([i32; 3], u16)>> {
     }
     for x in -wide..=wide { for z in -wide..=wide { for y in 0..height { v.insert([x, y, z], LOG); } } }
     Some(v.into_iter().collect())
+}
+
+/// A muda vira árvore, se houver espaço para o tronco. Folhas e flores só ocupam o que está livre.
+pub fn grow_sapling(w: &mut rc_world::World, at: BlockPos) -> bool {
+    use rc_world::block::{is_leaves, is_plant, is_sapling, LOG, SAPLING0};
+    let id = w.get(at);
+    if !is_sapling(id) { return false }
+    let Some(cells) = tree(TREES[(id - SAPLING0) as usize]) else { return false };
+    let put = |c: [i32; 3]| BlockPos::new(at.x + c[0], at.y + c[1], at.z + c[2]);
+    let free = |w: &rc_world::World, p: BlockPos| w.loaded(p) && { let o = w.get(p); o == 0 || is_leaves(o) || is_plant(o) };
+    if !cells.iter().filter(|c| c.1 == LOG).all(|c| free(w, put(c.0))) { return false }
+    for (c, b) in cells { let p = put(c); if free(w, p) { w.set(p, b) } }
+    true
 }
 
 #[derive(Default)]
@@ -140,5 +154,20 @@ mod testes {
 mod testes_arvore {
     #[test] fn todas_tem_tronco() {
         for k in super::TREES { assert!(super::tree(k).unwrap().iter().any(|c| c.0 == [0, 0, 0] && c.1 == rc_world::block::LOG), "{k}") }
+    }
+}
+
+#[cfg(test)]
+mod testes_muda {
+    use super::*;
+    #[test] fn todas_as_mudas_viram_arvore() {
+        use rc_world::block::{LOG, SAPLING0};
+        for k in 0..TREES.len() as u16 {
+            let mut w = rc_world::World::flat(1);
+            let p = BlockPos::new(8, 10, 8);
+            w.set(p, SAPLING0 + k);
+            assert!(grow_sapling(&mut w, p), "{}", TREES[k as usize]);
+            assert_eq!(w.get(p), LOG);
+        }
     }
 }

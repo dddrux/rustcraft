@@ -51,6 +51,7 @@ fn vanilla_of(id: u16) -> (u8, u8) {
     }
     if crate::block::is_lumi(id) { return (249, (id - crate::block::LUMI0) as u8) }
     if crate::block::is_mobilia(id) { return (248, (id - crate::block::COFFEE) as u8) }
+    if crate::block::is_sapling(id) { return (6, (id - crate::block::SAPLING0) as u8) }
     // urbanos: concreto no id do 1.12.2 (251); o resto no 250
     if (crate::block::CONCRETE0..crate::block::URBAN_END).contains(&id) { return (251, (id - crate::block::CONCRETE0) as u8) }
     if crate::block::is_urban(id) { return (250, (id - crate::block::ASPHALT) as u8) }
@@ -90,6 +91,7 @@ fn from_vanilla(id: u16, data: u8) -> u16 {
     }
     if id == 249 { return crate::block::LUMI0 + (data & 15) as u16 }
     if id == 248 { return if data < 10 { crate::block::COFFEE + data as u16 } else { 0 } }
+    if id == 6 && data < 5 { return crate::block::SAPLING0 + data as u16 }
     if id == 251 { return crate::block::CONCRETE0 + (data & 15) as u16 }
     if id == 250 { return if data < 10 { crate::block::ASPHALT + data as u16 } else { 0 } }
     if id == 60 { return crate::block::FARMLAND }
@@ -306,6 +308,6 @@ mod agua_autosave {
 #[cfg(test)]
 mod urban_save {
     #[test] fn urbanos_salvam_e_voltam() {
-        for id in crate::block::ASPHALT..crate::block::EXTRA_END { let (v, d) = super::vanilla_of(id); assert_eq!(super::from_vanilla(v as u16, d), id) }
+        for id in crate::block::ASPHALT..crate::block::SAP_END { let (v, d) = super::vanilla_of(id); assert_eq!(super::from_vanilla(v as u16, d), id) }
     }
 }

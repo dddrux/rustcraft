@@ -69,6 +69,10 @@ pub const STOOL: u16 = COFFEE + 1;
 pub const FRIDGE0: u16 = STOOL + 1;
 pub const SHELF0: u16 = FRIDGE0 + 4;
 pub const EXTRA_END: u16 = SHELF0 + 4;
+/// Mudas (carvalho, salgueiro, palmeira, ipê, baobá), na mesma ordem de `worldedit::TREES`.
+pub const SAPLING0: u16 = EXTRA_END;
+pub const SAP_END: u16 = SAPLING0 + 5;
+pub fn is_sapling(id: u16) -> bool { (SAPLING0..SAP_END).contains(&id) }
 pub fn is_lumi(id: u16) -> bool { (LUMI0..COFFEE).contains(&id) }
 pub fn is_mobilia(id: u16) -> bool { (COFFEE..EXTRA_END).contains(&id) }
 /// Caixas dos móveis; as costas em +z, giradas pelo lado como no banco.
@@ -464,7 +468,9 @@ pub const LEATHER: u16 = ENCH0 + 25;
 pub const LEATHER_ARMOR0: u16 = LEATHER + 1;
 /// Controle remoto do Telão.
 pub const REMOTE: u16 = LEATHER_ARMOR0 + 4;
-pub const ITEM_END: u16 = REMOTE + 1;
+/// Adubo (farinha de osso): apressa mudas e plantações.
+pub const BONE_MEAL: u16 = REMOTE + 1;
+pub const ITEM_END: u16 = BONE_MEAL + 1;
 /// (material: ferro, ouro, diamante, couro; peça: capacete, peitoral, calças, botas).
 pub fn armor_of(id: u16) -> Option<(usize, usize)> {
     if (ARMOR0..ARMOR_END).contains(&id) { Some((((id - ARMOR0) / 4) as usize, ((id - ARMOR0) % 4) as usize)) }
@@ -520,7 +526,7 @@ pub fn mine_speed(held: u16, id: u16) -> f32 {
     if !fits { 1.0 } else if t == 0 { 1.5 } else { MATERIALS[m].2 }
 }
 /// Plantas: desenhadas em X, sem colisão, precisam de grama/terra embaixo.
-pub fn is_plant(id: u16) -> bool { id == TALL_GRASS || is_flower(id) || is_crop(id) || id == CANE || id == FIRE || id == WHEAT_TOP }
+pub fn is_plant(id: u16) -> bool { id == TALL_GRASS || is_flower(id) || is_crop(id) || id == CANE || id == FIRE || id == WHEAT_TOP || is_sapling(id) }
 
 /// Blocos vanilla básicos (ordem = constantes acima). Expandir por patch.
 pub fn vanilla() -> Blocks {
@@ -612,6 +618,7 @@ pub fn vanilla() -> Blocks {
     for t in ["clay_0", "clay_1", "clay_2", "clay_3", "clay_4", "clay_5", "clay_6", "clay_7", "clay_8", "clay_9", "clay_10", "clay_11", "clay_12", "clay_13", "clay_14", "clay_15"] { r.register(t, Block { opaque: true, light: 0, hardness: 1.25, tex: t }); }
     for t in ["lumi_0", "lumi_1", "lumi_2", "lumi_3", "lumi_4", "lumi_5", "lumi_6", "lumi_7", "lumi_8", "lumi_9", "lumi_10", "lumi_11", "lumi_12", "lumi_13", "lumi_14", "lumi_15"] { r.register(t, Block { opaque: true, light: 15, hardness: 0.5, tex: t }); }
     for (n, t) in [("coffee_table", "planks_spruce"), ("stool", "planks_spruce"), ("fridge", "fridge"), ("fridge_1", "fridge"), ("fridge_2", "fridge"), ("fridge_3", "fridge"), ("shelf", "shelf"), ("shelf_1", "shelf"), ("shelf_2", "shelf"), ("shelf_3", "shelf")] { r.register(n, Block { opaque: false, light: 0, hardness: 1.5, tex: t }); }
+    for t in ["sapling_0", "sapling_1", "sapling_2", "sapling_3", "sapling_4"] { r.register(t, Block { opaque: false, light: 0, hardness: 0.0, tex: t }); }
     r
 }
 
@@ -655,7 +662,7 @@ mod urban_tests {
     #[test] fn urbanos_registrados() {
         let b = vanilla();
         for (n, id) in [("asphalt", ASPHALT), ("sidewalk", SIDEWALK), ("street_lamp", STREET_LAMP), ("bench_0", BENCH0), ("concrete_0", CONCRETE0), ("concrete_15", URBAN_END - 1)] { assert_eq!(b.id(n), Some(id), "{n}") }
-        assert_eq!(b.len(), EXTRA_END as usize);
+        assert_eq!(b.len(), SAP_END as usize);
         for i in 0..4 { let (bx, n) = boxes(BENCH0 + i); assert!(bx[..n].iter().all(|c| (0..3).all(|a| c[a] >= 0.0 && c[a] < c[a + 3] && c[a + 3] <= 1.0))) }
     }
 }

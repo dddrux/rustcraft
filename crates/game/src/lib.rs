@@ -394,6 +394,7 @@ impl Game {
                 else if held == rc_world::block::BAZOOKA { self.fire_bazooka() }
                 else if held == rc_world::block::MEGA_BAZOOKA { self.fire_mega() }
                 else if self.use_rod() || self.use_mount() || self.use_pet() || self.feed_animal() || self.use_corpse() { self.anim.punch() }
+                else if self.use_bone_meal() { self.anim.punch() }
                 else if self.start_eating() {}
                 else if [rc_world::block::CHICKEN_EGG, rc_world::block::COW_EGG, rc_world::block::PIG_EGG, rc_world::block::SHEEP_EGG, rc_world::block::CAVY_EGG, rc_world::block::DUCK_EGG, rc_world::block::DOG_EGG, rc_world::block::CAT_EGG, rc_world::block::HORSE_EGG].contains(&held) { self.use_egg() }
                 else if self.player.place(&mut self.world) { self.placing = Some(4); self.anim.punch(); let from = self.heard(); if let Some(s) = &self.sounds { s.block(held, sound::Kind::Place, from) } }
@@ -1269,6 +1270,18 @@ impl Game {
         self.pick_emote(0);
     }
 
+    /// Adubo: a muda tem 45% de chance de virar árvore; a plantação avança um estágio.
+    fn use_bone_meal(&mut self) -> bool {
+        use rc_world::block::{is_crop, is_ripe, is_sapling, BONE_MEAL};
+        if self.player.hotbar.held() != BONE_MEAL { return false }
+        let Some((p, id)) = self.player.target(&self.world).map(|h| (h.pos, self.world.get(h.pos))) else { return false };
+        if is_sapling(id) {
+            if (self.ticks as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32 & 99 < 45 { worldedit::grow_sapling(&mut self.world, p); }
+        } else if is_crop(id) && !is_ripe(id) { self.world.set(p, id + 1) } else { return false }
+        if !self.player.creative { let sel = self.player.hotbar.sel; self.player.hotbar.inv.take_one(sel); self.player.hotbar.sync() }
+        true
+    }
+
     fn pick_emote(&mut self, i: usize) {
         self.emote = None;
         if i >= 5 {   // gestos: só de pé, vistos em 3ª pessoa
@@ -2057,6 +2070,7 @@ pub fn grow_crops(w: &mut World, at: [f32; 3], tick: u64) {
         r ^= r << 13; r ^= r >> 7; r ^= r << 17;
         let p = rc_core::BlockPos::new(x * 16 + (r & 15) as i32, s * 16 + (r >> 4 & 15) as i32, z * 16 + (r >> 8 & 15) as i32);
         let id = w.get(p);
+        if rc_world::block::is_sapling(id) && r >> 41 & 7 == 0 { worldedit::grow_sapling(w, p); }
         if id == rc_world::block::CANE { machine::grow_cane(w, p) }
         // irrigada cresce sempre que sorteada; seca, só metade das vezes
         if is_crop(id) && !is_ripe(id) && (r >> 40 & 1 == 0 || irrigated(w, p) || w.get(rc_core::BlockPos::new(p.x, p.y - 1, p.z)) == rc_world::block::FARMLAND || w.wheat_field(p.x, p.z)) { w.set(p, id + 1) }

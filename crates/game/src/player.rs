@@ -88,7 +88,9 @@ impl Player {
             // capim: só semente de trigo ou de beterraba, sorteada pela posição
             use rc_world::block::{crop_drop, is_crop, is_ripe, CARROT, POTATO, SEEDS};
             let seed = [SEEDS[0], SEEDS[3], CARROT, POTATO][(h.pos.x.wrapping_mul(73) ^ h.pos.z.wrapping_mul(31) ^ h.pos.y).rem_euclid(4) as usize];
-            self.dropped = crate::inv::drop_of(id).map(|d| (h.pos, if id == rc_world::block::TALL_GRASS { seed } else if is_crop(id) { crop_drop(id) } else { d }));
+            // 1 em 12 folhas solta uma muda de carvalho
+            let sapling = (rc_world::block::is_leaves(id) && (h.pos.x.wrapping_mul(31) ^ h.pos.z.wrapping_mul(17) ^ h.pos.y.wrapping_mul(7)).rem_euclid(12) == 0).then_some(rc_world::block::SAPLING0);
+            self.dropped = crate::inv::drop_of(id).or(sapling).map(|d| (h.pos, if id == rc_world::block::TALL_GRASS { seed } else if is_crop(id) { crop_drop(id) } else { d }));
             if !fits { self.dropped = None }
             // cenoura e batata maduras rendem uma extra
             self.bonus = self.dropped.map(|d| d.1).filter(|&i| is_ripe(id) && (i == CARROT || i == POTATO || ((h.pos.x * 7 + h.pos.z * 13 + n as i32).rem_euclid(3) as u8) < self.vit.perk[4]));
