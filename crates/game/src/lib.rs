@@ -387,7 +387,7 @@ impl Game {
                 else if held == rc_world::block::FLINT_STEEL { self.ignite() }
                 else if held == rc_world::block::BAZOOKA { self.fire_bazooka() }
                 else if held == rc_world::block::MEGA_BAZOOKA { self.fire_mega() }
-                else if self.use_rod() || self.harvest_seaweed() || self.use_mount() || self.use_pet() || self.feed_animal() || self.use_corpse() { self.anim.punch() }
+                else if self.use_rod() || self.use_mount() || self.use_pet() || self.feed_animal() || self.use_corpse() { self.anim.punch() }
                 else if self.start_eating() {}
                 else if [rc_world::block::CHICKEN_EGG, rc_world::block::COW_EGG, rc_world::block::PIG_EGG, rc_world::block::SHEEP_EGG, rc_world::block::CAVY_EGG, rc_world::block::DUCK_EGG, rc_world::block::DOG_EGG, rc_world::block::CAT_EGG, rc_world::block::HORSE_EGG].contains(&held) { self.use_egg() }
                 else if self.player.place(&mut self.world) { self.placing = Some(4); self.anim.punch(); let from = self.heard(); if let Some(s) = &self.sounds { s.block(held, sound::Kind::Place, from) } }
@@ -744,6 +744,29 @@ impl Game {
         let held = p.hotbar.held();
         let sword = rc_world::block::is_sword(held);
         let damage = if sword { [4, 5, 6, 4, 7][((rc_world::block::base_tool(held) - ITEM0) / 5) as usize] + 3 * rc_world::block::is_enchanted(held) as i32 } else { 1 };
+        if !self.guest() {
+            if let Some((at, dead)) = crate::ambient::strike(&self.world, eye, dir, wall.min(3.5), damage, self.ticks as f32 + self.alpha) {
+                self.sparks(at, dead);
+                if dead {
+                    self.player.hotbar.inv.give(rc_world::block::RAW_FISH);
+                    self.player.hotbar.sync();
+                }
+                return true
+            }
+        }
+        if !self.guest() {
+            if let Some((at, kelp)) = crate::ambient::cut_plant(&self.world, eye, dir, wall.min(3.5), self.ticks as f32 + self.alpha) {
+                for i in 0..14u32 {
+                    let a = i as f32 * 2.4;
+                    self.particle(at, [a.cos() * 0.04, 0.01 + 0.012 * (i % 4) as f32, a.sin() * 0.04], 10 + i % 8, [0x4E8A2EFF, 0x65A038FF][i as usize % 2], 0.035, 0.004);
+                }
+                if kelp {
+                    self.player.hotbar.inv.give(rc_world::block::SEAWEED);
+                    self.player.hotbar.sync();
+                }
+                return true
+            }
+        }
         let near = self.chickens.iter_mut().filter_map(|c| c.ray(eye, dir).filter(|&t| t < wall.min(3.5)).map(|t| (t, c))).min_by(|a, b| a.0.total_cmp(&b.0));
         let Some((_, c)) = near else { return false };
         let (pos, kind) = (c.pos, c.kind);
@@ -863,15 +886,6 @@ impl Game {
     pub(crate) fn rename_owner(&mut self, old: &str, new: &str) {
         if old.is_empty() || new.is_empty() || self.tags.values().any(|t| t.0 == old) { return }
         for c in self.chickens.iter_mut().filter(|c| c.owner == old) { c.owner = new.into() }
-    }
-    /// Alga na mira: colhe o talo (rebrota depois de 10 min).
-    fn harvest_seaweed(&mut self) -> bool {
-        let p = &self.player;
-        let eye = [p.pos[0], p.pos[1] + p.eye_h(), p.pos[2]];
-        if self.guest() || !crate::ambient::harvest(&self.world, eye, p.dir()) { return false }
-        self.player.hotbar.inv.give(rc_world::block::SEAWEED);
-        self.player.hotbar.sync();
-        true
     }
     fn feed_animal(&mut self) -> bool {
         if self.guest() { return false }

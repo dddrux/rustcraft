@@ -35,7 +35,8 @@ const HANG: f32 = 1.9;
 /// Movimento em TICKS de 50 ms como no vanilla 1.12.2: `vel` em blocos/tick; `prev`/`cam` servem à interpolação de câmera.
 pub struct Player { /// altura de onde saiu o último pulo (None: não pode agarrar)
     jump_y: Option<f32>, /// só o jogador de verdade agarra bordas (NPCs usam a mesma física)
-    pub grabs: bool, pub climb: Option<Climb>, pub vit: crate::survival::Vitals, pub wet: bool, pub dropped: Option<(BlockPos, u16)>, pub area: Vec<(BlockPos, u16)>, pub bonus: Option<u16>, pub cane_extra: Option<(BlockPos, u8)>, pub placed: Option<(BlockPos, u16)>, pub placed_hoppers: Vec<BlockPos>, pub felled: Vec<(u32, BlockPos, u16)>, pub creative: bool, dig_cd: u8, pub dip: f32, pub sens: f32, pub fov_base: f32, pub pos: [f32; 3], pub prev: [f32; 3], pub cam: [f32; 3], pub yaw: f32, pub pitch: f32, pub hotbar: Hotbar, breaking: Option<(BlockPos, u32)>, progress: f32,
+    pub grabs: bool, pub climb: Option<Climb>, pub vit: crate::survival::Vitals, pub wet: bool, /// nado de mergulho (correr dentro d’água): segue o olhar
+    pub dive: bool, pub dropped: Option<(BlockPos, u16)>, pub area: Vec<(BlockPos, u16)>, pub bonus: Option<u16>, pub cane_extra: Option<(BlockPos, u8)>, pub placed: Option<(BlockPos, u16)>, pub placed_hoppers: Vec<BlockPos>, pub felled: Vec<(u32, BlockPos, u16)>, pub creative: bool, dig_cd: u8, pub dip: f32, pub sens: f32, pub fov_base: f32, pub pos: [f32; 3], pub prev: [f32; 3], pub cam: [f32; 3], pub yaw: f32, pub pitch: f32, pub hotbar: Hotbar, breaking: Option<(BlockPos, u32)>, progress: f32,
     pub vel: [f32; 3], pub ground: bool, pub flying: bool, pub sprint: bool, pub sneak: bool, /// montado: [rumo da montaria, corrida, fase]
     pub ride: [f32; 3], /// altura da caixa (1.8 em pé, 1.65 agachado)
     pub h: f32, /// emote: 0 nenhum, 1 sentado, 2 rastejando, 3 deitado, 4 dormindo
@@ -45,7 +46,7 @@ pub struct Player { /// altura de onde saiu o último pulo (None: não pode agar
     /// mouse ainda não aplicado (câmera suave) e o instante do último quadro; `dip_prev` = `dip` do tick anterior
     look_acc: [f32; 2], look_t: Option<std::time::Instant>, dip_prev: f32, /// impulso de entrada na água, repassado aos poucos a `dip`
     pub(crate) soak: f32 }
-impl Default for Player { fn default() -> Self { Self { grabs: false, jump_y: None, climb: None, ride: [0.0; 3], vit: Default::default(), wet: false, dropped: None, area: Vec::new(), bonus: None, cane_extra: None, placed: None, placed_hoppers: Vec::new(), felled: Vec::new(), creative: false, dig_cd: 0, dip: 0.0, sens: 1.0, fov_base: 70.0, pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, progress: 0.0, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, pose: 0, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0, crouch: 0.0, crouch_prev: 0.0, alpha: 1.0, look_acc: [0.0; 2], look_t: None, dip_prev: 0.0, soak: 0.0 } } }
+impl Default for Player { fn default() -> Self { Self { grabs: false, jump_y: None, climb: None, ride: [0.0; 3], vit: Default::default(), wet: false, dive: false, dropped: None, area: Vec::new(), bonus: None, cane_extra: None, placed: None, placed_hoppers: Vec::new(), felled: Vec::new(), creative: false, dig_cd: 0, dip: 0.0, sens: 1.0, fov_base: 70.0, pos: [0.5, 4.0, 0.5], prev: [0.5, 4.0, 0.5], cam: [0.5, 4.0, 0.5], yaw: 0.0, pitch: 0.0, hotbar: Hotbar::default(), breaking: None, progress: 0.0, vel: [0.0; 3], ground: false, flying: false, sprint: false, sneak: false, h: 1.8, pose: 0, jump_cd: 0, hcol: false, fly_t: 0, spr_t: 0, jump_prev: false, fwd_prev: false, sneak_prev: false, fovm: 1.0, fovm_prev: 1.0, crouch: 0.0, crouch_prev: 0.0, alpha: 1.0, look_acc: [0.0; 2], look_t: None, dip_prev: 0.0, soak: 0.0 } } }
 
 impl Player {
     pub fn look(&mut self, dx: f32, dy: f32) {
@@ -399,6 +400,8 @@ impl Player {
         if want != self.h && !Self::solid(w, bl, self.pos, want) { self.h = want }
         let wet = !self.flying && self.in_water(w);
         self.wet = wet;
+        // mergulho: começa correndo com a cabeça na água; acaba ao parar de correr ou sair da água
+        self.dive = wet && self.sprint && (self.dive || Self::submerged(w, [self.pos[0], self.pos[1] + self.eye_h(), self.pos[2]]));
         let (sy, cy) = (self.yaw.sin(), self.yaw.cos());
         if self.flying { self.vel[1] += (g(32) - g(16)) * 0.15 }
         for v in &mut self.vel { if v.abs() < 0.003 { *v = 0.0 } }
@@ -412,7 +415,7 @@ impl Player {
         // aceleração relativa ao olhar (entrada ×0.98, normalizada se > 1)
         let (fw, st) = (fw * 0.98, st * 0.98);
         let f4 = if self.ground { 0.546 } else { 0.91 };
-        let fr = if wet { 0.02 } else if self.ground { 0.1 * if self.sprint { 1.3 } else { 1.0 } } else if self.flying { 0.05 * if self.sprint { 2.0 } else { 1.0 } } else if self.sprint { 0.026 } else { 0.02 };
+        let fr = if self.dive { 0.032 } else if wet { 0.02 } else if self.ground { 0.1 * if self.sprint { 1.3 } else { 1.0 } } else if self.flying { 0.05 * if self.sprint { 2.0 } else { 1.0 } } else if self.sprint { 0.026 } else { 0.02 };
         let l = (fw * fw + st * st).sqrt();
         if l >= 0.01 { let k = fr / l.max(1.0); self.vel[0] += (-sy * fw - cy * st) * k; self.vel[2] += (cy * fw - sy * st) * k }
         // colisão: y, depois x e z; se bateu de lado no chão (ou caindo) tenta subir degrau de 0.6
@@ -443,7 +446,11 @@ impl Player {
         for a in 0..3 { if hit[a] { self.vel[a] = 0.0 } }
         if wet {   // vanilla 1.12.2 (travel na água): arrasto 0.8 nos 3 eixos, afunda 0.02/tick, sem atrito de chão
             for v in &mut self.vel { *v *= 0.8 }
-            self.vel[1] -= 0.02;
+            if self.dive {
+                // sem afundar: a velocidade vertical persegue a direção do olhar
+                let look = -self.pitch.sin();
+                self.vel[1] += (look * 0.22 - self.vel[1]) * 0.18;
+            } else { self.vel[1] -= 0.02; }
             let out = [self.pos[0] + self.vel[0], self.pos[1] + self.vel[1] + 0.6, self.pos[2] + self.vel[2]];
             if self.hcol && !Self::solid(w, bl, out, self.h) && !self.in_water_at(w, out) { self.vel[1] = 0.3 }   // sobe na margem
         } else {

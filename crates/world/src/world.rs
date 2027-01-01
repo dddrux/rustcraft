@@ -258,7 +258,13 @@ impl World {
         let edge = (Self::vnoise(seed ^ 0xA2, x as f32 / 6.0, z as f32 / 6.0) * 8.0) as i32 - 4;
         let beach = SEA + (Self::vnoise(seed ^ 0xA3, x as f32 / 30.0, z as f32 / 30.0) * 2.4) as i32;
         match Self::biome(seed, x, z) {
-            _ if h < SEA => (h, if gravel { GRAVEL } else { SAND }, DIRT),
+            _ if h < SEA => {
+                // fundo em manchas: areia no raso, argila, cascalho e pedra nua no fundo
+                let p = Self::vnoise(seed ^ 0x5EAB, x as f32 / 14.0, z as f32 / 14.0);
+                let d = SEA - h;
+                let top = if d > 16 && p > 0.62 { STONE } else if d > 4 && p < 0.22 { DIRT } else if gravel || d > 14 && p < 0.5 { GRAVEL } else { SAND };
+                (h, top, if top == STONE { STONE } else { DIRT })
+            }
             Biome::Snow => (h, SNOW, DIRT),
             Biome::Shards => (h, MOON_DUST, STONE),
             // montanha: neve no alto e onde não é íngreme, paredões de pedra, cascalho nas encostas, prado alpino abaixo

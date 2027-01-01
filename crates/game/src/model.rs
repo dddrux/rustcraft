@@ -187,6 +187,7 @@ pub fn first_person(p: &Player, s: &Snap, sneak: bool, item: u16, bl: &Blocks) -
     let (dx, dz) = (cam[0] - head[0] + sy * RECUO, cam[2] - head[2] - cy * RECUO);
     let dy = -head[1] * s.fly;   // voando inclinado a cabeça desce: sobe o corpo junto para ele não ficar solto lá embaixo
     for v in &mut b.vertices { v.pos[0] += dx; v.pos[1] += dy; v.pos[2] += dz }
+    crate::items3d::rod_move(|q| [q[0] + dx, q[1] + dy, q[2] + dz]);
     b
 }
 
@@ -217,7 +218,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     let (tilt_e, low_e) = match k_e { 1 => (-0.12, 0.586), 6 => (0.1 - p.ride[1] * 0.22, 0.586), 5 => (0.08 + p.ride[1] * 0.35 + (p.ride[2] * 2.0).sin() * 0.05, 0.586), 2 => (1.5, 0.6), 3 | 4 => (-PI / 2.0, 0.61), _ => (0.0, 0.0) };
     let crawl_a = (s.amt * 5.0).min(1.0);
     let cph = s.limb * 1.3;
-    let lean = (swim * (0.2 + 1.2 * go_w) + (1.0 - swim) * (s.run * 0.26 * (1.0 - fly) + amt * (0.05 - 0.14 * s.back)) + go * 1.2 + (1.0 - swim) * (1.0 - fly) * (1.0 - s.air) * (s.acc * 0.16 * (1.0 - 2.0 * s.back) + (2.0 * ph).sin().max(0.0) * amt * (0.012 + 0.033 * s.run)) - (s.vy * 0.9).clamp(-0.35, 0.35) * fly) * (1.0 - w_e) + tilt_e * w_e;
+    let lean = (swim * (0.2 + 1.2 * go_w + if p.dive { p.pitch * 0.8 } else { 0.0 }) + (1.0 - swim) * (s.run * 0.26 * (1.0 - fly) + amt * (0.05 - 0.14 * s.back)) + go * 1.2 + (1.0 - swim) * (1.0 - fly) * (1.0 - s.air) * (s.acc * 0.16 * (1.0 - 2.0 * s.back) + (2.0 * ph).sin().max(0.0) * amt * (0.012 + 0.033 * s.run)) - (s.vy * 0.9).clamp(-0.35, 0.35) * fly) * (1.0 - w_e) + tilt_e * w_e;
     // escalada: `pull` = puxando o corpo, `top` = passando a perna por cima da borda
     let (cw, ct_) = (s.climb, s.ck);
     let pull = (((ct_ - 0.15) / 0.55).clamp(0.0, 1.0) * PI).sin();
@@ -295,10 +296,12 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
     // nado: `go_w` 0 = boiando em pé (mãos varrendo a água), 1 = crawl
     if swim > 0.01 && sp == 0.0 {
         for (arm, o, side) in [(&mut ra, 0.0, 1.0f32), (&mut la, PI, -1.0)] {
-            let a = s.age * 0.34 + o;   // volta completa: puxa por baixo d'água e recupera por cima
-            let (sn, cs) = (s.age * 0.2 + o * 0.15).sin_cos();
-            let tread = [-0.75 + 0.3 * sn, side * 0.35 * cs, side * (0.85 + 0.25 * cs)];
-            let crawl = [a, 0.0, side * (0.12 + 0.3 * a.sin().max(0.0))];
+            // braçada de peito, os dois braços juntos: estica à frente, abre e volta rente ao corpo
+            let _ = o;
+            let (sn, cs) = (s.age * 0.2).sin_cos();
+            let tread = [-0.75 + 0.2 * sn, side * 0.25 * cs, side * (0.8 + 0.2 * cs)];
+            let (ps, pc) = (s.age * 0.28).sin_cos();
+            let crawl = [-2.2 - 0.7 * pc, 0.0, side * (0.08 + 1.1 * ps.max(0.0))];
             let target: V3 = std::array::from_fn(|i| tread[i] + wrap(crawl[i] - tread[i]) * go_w);
             for i in 0..3 { arm[i] += wrap(target[i] - arm[i]) * swim }
         }
@@ -437,9 +440,9 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         let knee = knee + (if side < 0.0 { 0.55 } else { 0.2 }) * (fly - go) + flutter.max(0.0) * 0.18 * go;
         // pernas na água: pedalada alternada boiando, batida curta e rápida no crawl
         let o = if side < 0.0 { 0.0 } else { PI };
-        let (sn, cs) = (s.age * 0.3 + o).sin_cos();
-        let beat = (s.age * 0.95 + o).sin();
-        let water = [(-0.45 + 0.35 * sn) * (1.0 - go_w) + beat * 0.38 * go_w, 0.0, -side * (0.16 + 0.1 * cs) * (1.0 - go_w)];
+        let (sn, cs) = (s.age * 0.18 + o).sin_cos();
+        let beat = (s.age * 0.5 + o).sin();
+        let water = [(-0.45 + 0.35 * sn) * (1.0 - go_w) + beat * 0.3 * go_w, 0.0, -side * (0.16 + 0.1 * cs) * (1.0 - go_w)];
         for i in 0..3 { rot[i] += (water[i] - rot[i]) * swim }
         let knee = knee + ((0.95 + 0.45 * cs) * (1.0 - go_w) + (0.2 + 0.25 * beat.max(0.0)) * go_w - knee) * swim;
         // emote: pernas
@@ -559,6 +562,7 @@ fn body(p: &Player, s: &Snap, sneak: bool, held: Option<(u16, &Blocks)>, headles
         [c.feet[0] - f2 * c.sy + side * c.cy, c.feet[1] + up, c.feet[2] + f2 * c.cy + side * c.sy]
     };
     for v in &mut b.vertices { v.pos = fit(v.pos) }
+    if held.is_some() { crate::items3d::rod_move(fit); }   // `head_sway` remonta o corpo sem item
     let eye = [c.feet[0], c.feet[1] + p.eye_h(), c.feet[2]];
     let head = sub(fit(eye), eye);
     for v in &mut trail { *v = fit(*v) }
@@ -582,4 +586,22 @@ pub fn project(src: &Batch, out: &mut Batch, yaw: f32, [x, y, w, h]: [f32; 4]) {
     let base = out.vertices.len() as u32;
     for (p, old) in v.iter().zip(&src.vertices) { out.vertices.push(Vertex { pos: [ox + p[0] * k, oy - p[1] * k, 0.0], uv: [0, 0], rgba: old.rgba, tile: 0 }) }
     for t in tris { out.indices.extend(t.iter().map(|&i| base + i)) }
+}
+
+#[cfg(test)]
+mod rod_tests {
+    use super::*;
+    #[test]
+    fn line_starts_on_the_rod() {
+        let (p, bl) = (Player::default(), rc_world::block::vanilla());
+        let s = Snap { run: 1.0, amt: 1.0, limb: 2.0, ..Default::default() };
+        for first in [true, false] {
+            crate::items3d::rod_begin(true);
+            let rod = rc_world::block::FISHING_ROD;
+            let b = if first { first_person(&p, &s, false, rod, &bl) } else { player_with(&p, &s, false, rod, &bl) };
+            let t = crate::items3d::rod_end().unwrap();
+            let d = b.vertices.iter().map(|v| (0..3).map(|i| (v.pos[i] - t[i]).powi(2)).sum::<f32>().sqrt()).fold(f32::MAX, f32::min);
+            assert!(d < 0.06, "{first} {d}");
+        }
+    }
 }

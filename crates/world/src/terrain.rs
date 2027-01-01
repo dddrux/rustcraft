@@ -96,6 +96,13 @@ fn compute(seed: u32, xi: i32, zi: i32) -> i32 {
     // falésias: trechos de costa que sobem de uma vez
     let cliff = smooth(0.56, 0.68, n(0xFA, 190.0)) * smooth(0.385, 0.397, cont) * (1.0 - smooth(0.47, 0.6, cont));
     h += cliff * (10.0 + detail * 4.0) * (1.0 - swamp);
+    // mar aberto: plataforma rasa na costa, depois fundo com colinas, montes submarinos e fossas
+    let deep = 1.0 - smooth(0.22, 0.36, cont);
+    if deep > 0.0 {
+        let peak = smooth(0.66, 0.92, w(0x0CEB, 44.0));
+        let trench = 1.0 - smooth(0.012, 0.07, (w(0x0CEC, 170.0) - 0.5).abs());
+        h += deep * ((n(0x0CED, 48.0) - 0.5) * 12.0 + (n(0x0CEE, 19.0) - 0.5) * 5.0 + peak * 14.0 - 7.0 - trench * 14.0);
+    }
     // ilhas em mar aberto
     if cont < 0.33 { h += smooth(0.68, 0.9, n(0x15, 66.0)) * (1.0 - smooth(0.25, 0.33, cont)) * 30.0; }
     // pilares de rocha em regiões próprias

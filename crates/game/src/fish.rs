@@ -19,6 +19,12 @@ pub(crate) struct Reel { from: [f32; 3], item: u16, t: u32 }
 pub(crate) struct Bobber { pos: [f32; 3], prev: [f32; 3], vel: [f32; 3], wait: u32, age: u32, /// ticks desde que caiu na água (0 = fora)
     wet: u32 }
 
+/// Ponto `f` (0..1) na borda de um quadrado de meio-lado 1.
+pub(crate) fn square(f: f32) -> (f32, f32) {
+    let (side, k) = ((f * 4.0) as u32 % 4, (f * 4.0).fract() * 2.0 - 1.0);
+    match side { 0 => (k, -1.0), 1 => (1.0, k), 2 => (-k, 1.0), _ => (-1.0, -k) }
+}
+
 impl Game {
     fn block_at(&self, q: [f32; 3]) -> u16 { self.world.get(BlockPos::new(q[0].floor() as i32, q[1].floor() as i32, q[2].floor() as i32)) }
     /// 5 a 30 segundos, como no Minecraft.
@@ -126,8 +132,8 @@ impl Game {
         // anel de ondas na superfície
         macro_rules! ring { ($c:expr, $r:expr, $s:expr, $col:expr) => {
             for k in 0..28 {
-                let a = k as f32 / 28.0 * std::f32::consts::TAU;
-                cube!(dot($c, a.cos() * $r, 0.0, a.sin() * $r), $s, [0.0, 0.012], $col);
+                let (x, z) = square(k as f32 / 28.0);
+                cube!(dot($c, x * $r, 0.0, z * $r), $s, [0.0, 0.012], $col);
             }
         } }
         if let Some(b) = self.bobber {

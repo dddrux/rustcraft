@@ -16,6 +16,17 @@ Falta, em ordem:
 - [ ] Multiplayer: mods são de cada cliente; mod novo do anfitrião ainda não é enviado ao convidado (navegador e celular só têm os dedos embutidos)
 - [ ] Conferir se o atualizador e o APK levam `mods/`
 
+## Água e oceanos (patch 339)
+- [ ] Conferir: mergulho (correr com a cabeça na água), braçada, algas, capim marinho, relevo e materiais do fundo (VIS)
+- [ ] Superfície da água (ondas, cor por profundidade)
+- [ ] Patch 341: quebrar alga/capim com o botão esquerdo, ondas quadradas, linha presa na vara em 1ª e 3ª pessoa (VIS)
+- [ ] Convidado (LAN) não quebra alga; alga quebrada não vai para o save
+- [ ] Patch 340: conferir algas novas, recifes e bater em peixe (VIS)
+- [ ] Mais tipos de peixe; coral como bloco (colher e colocar)
+- [ ] Convidado (LAN) ainda não acerta peixe; peixe morto não sincroniza
+- [ ] Mergulho com caixa baixa (passar em vão de 1 bloco) e pose nos outros jogadores (LAN)
+- [ ] `occlusion_nao_muda_a_imagem` já falhava antes do 339 (264 pixels)
+
 ## Conferir no jogo (patch 334)
 - [ ] Windows: launcher abre separado, JOGAR abre o jogo, título na fonte e botões acendendo (só checagem de tipos) (VIS)
 - [ ] Linux real: animações, boneco girando, botão vermelho até fechar o jogo; Novidades após atualizar; celular igual, com a aba Novidades (VIS)

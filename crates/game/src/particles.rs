@@ -127,6 +127,8 @@ impl Game {
             let n = seed.wrapping_add(i * 7);
             let a = i as f32 * 2.399 + noise(n, 1) * 0.5;   // ângulo áureo: coroa sem buracos
             let (sn, cs) = a.sin_cos();
+            let m = sn.abs().max(cs.abs());
+            let (sn, cs) = (sn / m, cs / m);   // coroa quadrada
             let fine = i % 2 == 1;
             let out = (0.02 + noise(n, 2) * if fine { 0.07 } else { 0.035 }) * k.sqrt();
             let up = (0.07 + noise(n, 3) * if fine { 0.16 } else { 0.09 }) * k.sqrt();
@@ -138,7 +140,8 @@ impl Game {
         for i in 0..(24.0 * k) as u32 {
             let a = i as f32 / (24.0 * k).floor() * std::f32::consts::TAU;
             let v = 0.035 * k.sqrt() * (0.8 + noise(seed.wrapping_add(i), 5) * 0.4);
-            self.particle([p[0] + a.cos() * 0.1, p[1] + 0.015, p[2] + a.sin() * 0.1], [a.cos() * v, 0.0, a.sin() * v], 9 + i % 6, 0xE8F6FFFF, 0.022, 0.0);
+            let (x, z) = crate::fish::square(a / std::f32::consts::TAU);
+            self.particle([p[0] + x * 0.1, p[1] + 0.015, p[2] + z * 0.1], [x * v, 0.0, z * v], 9 + i % 6, 0xE8F6FFFF, 0.022, 0.0);
         }
     }
     /// Jato central que sobe logo depois do impacto, quando a água se fecha.

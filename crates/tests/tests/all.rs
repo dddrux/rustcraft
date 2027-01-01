@@ -2187,3 +2187,14 @@ fn progressao_melhorias_e_salvamento() {
     let mut seen = std::collections::HashSet::new(); let rep: Vec<u16> = all.iter().copied().filter(|i| !seen.insert(*i)).collect(); assert!(rep.is_empty(), "itens repetidos: {rep:?}");
     for id in 1120..1145 { assert!(set.contains(&id), "falta a ferramenta encantada {id}") }
 }
+
+#[test]
+fn ocean_has_deep_water() {
+    // em mar aberto há trechos rasos e fundos
+    let (mut min, mut max) = (999, 0);
+    for x in -300..300 { for z in -300..300 {
+        let h = rc_world::World::height(1, x * 13, z * 13);
+        if h < 62 { min = min.min(h); max = max.max(h) }
+    } }
+    assert!(min < 30 && max >= 58, "{min} {max}");
+}

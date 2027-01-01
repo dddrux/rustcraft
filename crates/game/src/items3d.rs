@@ -260,6 +260,8 @@ thread_local! {
 /// Antes de montar o corpo do jogador local: com a linha lançada, a vara vai sem a boia pendurada. Zera a ponta.
 pub(crate) fn rod_begin(cast: bool) { CAST.set(cast); TIP.set(None) }
 /// Depois de montar: ponta da vara no mundo (onde a linha se prende).
+/// A ponta acompanha o que o corpo sofre depois de montado (inclinação, passada, câmera).
+pub(crate) fn rod_move(f: impl Fn(V3) -> V3) { if let Some(t) = TIP.get() { TIP.set(Some(f(t))) } }
 pub(crate) fn rod_end() -> Option<V3> { CAST.set(false); TIP.take() }
 
 /// Jeito de segurar: `Some(true)` = ferramenta (pelo cabo), `Some(false)` = objeto (comida, armadura, gema...), `None` = bloco/planta.

@@ -164,68 +164,196 @@ pub fn batch(w: &World, eye: [f32; 3], t: f32, day: u64, rain: bool, light: &dyn
 }
 
 // Cardumes e algas: só onde há água com fundo (aparecem em qualquer hora e com chuva).
-thread_local!(static HARVESTED: std::cell::RefCell<std::collections::HashMap<(i32, i32), std::time::Instant>> = Default::default());
-/// Tempo até o talo colhido voltar (não vai para o save: reabrir o jogo também traz de volta).
+thread_local!(static HARVESTED: std::cell::RefCell<std::collections::HashMap<(i32, i32), (f32, std::time::Instant)>> = Default::default());
+/// Tempo até a planta quebrada voltar (não vai para o save: reabrir o jogo também traz de volta).
 const REGROW: std::time::Duration = std::time::Duration::from_secs(600);
-fn cut(col: (i32, i32)) -> bool { HARVESTED.with(|s| s.borrow().get(&col).is_some_and(|t| t.elapsed() < REGROW)) }
+/// Quanto sobrou da planta da coluna (`None` = inteira).
+fn left(col: (i32, i32)) -> Option<f32> { HARVESTED.with(|s| s.borrow().get(&col).filter(|h| h.1.elapsed() < REGROW).map(|h| h.0)) }
+fn reef(gx: i32, gz: i32, depth: i32) -> bool { (3..=20).contains(&depth) && hash(gx.div_euclid(5), gz.div_euclid(5), 77) % 3 == 0 }
 
-/// Há talo de alga na célula `(gx, gz)` da grade de 4×4? Devolve a coluna.
-fn stalk(gx: i32, gz: i32) -> Option<(i32, i32)> {
+/// Alga (`kelp`) ou capim da célula `(gx, gz)`: coluna, base e altura que resta.
+struct Plant { col: (i32, i32), base: [f32; 3], len: f32, ph: f32, kelp: bool }
+fn plant(w: &World, gx: i32, gz: i32, cy: i32) -> Option<Plant> {
     let h = hash(gx, gz, 23);
-    (h % 2 == 0).then_some((gx * 4 + (h >> 4 & 3) as i32, gz * 4 + (h >> 8 & 3) as i32))
+    let kelp = h % 2 == 0;
+    if !kelp && h % 4 != 3 { return None }
+    let col = (gx * 4 + (h >> 4 & 3) as i32, gz * 4 + (h >> 8 & 3) as i32);
+    let (top, floor) = water_column(w, col.0, cy, col.1)?;
+    let depth = top - floor;
+    if reef(gx, gz, depth) && !(kelp && h >> 24 & 3 == 0) { return None }
+    let full = if kelp { (depth as f32 - 0.6).min(1.6 + (h >> 20 & 7) as f32 * 0.6) } else { 0.75f32.min(depth as f32 - 0.2) };
+    let len = left(col).map_or(full, |l| l.min(full));
+    (len > 0.3).then_some(Plant { col, base: [col.0 as f32 + 0.5, floor as f32 + 1.0, col.1 as f32 + 0.5], len, ph: (h >> 12 & 255) as f32 * 0.1, kelp })
 }
-/// Colhe o talo que o raio atravessa (até 4 blocos, dentro da água).
-pub(crate) fn harvest(w: &World, eye: [f32; 3], dir: [f32; 3]) -> bool {
-    for k in 1..=40 {
-        let q: [i32; 3] = std::array::from_fn(|a| (eye[a] + dir[a] * k as f32 * 0.1).floor() as i32);
-        let id = w.get(BlockPos::new(q[0], q[1], q[2]));
-        if id != WATER { if id == 0 { continue } return false }
-        let cell = (q[0].div_euclid(4), q[2].div_euclid(4));
-        // o talo sai do fundo: só conta perto dele
-        let near_floor = (1..=3).any(|d| w.get(BlockPos::new(q[0], q[1] - d, q[2])) != WATER);
-        if near_floor && stalk(cell.0, cell.1) == Some((q[0], q[2])) && !cut((q[0], q[2])) {
-            HARVESTED.with(|s| s.borrow_mut().insert((q[0], q[2]), std::time::Instant::now()));
-            return true
+fn kelp_sway(ph: f32, t: f32, y: f32) -> f32 { (t * 0.035 + ph + y * 0.9).sin() * (y * 0.07).min(0.25) }
+
+/// Golpe na planta mirada: quebra na altura acertada (o que está acima vai junto).
+/// Devolve onde pegou e se é alga (só a alga solta item).
+pub(crate) fn cut_plant(w: &World, eye: [f32; 3], dir: [f32; 3], reach: f32, t: f32) -> Option<([f32; 3], bool)> {
+    let (cx, cy, cz) = ((eye[0].floor() as i32).div_euclid(4), eye[1].floor() as i32, (eye[2].floor() as i32).div_euclid(4));
+    let near: Vec<Plant> = (cx - 2..=cx + 2).flat_map(|gx| (cz - 2..=cz + 2).map(move |gz| (gx, gz))).filter_map(|(gx, gz)| plant(w, gx, gz, cy)).collect();
+    for k in 1..(reach.min(8.0) * 20.0) as i32 {
+        let q: [f32; 3] = std::array::from_fn(|a| eye[a] + dir[a] * k as f32 * 0.05);
+        for p in &near {
+            let y = q[1] - p.base[1];
+            if !(0.0..=p.len).contains(&y) { continue }
+            let (sway, r) = if p.kelp { (kelp_sway(p.ph, t, y), 0.28) } else { (0.0, 0.35) };
+            if (q[0] - p.base[0] - sway).hypot(q[2] - p.base[2] - sway * 0.6) > r { continue }
+            let rest = if p.kelp && y >= 0.4 { y } else { 0.0 };
+            HARVESTED.with(|s| s.borrow_mut().insert(p.col, (rest, std::time::Instant::now())));
+            return Some((q, p.kelp))
         }
     }
-    false
+    None
+}
+
+/// Folha pontuda (losango alongado) que sai de `root` na direção `a`, abrindo `out` enquanto sobe; balança mais na ponta.
+fn leaf(b: &mut Batch, root: [f32; 3], a: f32, len: f32, half: f32, out: f32, sway: f32, col: u32) {
+    let (s, c) = a.sin_cos();
+    let tf = move |p: [f32; 3]| {
+        let y = p[1];
+        let w = p[0] * half * if y < 0.25 { 0.25 } else if y < 0.75 { 1.0 } else { 0.08 };
+        let r = out * len * y * y + p[2];
+        [root[0] + c * r - s * w + sway * y * y, root[1] + len * y, root[2] + s * r + c * w + sway * y * y * 0.6]
+    };
+    for (k, (y0, y1)) in [(0.0, 0.25), (0.25, 0.75), (0.75, 1.0)].into_iter().enumerate() {
+        cuboid(b, [-1.0, y0, -0.008], [1.0, y1, 0.008], &tf, &|_, _| Some((shade(col, 0.78 + 0.11 * k as f32), 0)));
+    }
+}
+
+/// Alga: haste fina que ondula, com folhas em espiral.
+fn kelp(b: &mut Batch, base: [f32; 3], len: f32, ph: f32, t: f32) {
+    let sway = move |y: f32| kelp_sway(ph, t, y);
+    let t = t * 0.035;
+    let tf = move |p: [f32; 3]| [base[0] + p[0] + sway(p[1]), base[1] + p[1], base[2] + p[2] + sway(p[1]) * 0.6];
+    let n = (len / 0.45).ceil().max(1.0) as i32;
+    let step = len / n as f32;
+    for k in 0..n {
+        let y = k as f32 * step;
+        cuboid(b, [-0.025, y, -0.025], [0.025, y + step, 0.025], &tf, &|_, _| Some((0x4A6B2AFF, 0)));
+        let root = tf([0.0, y + step * 0.3, 0.0]);
+        leaf(b, root, ph + k as f32 * 2.4, 0.55f32.min(len - y), 0.11, 0.75, (t + ph + k as f32).sin() * 0.05, if k % 2 == 0 { 0x4E8A2EFF } else { 0x65A038FF });
+    }
+    leaf(b, tf([0.0, len, 0.0]), ph, 0.3, 0.07, 0.2, (t + ph).sin() * 0.08, 0x7AB648FF);
+}
+
+/// Coral em galhos, cérebro, leque ou tubos; `h` escolhe forma e cor, `room` é a água livre acima.
+fn coral(b: &mut Batch, p: [f32; 3], h: u32, room: f32) {
+    let col = [0xE8508CFF, 0xF07830FF, 0x9A4FD0FF, 0xE8C83CFF, 0xD83C3CFF, 0x3C8CE0FF][(h >> 8) as usize % 6];
+    let size = (0.7 + (h >> 11 & 3) as f32 * 0.15).min(room / 0.9);
+    let a = (h >> 16 & 63) as f32 * 0.1;
+    // caixa em torno de `p`, em blocos (escalada por `size`)
+    let mut bx = |min: [f32; 3], max: [f32; 3], k: f32| {
+        let (s, c) = a.sin_cos();
+        let tf = |q: [f32; 3]| [p[0] + (q[0] * c - q[2] * s) * size, p[1] + q[1] * size, p[2] + (q[0] * s + q[2] * c) * size];
+        cuboid(b, min, max, &tf, &|i, _| Some((shade(col, k * [0.86, 0.86, 0.68, 1.0, 0.78, 0.78][i]), 0)));
+    };
+    match h % 4 {
+        0 => {   // galhos
+            bx([-0.07, 0.0, -0.07], [0.07, 0.4, 0.07], 0.85);
+            for (x, z, top) in [(0.25, 0.0, 0.7), (-0.22, 0.08, 0.6), (0.04, -0.24, 0.5), (0.0, 0.18, 0.8)] {
+                let (x0, x1, z0, z1) = (f32::min(0.0, x), f32::max(0.0, x), f32::min(0.0, z), f32::max(0.0, z));
+                bx([x0 - 0.045, 0.25, z0 - 0.045], [x1 + 0.045, 0.34, z1 + 0.045], 0.95);
+                bx([x - 0.05, 0.3, z - 0.05], [x + 0.05, top, z + 0.05], 1.0);
+                bx([x - 0.065, top, z - 0.065], [x + 0.065, top + 0.08, z + 0.065], 1.2);
+            }
+        }
+        1 => {   // cérebro
+            bx([-0.28, 0.0, -0.28], [0.28, 0.12, 0.28], 0.8);
+            bx([-0.34, 0.12, -0.34], [0.34, 0.32, 0.34], 1.0);
+            bx([-0.26, 0.32, -0.26], [0.26, 0.43, 0.26], 1.1);
+            for k in [-0.16, 0.02, 0.18] { bx([-0.22, 0.43, k - 0.03], [0.22, 0.46, k + 0.03], 0.75) }
+        }
+        2 => {   // leque
+            bx([-0.05, 0.0, -0.04], [0.05, 0.2, 0.04], 0.8);
+            for (y, w) in [(0.2, 0.16), (0.32, 0.3), (0.44, 0.4), (0.56, 0.36), (0.68, 0.22)] {
+                bx([-w, y, -0.025], [w, y + 0.07, 0.025], 1.0 + y * 0.2);
+            }
+            for x in [-0.2, 0.0, 0.2] { bx([x - 0.02, 0.2, -0.015], [x + 0.02, 0.7, 0.015], 0.8) }
+        }
+        _ => {   // tubos
+            for (x, z, top) in [(0.0, 0.0, 0.55), (0.2, 0.1, 0.35), (-0.18, 0.12, 0.42), (0.05, -0.2, 0.28)] {
+                bx([x - 0.08, 0.0, z - 0.08], [x + 0.08, top, z + 0.08], 0.9);
+                bx([x - 0.1, top, z - 0.1], [x + 0.1, top + 0.06, z + 0.1], 1.2);
+                bx([x - 0.05, top + 0.06, z - 0.05], [x + 0.05, top + 0.062, z + 0.05], 0.4);
+            }
+        }
+    }
+}
+
+// Peixes: um por célula de 4×4; apanham e voltam depois de 5 min.
+thread_local!(static HURT: std::cell::RefCell<std::collections::HashMap<(i32, i32), (u8, std::time::Instant)>> = Default::default());
+const FISH_HP: u8 = 3;
+const RESPAWN: std::time::Duration = std::time::Duration::from_secs(300);
+fn hurt(cell: (i32, i32)) -> Option<(u8, std::time::Instant)> { HURT.with(|s| s.borrow().get(&cell).copied().filter(|h| h.1.elapsed() < RESPAWN)) }
+
+/// (superfície, fundo) da coluna d’água perto da altura `cy`.
+fn water_column(w: &World, x: i32, cy: i32, z: i32) -> Option<(i32, i32)> {
+    let at = |y| w.get(BlockPos::new(x, y, z));
+    let top = (cy - 20..=cy + 20).rev().find(|&y| at(y) == WATER)?;
+    let floor = (top - 32..top).rev().find(|&y| at(y) != WATER)?;
+    Some((top, floor))
+}
+/// Posição e rumo do peixe da célula `(gx, gz)`, se ele está vivo.
+fn fish(w: &World, gx: i32, gz: i32, cy: i32, t: f32) -> Option<([f32; 3], f32)> {
+    let h = hash(gx, gz, 23);
+    if h % 4 != 1 || hurt((gx, gz)).is_some_and(|d| d.0 >= FISH_HP) { return None }
+    let (x, z) = (gx * 4 + (h >> 4 & 3) as i32, gz * 4 + (h >> 8 & 3) as i32);
+    let (top, floor) = water_column(w, x, cy, z)?;
+    let a = t * 0.03 + (h >> 12 & 255) as f32 * 0.1;
+    let p = [x as f32 + 0.5 + a.cos() * 0.9, top as f32 - ((top - floor) as f32 * 0.4).min(1.2) + 0.5 + (a * 2.0).sin() * 0.12, z as f32 + 0.5 + a.sin() * 0.9];
+    (w.get(BlockPos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32)) == WATER).then_some((p, a))
+}
+/// Golpe no peixe mirado (até `reach`): devolve onde pegou e se morreu.
+pub(crate) fn strike(w: &World, eye: [f32; 3], dir: [f32; 3], reach: f32, damage: i32, t: f32) -> Option<([f32; 3], bool)> {
+    let (cx, cy, cz) = ((eye[0].floor() as i32).div_euclid(4), eye[1].floor() as i32, (eye[2].floor() as i32).div_euclid(4));
+    let mut best: Option<(f32, (i32, i32), [f32; 3])> = None;
+    for gx in cx - 2..=cx + 2 { for gz in cz - 2..=cz + 2 {
+        let Some((p, _)) = fish(w, gx, gz, cy, t) else { continue };
+        let Some(d) = crate::chicken::ray_box(eye, dir, [p[0] - 0.35, p[1] - 0.25, p[2] - 0.35], [p[0] + 0.35, p[1] + 0.25, p[2] + 0.35]) else { continue };
+        if d < reach && best.map_or(true, |b| d < b.0) { best = Some((d, (gx, gz), p)) }
+    } }
+    let (_, cell, p) = best?;
+    let hits = hurt(cell).map_or(0, |d| d.0).saturating_add(damage.clamp(1, 255) as u8);
+    HURT.with(|s| s.borrow_mut().insert(cell, (hits, std::time::Instant::now())));
+    Some((p, hits >= FISH_HP))
 }
 
 fn water_life(w: &World, eye: [f32; 3], t: f32, b: &mut Batch, light: &dyn Fn([f32; 3]) -> f32) {
     const W: i32 = 4;
     let (cx, cy, cz) = ((eye[0].floor() as i32).div_euclid(W), eye[1].floor() as i32, (eye[2].floor() as i32).div_euclid(W));
     let at = |x, y, z| w.get(BlockPos::new(x, y, z));
-    for gx in cx - 5..=cx + 5 { for gz in cz - 5..=cz + 5 {
+    for gx in cx - 6..=cx + 6 { for gz in cz - 6..=cz + 6 {
         let h = hash(gx, gz, 23);
         let (x, z) = (gx * W + (h >> 4 & 3) as i32, gz * W + (h >> 8 & 3) as i32);
-        // superfície da água perto do jogador e, abaixo dela, o fundo
-        let Some(top) = (cy - 12..=cy + 4).rev().find(|&y| at(x, y, z) == WATER) else { continue };
-        let Some(floor) = (top - 12..top).rev().find(|&y| at(x, y, z) != WATER) else { continue };
+        let Some((top, floor)) = water_column(w, x, cy, z) else { continue };
         let depth = top - floor;
         let ph = (h >> 12 & 255) as f32 * 0.1;
-        let (first, k_luz) = (b.vertices.len(), light([x as f32 + 0.5, top as f32 + 0.5, z as f32 + 0.5]) * (1.0 - depth.min(8) as f32 * 0.04));
-        if h % 2 == 0 {
-            if cut((x, z)) { continue }
-            // alga: talo de pedaços que balançam mais quanto mais alto
-            let n = (depth * 3 - 1).min(4 + (h >> 20 & 3) as i32);
-            for k in 0..n {
-                let sway = (t * 0.05 + ph + k as f32 * 0.6).sin() * k as f32 * 0.035;
-                let p = [x as f32 + 0.5 + sway, floor as f32 + 1.0 + k as f32 * 0.3, z as f32 + 0.5];
-                let col = if k % 2 == 0 { 0x2E7A3CFF } else { 0x46A050FF };
-                part(b, p, (0.0, 1.0), [-0.35, 0.0, -0.35], [0.35, 5.2, 0.35], col);   // talo
-                // folhas alternadas, girando a cada nó
-                let turn = (k as f32 * 2.4 + ph).sin_cos();
-                let leaf = if k % 2 == 0 { 0x46A050FF } else { 0x5CB860FF };
-                part(b, p, turn, [0.3, 1.2, -0.15], [1.8, 3.0, 0.15], leaf);
-                part(b, p, turn, [1.4, 2.4, -0.15], [2.8, 4.0, 0.15], leaf);
-                part(b, p, turn, [-2.0, 3.4, -0.15], [-0.3, 4.8, 0.15], col);
+        let (first, k_luz) = (b.vertices.len(), light([x as f32 + 0.5, top as f32 + 0.5, z as f32 + 0.5]) * (1.0 - depth.min(16) as f32 * 0.025));
+        // recifes: manchas de 20×20 blocos em água de 3 a 20 de fundo
+        if h % 4 != 1 && reef(gx, gz, depth) && !(h % 2 == 0 && h >> 24 & 3 == 0) {
+            for k in 0..3u32 {
+                let q = hash(gx * 3 + k as i32, gz, 91);
+                let (cx, cz) = (x + (q >> 20 & 3) as i32 - 1, z + (q >> 22 & 3) as i32 - 1);
+                let Some((top, floor)) = water_column(w, cx, cy, cz) else { continue };
+                coral(b, [cx as f32 + 0.5, floor as f32 + 1.0, cz as f32 + 0.5], q, (top - floor) as f32 - 0.2);
             }
-        } else if h % 4 == 1 && depth >= 1 {
+        } else if h % 4 != 1 {
+            let Some(p) = plant(w, gx, gz, cy) else { continue };
+            if p.kelp { kelp(b, p.base, p.len, p.ph, t) } else {
+                // capim marinho: tufo de folhas finas
+                for k in 0..9u32 {
+                    let a = p.ph + k as f32 * 2.4;
+                    let r = 0.05 + (k % 4) as f32 * 0.07;
+                    let at = [p.base[0] + a.cos() * r, p.base[1], p.base[2] + a.sin() * r];
+                    let len = (0.4 + (hash(gx, k as i32, 5) & 3) as f32 * 0.12).min(p.len);
+                    leaf(b, at, a, len, 0.035, 0.35, (t * 0.06 + a).sin() * 0.08, if k % 2 == 0 { 0x3E8C48FF } else { 0x5FAA50FF });
+                }
+            }
+        } else if let Some((p, a)) = fish(w, gx, gz, cy, t) {
             let col = [0xF08A30FF, 0x6AA8D8FF, 0xC8C8D0FF, 0xE0C040FF][(h >> 20) as usize % 4];
-            let a = t * 0.03 + ph;
-            let p = [x as f32 + 0.5 + a.cos() * 0.9, top as f32 - (depth as f32 * 0.4).min(1.2) + 0.5 + (a * 2.0).sin() * 0.12, z as f32 + 0.5 + a.sin() * 0.9];
-            // só nada se o ponto ainda for água
-            if at(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32) != WATER { continue }
+            // vermelho por um instante quando apanha
+            let col = if hurt((gx, gz)).is_some_and(|d| d.1.elapsed().as_millis() < 250) { 0xE02020FF } else { col };
             let yaw = a.sin_cos();
             let tail = (t * 0.6 + ph).sin();
             let (pale, dim) = (mix(col, 0xFFFFFFFF), mix(col, 0x101014FF));
@@ -250,15 +378,19 @@ fn water_life(w: &World, eye: [f32; 3], t: f32, b: &mut Batch, light: &dyn Fn([f
 }
 
 #[cfg(test)]
-mod harvest_tests {
+mod plant_tests {
     use super::*;
     #[test]
-    fn seaweed_is_picked_once() {
+    fn kelp_breaks_where_hit() {
         let mut w = World::flat(1);
-        let (x, z) = (0..).find_map(|g| stalk(g, 0)).unwrap();
-        for y in 4..8 { w.set(BlockPos::new(x, y, z), WATER) }
-        let eye = [x as f32 + 0.5, 9.0, z as f32 + 0.5];
-        assert!(harvest(&w, eye, [0.0, -1.0, 0.0]) && !harvest(&w, eye, [0.0, -1.0, 0.0]));
+        let g = (0..).find(|&g| { let h = hash(g, 0, 23); h % 2 == 0 && h >> 24 & 3 == 0 }).unwrap();
+        for x in g * 4..g * 4 + 4 { for z in 0..4 { for y in 4..10 { w.set(BlockPos::new(x, y, z), WATER) } } }
+        let p = plant(&w, g, 0, 6).unwrap();
+        let y = p.len - 0.5;
+        let eye = [p.base[0] + kelp_sway(p.ph, 0.0, y) - 2.0, p.base[1] + y, p.base[2] + kelp_sway(p.ph, 0.0, y) * 0.6];
+        let (_, drop) = cut_plant(&w, eye, [1.0, 0.0, 0.0], 3.5, 0.0).unwrap();
+        assert!(drop);
+        assert!(plant(&w, g, 0, 6).unwrap().len < p.len - 0.3);
     }
 }
 
@@ -274,5 +406,21 @@ impl Cache {
         if self.key != key { self.last = None; self.key = key }
         let b = self.last.get_or_insert_with(|| batch(w, eye, t, day, rain, light));
         Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: b.pipeline, vertices: b.vertices.clone(), indices: b.indices.clone(), id: 0 }
+    }
+}
+
+#[cfg(test)]
+mod fish_tests {
+    use super::*;
+    #[test]
+    fn fish_dies_after_three_punches() {
+        let mut w = World::flat(1);
+        let g = (0..).find(|&g| hash(g, 0, 23) % 4 == 1).unwrap();
+        for x in g * 4 - 2..g * 4 + 6 { for z in -2..6 { for y in 4..8 { w.set(BlockPos::new(x, y, z), WATER) } } }
+        let (p, _) = fish(&w, g, 0, 6, 0.0).unwrap();
+        let eye = [p[0], p[1] + 2.0, p[2]];
+        let dead: Vec<bool> = (0..3).map(|_| strike(&w, eye, [0.0, -1.0, 0.0], 3.5, 1, 0.0).unwrap().1).collect();
+        assert_eq!(dead, [false, false, true]);
+        assert!(fish(&w, g, 0, 6, 0.0).is_none());
     }
 }

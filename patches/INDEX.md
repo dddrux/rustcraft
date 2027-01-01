@@ -284,3 +284,6 @@
 | 333 | game | patch-333.zip (após o 332): crash ao abrir baú duplo (título da tela 5 fora da lista); título não cobre mais os slots; textura única nas duas metades, fechado e abrindo | teste do baú duplo ok; falta ver a textura no jogo |
 | 334 | game/platform/client | patch-334.zip (após o 333): launcher em janela própria no Windows/Linux (jogo em outro processo), animações, aba Novidades (NOTAS.md), título da moldura na fonte do jogo | testado no Linux/Xvfb; Windows só checagem de tipos |
 | 338 | game/build/docs | patch-338.zip (após o 334; substitui 335 a 337): modloader (pastas/zip), aba Mods com foto e efeito, braços CEM com dedos, multiplayer, documentação | `teste.sh` no container; jogo, LAN, web e celular não conferidos (VIS) |
+| 339 | água | mergulho que segue o olhar, braçada nova, algas em fita e capim marinho, fundo do mar com colinas, montes e fossas | aplicado |
+| 340 | água | algas refeitas com folhas pontudas, recifes de coral, peixes morrem na porrada e dão peixe cru | aplicado |
+| 341 | água/pesca | algas quebram na altura acertada, ondas e coroa quadradas, linha presa na ponta da vara | aplicado |
