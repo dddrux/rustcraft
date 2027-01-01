@@ -52,6 +52,7 @@ fn bridge(game: u16) -> Arc<Mutex<ws::Room>> {
                     if let Some(g) = back.upgrade() { g.lock().unwrap().kick(id) }
                     continue;
                 };
+                let _ = s.set_nodelay(true);   // sem isso as posições do convidado web ficam represadas
                 links.insert(id, s);
                 let back = back.clone();
                 std::thread::spawn(move || {

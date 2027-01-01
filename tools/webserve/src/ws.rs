@@ -65,7 +65,8 @@ pub fn serve(mut s: TcpStream, mut r: impl Read, key: &str, host: bool, room: &M
     let (tx, rx) = mpsc::channel::<Vec<u8>>();
     let mut out = s.try_clone()?;
     // canal fechado (saiu ou o anfitrião caiu) -> derruba o socket
-    std::thread::spawn(move || { for d in rx { if write_frame(&mut out, &d).is_err() { break } } let _ = out.shutdown(std::net::Shutdown::Both); });
+    std::thread::spawn(move || { while let Ok(mut d) = rx.recv() { if !host { while d.len() < 1 << 16 { let Ok(m) = rx.try_recv() else { break }; d.extend(m) } }   // convidado é fluxo: junta o atrasado num quadro
+        if write_frame(&mut out, &d).is_err() { break } } let _ = out.shutdown(std::net::Shutdown::Both); });
     let id = {
         let mut g = room.lock().unwrap();
         if host { if g.host.is_some() { return Ok(()) } g.host = Some(tx); 0 }

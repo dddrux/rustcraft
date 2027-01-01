@@ -53,6 +53,12 @@ pub fn craftable(inv: &Inventory, wide: bool) -> Vec<Craft> {
             if need.iter().all(|&(id, n)| count(inv, id) >= n) { out.push(Craft { out: r, need }) }
         }
     }
+    for (need, id, n) in crate::urban_recipes::table() {
+        let need: Vec<(u16, u32)> = need.iter().map(|&(i, q)| (i, q as u32)).collect();
+        if (wide || need.iter().map(|x| x.1).sum::<u32>() <= 4) && !out.iter().any(|c| c.out.id == *id) && need.iter().all(|&(i, q)| count(inv, i) >= q) {
+            out.push(Craft { out: Stack { id: *id, n: *n, wear: 0 }, need });
+        }
+    }
     out.sort_by_key(|c| c.out.id);
     out
 }

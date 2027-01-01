@@ -54,6 +54,7 @@ fn shaped(c: &[u16], w: usize) -> Stack {
 /// 2 iguais → 4 lajes; 3 iguais → 4 escadas (a grade ainda não tem o formato 3x3 do vanilla).
 fn recipe(g: &[u16]) -> Stack {
     use rc_world::block::{FLINT, FLINT_STEEL, IRON_INGOT, DIAMOND, NUKE, BAZOOKA};
+    if let Some((id, n)) = crate::urban_recipes::find(g) { return Stack { id, n, wear: 0 } }
     if g.len() == 2 && g.contains(&BAZOOKA) && g.contains(&NUKE) { return Stack { id: rc_world::block::MEGA_BAZOOKA, n: 1, wear: 0 } }
     if g.len() == 4 && g.contains(&FLINT_STEEL) && g.iter().filter(|&&i| i == IRON_INGOT).count() == 3 { return Stack { id: BAZOOKA, n: 1, wear: 0 } }
     if g.len() == 4 && g.iter().all(|&i| i == rc_world::block::TORCH) { return Stack { id: rc_world::block::GLOWSTONE, n: 1, wear: 0 } }
@@ -336,25 +337,17 @@ fn item(b: &mut Batch, x: f32, y: f32, s: f32, st: Stack, bl: &rc_world::Blocks)
 }
 // mesmo estilo da hotbar (`hud.rs`): quadrado translúcido; o apontado ganha a borda clara fina
 use crate::hud::{ring, SELECTED, SLOT};
-const TEXT: u32 = 0x404040FF;
-/// Moldura cinza do 1.12.2: contorno preto, luz em cima/esquerda e sombra embaixo/direita.
+const TEXT: u32 = 0xFFFFFFFF;
+/// Fundo escuro translúcido com os cantos cortados, como o resto do HUD.
 fn window(b: &mut Batch, x: f32, y: f32, w: f32, h: f32, s: f32) {
-    quad(b, x + s, y, x + w - s, y + h, 0x000000FF);
-    quad(b, x, y + s, x + w, y + h - s, 0x000000FF);
-    bevel(b, x + s, y + s, w - 2.0 * s, h - 2.0 * s, s, [0xFFFFFFFF, 0x555555FF, 0xC6C6C6FF]);
+    quad(b, x + s, y, x + w - s, y + h, 0x101010C0);
+    quad(b, x, y + s, x + s, y + h - s, 0x101010C0);
+    quad(b, x + w - s, y + s, x + w, y + h - s, 0x101010C0);
 }
-/// Retângulo em relevo: [borda de cima/esquerda, borda de baixo/direita, miolo].
-fn bevel(b: &mut Batch, x: f32, y: f32, w: f32, h: f32, s: f32, [light, dark, fill]: [u32; 3]) {
-    quad(b, x, y, x + w, y + h, fill);
-    quad(b, x, y, x + w - s, y + s, light);
-    quad(b, x, y, x + s, y + h - s, light);
-    quad(b, x + s, y + h - s, x + w, y + h, dark);
-    quad(b, x + w - s, y + s, x + w, y + h, dark);
-}
-/// Slot 18x18; `sel` = borda clara, como o item escolhido na hotbar.
+/// Quadrado igual ao da hotbar (1 px de vão entre vizinhos); `sel` = borda clara fina.
 fn slot(b: &mut Batch, x: f32, y: f32, s: f32, sel: bool) {
-    bevel(b, x, y, 18.0 * s, 18.0 * s, s, [0x373737FF, 0xFFFFFFFF, 0x8B8B8BFF]);
-    if sel { quad(b, x + s, y + s, x + 17.0 * s, y + 17.0 * s, 0xFFFFFF60) }
+    quad(b, x + 0.5 * s, y + 0.5 * s, x + 17.5 * s, y + 17.5 * s, SLOT);
+    if sel { ring(b, x, y, 18.0 * s, 18.0 * s, s, SELECTED) }
 }
 /// Tela do inventário: escurece o mundo, painel, slots, itens, destaque e item do cursor.
 pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Blocks, creative: bool, table: u8, (fire, cook): (f32, f32)) -> Batch {
@@ -364,13 +357,13 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
     let r = |b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32, c: u32| quad(b, ox + x0 * s, oy + y0 * s, ox + x1 * s, oy + y1 * s, c);
     let (up, down) = if table == 5 { (28.0, 30.0) } else { (0.0, 0.0) };
     window(&mut b, ox - 8.0 * s, oy - (6.0 + up) * s, 192.0 * s, (178.0 + up + down) * s, s);
-    quad(&mut b, ox - 2.0 * s, oy + (145.0 + down) * s, ox + 178.0 * s, oy + (146.0 + down) * s, 0x555555FF);   // separa a barra rápida
+    quad(&mut b, ox - 2.0 * s, oy + (145.0 + down) * s, ox + 178.0 * s, oy + (146.0 + down) * s, 0xFFFFFF30);   // separa a barra rápida
     if table == 0 {
-    r(&mut b, 20.0, 0.0, 73.0, 78.0, 0x000000FF);   // prévia do jogador
+    r(&mut b, 20.0, 0.0, 73.0, 78.0, SLOT);   // prévia do jogador
     }
     if table < 3 {
     let (ax, ay) = match table { 0 => (0.0, 0.0), 1 => (-40.0, 4.0), _ => (-55.0, 6.0) };   // seta
-    r(&mut b, 141.0 + ax, 37.0 + ay, 148.0 + ax, 41.0 + ay, 0x8B8B8BFF); for (a, y0, y1) in [(148.0, 33.0, 45.0), (150.0, 35.0, 43.0), (152.0, 37.0, 41.0)] { r(&mut b, a + ax, y0 + ay, a + ax + 2.0, y1 + ay, 0x8B8B8BFF) }   // seta da receita
+    r(&mut b, 141.0 + ax, 37.0 + ay, 148.0 + ax, 41.0 + ay, 0xC8C8C8FF); for (a, y0, y1) in [(148.0, 33.0, 45.0), (150.0, 35.0, 43.0), (152.0, 37.0, 41.0)] { r(&mut b, a + ax, y0 + ay, a + ax + 2.0, y1 + ay, 0xC8C8C8FF) }   // seta da receita
     }
     if table == 2 {
         r(&mut b, 52.0, 36.0, 66.0, 54.0, SLOT); r(&mut b, 54.0, 54.0 - 16.0 * fire, 64.0, 54.0, 0xF28A1BFF);   // chama
@@ -508,7 +501,8 @@ fn tabs(b: &mut Batch, (ox, oy): (f32, f32), s: f32, sel: usize, bl: &rc_world::
         let (x, y) = tab_xy(i, sel);
         let (x, y) = (ox + x as f32 * s, oy + y as f32 * s);
         window(b, x, y, 22.0 * s, 22.0 * s, s);
-        if i != sel { quad(b, x + 2.0 * s, y + 2.0 * s, x + 20.0 * s, y + 20.0 * s, 0x00000050) }
+        quad(b, x + 2.0 * s, y + 2.0 * s, x + 20.0 * s, y + 20.0 * s, SLOT);
+        if i == sel { ring(b, x + 2.0 * s, y + 2.0 * s, 18.0 * s, 18.0 * s, s, SELECTED) }
         crate::hud::icon(b, x + 3.0 * s, y + 3.0 * s, s, t.1, bl);
     }
 }
@@ -534,8 +528,9 @@ pub fn creative_gui(w: u32, h: u32, tab: usize, inv: &Inventory, cur: (f32, f32)
     // barra de rolagem
     let rows = total.div_ceil(9).max(5) as f32;
     let at = crate::invui::CAT.lock().unwrap().scroll as f32;
-    bevel(&mut b, ox + 168.0 * s, oy + 12.0 * s, 12.0 * s, 90.0 * s, s, [0x373737FF, 0xFFFFFFFF, 0x8B8B8BFF]);
-    bevel(&mut b, ox + 169.0 * s, oy + (13.0 + 88.0 * at / rows) * s, 10.0 * s, 88.0 * 5.0 / rows * s, s, [0xFFFFFFFF, 0x555555FF, 0xC6C6C6FF]);
+    quad(&mut b, ox + 168.0 * s, oy + 12.0 * s, ox + 180.0 * s, oy + 102.0 * s, SLOT);
+    let knob = oy + (13.0 + 88.0 * at / rows) * s;
+    quad(&mut b, ox + 169.0 * s, knob, ox + 179.0 * s, knob + 88.0 * 5.0 / rows * s, SELECTED);
     // lixeira
     let (tx, ty) = (ox + TRASH.0 as f32 * s, oy + TRASH.1 as f32 * s);
     trash(&mut b, tx, ty, s, creative_at(w, h, tab, cur.0, cur.1) == Pick::Trash);

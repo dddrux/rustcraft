@@ -26,6 +26,7 @@ impl TcpStream {
     }
     pub fn set_nonblocking(&self, _: bool) -> io::Result<()> { Ok(()) }
     pub fn set_nodelay(&self, _: bool) -> io::Result<()> { Ok(()) }
+    pub fn peer_addr(&self) -> io::Result<SocketAddr> { Ok(local()) }
 }
 impl Read for TcpStream {
     fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {

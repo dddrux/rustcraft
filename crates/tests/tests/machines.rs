@@ -23,6 +23,18 @@ fn recipes() {
     assert_eq!(craft([p, p, p, p, 0, p, p, p, p]), CHEST);
     assert_eq!(craft([i, 0, i, i, CHEST, i, 0, i, 0]), HOPPER0);
     assert_eq!(craft([p, p, p, c, i, c, c, c, c]), PISTON);
+    use rc_world::block::*;
+    let g = GLASS0;
+    assert_eq!(craft([SAND, SAND, 0, GRAVEL, GRAVEL, 0, 0, 0, 0]), CONCRETE0);
+    assert_eq!(craft([CONCRETE0, POPPY, 0, 0, 0, 0, 0, 0, 0]), CONCRETE0 + 14);
+    assert_eq!(craft([g, g, g, g, g, g, 0, 0, 0]), PANE0);
+    assert_eq!(craft([GLOWSTONE, g, g, g, g, 0, 0, 0, 0]), LAMP_OFF);
+    assert_eq!(craft([p, p, 0, i, i, 0, 0, 0, 0]), BENCH0);
+    assert_eq!(craft([GLOWSTONE, POPPY, 0, 0, 0, 0, 0, 0, 0]), LUMI0 + 14);
+    assert_eq!(craft([p, p, 0, g, 0, 0, 0, 0, 0]), COFFEE);
+    assert_eq!(craft([p, STICK, 0, i, 0, 0, 0, 0, 0]), STOOL);
+    assert_eq!(craft([i, i, i, i, SNOWBALL, 0, 0, 0, 0]), FRIDGE0);
+    assert_eq!(craft([p, p, p, p, PAPER, 0, 0, 0, 0]), SHELF0);
 }
 
 #[test]

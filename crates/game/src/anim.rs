@@ -55,12 +55,13 @@ pub struct Snap {
 
 pub struct Anim { pub prev: Snap, pub cur: Snap, swing_t: i32, swinging: bool, turning: bool, body_v: f32, stepping: Option<(usize, f32, f32)>, y0: Option<f32>, was_ground: bool, /// Id do item que a mão está mostrando (troca na hora).
     pub shown: u16, /// Ticks comendo (0 = não está) e o item que começou a ser comido.
-    pub eat_t: u8, pub eat_id: u16, combo: u8, last: u8, idle: u8, pub press_t: u8 }
+    pub eat_t: u8, pub eat_id: u16, combo: u8, last: u8, idle: u8, pub press_t: u8, /// golpes já começados (vai pela rede)
+    pub swings: u8 }
 
 impl Anim {
     pub fn new(p: &Player) -> Self {
         let s = Snap { body: p.yaw, equip: 1.0, fy: [p.yaw; 2], up: 1.0, down: 1.0, lead: 1.0, arm_pitch: p.pitch.to_degrees(), arm_yaw: p.yaw.to_degrees(), ..Default::default() };
-        Self { prev: s, cur: s, swing_t: 0, swinging: false, turning: false, body_v: 0.0, stepping: None, y0: None, was_ground: p.ground, shown: p.hotbar.held(), eat_t: 0, eat_id: 0, combo: 0, last: 0, idle: 0, press_t: 0 }
+        Self { prev: s, cur: s, swing_t: 0, swinging: false, turning: false, body_v: 0.0, stepping: None, y0: None, was_ground: p.ground, shown: p.hotbar.held(), eat_t: 0, eat_id: 0, combo: 0, last: 0, idle: 0, press_t: 0, swings: 0 }
     }
     /// Começa um golpe (clique esquerdo, quebrar ou colocar bloco); ignorado se o golpe atual ainda está na 1ª metade.
     /// Próximo golpe do combo (volta ao 1º depois de uma pausa).
@@ -69,10 +70,12 @@ impl Anim {
     pub fn slash(&mut self) {
         if self.swinging && self.combo > 0 && self.swing_t < 7 { return }
         self.combo = self.next_combo(); self.last = self.combo; self.idle = 0;
-        self.swing_t = -1; self.swinging = true;
+        self.swing_t = -1; self.swinging = true; self.swings = self.swings.wrapping_add(1);
     }
+    /// Golpe vindo da rede: recomeça sempre, com o mesmo passo do combo.
+    pub fn remote_swing(&mut self, combo: u8) { self.combo = combo; self.last = combo; if combo > 0 { self.idle = 0 } self.swing_t = -1; self.swinging = true }
     pub fn combo(&self) -> u8 { self.combo }
-    pub fn punch(&mut self) { if self.swinging && self.combo > 0 { return } if !self.swinging || self.swing_t >= 3 || self.swing_t < 0 { self.swing_t = -1; self.swinging = true } }
+    pub fn punch(&mut self) { if self.swinging && self.combo > 0 { return } if !self.swinging || self.swing_t >= 3 || self.swing_t < 0 { self.swing_t = -1; self.swinging = true; self.swings = self.swings.wrapping_add(1) } }
 
     /// 1 tick; chamar depois do movimento do jogador (usa `pos - prev` como velocidade).
     pub fn tick(&mut self, p: &Player, hitting: bool) {

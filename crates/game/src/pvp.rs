@@ -40,16 +40,8 @@ impl Game {
     }
 
     /// Avisa os outros que o braço se mexeu.
-    pub(crate) fn send_swing(&mut self) { if let Some(n) = &mut self.net { n.send("SW 0", None) } }
-
     pub(crate) fn pvp_msg(&mut self, net: &mut Net, from: u32, w: &[&str]) {
         match w[..] {
-            ["SW", id] => if let Ok(id) = id.parse::<u32>() {
-                let id = if net.is_host() { from } else { id };
-                let sword = self.others.get(&id).is_some_and(|o| is_sword(o.2));
-                if let Some((_, a)) = self.peers.get_mut(&id) { if sword { a.slash() } else { a.punch() } }
-                if net.is_host() { net.send(&format!("SW {id}"), Some(from)) }
-            },
             ["HT", id] => if let Ok(id) = id.parse::<u32>() {
                 let id = if net.is_host() { from } else { id };
                 self.pvp.hurt.insert(id, 8);

@@ -8,13 +8,13 @@ const REACH: f32 = 1.0;
 const MAX: usize = 256;
 const COVER: u8 = 4;   // ticks desenhando em pé até a malha nova chegar
 
-pub(crate) struct Stalk { pub(crate) p: BlockPos, id: u16, tint: u8, light: u32, dir: [f32; 2], k: f32, prev: f32, v: f32, pub(crate) done: u8 }
+pub(crate) struct Stalk { pub(crate) p: BlockPos, id: u16, tint: u8, light: u32, dir: [f32; 2], pub(crate) k: f32, prev: f32, v: f32, pub(crate) done: u8 }
 
 impl Game {
     fn remesh_at(&mut self, p: BlockPos) { let cp = p.chunk(); if !self.pending.contains(&cp) { self.pending.push(cp) } }
     pub(crate) fn tick_bend(&mut self) {
         // quem empurra: o jogador e os zumbis
-        let movers: Vec<[f32; 3]> = std::iter::once(self.player.pos).chain(self.zombies.iter().map(|z| z.body.pos)).collect();
+        let movers: Vec<[f32; 3]> = std::iter::once(self.player.pos).chain(self.zombies.iter().map(|z| z.body.pos)).chain(self.peers.values().map(|p| p.0.pos)).collect();
         let mut push: Vec<(BlockPos, u16, f32, [f32; 2])> = vec![];
         for m in movers {
             let (mx, y, mz) = (m[0].floor() as i32, (m[1] + 0.2).floor() as i32, m[2].floor() as i32);
@@ -64,16 +64,22 @@ impl Game {
             s.done < COVER
         });
         for p in redo { self.remesh_at(p) }
-        self.wade();
+        self.wade(self.player.pos, self.player.prev, 1.0);
+        // os outros jogadores também farfalham, mais baixo com a distância
+        let others: Vec<_> = self.peers.values().map(|(p, _)| (p.pos, p.prev)).collect();
+        for (pos, prev) in others {
+            let d = (pos[0] - self.player.pos[0]).hypot(pos[2] - self.player.pos[2]);
+            if d < 24.0 { self.wade(pos, prev, 1.0 - d / 24.0) }
+        }
     }
     /// Cada novo bloco de plantação atravessado pelo jogador: farfalhar e palha voando.
-    fn wade(&mut self) {
+    fn wade(&mut self, pos: [f32; 3], prev: [f32; 3], near: f32) {
         let cell = |p: [f32; 3]| BlockPos::new(p[0].floor() as i32, (p[1] + 0.2).floor() as i32, p[2].floor() as i32);
-        let (p, q) = (cell(self.player.pos), cell(self.player.prev));
+        let (p, q) = (cell(pos), cell(prev));
         let id = self.world.get(p);
         if p == q || !is_crop(id) { return }
-        let (dx, dz) = (self.player.pos[0] - self.player.prev[0], self.player.pos[2] - self.player.prev[2]);
-        let gain = (dx.hypot(dz) * 4.0).clamp(0.5, 1.3);
+        let (dx, dz) = (pos[0] - prev[0], pos[2] - prev[2]);
+        let gain = (dx.hypot(dz) * 4.0).clamp(0.5, 1.3) * near;
         if let Some(s) = &self.sounds { s.rustle(gain, (p.x + p.z) & 1 == 0) }
         let tall = if self.world.get(BlockPos::new(p.x, p.y + 1, p.z)) == WHEAT_TOP { 1.7 } else { 0.8 };
         for i in 0..7u32 {

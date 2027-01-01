@@ -20,3 +20,6 @@ sfx:100
 gui:0
 shadows:false
 show_fps:false
+framegen:false
+res3d:100
+shlite:false

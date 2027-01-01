@@ -59,7 +59,7 @@ pub fn icon(b: &mut Batch, x: f32, y: f32, s: f32, id: u16, bl: &Blocks) {
         for (k, c) in sprite(id).into_iter().enumerate() { if c != 0 { let (qx, qy) = (x + (k % 16) as f32 * s, y + (k / 16) as f32 * s); quad(b, qx, qy, qx + s, qy + s, c) } }
         return;
     }
-    if rc_world::block::is_plant(id) {   // item plano, como no vanilla
+    if rc_world::block::is_plant(id) || rc_world::block::is_pane(id) {   // item plano, como no vanilla
         let (tile, px) = (atlas::tile(bl.get(id).tex, 0) as usize, atlas::pixels());
         for j in 0..16 { for i in 0..16 {
             let c = px[(tile - 1) * atlas::STRIDE + j * 16 + i];
@@ -82,8 +82,10 @@ pub fn icon(b: &mut Batch, x: f32, y: f32, s: f32, id: u16, bl: &Blocks) {
                 0 => shade(fb, k),
                 tl => {
                     let (mut r, mut g, mut bl_) = (0u32, 0u32, 0u32);
-                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] { let c = px[(tl - 1) * atlas::STRIDE + (j * 2 + dy) * 16 + i * 2 + dx]; r += (c >> 16) & 255; g += (c >> 8) & 255; bl_ += c & 255 }
-                    shade(r / 4 << 24 | g / 4 << 16 | bl_ / 4 << 8 | 255, k)
+                    let mut n = 0;   // só os texels visíveis (vidro e folhas têm furos)
+                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] { let c = px[(tl - 1) * atlas::STRIDE + (j * 2 + dy) * 16 + i * 2 + dx]; if c >> 24 != 0 { n += 1; r += (c >> 16) & 255; g += (c >> 8) & 255; bl_ += c & 255 } }
+                    if n == 0 { continue }
+                    shade(r / n << 24 | g / n << 16 | bl_ / n << 8 | 255, k)
                 }
             };
             let (u0, u1, v0, v1) = (i as f32 / N as f32, (i + 1) as f32 / N as f32, j as f32 / N as f32, (j + 1) as f32 / N as f32);
@@ -92,14 +94,27 @@ pub fn icon(b: &mut Batch, x: f32, y: f32, s: f32, id: u16, bl: &Blocks) {
     }
 }
 
-/// Laje/escada em isométrico: cada caixa mostra topo, frente (z=0) e direita (x=1), amostrando o trecho certo da textura.
+/// Blocos com forma própria em isométrico: junta os pedaços das faces visíveis de todas as caixas e
+/// desenha do fundo para a frente (senão uma caixa de trás cobre a da frente).
 fn shaped_icon(b: &mut Batch, x: f32, y: f32, s: f32, id: u16, tex: &str) {
     let (bx, n) = rc_world::block::boxes(id);
-    let (tile, px) = (atlas::tile(tex, 0) as usize, atlas::pixels());
+    let px = atlas::pixels();
+    let chest = id == rc_world::block::CHEST;
     let iso = |p: [f32; 3]| (x + (1.0 + 7.0 * p[0] + 7.0 * p[2]) * s, y + (4.0 + 4.0 * p[0] - 4.0 * p[2] + 8.0 * (1.0 - p[1])) * s);
+    let fb = PAL[(rc_world::block::like(id) as usize).min(PAL.len() - 1)];
+    let mut quads: Vec<(f32, [(f32, f32); 4], u32)> = Vec::new();
     for c in &bx[..n] {
-        for (face, k) in [(0, 1.0), (1, 0.8), (2, 0.65)] {
-            const N: usize = 6;
+        // faces visíveis: topo (+y), frente (-z) e direita (+x)
+        for (face, a, pos, k) in [(0, 1, true, 1.0), (1, 2, false, 0.8), (2, 0, true, 0.65)] {
+            let mut name = tex;
+            if rc_world::block::is_piston(id) {
+                let d = rc_world::block::DIRS[rc_world::block::piston_dir(id)][a];
+                let s = if pos { 1 } else { -1 };
+                if d == s { name = "piston_top" } else if d == -s { name = "piston_bottom" }
+            }
+            let (name, turned) = if chest || rc_world::block::is_branch(id) { crate::mesh::face_tex(id, name, a, pos) } else { (name, false) };
+            let tile = atlas::tile(name, 0) as usize;
+            const N: usize = 8;
             for j in 0..N { for i in 0..N {
                 let at = |i: usize, j: usize| {
                     let (u, v) = (i as f32 / N as f32, j as f32 / N as f32);
@@ -108,12 +123,21 @@ fn shaped_icon(b: &mut Batch, x: f32, y: f32, s: f32, id: u16, tex: &str) {
                 };
                 let q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
                 let m = [0, 1, 2].map(|a| (q[0][a] + q[2][a]) / 2.0);
-                let (tu, tv) = match face { 0 => (m[0], m[2]), 1 => (m[0], 1.0 - m[1]), _ => (m[2], 1.0 - m[1]) };
-                let t = px[(tile - 1) * atlas::STRIDE + (tv * 15.99) as usize * 16 + (tu * 15.99) as usize];
-                pq(b, q.map(iso), shade(t << 8 | 255, k));
+                // o baú estica a textura inteira sobre a caixa menor
+                let t: [f32; 3] = if chest { std::array::from_fn(|k| (m[k] - c[k]) / (c[k + 3] - c[k])) } else { m };
+                let (mut tu, mut tv) = match face { 0 => (t[0], t[2]), 1 => (t[0], 1.0 - t[1]), _ => (t[2], 1.0 - t[1]) };
+                if turned { std::mem::swap(&mut tu, &mut tv) }
+                let color = if tile == 0 { shade(fb, k) } else {
+                    let t = px[(tile - 1) * atlas::STRIDE + (tv.clamp(0.0, 1.0) * 15.99) as usize * 16 + (tu.clamp(0.0, 1.0) * 15.99) as usize];
+                    if t >> 24 == 0 { continue }
+                    shade(t << 8 | 255, k)
+                };
+                quads.push((m[0] + m[1] - m[2], q.map(iso), color));
             } }
         }
     }
+    quads.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (_, q, c) in quads { pq(b, q, c) }
 }
 
 /// Véu azul com a cabeça dentro d'água.

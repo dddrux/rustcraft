@@ -17,10 +17,10 @@ impl Game {
             for (b, v) in self.world.diffs(self.seed) { p.send(&format!("B {} {} {} {v}", b.x, b.y, b.z)) }
         }
         for (b, v) in std::mem::take(&mut self.world.log) { n.send(&format!("B {} {} {} {v}", b.x, b.y, b.z), None) }
-        if self.ticks != self.sent_at {
-            self.sent_at = self.ticks;
-            let p = &self.player;
-            n.send(&format!("P 0 {} {} {} {} {} {} {}", p.pos[0], p.pos[1], p.pos[2], p.yaw, p.hotbar.held(), p.pitch, p.sneak as u8), None);
+        let dead = self.menu == menu::DEAD;   // morto não roda ticks: avisa uma vez
+        if self.ticks != self.sent_at && !dead || dead && self.sent_at != u64::MAX {
+            self.sent_at = if dead { u64::MAX } else { self.ticks };
+            n.send(&self.pose_line(), None);
             if n.is_host() && self.ticks % 2 == 0 { for line in crate::chicken::net_lines(&self.chickens) { n.send(&line, None) } }
             if n.is_host() && self.ticks % 2 == 0 { for (i, h) in self.people.iter().enumerate() { n.send(&h.net_line(i), None) } }
             if n.is_host() && self.ticks % 2 == 0 { for line in crate::zombie::net_lines(&self.zombies) { n.send(&line, None) } }
@@ -38,11 +38,13 @@ impl Game {
                     self.world.set_remote(BlockPos::new(x, y, z), v, self.seed);
                     if n.is_host() { n.send(&l, Some(from)) }
                 },
-                ["P", id, x, y, z, yaw, item, pitch, sneak] => if let (Ok(id), Ok(x), Ok(y), Ok(z), Ok(yaw), Ok(item), Ok(pitch)) = (id.parse::<u32>(), x.parse::<f32>(), y.parse::<f32>(), z.parse::<f32>(), yaw.parse::<f32>(), item.parse::<u16>(), pitch.parse::<f32>()) {
+                ["P", id, x, y, z, yaw, item, pitch, sneak, ref rest @ ..] => if let (Ok(id), Ok(x), Ok(y), Ok(z), Ok(yaw), Ok(item), Ok(pitch)) = (id.parse::<u32>(), x.parse::<f32>(), y.parse::<f32>(), z.parse::<f32>(), yaw.parse::<f32>(), item.parse::<u16>(), pitch.parse::<f32>()) {
                     if ![x, y, z, yaw, pitch].iter().all(|v| v.is_finite()) || (item as usize >= self.blocks.len() && !rc_world::block::is_item(item)) { continue }
+                    let Some(state) = crate::sync::State::parse([x, y, z], yaw, pitch, sneak == "1", rest) else { continue };
                     let id = if n.is_host() { from } else { id };
                     self.others.insert(id, ([x, y, z], yaw, item, pitch, sneak == "1"));
-                    if n.is_host() { n.send(&format!("P {id} {x} {y} {z} {yaw} {item} {pitch} {sneak}"), Some(from)) }
+                    self.tracks.entry(id).or_default().push(state);
+                    if n.is_host() { n.send(&format!("P {id} {}", w[2..].join(" ")), Some(from)) }
                 },
                 ["N", id, kind, seed, nick] => if let Ok(id) = id.parse::<u32>() {
                     let id = if n.is_host() { from } else { id };
@@ -81,8 +83,8 @@ impl Game {
                 ["M", d] => if let (false, Ok(d)) = (n.is_host(), d.parse::<i32>()) { self.player.damage(d.clamp(0, 6)) },
                 ["C", ..] => { self.chat_remote(&l[2..]); if n.is_host() { n.send(&l, Some(from)) } }
                 ["W" | "Wt" | "Ww" | "Wm" | "Wb" | "Wi", ..] => if !n.is_host() { self.weather_net(&w) },
-                ["SW" | "HT" | "PV" | "AR", ..] => self.pvp_msg(&mut n, from, &w),
-                ["X", id] => if let Ok(id) = id.parse::<u32>() { self.others.remove(&id); self.tags.remove(&id); },
+                ["HT" | "PV" | "AR", ..] => self.pvp_msg(&mut n, from, &w),
+                ["X", id] => if let Ok(id) = id.parse::<u32>() { self.others.remove(&id); self.tracks.remove(&id); self.tags.remove(&id); },
                 ["d" | "D" | "R" | "A", ..] => { let host = n.is_host(); self.net = Some(n); self.drop_msg(&w, host); n = self.net.take().unwrap() }
                 _ => {}
             }
@@ -94,7 +96,7 @@ impl Game {
             if n.is_host() { n.send(&format!("X {id}"), None) }
         }
         if kicked.is_some() { n.peers.clear() }
-        if !n.is_host() && n.peers.is_empty() { self.save_guest(); self.guest_ready = false; self.others.clear(); self.drops.clear(); UI.lock().unwrap().msg = kicked.unwrap_or_else(|| "conexão encerrada".into()); self.menu = menu::MAIN; self.title = true; return }
+        if !n.is_host() && n.peers.is_empty() { self.save_guest(); self.guest_ready = false; self.others.clear(); self.tracks.clear(); self.drops.clear(); UI.lock().unwrap().msg = kicked.unwrap_or_else(|| "conexão encerrada".into()); self.menu = menu::MAIN; self.title = true; return }
         self.net = Some(n);
     }
 }

@@ -25,6 +25,7 @@ pub mod hud;
 mod loading;
 mod title;
 mod slash;
+mod urban_recipes;
 pub mod inv;
 pub mod menu;
 mod multi;
@@ -39,6 +40,7 @@ pub mod dialog;
 pub use screens::worlds;
 pub mod net;
 #[cfg(not(target_arch = "wasm32"))] mod webhost;
+mod sync;
 #[cfg(target_arch = "wasm32")] mod net_web;
 mod clouds;
 mod eco;
@@ -97,7 +99,7 @@ pub struct Game { /// roda de emotes aberta: cursor virtual em relação ao cent
     story: story::Story,
     pub prog: progress::Progress,
     pub weather: weather::State, nuke: nuke::State, pub zombies: Vec<zombie::Zombie>, pub fallen: Vec<zombie::Fallen>, pub people: Vec<people::Person>, pub dialog: Option<dialog::Dialog>, emote: Option<[f32; 2]>, emote_cam: bool, my_id: u32, bobber: Option<fish::Bobber>, reel: Option<fish::Reel>, split: split::Split, tags: std::collections::HashMap<u32, (String, Option<&'static skin::Skin>)>, nick: String, /// gesto em andamento: (índice do emote, ticks restantes)
-    pub phone: phone::Phone, gesture: (usize, u32), tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, edit: worldedit::Edit, chat: chat::Chat, pub title: bool, guest_ready: bool, binds: Option<binds::Binds>, overlay: Vec<([f32; 4], u32)>, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, tv: tv::Tv, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16, f32, bool)>, sent_at: u64, pub drops: Vec<drops::Item>, pub chickens: Vec<chicken::Chicken>, next_drop: u32, peers: std::collections::HashMap<u32, (Player, Anim)>, flying: Vec<drops::Fly>, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, /// botão direito segurado depois de colocar um bloco: ticks até o próximo
+    pub phone: phone::Phone, gesture: (usize, u32), tab: usize, music: Option<music::Music>, sounds: Option<sound::Sounds>, edit: worldedit::Edit, chat: chat::Chat, pub title: bool, guest_ready: bool, binds: Option<binds::Binds>, overlay: Vec<([f32; 4], u32)>, os_cursor: bool, unfocused: bool, pub root: Option<std::path::PathBuf>, pub seed: u32, tv: tv::Tv, net: Option<net::Net>, finder: Option<net::Finder>, others: std::collections::HashMap<u32, ([f32; 3], f32, u16, f32, bool)>, tracks: std::collections::HashMap<u32, sync::Track>, sent_at: u64, pub drops: Vec<drops::Item>, pub chickens: Vec<chicken::Chicken>, next_drop: u32, peers: std::collections::HashMap<u32, (Player, Anim)>, flying: Vec<drops::Fly>, saver: Option<std::thread::JoinHandle<(World, std::io::Result<()>)>>, pub ticks: u64, pub blocks: rc_world::Blocks, pub world: World, pub player: Player, attack: bool, /// botão direito segurado depois de colocar um bloco: ticks até o próximo
     placing: Option<u8>, size: (u32, u32), keys: [bool; 256], grab: bool, mk: Vec<ChunkPos>, meshes: Vec<Batch>, debug: bool, fps: f32, tris: usize, alpha: f32, gov: gov::Gov, lodp: std::collections::HashMap<ChunkPos, (u8, Batch)>, reg: std::collections::HashMap<(i32, i32), Batch>, regdirty: std::collections::HashSet<(i32, i32)>, dead: Vec<u64>, hudc: Option<(HudKey, Batch, Batch)>, clouds: Option<([i32; 7], Batch)>, occ: Option<std::collections::HashMap<ChunkPos, u16>>, occ_key: Option<([i32; 3], i32)>, pub occlusion: bool, frames: gov::Frames, sky: sky::Worker, life: ambient::Cache,
     save_path: Option<std::path::PathBuf>, pub anim: Anim, pub view: u8, last_held: (usize, u16), cam_t: std::cell::Cell<CamT>, vr: i32, /// até onde o terreno já está malhado (alvo, valor suavizado, tick da medida): a névoa não passa daí
     reach: (f32, f32, u64), pub inv_open: bool, pub table: u8, pub chests: std::collections::HashMap<(i32, i32, i32), chest::Slots>, pub(crate) chest: Option<rc_core::BlockPos>, pub(crate) chest2: Option<rc_core::BlockPos>, pub furnaces: std::collections::HashMap<(i32, i32, i32), furnace::Furnace>, furnace: Option<rc_core::BlockPos>, pub menu: u8, acts: (Option<bool>, bool), cur: (f32, f32), clk: (usize, u64), pending: Vec<ChunkPos>, loaded: bool, pub loading: bool, /// relógio dos menus e tempo da quebra da lua (s)
@@ -133,7 +135,7 @@ impl Game {
         player.pos = [0.5, top as f32 + 1.0, 0.5]; player.prev = player.pos;
         let anim = Anim::new(&player);
         let mesher = mesher::Mesher::new(&blocks, rc_world::gen::workers());   // CPU malha enquanto o render roda
-        Self { reach: (32.0, 32.0, u64::MAX), last_held: (0, 0), cam_t: Default::default(), story: Default::default(), prog: Default::default(), pad: Default::default(), pvp: Default::default(), bombs: Default::default(), fire: Default::default(), fx: Default::default(), weather: Default::default(), nuke: Default::default(), zombies: Vec::new(), fallen: Vec::new(), dialog: None, people: Vec::new(), table: 0, chests: Default::default(), chest: None, chest2: None, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, my_id: 0, bobber: None, reel: None, split: Default::default(), tags: Default::default(), nick: String::new(), phone: Default::default(), gesture: (0, 0), tab: 0, music: None, sounds: None, edit: Default::default(), chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, tv: Default::default(), net: None, finder: None, others: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, placing: None, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, clouds: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), sky: Default::default(), life: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, clock: 0.0, intro: title::BREAK, kick: 0.0, kick_at: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
+        Self { reach: (32.0, 32.0, u64::MAX), last_held: (0, 0), cam_t: Default::default(), story: Default::default(), prog: Default::default(), pad: Default::default(), pvp: Default::default(), bombs: Default::default(), fire: Default::default(), fx: Default::default(), weather: Default::default(), nuke: Default::default(), zombies: Vec::new(), fallen: Vec::new(), dialog: None, people: Vec::new(), table: 0, chests: Default::default(), chest: None, chest2: None, furnaces: Default::default(), furnace: None, emote: None, emote_cam: false, my_id: 0, bobber: None, reel: None, split: Default::default(), tags: Default::default(), nick: String::new(), phone: Default::default(), gesture: (0, 0), tab: 0, music: None, sounds: None, edit: Default::default(), chat: Default::default(), title: false, guest_ready: false, binds: None, overlay: Vec::new(), os_cursor: false, unfocused: false, root: None, seed: SEED, tv: Default::default(), net: None, finder: None, others: Default::default(), tracks: Default::default(), sent_at: 0, drops: vec![], chickens: vec![], next_drop: 0, peers: Default::default(), flying: vec![], saver: None, ticks: 0, blocks, world, player, attack: false, placing: None, size: (854, 480), keys: [false; 256], grab: false, mk: vec![], meshes: vec![], debug: false, fps: 0.0, tris: 0, alpha: 1.0, gov: Default::default(), lodp: Default::default(), reg: Default::default(), regdirty: Default::default(), dead: vec![], hudc: None, clouds: None, occ: None, occ_key: None, occlusion: true, frames: Default::default(), sky: Default::default(), life: Default::default(), anim, view: 0, inv_open: false, menu: 0, acts: (None, false), cur: (0.0, 0.0), clk: (99, 0), vr: rc_core::settings::get().view as i32, pending: vec![], loaded: false, loading: false, clock: 0.0, intro: title::BREAK, kick: 0.0, kick_at: 0, slash_side: 1.0, paint: None, fs: false, named: (0, 0, 0),
             held_at: 0, save_path: None, drag: None, gen: rc_world::Gen::new(SEED, rc_world::gen::workers()), mesher, inflight: Default::default(), water: Default::default(), redo: Default::default(), hsent: Default::default(), grid: Default::default(), parts: Vec::new() }
     }
     /// Liga o save em `path`: carrega se existir; `run` grava a cada 30 s (se houve edição) e ao sair.
@@ -198,7 +200,7 @@ impl Game {
         self.gen = rc_world::Gen::new(seed, rc_world::gen::workers());
         self.mesher = mesher::Mesher::new(&self.blocks, rc_world::gen::workers());
         self.dead.extend(self.meshes.drain(..).map(|b| b.id)); self.dead.extend(self.water.drain().map(|w| w.1.id)); self.dead.extend(self.reg.drain().map(|r| r.1.id));
-        self.fx = Default::default(); self.bombs = Default::default(); self.mk.clear(); self.lodp.clear(); self.regdirty.clear(); self.pending.clear(); self.inflight.clear(); self.redo.clear(); self.hsent.clear(); self.grid.clear(); self.others.clear(); self.tags.clear(); self.my_id = 0; self.bobber = None; self.peers.clear(); self.drops.clear(); self.flying.clear(); self.player.dropped = None; self.player.felled.clear();
+        self.fx = Default::default(); self.bombs = Default::default(); self.mk.clear(); self.lodp.clear(); self.regdirty.clear(); self.pending.clear(); self.inflight.clear(); self.redo.clear(); self.hsent.clear(); self.grid.clear(); self.others.clear(); self.tracks.clear(); self.tags.clear(); self.my_id = 0; self.bobber = None; self.peers.clear(); self.drops.clear(); self.flying.clear(); self.player.dropped = None; self.player.felled.clear();
         self.loaded = false; self.save_path = None; self.guest_ready = false;
         let top = (0..256).rev().find(|&y| self.world.get(rc_core::BlockPos::new(0, y, 0)) != 0).unwrap_or(40);
         let (sens, fov) = (self.player.sens, self.player.fov_base);
@@ -363,8 +365,8 @@ impl Game {
         match e {
             Event::Quit => return true,
             Event::Key { code: 69, down: true } => self.set_inv(true),   // E
-            Event::Button { btn: 0, down: true } if self.grab && (self.hit_player() || self.hit_zombie() || self.hit_person() || self.hit_chicken()) => { self.attack = false; self.melee_fx(); self.anim.punch(); self.swing_fx(); self.send_swing() }
-            Event::Button { btn: 0, down: true } if self.grab && self.dress() => { self.attack = false; self.anim.punch(); self.swing_fx(); self.send_swing() }
+            Event::Button { btn: 0, down: true } if self.grab && (self.hit_player() || self.hit_zombie() || self.hit_person() || self.hit_chicken()) => { self.attack = false; self.melee_fx(); self.anim.punch(); self.swing_fx() }
+            Event::Button { btn: 0, down: true } if self.grab && self.dress() => { self.attack = false; self.anim.punch(); self.swing_fx() }
             Event::Button { btn: 0, down } => { self.attack = down; if down && self.grab { self.anim.punch(); self.swing_fx() } }
             Event::Button { btn: 1, down: false } => { self.placing = None; self.anim.eat_t = 0 }
             Event::Button { btn: 2, down: true } if self.grab => self.pick_block(),
@@ -1071,21 +1073,12 @@ impl Game {
     /// Outros jogadores: posição suavizada e animação própria (andar, pular, nadar).
     fn tick_peers(&mut self) {
         self.peers.retain(|id, _| self.others.contains_key(id));
-        for (&id, &(pos, yaw, _, pitch, sneak)) in &self.others {
+        self.tracks.retain(|id, _| self.others.contains_key(id));
+        for (&id, t) in &mut self.tracks {
+            let Some(&(pos, yaw, ..)) = self.others.get(&id) else { continue };
             let (p, a) = self.peers.entry(id).or_insert_with(|| { let mut p = Player::default(); p.pos = pos; p.prev = pos; p.yaw = yaw; let a = Anim::new(&p); (p, a) });
-            p.prev = p.pos;
-            let far = (0..3).any(|i| (pos[i] - p.pos[i]).abs() > 8.0);   // teleporte
-            p.pos = std::array::from_fn(|i| if far { pos[i] } else { p.pos[i] + (pos[i] - p.pos[i]) * 0.6 });
-            p.yaw = yaw;
-            p.pitch = pitch;
-            p.set_sneak(sneak);
-            p.pose = self.chickens.iter().any(|c| c.seat_of(id).is_some()) as u8;
-            let at = |dy: f32| rc_core::BlockPos::new(p.pos[0].floor() as i32, (p.pos[1] + dy).floor() as i32, p.pos[2].floor() as i32);
-            p.wet = p.in_water(&self.world);
-            let under = self.world.get(at(-0.1));
-            p.ground = rc_world::block::is_shaped(under) || self.blocks.get(under).opaque;
-            p.vel[1] = p.pos[1] - p.prev[1];
-            a.tick(p, false);
+            let seated = self.chickens.iter().any(|c| c.seat_of(id).is_some());
+            t.drive(p, a, seated);
         }
     }
 
@@ -1625,7 +1618,11 @@ impl Game {
             let Some(&(_, _, item, ..)) = self.others.get(id) else { continue };
             p.set_cam(alpha);
             if !seen(p.pos, 2.0, -2.0, 3.0) { continue }   // jogador fora da tela: nem monta o modelo
-            let pose = an.at(alpha);
+            let mut pose = an.at(alpha);
+            let dead = self.tracks.get(id).map_or(0, |t| {
+                (pose.cell, pose.selfie, pose.cpose) = (t.now.cell, t.now.selfie(), t.now.cpose as _);
+                t.dead
+            });
             let mut m = match self.tags.get(id).and_then(|t| t.1) {
                 Some(s) => skin::with(s, || model::player_with(p, &pose, p.sneak, item, &self.blocks)),
                 None => model::player_with(p, &pose, p.sneak, item, &self.blocks),
@@ -1634,8 +1631,9 @@ impl Game {
             if self.pvp.hurt.contains_key(id) {   // apanhou: fica avermelhado
                 for v in &mut m.vertices { let [r, g, b, a] = v.rgba.to_be_bytes(); v.rgba = u32::from_be_bytes([r, g / 3, b / 3, a]); }
             }
+            if dead > 0 { for v in &mut m.vertices { v.pos = zombie::death_pose(v.pos, p.pos, p.yaw, (dead as f32 + alpha).min(zombie::DEATH as f32)) } }
             bs.push(m);
-            bs.extend(model::trail(p, &pose, p.sneak, item, &self.blocks));
+            if dead == 0 { bs.extend(model::trail(p, &pose, p.sneak, item, &self.blocks)) }
         }
         {
             let (_, yaw, pitch) = self.camera();

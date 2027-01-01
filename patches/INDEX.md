@@ -297,3 +297,6 @@
 | 349 | inventário | visual 1.12.2: janela cinza em relevo, slots fundos, abas em cima e embaixo, grade 9x5 com rolagem | só occlusion falha |
 | 350 | construção | World Edit (//pos1 //pos2 //set //replace //walls //copy //paste //stack //undo) e botões Forma/Tamanho no Esc (fileira, parede, chão, quadrado) | só occlusion falha |
 | 351 | plantio | 5 mudas (crescem sozinhas ou com adubo), item Adubo (1 osso = 3), folhas soltam muda de carvalho | só occlusion falha (já falhava) |
+| 352 | visual | inventário no estilo da hotbar, ícones de blocos com forma própria (ordem, vidro/painel, transparência), galhos da árvore seca retos | compila e testes passam (VIS) |
+| 353 | receitas | sobrevivência: asfalto, faixas, calçada, concreto, poste, luminária, banco, painéis, lâmpada, cores; areia→vidro, tijolo→terracota | compila; ver teste |
+| 354 | receitas | luzes coloridas, mesa de centro, banqueta, geladeira, estante | só occlusion falha (já falhava) |

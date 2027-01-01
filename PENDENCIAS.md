@@ -7,7 +7,8 @@
 - [ ] Blocos de luz colorida
 - [ ] Árvores diferentes do padrão do Minecraft (já há //tree com 4 tipos; falta aparecer na geração do mundo)
 - [ ] Móveis
-- [ ] Receitas de sobrevivência dos blocos urbanos, vidros, lâmpadas e cores
+- [x] Receitas de sobrevivência dos blocos urbanos, vidros, lâmpadas e cores (patch 353; lã branca ainda sem fonte)
+- [x] Receitas das luzes coloridas, mesa de centro, banqueta, geladeira e estante (patch 354)
 - [ ] Conferir no jogo (VIS): vidro/painel, lâmpada, comandos em LAN com PC, navegador e celular
 
 ## Ruas (patch 345)
@@ -40,7 +41,7 @@ Falta, em ordem:
 - [ ] Mais tipos de peixe; coral como bloco (colher e colocar)
 - [ ] Convidado (LAN) ainda não acerta peixe; peixe morto não sincroniza
 - [ ] Mergulho com caixa baixa (passar em vão de 1 bloco) e pose nos outros jogadores (LAN)
-- [ ] `occlusion_nao_muda_a_imagem` já falhava antes do 339 (264 pixels)
+- [ ] `occlusion_nao_muda_a_imagem` falha (264 px, vista yaw 1.6): some sem a regra "não voltar direção" em `occlusion.rs`, mas aí o culling quase não corta; suspeita: `links` em `mesh.rs`
 
 ## Conferir no jogo (patch 334)
 - [ ] Windows: launcher abre separado, JOGAR abre o jogo, título na fonte e botões acendendo (só checagem de tipos) (VIS)

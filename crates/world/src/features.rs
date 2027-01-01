@@ -34,8 +34,8 @@ pub(crate) fn build(seed: u32, c: &mut Chunk, bx: i32, bz: i32) {
             Biome::Desert if k < 0.6 => {
                 let top = 2 + (k * 5.0) as i32;
                 for y in 1..=top { set(0, y, 0, WOOD0 + 12) }
-                set(1, top - 1, 0, WOOD0 + 12);
-                set(-1, top, 0, WOOD0 + 12);
+                set(1, top - 1, 0, crate::block::branch_of(WOOD0 + 12, 0, false));
+                set(-1, top, 0, crate::block::branch_of(WOOD0 + 12, 0, false));
             }
             // agulha de rocha com faixas (terracota no deserto, pedra na savana)
             _ => {

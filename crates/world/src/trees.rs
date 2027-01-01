@@ -48,10 +48,12 @@ impl World {
             // árvore seca: tronco nu com dois galhos
             Biome::Badlands => {
                 for y in h + 1..=top { put(x, y, z, log, true) }
+                // galhos retos (peças no mesmo eixo se encostam): grosso no tronco, fino na ponta
                 for i in 0..2 {
-                    let (dx, dz) = SIDES[((pick * 4.0) as usize + i * 2 + i) % 4];
-                    let y = top - i as i32;
-                    for k in 1..=2 { put(x + dx * k, y + k - 1, z + dz * k, branch_of(log, if dx != 0 { 0 } else { 2 }, false), true) }
+                    let (dx, dz) = SIDES[((pick * 4.0) as usize + i * 3) % 4];
+                    let y = (top - 2 * i as i32).max(h + 2);
+                    let axis = if dx != 0 { 0 } else { 2 };
+                    for k in 1..=2 { put(x + dx * k, y, z + dz * k, branch_of(log, axis, k == 1), true) }
                 }
             }
             // mangue: raízes abertas e copa baixa e cheia

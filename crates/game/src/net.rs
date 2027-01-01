@@ -64,10 +64,12 @@ impl Peer {
         for _ in 0..64 {
             match self.s.read(&mut b) { Ok(n) if n > 0 => self.rx.extend_from_slice(&b[..n]), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break, _ => { self.dead = true; break } }
         }
-        while let Some(i) = self.rx.iter().position(|&c| c == b'\n') {
-            let l: Vec<u8> = self.rx.drain(..=i).collect();
-            out.push((self.id, String::from_utf8_lossy(&l[..i]).into_owned()));
+        let mut start = 0;   // um só `drain` no fim: a entrada no mundo manda milhares de linhas
+        while let Some(i) = self.rx[start..].iter().position(|&c| c == b'\n') {
+            out.push((self.id, String::from_utf8_lossy(&self.rx[start..start + i]).into_owned()));
+            start += i + 1;
         }
+        self.rx.drain(..start);
         if self.rx.len() > 256 { self.dead = true }
     }
 }
