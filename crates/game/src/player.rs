@@ -196,6 +196,9 @@ impl Player {
             let (x, z) = (-self.yaw.sin(), self.yaw.cos());
             if id == rc_world::block::LINE_X { if x.abs() <= z.abs() { id = rc_world::block::LINE_Z } }
             else { id += if x.abs() > z.abs() { if x > 0.0 { 0 } else { 1 } } else if z > 0.0 { 2 } else { 3 } }
+        } else if id == rc_world::block::FRIDGE0 || id == rc_world::block::SHELF0 {   // frente para quem colocou
+            let (x, z) = (-self.yaw.sin(), self.yaw.cos());
+            id += if x.abs() > z.abs() { if x > 0.0 { 0 } else { 1 } } else if z > 0.0 { 2 } else { 3 };
         } else if is_log(id) { id = log_on_axis(id, if n[0] != 0 { 0 } else if n[2] != 0 { 2 } else { 1 }) }
         else if is_torch(id) {
             id = if n[1] > 0 { TORCH } else if let Some(t) = WALL_TORCHES.iter().find(|t| t.1 == n) { t.0 } else { return false };
@@ -217,7 +220,7 @@ impl Player {
             w.set(top, id + 8);
         }
         if rc_world::block::is_hopper(id) { self.placed_hoppers.push(c) }
-        w.set(c, id); self.placed = Some((c, id)); if !self.creative { self.hotbar.inv.take_one(self.hotbar.sel); self.hotbar.sync() } true
+        w.set(c, id); if self.creative { crate::build::stamp(w, c, id, self.yaw) } self.placed = Some((c, id)); if !self.creative { self.hotbar.inv.take_one(self.hotbar.sel); self.hotbar.sync() } true
     }
 }
 

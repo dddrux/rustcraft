@@ -17,6 +17,7 @@ impl<T> Registry<T> {
     }
     pub fn get(&self, id: u16) -> &T { &self.items[id as usize] }
     pub fn id(&self, name: &str) -> Option<u16> { self.names.get(name).copied() }
+    pub fn names(&self) -> impl Iterator<Item = &str> { self.names.keys().map(String::as_str) }
     pub fn len(&self) -> usize { self.items.len() }
     pub fn is_empty(&self) -> bool { self.items.is_empty() }
 }

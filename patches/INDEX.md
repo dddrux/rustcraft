@@ -291,3 +291,8 @@
 | 343 | emotes | câmera em 1ª pessoa ao rastejar: corpo reposicionado | aplicado |
 | 344 | celular | seta ↑ tira do bolso; selfie (6 poses, dedos do mod), traseira, zoom, filtros, grade, luz; fotos em fotos/*.png | aplicado |
 | 345 | ruas | asfalto, faixa, tijolos de calçada, poste, luminária, banco de praça (sentar) e 16 concretos; aba Blocos | testes ok (só occlusion, que já falhava) |
+| 346 | blocos | vidro e painéis (incolor + 16 cores), lâmpada que liga/desliga, 16 lãs e 16 terracotas | só occlusion falha (já falhava) |
+| 347 | comandos | /summon /tp /kick /ban /pardon /list, Tab autocompleta e alterna, Tab segurado lista jogadores, Diário no Esc; /historia /melhorias /progresso /dividir saíram do chat | só occlusion falha (já falhava) |
+| 348 | ruas | banco se junta em fileira (braços só nas pontas), poste de cidade com duas lanternas | só occlusion falha |
+| 349 | inventário | visual 1.12.2: janela cinza em relevo, slots fundos, abas em cima e embaixo, grade 9x5 com rolagem | só occlusion falha |
+| 350 | construção | World Edit (//pos1 //pos2 //set //replace //walls //copy //paste //stack //undo) e botões Forma/Tamanho no Esc (fileira, parede, chão, quadrado) | só occlusion falha |

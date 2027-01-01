@@ -95,7 +95,7 @@ impl Game {
         if level > self.prog.best {
             let before = self.prog.points();
             self.prog.best = level;
-            if self.prog.points() > before { self.print(0xFFD060FF, "Ponto de melhoria! Pausa > Melhorias (ou /melhorias)".into()) }
+            if self.prog.points() > before { self.print(0xFFD060FF, "Ponto de melhoria! Pausa > Melhorias".into()) }
         }
     }
     pub(crate) fn open_perks(&mut self) {

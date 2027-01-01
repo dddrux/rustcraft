@@ -299,6 +299,9 @@ pub fn item_name(id: u16) -> &'static str {
     if id == rc_world::block::MOON_DUST { return "Poeira dos Cacos" }
     if id == rc_world::block::MOON_SHARD { return "Caco de Lua" }
     if (LEAF0..LEAF_END).contains(&id) { return ["Folhas de Abeto", "Folhas de Bétula", "Folhas da Selva", "Folhas de Acácia", "Folhas de Carvalho Escuro"][(id - LEAF0) as usize] }
+    if (rc_world::block::GLASS0..rc_world::block::DECO_END).contains(&id) { return deco_name(id) }
+    if rc_world::block::is_mobilia(id) { use rc_world::block::{COFFEE, STOOL, SHELF0}; return if id == COFFEE { "Mesa de Centro" } else if id == STOOL { "Banqueta" } else if id < SHELF0 { "Geladeira" } else { "Estante" } }
+    if rc_world::block::is_lumi(id) { return ["Luz Branca", "Luz Laranja", "Luz Magenta", "Luz Azul-Claro", "Luz Amarela", "Luz Verde-Limão", "Luz Rosa", "Luz Cinza", "Luz Cinza-Claro", "Luz Ciano", "Luz Roxa", "Luz Azul", "Luz Marrom", "Luz Verde", "Luz Vermelha", "Luz Escura"][(id - rc_world::block::LUMI0) as usize] }
     if rc_world::block::is_urban(id) {
         use rc_world::block::{ASPHALT, is_bench, CONCRETE0};
         if is_bench(id) { return "Banco de Praça" }
@@ -711,4 +714,20 @@ pub(crate) fn cursor(h: u32, c: (f32, f32)) -> Batch {
     let (mut b, s) = (Batch { secs: vec![], hide: 0, skip: 0, links: vec![], pipeline: rc_gfx::Pipeline::Ui, vertices: vec![], indices: vec![], id: 0 }, crate::menu::scale(h));
     quad(&mut b, c.0 - 3.0 * s, c.1 - s / 2.0, c.0 + 3.0 * s, c.1 + s / 2.0, 0xFFFFFFFF); quad(&mut b, c.0 - s / 2.0, c.1 - 3.0 * s, c.0 + s / 2.0, c.1 + 3.0 * s, 0xFFFFFFFF);
     b
+}
+
+fn deco_name(id: u16) -> &'static str {
+    use rc_world::block::*;
+    static N: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    &N.get_or_init(|| {
+        const C: [&str; 16] = ["Branco", "Laranja", "Magenta", "Azul-Claro", "Amarelo", "Verde-Limão", "Rosa", "Cinza", "Cinza-Claro", "Ciano", "Roxo", "Azul", "Marrom", "Verde", "Vermelho", "Preto"];
+        let mut v = vec!["Vidro".to_string()];
+        v.extend(C.map(|c| format!("Vidro {c}")));
+        v.push("Painel de Vidro".into());
+        v.extend(C.map(|c| format!("Painel de Vidro {c}")));
+        v.extend(["Lâmpada".into(), "Lâmpada Acesa".into()]);
+        v.extend(C.map(|c| format!("Lã {c}")));
+        v.extend(C.map(|c| format!("Terracota {c}")));
+        v
+    })[(id - GLASS0) as usize]
 }

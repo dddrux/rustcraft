@@ -1,8 +1,17 @@
 # PENDÊNCIAS (só o que falta; atualizar a cada patch; histórico em patches/INDEX.md)
 
+## Fila (nesta ordem)
+- [x] Redesign do inventário no padrão Minecraft 1.12.2
+- [x] World Edit
+- [x] Ferramenta para copiar blocos (fileira, quadrado, chão etc.)
+- [ ] Blocos de luz colorida
+- [ ] Árvores diferentes do padrão do Minecraft (já há //tree com 4 tipos; falta aparecer na geração do mundo)
+- [ ] Móveis
+- [ ] Receitas de sobrevivência dos blocos urbanos, vidros, lâmpadas e cores
+- [ ] Conferir no jogo (VIS): vidro/painel, lâmpada, comandos em LAN com PC, navegador e celular
+
 ## Ruas (patch 345)
 - [ ] Conferir no jogo: poste, luminária, sentar no banco e texturas (VIS)
-- [ ] Receitas de sobrevivência dos blocos urbanos
 
 ## Mods (FOCO ATUAL: compatibilidade)
 Como funciona hoje (guia completo em docs/MODDING.md):

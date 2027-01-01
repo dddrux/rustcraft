@@ -3,7 +3,7 @@
 use std::sync::OnceLock;
 
 /// Nomes = `Block::tex` (textures/blocks/<nome>.png). `grass_side` é escolhido pelo mesher nas laterais da grama.
-pub const NAMES: [&str; 364] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
+pub const NAMES: [&str; 433] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
     "sand", "gravel", "log_oak", "log_oak_top", "leaves_oak", "brick", "coal_ore", "iron_ore", "gold_ore", "diamond_ore", "tallgrass", "flower_dandelion", "flower_rose", "torch",
     "planks_spruce", "planks_birch", "planks_jungle", "planks_acacia", "planks_big_oak",
     "log_spruce", "log_birch", "log_jungle", "log_acacia", "log_big_oak",
@@ -17,7 +17,11 @@ pub const NAMES: [&str; 364] = ["stone", "dirt", "grass_top", "grass_side", "cob
     "granite", "polished_granite", "diorite", "polished_diorite", "andesite", "polished_andesite", "sandstone", "mossy_cobblestone", "mossy_stonebrick", "calcite", "telao", "wheat_stalk",
     "asphalt", "asphalt_line_x", "asphalt_line_z", "sidewalk", "street_metal", "street_lamp",
     "concrete_0", "concrete_1", "concrete_2", "concrete_3", "concrete_4", "concrete_5", "concrete_6", "concrete_7", "concrete_8", "concrete_9", "concrete_10", "concrete_11", "concrete_12", "concrete_13", "concrete_14", "concrete_15",
+    "glass_0", "glass_1", "glass_2", "glass_3", "glass_4", "glass_5", "glass_6", "glass_7", "glass_8", "glass_9", "glass_10", "glass_11", "glass_12", "glass_13", "glass_14", "glass_15", "glass_16", "lamp_off", "lamp_on", "wool_0", "wool_1", "wool_2", "wool_3", "wool_4", "wool_5", "wool_6", "wool_7", "wool_8", "wool_9", "wool_10", "wool_11", "wool_12", "wool_13", "wool_14", "wool_15", "clay_0", "clay_1", "clay_2", "clay_3", "clay_4", "clay_5", "clay_6", "clay_7", "clay_8", "clay_9", "clay_10", "clay_11", "clay_12", "clay_13", "clay_14", "clay_15",
+    "lumi_0", "lumi_1", "lumi_2", "lumi_3", "lumi_4", "lumi_5", "lumi_6", "lumi_7", "lumi_8", "lumi_9", "lumi_10", "lumi_11", "lumi_12", "lumi_13", "lumi_14", "lumi_15", "fridge", "shelf",
 ];
+/// As 16 cores do 1.12.2, na ordem do vanilla.
+const DYES: [u32; 16] = [0xCFD5D6, 0xE06101, 0xA9309F, 0x2489C7, 0xF1AF15, 0x5EA918, 0xD6658F, 0x36393D, 0x7D7D73, 0x157788, 0x64209C, 0x2D2F8F, 0x603C20, 0x495B24, 0x8E2121, 0x080A0F];
 /// Ruas: asfalto granulado, faixa amarela, bloquetes de calçada, metal do poste, luminária e concreto liso colorido.
 fn urban(name: &str) -> Option<[u32; 256]> {
     let noise = |x: usize, y: usize| (x * 37 + y * 91 + x * y * 17 + x * x * 5) % 23;
@@ -25,11 +29,41 @@ fn urban(name: &str) -> Option<[u32; 256]> {
     let asphalt = |x, y| gray(match noise(x, y) { 0 => 92, 1 | 2 => 72, 3..=6 => 46, _ => 56 });
     let each = |f: &dyn Fn(usize, usize) -> u32| Some(std::array::from_fn(|i| f(i % 16, i / 16)));
     if let Some(n) = name.strip_prefix("concrete_") {
-        const C: [u32; 16] = [0xCFD5D6, 0xE06101, 0xA9309F, 0x2489C7, 0xF1AF15, 0x5EA918, 0xD6658F, 0x36393D, 0x7D7D73, 0x157788, 0x64209C, 0x2D2F8F, 0x603C20, 0x495B24, 0x8E2121, 0x080A0F];
+        const C: [u32; 16] = DYES;
         let c = C[n.parse::<usize>().ok()?.min(15)];
         return each(&|x, y| { let d = match noise(x, y) { 0 | 1 => 4, 2 => 0, _ => 2 }; let f = |s: u32| (((c >> s) & 255) + d).saturating_sub(2).min(255) << s; 0xFF00_0000 | f(16) | f(8) | f(0) });
     }
+    let mix = |c: u32, num: u32, add: u32| { let f = |s: u32| ((((c >> s) & 255) * num / 16) + add).min(255) << s; 0xFF00_0000 | f(16) | f(8) | f(0) };
+    // vidro recortado: moldura, brilho na diagonal e, nos coloridos, um pontilhado na cor
+    if let Some(n) = name.strip_prefix("glass_") {
+        let k = n.parse::<usize>().ok()?.min(16);
+        return each(&|x, y| { let edge = x == 0 || x == 15 || y == 0 || y == 15; let shine = (x + y == 7 && x > 1 && x < 6) || (x + y == 10 && x > 2 && x < 8) || (x + y == 22 && x > 9 && x < 13);
+            if k == 0 { if edge { 0xFFC8E4EC } else if shine { 0xFFEAF8FC } else { 0 } }
+            else { let c = DYES[k - 1]; if edge { mix(c, 16, 16) } else if shine { mix(c, 10, 110) } else if (x + 2 * y) % 4 == 0 { mix(c, 16, 30) } else { 0 } } });
+    }
+    if let Some(n) = name.strip_prefix("wool_") {
+        let c = DYES[n.parse::<usize>().ok()?.min(15)];
+        return each(&|x, y| mix(c, [15, 17, 16, 14, 18][noise(x / 2 + y, y) % 5], 8));
+    }
+    if let Some(n) = name.strip_prefix("clay_") {
+        let c = DYES[n.parse::<usize>().ok()?.min(15)];
+        return each(&|x, y| { let f = |s: u32| ((((c >> s) & 255) * 5 + ((0x9C5A38u32 >> s) & 255) * 4) / 9 + [10, 5, 0][(noise(x, y) > 2) as usize + (noise(x, y) > 7) as usize]) << s; 0xFF00_0000 | f(16) | f(8) | f(0) });
+    }
+    if name == "lamp_off" || name == "lamp_on" {
+        let on = name == "lamp_on";
+        return each(&|x, y| { let frame = x % 15 == 0 || y % 15 == 0 || x == y || x + y == 15; let core = (5..11).contains(&x) && (5..11).contains(&y);
+            let c = if frame { 0x5A3A22 } else if core { 0xD9A560 } else if noise(x, y) < 6 { 0x8A5A30 } else { 0xA9713C };
+            if on { mix(c, 22, 60) } else { mix(c, 11, 0) } });
+    }
+    if let Some(n) = name.strip_prefix("lumi_") {
+        let c = DYES[n.parse::<usize>().ok()?.min(15)];
+        return each(&|x, y| { let d = x.abs_diff(8).max(y.abs_diff(8)); if x % 15 == 0 || y % 15 == 0 { mix(c, 10, 30) } else { mix(c, 16, [150, 120, 90, 70, 50, 35, 20, 10, 10][d.min(8)] + u32::from(noise(x, y) < 3) * 8) } });
+    }
     match name {
+        "fridge" => each(&|x, y| gray(if y == 6 { 120 } else if x % 15 == 0 || y % 15 == 0 { 190 } else if noise(x, y) < 3 { 226 } else { 234 })),
+        "shelf" => each(&|x, y| { if y % 8 >= 6 || x % 15 == 0 { return if noise(x, y) < 6 { 0xFF5A4025 } else { 0xFF6E5030 } }
+            if y % 8 == 0 && x % 3 == 0 { return 0xFF2E2014 }
+            [0xFF9B2D2D, 0xFF2D5A9B, 0xFF3F7F3A, 0xFFB8912F, 0xFF6B3F86][(x / 2 + y / 8 * 3) % 5] }),
         "asphalt" => each(&asphalt),
         "asphalt_line_x" | "asphalt_line_z" => each(&|x, y| { let (along, across) = if name.ends_with('x') { (x, y) } else { (y, x) };
             if (7..9).contains(&across) && (2..14).contains(&along) { if noise(x, y) == 0 { 0xFFC99A1E } else { 0xFFEDBB2A } } else { asphalt(x, y) } }),
@@ -40,7 +74,7 @@ fn urban(name: &str) -> Option<[u32; 256]> {
             gray(if y % 4 == 0 { v + 14 } else if noise(x, y) < 3 { v - 10 } else { v }) }),
         "street_metal" => each(&|x, y| gray(if y % 8 == 0 { 80 } else if x % 4 == 1 { 66 } else { 48 })),
         // linhas 0-3: chapéu; 4-9: vidro aceso; 10-15: haste
-        "street_lamp" => each(&|x, y| if !(4..10).contains(&y) { gray(if x % 4 == 1 { 66 } else { 48 }) } else if x == 4 || x == 11 { gray(52) } else if (7..9).contains(&x) { 0xFFFFFBE0 } else { 0xFFFFDF86 }),
+        "street_lamp" => each(&|x, y| if !(4..10).contains(&y) { gray(if x % 4 == 1 { 66 } else { 48 }) } else if x % 15 == 0 || (7..9).contains(&x) || y == 4 || y == 9 { gray(52) } else if x == 2 || x == 13 { 0xFFFFFBE0 } else { 0xFFFFDF86 }),
         _ => None,
     }
 }

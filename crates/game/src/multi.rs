@@ -29,6 +29,7 @@ impl Game {
             if n.is_host() && self.ticks % 4 == 0 { for line in self.weather_lines() { n.send(&line, None) } }
         }
         let (lines, gone) = n.pump();
+        let mut kicked = None;
         for (from, l) in lines {
             let w: Vec<&str> = l.split(' ').collect();
             match w[..] {
@@ -45,9 +46,17 @@ impl Game {
                 },
                 ["N", id, kind, seed, nick] => if let Ok(id) = id.parse::<u32>() {
                     let id = if n.is_host() { from } else { id };
+                    if n.is_host() && crate::net::banned().iter().any(|b| b.0.eq_ignore_ascii_case(&crate::social::clean(nick))) {
+                        for p in n.peers.iter_mut().filter(|p| p.id == from) { p.send("KICK Você foi banido deste mundo"); p.kick = true }
+                        continue;
+                    }
                     self.set_tag(id, kind, seed, nick);
                     if n.is_host() { n.send(&format!("N {id} {kind} {seed} {}", crate::social::clean(nick)), Some(from)) }
                 },
+                ["TP", x, y, z] => if let (false, Ok(x), Ok(y), Ok(z)) = (n.is_host(), x.parse::<f32>(), y.parse::<f32>(), z.parse::<f32>()) {
+                    if [x, y, z].iter().all(|v| v.is_finite() && v.abs() <= 1_000_000.0) { self.teleport([x, y, z]) }
+                },
+                ["KICK", ..] => if !n.is_host() { kicked = Some(l[4..].trim().chars().take(100).collect::<String>()) },
                 ["PT", i] => if let (true, Ok(i)) = (n.is_host(), i.parse::<usize>()) { self.pet_msg(from, i) },
                 ["ID", id] => if let (false, Ok(id)) = (n.is_host(), id.parse::<u32>()) { self.my_id = id },
                 ["MT" | "MD" | "MI", ..] => if n.is_host() { self.net = Some(n); self.mount_msg(from, &w); n = self.net.take().unwrap() },
@@ -84,7 +93,8 @@ impl Game {
             for c in &mut self.chickens { c.leave(id) }
             if n.is_host() { n.send(&format!("X {id}"), None) }
         }
-        if !n.is_host() && n.peers.is_empty() { self.save_guest(); self.guest_ready = false; self.others.clear(); self.drops.clear(); UI.lock().unwrap().msg = "conexão encerrada".into(); self.menu = menu::MAIN; self.title = true; return }
+        if kicked.is_some() { n.peers.clear() }
+        if !n.is_host() && n.peers.is_empty() { self.save_guest(); self.guest_ready = false; self.others.clear(); self.drops.clear(); UI.lock().unwrap().msg = kicked.unwrap_or_else(|| "conexão encerrada".into()); self.menu = menu::MAIN; self.title = true; return }
         self.net = Some(n);
     }
 }

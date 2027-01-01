@@ -55,7 +55,7 @@ fn skylight(ids: &[u16], bl: &Blocks, h: usize) -> Vec<u8> {
         let id = ids[i];
         let p = pr[id as usize];
         cut[i] = p & 3;
-        if y == 0 || (id != 0 && p & LEAF == 0 && bl.get(id).opaque) { solid[i] = true; *sky = 0 } else if p & LEAF != 0 { *sky = sky.saturating_sub(1) } else if p & SHAPED != 0 { *sky = 0 }
+        if rc_world::block::is_glass(id) && y != 0 {} else if y == 0 || (id != 0 && p & LEAF == 0 && bl.get(id).opaque) { solid[i] = true; *sky = 0 } else if p & LEAF != 0 { *sky = sky.saturating_sub(1) } else if p & SHAPED != 0 { *sky = 0 }
         l[i] = *sky;
     } }
     // só entra na fila quem tem vizinho a clarear (o ar aberto, quase tudo, fica de fora)
@@ -75,7 +75,7 @@ fn skylight(ids: &[u16], bl: &Blocks, h: usize) -> Vec<u8> {
     l
 }
 /// Face cheia de laje/escada, que a luz não atravessa: 1 = topo, 2 = base.
-fn cut_of(id: u16) -> u8 { if !is_shaped(id) || rc_world::block::is_branch(id) || rc_world::block::is_furniture(id) || rc_world::block::is_street_prop(id) { 0 } else if boxes(id).0[0][4] == 0.5 { 2 } else { 1 } }
+fn cut_of(id: u16) -> u8 { if !is_shaped(id) || rc_world::block::is_branch(id) || rc_world::block::is_furniture(id) || rc_world::block::is_street_prop(id) || rc_world::block::is_pane(id) || rc_world::block::is_mobilia(id) { 0 } else if boxes(id).0[0][4] == 0.5 { 2 } else { 1 } }
 fn spread(l: &mut [u8], solid: &[bool], cut: &[u8], mut q: std::collections::VecDeque<(usize, usize, usize)>, h: usize) {
     let at = |x: usize, y: usize, z: usize| (y * 48 + z) * 48 + x;
     while let Some((x, y, z)) = q.pop_front() {
@@ -99,7 +99,7 @@ fn torchlight(ids: &[u16], w: &World, bl: &Blocks, cp: ChunkPos, h: usize) -> Ve
     for (i, &id) in ids.iter().enumerate() {
         let p = pr[id as usize];
         cut[i] = p & 3;
-        solid[i] = i < 2304 || (id != 0 && p & LEAF == 0 && bl.get(id).opaque);
+        solid[i] = i < 2304 || (id != 0 && !rc_world::block::is_glass(id) && p & LEAF == 0 && bl.get(id).opaque);
         if p >> 4 > 0 { l[i] = p >> 4; q.push_back((i % 48, i / 2304, i / 48 % 48)) }
     }
     // luz na mão: uma fonte que anda com o jogador
@@ -198,7 +198,7 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
         let i = at(x, y, z);
         if y == 0 { opq[i] = true; continue }
         let id = vol[(y * 48 + z + 15) * 48 + x + 15];
-        ids[i] = id; opq[i] = id != 0 && !rc_world::block::is_leaves(id) && id != rc_world::block::FARMLAND && bl.get(id).opaque; // terra arada é 2/16 mais baixa: vizinhos mostram a face // folha não esconde faces vizinhas
+        ids[i] = id; opq[i] = id != 0 && !rc_world::block::is_glass(id) && !rc_world::block::is_leaves(id) && id != rc_world::block::FARMLAND && bl.get(id).opaque; // terra arada é 2/16 mais baixa: vizinhos mostram a face // folha não esconde faces vizinhas
     } } }
     let sky = skylight(&vol, bl, dy);
     let light = |p: [usize; 3]| sky[(p[1] * 48 + p[2] + 15) * 48 + p[0] + 15] as f32;
@@ -235,13 +235,14 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                 // ar ou face enterrada (quase tudo): sai antes de qualquer outra conta
                 let nb = if s > 0 { c + stride[a] } else { c - stride[a] };
                 if id == 0 || opq[nb] { continue }
+                if id == ids[nb] && rc_world::block::is_glass(id) { continue }
                 let mut p = [0usize; 3];
                 p[a] = l + 1; p[u] = i + 1; p[v] = j + 1; let mut n = p; n[a] = (l as i32 + 1 + s) as usize;
                 // folha contra folha enterrada (os 6 lados são folha ou opaco): a face não aparece (ideia do CullLeaves/MoreCulling)
                 if rc_world::block::is_leaves(id) && rc_world::block::is_leaves(ids[nb]) && (1..17).contains(&n[0]) && (1..17).contains(&n[2]) && n[1] >= 1 && n[1] + 1 < dy
                     && stride.iter().all(|&d| [nb - d, nb + d].iter().all(|&k| opq[k] || rc_world::block::is_leaves(ids[k]))) { continue }
                 if id != WATER && !is_plant(id) && !is_torch(id) && !is_shaped(id) { let t = if id == GRASS || rc_world::block::is_leaves(id) { tints[(p[2] - 1) * 16 + p[0] - 1] } else { 0 };
-                    mask[j * nu + i] = (id | (t as u16) << 10, if rc_world::block::emits(id) > 0 { [0xFFFF; 4] } else { corners(n, u, v) }); if rc_world::block::is_leaves(id) { b.pipeline = Pipeline::Cutout } }
+                    mask[j * nu + i] = (id | (t as u16) << 10, if rc_world::block::emits(id) > 0 { [0xFFFF; 4] } else { corners(n, u, v) }); if rc_world::block::is_leaves(id) || rc_world::block::is_glass(id) { b.pipeline = Pipeline::Cutout } }
             } }
             for j in 0..nv { let mut i = 0; while i < nu {
                 let key = mask[j * nu + i]; let (id, li) = (key.0 & 1023, key.1); let t = (key.0 >> 10) as usize;
@@ -285,6 +286,7 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
     for y in 1..dy - 1 { for z in 1..17 { for x in 1..17 {
         let id = ids[at(x, y, z)];
         if !is_shaped(id) { continue }
+        if rc_world::block::is_pane(id) { b.pipeline = Pipeline::Cutout }
         let (bx, n) = boxes_in(id, |dx, dz| ids[at((x as i32 + dx) as usize, y, (z as i32 + dz) as usize)]);
         let o = [(cp.x * 16) as f32 + x as f32 - 1.0, y as f32 - 1.0, (cp.z * 16) as f32 + z as f32 - 1.0];
         for (bi, bb) in bx[..n].iter().enumerate() {
@@ -423,7 +425,7 @@ pub fn water(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
     if !(0..top).any(|y| (0..256).any(|i| own.get(at(i, y)) == WATER)) { return b }
     let near = Near::new(w, cp);
     let get = |x: i32, y: i32, z: i32| near.get(x, y, z);
-    let opaque = |id: u16| id != 0 && !rc_world::block::is_leaves(id) && bl.get(id).opaque;
+    let opaque = |id: u16| id != 0 && !rc_world::block::is_glass(id) && !rc_world::block::is_leaves(id) && bl.get(id).opaque;
     for z in cp.z * 16..cp.z * 16 + 16 { for x in cp.x * 16..cp.x * 16 + 16 {
         let mut sky = 15u8;   // escurece sob teto e 1 nível por bloco de água
         for y in (0..top).rev() {

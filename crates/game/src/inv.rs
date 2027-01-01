@@ -111,7 +111,7 @@ fn smelt_xp(id: u16) -> u32 {
     match id { GOLD_INGOT => 10, IRON_INGOT => 7, STONE => 1, CHARCOAL => 2, i if crate::survival::food_value(i).is_some() => 3, _ => 0 }
 }
 /// O que quebrar um bloco entrega (None = nada).
-pub fn drop_of(id: u16) -> Option<u16> { match id { AIR | BEDROCK | rc_world::block::FIRE => None, i if rc_world::block::is_leaves(i) => None, STONE => Some(COBBLE), rc_world::block::COAL_ORE => Some(rc_world::block::COAL), rc_world::block::DIAMOND_ORE => Some(rc_world::block::DIAMOND), rc_world::block::SNOW => Some(rc_world::block::SNOWBALL), GRASS => Some(DIRT), rc_world::block::FARMLAND => Some(DIRT), i if is_log(i) => Some(log_base(i)), i if is_slab(i) => Some(i - (i - SLAB0) % 2), i if is_stair(i) => Some(i - (i - STAIR0) % 8 + 2), i if is_torch(i) => Some(TORCH), i if rc_world::block::is_bench(i) => Some(rc_world::block::BENCH0), rc_world::block::LINE_Z => Some(rc_world::block::LINE_X), i if rc_world::block::is_furniture(i) => Some(rc_world::block::furniture_base(i)), FURNACE_LIT => Some(FURNACE), i if rc_world::block::is_hopper(i) => Some(rc_world::block::HOPPER0), i if rc_world::block::is_piston(i) => Some(rc_world::block::PISTON), i if rc_world::block::is_head(i) => None, i => Some(i) } }
+pub fn drop_of(id: u16) -> Option<u16> { match id { AIR | BEDROCK | rc_world::block::FIRE => None, i if rc_world::block::is_leaves(i) => None, STONE => Some(COBBLE), rc_world::block::COAL_ORE => Some(rc_world::block::COAL), rc_world::block::DIAMOND_ORE => Some(rc_world::block::DIAMOND), rc_world::block::SNOW => Some(rc_world::block::SNOWBALL), GRASS => Some(DIRT), rc_world::block::FARMLAND => Some(DIRT), i if is_log(i) => Some(log_base(i)), i if is_slab(i) => Some(i - (i - SLAB0) % 2), i if is_stair(i) => Some(i - (i - STAIR0) % 8 + 2), i if is_torch(i) => Some(TORCH), i if rc_world::block::is_bench(i) => Some(rc_world::block::BENCH0), rc_world::block::LAMP_ON => Some(rc_world::block::LAMP_OFF), i if (rc_world::block::FRIDGE0..rc_world::block::SHELF0).contains(&i) => Some(rc_world::block::FRIDGE0), i if (rc_world::block::SHELF0..rc_world::block::EXTRA_END).contains(&i) => Some(rc_world::block::SHELF0), rc_world::block::LINE_Z => Some(rc_world::block::LINE_X), i if rc_world::block::is_furniture(i) => Some(rc_world::block::furniture_base(i)), FURNACE_LIT => Some(FURNACE), i if rc_world::block::is_hopper(i) => Some(rc_world::block::HOPPER0), i if rc_world::block::is_piston(i) => Some(rc_world::block::PISTON), i if rc_world::block::is_head(i) => None, i => Some(i) } }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Inventory { pub s: [Stack; N], /// segunda mão
@@ -335,11 +335,25 @@ fn item(b: &mut Batch, x: f32, y: f32, s: f32, st: Stack, bl: &rc_world::Blocks)
 }
 // mesmo estilo da hotbar (`hud.rs`): quadrado translúcido; o apontado ganha a borda clara fina
 use crate::hud::{ring, SELECTED, SLOT};
-const TEXT: u32 = 0xFFFFFFFF;
+const TEXT: u32 = 0x404040FF;
+/// Moldura cinza do 1.12.2: contorno preto, luz em cima/esquerda e sombra embaixo/direita.
+fn window(b: &mut Batch, x: f32, y: f32, w: f32, h: f32, s: f32) {
+    quad(b, x + s, y, x + w - s, y + h, 0x000000FF);
+    quad(b, x, y + s, x + w, y + h - s, 0x000000FF);
+    bevel(b, x + s, y + s, w - 2.0 * s, h - 2.0 * s, s, [0xFFFFFFFF, 0x555555FF, 0xC6C6C6FF]);
+}
+/// Retângulo em relevo: [borda de cima/esquerda, borda de baixo/direita, miolo].
+fn bevel(b: &mut Batch, x: f32, y: f32, w: f32, h: f32, s: f32, [light, dark, fill]: [u32; 3]) {
+    quad(b, x, y, x + w, y + h, fill);
+    quad(b, x, y, x + w - s, y + s, light);
+    quad(b, x, y, x + s, y + h - s, light);
+    quad(b, x + s, y + h - s, x + w, y + h, dark);
+    quad(b, x + w - s, y + s, x + w, y + h, dark);
+}
 /// Slot 18x18; `sel` = borda clara, como o item escolhido na hotbar.
 fn slot(b: &mut Batch, x: f32, y: f32, s: f32, sel: bool) {
-    quad(b, x, y, x + 18.0 * s, y + 18.0 * s, SLOT);
-    if sel { quad(b, x, y, x + 18.0 * s, y + 18.0 * s, 0xFFFFFF28); ring(b, x, y, 18.0 * s, 18.0 * s, s, SELECTED) }
+    bevel(b, x, y, 18.0 * s, 18.0 * s, s, [0x373737FF, 0xFFFFFFFF, 0x8B8B8BFF]);
+    if sel { quad(b, x + s, y + s, x + 17.0 * s, y + 17.0 * s, 0xFFFFFF60) }
 }
 /// Tela do inventário: escurece o mundo, painel, slots, itens, destaque e item do cursor.
 pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Blocks, creative: bool, table: u8, (fire, cook): (f32, f32)) -> Batch {
@@ -348,14 +362,14 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
     quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x00000090);
     let r = |b: &mut Batch, x0: f32, y0: f32, x1: f32, y1: f32, c: u32| quad(b, ox + x0 * s, oy + y0 * s, ox + x1 * s, oy + y1 * s, c);
     let (up, down) = if table == 5 { (28.0, 30.0) } else { (0.0, 0.0) };
-    crate::invui::panel(&mut b, ox - 8.0 * s, oy - (6.0 + up) * s, 192.0 * s, (178.0 + up + down) * s, s);
-    quad(&mut b, ox - 2.0 * s, oy + (145.0 + down) * s, ox + 178.0 * s, oy + (146.0 + down) * s, 0xFFFFFF30);   // separa a barra rápida
+    window(&mut b, ox - 8.0 * s, oy - (6.0 + up) * s, 192.0 * s, (178.0 + up + down) * s, s);
+    quad(&mut b, ox - 2.0 * s, oy + (145.0 + down) * s, ox + 178.0 * s, oy + (146.0 + down) * s, 0x555555FF);   // separa a barra rápida
     if table == 0 {
-    r(&mut b, 20.0, 0.0, 73.0, 78.0, SLOT);   // prévia do jogador
+    r(&mut b, 20.0, 0.0, 73.0, 78.0, 0x000000FF);   // prévia do jogador
     }
     if table < 3 {
     let (ax, ay) = match table { 0 => (0.0, 0.0), 1 => (-40.0, 4.0), _ => (-55.0, 6.0) };   // seta
-    r(&mut b, 141.0 + ax, 37.0 + ay, 148.0 + ax, 41.0 + ay, SELECTED); for (a, y0, y1) in [(148.0, 33.0, 45.0), (150.0, 35.0, 43.0), (152.0, 37.0, 41.0)] { r(&mut b, a + ax, y0 + ay, a + ax + 2.0, y1 + ay, SELECTED) }   // seta da receita
+    r(&mut b, 141.0 + ax, 37.0 + ay, 148.0 + ax, 41.0 + ay, 0x8B8B8BFF); for (a, y0, y1) in [(148.0, 33.0, 45.0), (150.0, 35.0, 43.0), (152.0, 37.0, 41.0)] { r(&mut b, a + ax, y0 + ay, a + ax + 2.0, y1 + ay, 0x8B8B8BFF) }   // seta da receita
     }
     if table == 2 {
         r(&mut b, 52.0, 36.0, 66.0, 54.0, SLOT); r(&mut b, 54.0, 54.0 - 16.0 * fire, 64.0, 54.0, 0xF28A1BFF);   // chama
@@ -376,7 +390,7 @@ pub fn gui(w: u32, h: u32, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Bloc
     if creative { tabs(&mut b, (ox, oy), s, SURVIVAL, bl) }
     let over_trash = creative && creative_at(w, h, SURVIVAL, cur.0, cur.1) == Pick::Trash;
     if creative { trash(&mut b, ox + TRASH_BAG.0 as f32 * s, oy + TRASH_BAG.1 as f32 * s, s, over_trash) }
-    crate::font::draw_ex(&mut b, ox + match table { 0 => 100.0, 1 => 30.0, 3 => 0.0, 4 => 38.0, 5 => -2.0, _ => 50.0 } * s, oy + match table { 0 => 8.0, 5 => -28.0, _ => 2.0 } * s, s, ["Fabricar", "Bancada", "Fornalha", "Baú", "Funil", "Baú grande"][table as usize], TEXT, true);
+    crate::font::draw_ex(&mut b, ox + match table { 0 => 100.0, 1 => 30.0, 3 => 0.0, 4 => 38.0, 5 => -2.0, _ => 50.0 } * s, oy + match table { 0 => 8.0, 5 => -28.0, _ => 2.0 } * s, s, ["Fabricar", "Bancada", "Fornalha", "Baú", "Funil", "Baú grande"][table as usize], TEXT, false);
     for i in 0..N { let Some((x, y)) = slot_xy(i, table) else { continue }; item(&mut b, ox + x as f32 * s, oy + y as f32 * s, s, inv.s[i], bl) }
     item(&mut b, cur.0 - 9.0 * s, cur.1 - 9.0 * s, s, inv.cursor, bl);
     if inv.cursor.is_empty() && over_trash { crate::hud::tooltip(&mut b, w as f32, s, cur, "Lixeira (Shift: limpa tudo)") }
@@ -400,8 +414,9 @@ static ITEMS: std::sync::LazyLock<[Vec<u16>; 8]> = std::sync::LazyLock::new(|| [
     // Blocos: terreno, minérios, luz e outros
     {
         use rc_world::block::{ASPHALT, BENCH0, CONCRETE0, LINE_X, SIDEWALK, STREET_LAMP, STREET_POST};
+        let deco = |a: u16, n: u16| (a..a + n).collect::<Vec<u16>>();
         let concrete: Vec<u16> = (CONCRETE0..CONCRETE0 + 16).collect();
-        rows(&[&[2, 3, 179, 7, 8, 129, 128, 6], &[12, 13, 14, 15, 327, 275], &[175, 262, 263, 277, 276], &[ASPHALT, LINE_X, SIDEWALK, STREET_POST, STREET_LAMP, BENCH0], &concrete[..8], &concrete[8..]])
+        rows(&[&[2, 3, 179, 7, 8, 129, 128, 6], &[12, 13, 14, 15, 327, 275], &[175, 262, 263, 277, 276], &[ASPHALT, LINE_X, SIDEWALK, STREET_POST, STREET_LAMP, BENCH0], &concrete[..8], &concrete[8..], &[rc_world::block::LAMP_OFF], &deco(rc_world::block::GLASS0, 17), &deco(rc_world::block::PANE0, 17), &deco(rc_world::block::WOOL0, 16), &deco(rc_world::block::CLAY0, 16), &deco(rc_world::block::LUMI0, 16), &[rc_world::block::COFFEE, rc_world::block::STOOL, rc_world::block::FRIDGE0, rc_world::block::SHELF0]])
     },
     // Ferramentas: um material por linha (espada, picareta, machado, pá, enxada, martelo)
     {
@@ -444,19 +459,25 @@ pub fn tab_items(tab: usize) -> Vec<u16> {
 /// Itens visíveis (9x5) conforme a rolagem.
 fn page(tab: usize) -> Vec<u16> {
     let all = tab_items(tab);
-    let row = { let mut c = crate::invui::CAT.lock().unwrap(); c.scroll = c.scroll.min(all.len().div_ceil(9).saturating_sub(6)); c.scroll };
+    let row = { let mut c = crate::invui::CAT.lock().unwrap(); c.scroll = c.scroll.min(all.len().div_ceil(9).saturating_sub(5)); c.scroll };
     all.into_iter().skip(row * 9).take(PAGE).collect()
 }
 
 /// Abas: coluna à esquerda (Mochila no topo, Busca embaixo).
-fn tab_xy(i: usize) -> (i32, i32) {
-    const ORDER: [usize; 9] = [SURVIVAL, 0, 5, 2, 7, 1, 3, 6, SEARCH];
-    (-28, -2 + 19 * ORDER.iter().position(|&t| t == i).unwrap_or(0) as i32)
+/// Como no 1.12.2: uma fileira de abas em cima e outra embaixo (que acompanha a altura da janela).
+fn tab_xy(i: usize, sel: usize) -> (i32, i32) {
+    const TOP: [usize; 5] = [0, 5, 2, 7, SEARCH];
+    const BOTTOM: [usize; 4] = [1, 3, 6, SURVIVAL];
+    let x = |k: usize, n: usize| if k + 1 == n { 164 } else { -9 + 24 * k as i32 };
+    match TOP.iter().position(|&t| t == i) {
+        Some(k) => (x(k, 5), -28),
+        None => (x(BOTTOM.iter().position(|&t| t == i).unwrap_or(0), 4), if sel == SURVIVAL { 172 } else { 130 }),
+    }
 }
 /// Catálogo 9x6 e, na mesma altura do sobrevivência, a barra rápida.
-fn cell(k: usize) -> (i32, i32) { if k < PAGE { (-2 + 20 * (k % 9) as i32, 14 + 20 * (k / 9) as i32) } else { (-2 + 20 * (k - PAGE) as i32, 148) } }
-const PAGE: usize = 54;
-const TRASH: (i32, i32) = (182, 148);
+fn cell(k: usize) -> (i32, i32) { if k < PAGE { (18 * (k % 9) as i32, 12 + 18 * (k / 9) as i32) } else { (18 * (k - PAGE) as i32, 108) } }
+const PAGE: usize = 45;
+const TRASH: (i32, i32) = (166, 108);
 /// Na aba Mochila a barra rápida ocupa a largura toda: a lixeira fica abaixo da saída da fabricação.
 const TRASH_BAG: (i32, i32) = (158, 60);
 fn trash(b: &mut Batch, x: f32, y: f32, s: f32, sel: bool) {
@@ -468,12 +489,12 @@ pub fn creative_at(w: u32, h: u32, tab: usize, x: f32, y: f32) -> Pick {
     let (s, (ox, oy)) = (scale(h), origin(w, h));
     let (px, py) = (((x - ox) / s).floor() as i32, ((y - oy) / s).floor() as i32);
     let inside = |(a, b): (i32, i32), cw: i32, ch: i32| px >= a && px < a + cw && py >= b && py < b + ch;
-    if let Some(i) = (0..=SEARCH).find(|&i| inside(tab_xy(i), 18, 18)) { return Pick::Tab(i) }
+    if let Some(i) = (0..=SEARCH).find(|&i| inside(tab_xy(i, tab), 22, 22)) { return Pick::Tab(i) }
     if tab == SURVIVAL && inside(TRASH_BAG, 18, 18) { return Pick::Trash }
     if tab == SURVIVAL { if let Some(i) = slot_at(w, h, x, y, 0) { return Pick::Slot(i) } }
     if tab == SURVIVAL { return if inside((-8, -6), 192, 178) { Pick::Panel } else { Pick::Outside } }
     if inside(TRASH, 18, 18) { return Pick::Trash }
-    if !inside((-34, -6), 240, 178) { return Pick::Outside }
+    if !inside((-9, -6), 195, 136) { return Pick::Outside }
     match (0..PAGE + 9).find(|&k| inside(cell(k), 18, 18)) {
         Some(k) if k >= PAGE => Pick::Slot(k - PAGE),
         Some(k) => page(tab).get(k).filter(|&&id| id != 0).map_or(Pick::Panel, |&id| Pick::Item(id)),
@@ -483,10 +504,11 @@ pub fn creative_at(w: u32, h: u32, tab: usize, x: f32, y: f32) -> Pick {
 /// Botão de categoria: um slot da hotbar; o escolhido fica claro e com borda.
 fn tabs(b: &mut Batch, (ox, oy): (f32, f32), s: f32, sel: usize, bl: &rc_world::Blocks) {
     for (i, t) in TABS.iter().copied().chain([("Busca", rc_world::block::PAPER)]).enumerate() {
-        let (x, y) = tab_xy(i);
+        let (x, y) = tab_xy(i, sel);
         let (x, y) = (ox + x as f32 * s, oy + y as f32 * s);
-        slot(b, x, y, s, i == sel);
-        crate::hud::icon(b, x + s, y + s, s, t.1, bl);
+        window(b, x, y, 22.0 * s, 22.0 * s, s);
+        if i != sel { quad(b, x + 2.0 * s, y + 2.0 * s, x + 20.0 * s, y + 20.0 * s, 0x00000050) }
+        crate::hud::icon(b, x + 3.0 * s, y + 3.0 * s, s, t.1, bl);
     }
 }
 pub fn creative_gui(w: u32, h: u32, tab: usize, inv: &Inventory, cur: (f32, f32), bl: &rc_world::Blocks) -> Batch {
@@ -494,26 +516,25 @@ pub fn creative_gui(w: u32, h: u32, tab: usize, inv: &Inventory, cur: (f32, f32)
     let s = scale(h);
     let (ox, oy) = origin(w, h);
     quad(&mut b, 0.0, 0.0, w as f32, h as f32, 0x00000090);
-    crate::invui::panel(&mut b, ox - 34.0 * s, oy - 6.0 * s, 240.0 * s, 178.0 * s, s);
+    window(&mut b, ox - 9.0 * s, oy - 6.0 * s, 195.0 * s, 136.0 * s, s);
     tabs(&mut b, (ox, oy), s, tab, bl);
     let items = page(tab);
     let all = tab_items(tab);
     let total = all.len();
     let count = all.iter().filter(|&&id| id != 0).count();
-    let title = if tab == SEARCH { "Busca: ".into() } else { format!("{}  ({count})", TABS[tab].0) };
-    crate::font::draw_ex(&mut b, ox - 2.0 * s, oy + 2.0 * s, s, &title, TEXT, true);
+    let title = if tab == SEARCH { "Busca: ".into() } else { TABS[tab].0.to_string() };
+    crate::font::draw_ex(&mut b, ox - 2.0 * s, oy + 2.0 * s, s, &title, TEXT, false);
     if tab == SEARCH {
         let q = crate::invui::CAT.lock().unwrap().query.clone();
         let x = ox - 2.0 * s + (crate::font::width(&title) + 1.0) * s;
-        q.draw(&mut b, x, oy + 2.0 * s, s, 110.0 * s, TEXT, true);
-        crate::font::draw_ex(&mut b, x + (crate::font::width(&q).min(110.0) + 8.0) * s, oy + 2.0 * s, s, &format!("({count})"), TEXT, true);
+        q.draw(&mut b, x, oy + 2.0 * s, s, 110.0 * s, TEXT, false);
+        crate::font::draw_ex(&mut b, x + (crate::font::width(&q).min(110.0) + 8.0) * s, oy + 2.0 * s, s, &format!("({count})"), TEXT, false);
     }
     // barra de rolagem
-    let rows = total.div_ceil(9).max(6) as f32;
+    let rows = total.div_ceil(9).max(5) as f32;
     let at = crate::invui::CAT.lock().unwrap().scroll as f32;
-    quad(&mut b, ox + 182.0 * s, oy + 14.0 * s, ox + 185.0 * s, oy + 132.0 * s, SLOT);
-    quad(&mut b, ox + 182.0 * s, oy + (14.0 + 118.0 * at / rows) * s, ox + 185.0 * s, oy + (14.0 + 118.0 * (at + 6.0) / rows) * s, SELECTED);
-    quad(&mut b, ox - 2.0 * s, oy + 139.0 * s, ox + 178.0 * s, oy + 140.0 * s, 0xFFFFFF30);   // separa a barra rápida
+    bevel(&mut b, ox + 168.0 * s, oy + 12.0 * s, 12.0 * s, 90.0 * s, s, [0x373737FF, 0xFFFFFFFF, 0x8B8B8BFF]);
+    bevel(&mut b, ox + 169.0 * s, oy + (13.0 + 88.0 * at / rows) * s, 10.0 * s, 88.0 * 5.0 / rows * s, s, [0xFFFFFFFF, 0x555555FF, 0xC6C6C6FF]);
     // lixeira
     let (tx, ty) = (ox + TRASH.0 as f32 * s, oy + TRASH.1 as f32 * s);
     trash(&mut b, tx, ty, s, creative_at(w, h, tab, cur.0, cur.1) == Pick::Trash);

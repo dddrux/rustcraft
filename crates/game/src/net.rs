@@ -46,9 +46,11 @@ impl Finder {
         }
     }
 }
-pub struct Peer { pub id: u32, s: TcpStream, rx: Vec<u8>, tx: Vec<u8>, pub dead: bool }
+pub struct Peer { pub id: u32, s: TcpStream, rx: Vec<u8>, tx: Vec<u8>, pub dead: bool, /// cai depois de entregar o que falta
+    pub kick: bool }
 impl Peer {
-    fn new(id: u32, s: TcpStream) -> std::io::Result<Self> { s.set_nonblocking(true)?; s.set_nodelay(true)?; Ok(Self { id, s, rx: vec![], tx: vec![], dead: false }) }
+    fn new(id: u32, s: TcpStream) -> std::io::Result<Self> { s.set_nonblocking(true)?; s.set_nodelay(true)?; Ok(Self { id, s, rx: vec![], tx: vec![], dead: false, kick: false }) }
+    pub fn ip(&self) -> Option<std::net::IpAddr> { self.s.peer_addr().ok().map(|a| a.ip()) }
     pub fn send(&mut self, line: &str) {
         self.tx.extend_from_slice(line.as_bytes()); self.tx.push(b'\n');
         if self.tx.len() > 4 << 20 { self.dead = true }
@@ -57,6 +59,7 @@ impl Peer {
         while !self.tx.is_empty() {
             match self.s.write(&self.tx) { Ok(n) if n > 0 => { self.tx.drain(..n); } Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break, _ => { self.dead = true; break } }
         }
+        if self.kick && self.tx.is_empty() { self.dead = true }
         let mut b = [0u8; 4096];
         for _ in 0..64 {
             match self.s.read(&mut b) { Ok(n) if n > 0 => self.rx.extend_from_slice(&b[..n]), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break, _ => { self.dead = true; break } }
@@ -94,6 +97,7 @@ impl Net {
         while let Ok((n, a)) = u.recv_from(&mut b) { if &b[..n] == b"RC?" { let _ = u.send_to(format!("RC!{name}").as_bytes(), a); } }
         while let Ok((s, _)) = t.accept() {
             if self.peers.len() >= 8 { continue }
+            if s.peer_addr().is_ok_and(|a| !a.ip().is_loopback() && banned().iter().any(|b| b.1 == a.ip().to_string())) { continue }
             if let Ok(p) = Peer::new(self.next, s) { new.push(p.id); self.peers.push(p); self.next += 1 }
         }
         new
@@ -108,4 +112,12 @@ impl Net {
         self.peers.retain(|p| !p.dead);
         (out, gone)
     }
+}
+
+/// Banidos (`banidos.txt`): uma linha "apelido ip".
+pub fn banned() -> Vec<(String, String)> {
+    std::fs::read_to_string("banidos.txt").unwrap_or_default().lines().filter_map(|l| l.split_once(' ').map(|(n, ip)| (n.to_string(), ip.to_string()))).collect()
+}
+pub fn save_banned(v: &[(String, String)]) -> std::io::Result<()> {
+    std::fs::write("banidos.txt", v.iter().map(|(n, ip)| format!("{n} {ip}\n")).collect::<String>())
 }
