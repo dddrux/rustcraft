@@ -180,12 +180,16 @@ pub fn player_with(p: &Player, s: &Snap, sneak: bool, item: u16, bl: &Blocks) ->
 /// Corpo visto pelos próprios olhos: exatamente o da 3ª pessoa (mesma pose e proporções), só sem a cabeça.
 /// Nada é deformado; o corpo inteiro apenas desliza para ficar debaixo da câmera.
 pub fn first_person(p: &Player, s: &Snap, sneak: bool, item: u16, bl: &Blocks) -> Batch {
+    const NADO_RECUO: f32 = -0.3;
+    const NADO_BAIXO: f32 = 0.22;
     const RECUO: f32 = 0.22;   // sem isso o tronco tampa as pernas ao olhar para baixo
     let (mut b, head, _) = body(p, s, sneak, Some((item, bl)), true);
     let cam = head_sway(p, s, sneak);   // o que a câmera já andou junto com a cabeça
     let (sy, cy) = (s.body.sin(), s.body.cos());
     let (dx, dz) = (cam[0] - head[0] + sy * RECUO, cam[2] - head[2] - cy * RECUO);
-    let dy = -head[1] * s.fly;   // voando inclinado a cabeça desce: sobe o corpo junto para ele não ficar solto lá embaixo
+    // nadando o corpo deita: fica abaixo da câmera, com as braçadas entrando na visão
+    let (dx, dz) = (dx + sy * NADO_RECUO * s.swim, dz - cy * NADO_RECUO * s.swim);
+    let dy = -head[1] * s.fly.max(s.swim) - NADO_BAIXO * s.swim;   // voando inclinado a cabeça desce: sobe o corpo junto para ele não ficar solto lá embaixo
     for v in &mut b.vertices { v.pos[0] += dx; v.pos[1] += dy; v.pos[2] += dz }
     crate::items3d::rod_move(|q| [q[0] + dx, q[1] + dy, q[2] + dz]);
     b

@@ -287,3 +287,4 @@
 | 339 | água | mergulho que segue o olhar, braçada nova, algas em fita e capim marinho, fundo do mar com colinas, montes e fossas | aplicado |
 | 340 | água | algas refeitas com folhas pontudas, recifes de coral, peixes morrem na porrada e dão peixe cru | aplicado |
 | 341 | água/pesca | algas quebram na altura acertada, ondas e coroa quadradas, linha presa na ponta da vara | aplicado |
+| 342 | água | algas em pixel no estilo dos blocos; corpo reposicionado na câmera em 1ª pessoa ao nadar | aplicado |

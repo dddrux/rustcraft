@@ -207,34 +207,48 @@ pub(crate) fn cut_plant(w: &World, eye: [f32; 3], dir: [f32; 3], reach: f32, t: 
     None
 }
 
-/// Folha pontuda (losango alongado) que sai de `root` na direção `a`, abrindo `out` enquanto sobe; balança mais na ponta.
-fn leaf(b: &mut Batch, root: [f32; 3], a: f32, len: f32, half: f32, out: f32, sway: f32, col: u32) {
-    let (s, c) = a.sin_cos();
-    let tf = move |p: [f32; 3]| {
-        let y = p[1];
-        let w = p[0] * half * if y < 0.25 { 0.25 } else if y < 0.75 { 1.0 } else { 0.08 };
-        let r = out * len * y * y + p[2];
-        [root[0] + c * r - s * w + sway * y * y, root[1] + len * y, root[2] + s * r + c * w + sway * y * y * 0.6]
-    };
-    for (k, (y0, y1)) in [(0.0, 0.25), (0.25, 0.75), (0.75, 1.0)].into_iter().enumerate() {
-        cuboid(b, [-1.0, y0, -0.008], [1.0, y1, 0.008], &tf, &|_, _| Some((shade(col, 0.78 + 0.11 * k as f32), 0)));
+/// Desenhos 8×8 em pixels de 1/8 de bloco (de cima para baixo), como as plantas do jogo: `#` claro, `+` escuro.
+const KELP_PX: [&str; 8] = ["...++...", ".##++...", "..#++...", "...++##.", "...++.##", "...++...", ".##++...", "##.++..."];
+const KELP_TOP: [&str; 8] = ["........", "....#...", "...##...", "..#++...", "...++#..", "...++##.", ".##++...", "..#++..."];
+const GRASS_PX: [&str; 8] = ["........", ".#....#.", ".#..#.#.", ".+..#.+.", "#+.#+.+.", "++.+..+#", ".+.++.++", ".++++++."];
+
+/// Dois planos em cruz com o desenho, de `base` até `height`; `sway(y)` desloca a planta.
+fn cross(b: &mut Batch, base: [f32; 3], height: f32, art: &[&str; 8], cols: [u32; 2], mirror: bool, y0: f32, sway: &dyn Fn(f32) -> f32) {
+    const PX: f32 = 0.125;
+    const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    for (dx, dz) in [(D, D), (D, -D)] {
+        let tf = |p: [f32; 3]| { let o = sway(p[1]); [base[0] + p[0] * dx - p[2] * dz + o, base[1] + p[1], base[2] + p[0] * dz + p[2] * dx + o * 0.6] };
+        for (r, row) in art.iter().enumerate() {
+            let y = y0 + (7 - r) as f32 * PX;
+            if y >= height { continue }
+            let px = row.as_bytes();
+            let at = |i: usize| px[if mirror { 7 - i } else { i }];
+            let mut i = 0;
+            while i < 8 {
+                let c = at(i);
+                let mut n = i + 1;
+                while n < 8 && at(n) == c { n += 1 }
+                if c != b'.' {
+                    let col = cols[(c == b'+') as usize];
+                    // só as duas faces do plano
+                    cuboid(b, [i as f32 * PX - 0.5, y, -0.004], [n as f32 * PX - 0.5, (y + PX).min(height), 0.004], &tf, &|f, _| (f >= 4).then_some((col, 0)));
+                }
+                i = n;
+            }
+        }
     }
 }
 
-/// Alga: haste fina que ondula, com folhas em espiral.
+/// Alga: um desenho por bloco, empilhado e espelhado alternadamente, com a ponta em cima.
 fn kelp(b: &mut Batch, base: [f32; 3], len: f32, ph: f32, t: f32) {
     let sway = move |y: f32| kelp_sway(ph, t, y);
-    let t = t * 0.035;
-    let tf = move |p: [f32; 3]| [base[0] + p[0] + sway(p[1]), base[1] + p[1], base[2] + p[2] + sway(p[1]) * 0.6];
-    let n = (len / 0.45).ceil().max(1.0) as i32;
-    let step = len / n as f32;
+    let n = len.ceil() as i32;
     for k in 0..n {
-        let y = k as f32 * step;
-        cuboid(b, [-0.025, y, -0.025], [0.025, y + step, 0.025], &tf, &|_, _| Some((0x4A6B2AFF, 0)));
-        let root = tf([0.0, y + step * 0.3, 0.0]);
-        leaf(b, root, ph + k as f32 * 2.4, 0.55f32.min(len - y), 0.11, 0.75, (t + ph + k as f32).sin() * 0.05, if k % 2 == 0 { 0x4E8A2EFF } else { 0x65A038FF });
+        let top = k == n - 1;
+        // o último pedaço termina exatamente na altura que sobrou
+        let y0 = if top { (len - 1.0).max(0.0) } else { k as f32 };
+        cross(b, base, len, if top { &KELP_TOP } else { &KELP_PX }, [0x5C9A32FF, 0x3F6E28FF], k % 2 == 1, y0, &sway);
     }
-    leaf(b, tf([0.0, len, 0.0]), ph, 0.3, 0.07, 0.2, (t + ph).sin() * 0.08, 0x7AB648FF);
 }
 
 /// Coral em galhos, cérebro, leque ou tubos; `h` escolhe forma e cor, `room` é a água livre acima.
@@ -341,14 +355,8 @@ fn water_life(w: &World, eye: [f32; 3], t: f32, b: &mut Batch, light: &dyn Fn([f
         } else if h % 4 != 1 {
             let Some(p) = plant(w, gx, gz, cy) else { continue };
             if p.kelp { kelp(b, p.base, p.len, p.ph, t) } else {
-                // capim marinho: tufo de folhas finas
-                for k in 0..9u32 {
-                    let a = p.ph + k as f32 * 2.4;
-                    let r = 0.05 + (k % 4) as f32 * 0.07;
-                    let at = [p.base[0] + a.cos() * r, p.base[1], p.base[2] + a.sin() * r];
-                    let len = (0.4 + (hash(gx, k as i32, 5) & 3) as f32 * 0.12).min(p.len);
-                    leaf(b, at, a, len, 0.035, 0.35, (t * 0.06 + a).sin() * 0.08, if k % 2 == 0 { 0x3E8C48FF } else { 0x5FAA50FF });
-                }
+                let sway = |y: f32| (t * 0.06 + p.ph).sin() * y * 0.1;
+                cross(b, p.base, p.len, &GRASS_PX, [0x57A645FF, 0x35772FFF], h >> 24 & 1 == 0, 0.0, &sway);
             }
         } else if let Some((p, a)) = fish(w, gx, gz, cy, t) {
             let col = [0xF08A30FF, 0x6AA8D8FF, 0xC8C8D0FF, 0xE0C040FF][(h >> 20) as usize % 4];

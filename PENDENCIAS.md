@@ -19,6 +19,7 @@ Falta, em ordem:
 ## Água e oceanos (patch 339)
 - [ ] Conferir: mergulho (correr com a cabeça na água), braçada, algas, capim marinho, relevo e materiais do fundo (VIS)
 - [ ] Superfície da água (ondas, cor por profundidade)
+- [ ] Patch 342: algas em pixel e braçadas visíveis em 1ª pessoa; conferir olhando para frente e para baixo (VIS)
 - [ ] Patch 341: quebrar alga/capim com o botão esquerdo, ondas quadradas, linha presa na vara em 1ª e 3ª pessoa (VIS)
 - [ ] Convidado (LAN) não quebra alga; alga quebrada não vai para o save
 - [ ] Patch 340: conferir algas novas, recifes e bater em peixe (VIS)
