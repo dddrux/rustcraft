@@ -72,12 +72,59 @@ pub const EXTRA_END: u16 = SHELF0 + 4;
 /// Mudas (carvalho, salgueiro, palmeira, ipê, baobá), na mesma ordem de `worldedit::TREES`.
 pub const SAPLING0: u16 = EXTRA_END;
 pub const SAP_END: u16 = SAPLING0 + 5;
+/// Decoração (no fim p/ não mudar ids salvos): vaso, abajur, TV, cômoda e quadro (4 lados) e tapetes (16 cores).
+pub const POT: u16 = SAP_END;
+pub const FLOOR_LAMP: u16 = POT + 1;
+pub const TV0: u16 = FLOOR_LAMP + 1;
+pub const DRESSER0: u16 = TV0 + 4;
+pub const PAINTING0: u16 = DRESSER0 + 4;
+pub const RUG0: u16 = PAINTING0 + 4;
+/// Segunda leva (4 lados): fogão, pia, mesa com computador e lareira.
+pub const STOVE0: u16 = RUG0 + 16;
+pub const SINK0: u16 = STOVE0 + 4;
+pub const PC0: u16 = SINK0 + 4;
+pub const FIREPLACE0: u16 = PC0 + 4;
+/// Terceira leva (4 lados): vaso sanitário, banheira, relógio de pé e guarda-roupa.
+pub const TOILET0: u16 = FIREPLACE0 + 4;
+pub const BATH0: u16 = TOILET0 + 4;
+pub const CLOCK0: u16 = BATH0 + 4;
+pub const WARDROBE0: u16 = CLOCK0 + 4;
+pub const DECOR_END: u16 = WARDROBE0 + 4;
+pub fn is_decor(id: u16) -> bool { (POT..DECOR_END).contains(&id) }
 pub fn is_sapling(id: u16) -> bool { (SAPLING0..SAP_END).contains(&id) }
 pub fn is_lumi(id: u16) -> bool { (LUMI0..COFFEE).contains(&id) }
-pub fn is_mobilia(id: u16) -> bool { (COFFEE..EXTRA_END).contains(&id) }
+pub fn is_mobilia(id: u16) -> bool { (COFFEE..EXTRA_END).contains(&id) || is_decor(id) }
 /// Caixas dos móveis; as costas em +z, giradas pelo lado como no banco.
 fn mobilia_boxes(id: u16) -> ([[f32; 6]; 6], usize) {
-    let (side, parts): (u16, &[[u8; 6]]) = if id == COFFEE {
+    let (side, parts): (u16, &[[u8; 6]]) = if id == POT {
+        (2, &[[5, 0, 5, 11, 6, 11], [4, 5, 4, 12, 7, 12], [7, 7, 7, 9, 10, 9], [4, 9, 5, 12, 13, 11], [5, 10, 4, 11, 16, 12]])
+    } else if id == FLOOR_LAMP {
+        (2, &[[5, 0, 5, 11, 1, 11], [7, 1, 7, 9, 10, 9], [4, 10, 4, 12, 16, 12]])
+    } else if id >= WARDROBE0 {
+        (id - WARDROBE0, &[[1, 1, 4, 15, 16, 16], [1, 0, 4, 3, 1, 6], [13, 0, 4, 15, 1, 6], [1, 0, 14, 3, 1, 16], [13, 0, 14, 15, 1, 16]])
+    } else if id >= CLOCK0 {
+        (id - CLOCK0, &[[3, 0, 8, 13, 3, 16], [5, 3, 10, 11, 9, 16], [3, 9, 8, 13, 15, 16], [2, 15, 7, 14, 16, 16]])
+    } else if id >= BATH0 {
+        (id - BATH0, &[[0, 2, 2, 16, 4, 16], [0, 4, 2, 16, 9, 4], [0, 4, 14, 16, 9, 16], [0, 4, 4, 2, 9, 14], [14, 4, 4, 16, 9, 14], [2, 4, 4, 14, 7, 14]])
+    } else if id >= TOILET0 {
+        (id - TOILET0, &[[5, 0, 6, 11, 5, 13], [3, 5, 3, 13, 8, 13], [3, 6, 12, 13, 15, 16], [4, 8, 3, 12, 9, 12]])
+    } else if id >= FIREPLACE0 {
+        (id - FIREPLACE0, &[[0, 0, 3, 16, 2, 16], [0, 2, 7, 4, 11, 16], [12, 2, 7, 16, 11, 16], [0, 11, 5, 16, 13, 16], [3, 13, 9, 13, 16, 16], [4, 2, 11, 12, 11, 16]])
+    } else if id >= PC0 {
+        (id - PC0, &[[0, 6, 1, 16, 8, 16], [0, 0, 2, 2, 6, 15], [14, 0, 2, 16, 6, 15], [7, 8, 12, 9, 9, 13], [2, 9, 11, 14, 16, 13], [4, 8, 3, 12, 9, 7]])
+    } else if id >= SINK0 {
+        (id - SINK0, &[[0, 0, 2, 16, 11, 16], [0, 11, 12, 16, 16, 16], [0, 11, 2, 16, 13, 4], [0, 11, 4, 3, 13, 12], [13, 11, 4, 16, 13, 12], [7, 14, 7, 9, 15, 12]])
+    } else if id >= STOVE0 {
+        (id - STOVE0, &[[1, 0, 2, 15, 14, 16], [1, 14, 15, 15, 16, 16], [3, 14, 4, 7, 15, 8], [9, 14, 4, 13, 15, 8], [3, 14, 10, 7, 15, 14], [9, 14, 10, 13, 15, 14]])
+    } else if id >= RUG0 {
+        (2, &[[0, 0, 0, 16, 1, 16]])
+    } else if id >= PAINTING0 {
+        (id - PAINTING0, &[[0, 1, 15, 16, 15, 16]])
+    } else if id >= DRESSER0 {
+        (id - DRESSER0, &[[1, 2, 3, 15, 14, 16], [0, 14, 2, 16, 16, 16], [1, 0, 3, 3, 2, 5], [13, 0, 3, 15, 2, 5], [1, 0, 14, 3, 2, 16], [13, 0, 14, 15, 2, 16]])
+    } else if id >= TV0 {
+        (id - TV0, &[[4, 0, 6, 12, 1, 12], [7, 1, 8, 9, 4, 10], [0, 3, 7, 16, 13, 9]])
+    } else if id == COFFEE {
         (2, &[[0, 6, 0, 16, 8, 16], [1, 0, 1, 3, 6, 3], [13, 0, 1, 15, 6, 3], [1, 0, 13, 3, 6, 15], [13, 0, 13, 15, 6, 15]])
     } else if id == STOOL {
         (2, &[[4, 8, 4, 12, 10, 12], [5, 0, 5, 7, 8, 7], [9, 0, 5, 11, 8, 7], [5, 0, 9, 7, 8, 11], [9, 0, 9, 11, 8, 11]])
@@ -248,7 +295,7 @@ pub fn is_trapdoor(id: u16) -> bool { (TRAP0..FURN_END).contains(&id) }
 pub fn is_furniture(id: u16) -> bool { (TABLE..FURN_END).contains(&id) }
 pub fn is_door(id: u16) -> bool { (DOOR0..TRAP0).contains(&id) }
 /// O móvel como item (sem lado, aberta nem metade); os demais voltam iguais.
-pub fn furniture_base(id: u16) -> u16 { if (FRIDGE0..SHELF0).contains(&id) { FRIDGE0 } else if (SHELF0..EXTRA_END).contains(&id) { SHELF0 } else if is_bench(id) { BENCH0 } else if id == LINE_Z { LINE_X } else if is_trapdoor(id) { TRAP0 } else if is_door(id) { DOOR0 } else if (SOFA0..DOOR0).contains(&id) { SOFA0 } else if (CHAIR0..SOFA0).contains(&id) { CHAIR0 } else { id } }
+pub fn furniture_base(id: u16) -> u16 { if (TV0..RUG0).contains(&id) || (STOVE0..DECOR_END).contains(&id) { id - (id - TV0) % 4 } else if (FRIDGE0..SHELF0).contains(&id) { FRIDGE0 } else if (SHELF0..EXTRA_END).contains(&id) { SHELF0 } else if is_bench(id) { BENCH0 } else if id == LINE_Z { LINE_X } else if is_trapdoor(id) { TRAP0 } else if is_door(id) { DOOR0 } else if (SOFA0..DOOR0).contains(&id) { SOFA0 } else if (CHAIR0..SOFA0).contains(&id) { CHAIR0 } else { id } }
 fn furniture_boxes(id: u16) -> ([[f32; 6]; 6], usize) {
     const P: f32 = 1.0 / 16.0;
     let mut b = [[0.0; 6]; 6];
@@ -619,6 +666,13 @@ pub fn vanilla() -> Blocks {
     for t in ["lumi_0", "lumi_1", "lumi_2", "lumi_3", "lumi_4", "lumi_5", "lumi_6", "lumi_7", "lumi_8", "lumi_9", "lumi_10", "lumi_11", "lumi_12", "lumi_13", "lumi_14", "lumi_15"] { r.register(t, Block { opaque: true, light: 15, hardness: 0.5, tex: t }); }
     for (n, t) in [("coffee_table", "planks_spruce"), ("stool", "planks_spruce"), ("fridge", "fridge"), ("fridge_1", "fridge"), ("fridge_2", "fridge"), ("fridge_3", "fridge"), ("shelf", "shelf"), ("shelf_1", "shelf"), ("shelf_2", "shelf"), ("shelf_3", "shelf")] { r.register(n, Block { opaque: false, light: 0, hardness: 1.5, tex: t }); }
     for t in ["sapling_0", "sapling_1", "sapling_2", "sapling_3", "sapling_4"] { r.register(t, Block { opaque: false, light: 0, hardness: 0.0, tex: t }); }
+    for (n, t) in [("flower_pot", "pot_plant"), ("floor_lamp", "floor_lamp"), ("tv", "tv"), ("tv_1", "tv"), ("tv_2", "tv"), ("tv_3", "tv"), ("dresser", "dresser"), ("dresser_1", "dresser"), ("dresser_2", "dresser"), ("dresser_3", "dresser"),
+        ("painting", "painting"), ("painting_1", "painting"), ("painting_2", "painting"), ("painting_3", "painting")] { r.register(n, Block { opaque: false, light: 0, hardness: 0.8, tex: t }); }
+    for (n, t) in ["rug_0", "rug_1", "rug_2", "rug_3", "rug_4", "rug_5", "rug_6", "rug_7", "rug_8", "rug_9", "rug_10", "rug_11", "rug_12", "rug_13", "rug_14", "rug_15"].into_iter()
+        .zip(["wool_0", "wool_1", "wool_2", "wool_3", "wool_4", "wool_5", "wool_6", "wool_7", "wool_8", "wool_9", "wool_10", "wool_11", "wool_12", "wool_13", "wool_14", "wool_15"]) { r.register(n, Block { opaque: false, light: 0, hardness: 0.2, tex: t }); }
+    for (n, t) in ["stove", "stove_1", "stove_2", "stove_3", "sink", "sink_1", "sink_2", "sink_3", "computer", "computer_1", "computer_2", "computer_3", "fireplace", "fireplace_1", "fireplace_2", "fireplace_3"].into_iter()
+        .zip(["stove", "stove", "stove", "stove", "sink", "sink", "sink", "sink", "computer", "computer", "computer", "computer", "fireplace_side", "fireplace_side", "fireplace_side", "fireplace_side"]) { r.register(n, Block { opaque: false, light: 0, hardness: 1.5, tex: t }); }
+    for (n, t) in [("toilet", "toilet"), ("toilet_1", "toilet"), ("toilet_2", "toilet"), ("toilet_3", "toilet"), ("bathtub", "bathtub"), ("bathtub_1", "bathtub"), ("bathtub_2", "bathtub"), ("bathtub_3", "bathtub"), ("grandfather_clock", "clock"), ("grandfather_clock_1", "clock"), ("grandfather_clock_2", "clock"), ("grandfather_clock_3", "clock"), ("wardrobe", "wardrobe"), ("wardrobe_1", "wardrobe"), ("wardrobe_2", "wardrobe"), ("wardrobe_3", "wardrobe")] { r.register(n, Block { opaque: false, light: 0, hardness: 1.5, tex: t }); }
     r
 }
 
@@ -645,7 +699,7 @@ pub const NEW_FLOWERS: [(&str, &str, &str); 10] = [("blue_orchid", "flower_blue_
     ("cornflower", "flower_cornflower", "Centáurea"), ("lavender", "flower_lavender", "Lavanda")];
 pub fn is_flower(id: u16) -> bool { id == DANDELION || id == POPPY || (FLOWER0..CHERRY_LEAVES).contains(&id) }
 /// Nível de luz que o bloco emite (0 = nenhum).
-pub fn emits(id: u16) -> u8 { match id { FIRE | GLOWSTONE | LANTERN => 15, FURNACE_LIT => 13, MAGMA => 10, MOON_SHARD => 9, STREET_LAMP | LAMP_ON => 15, i if is_lumi(i) => 15, i if is_torch(i) => 14, _ => 0 } }
+pub fn emits(id: u16) -> u8 { match id { FIRE | GLOWSTONE | LANTERN => 15, FURNACE_LIT => 13, MAGMA => 10, MOON_SHARD => 9, STREET_LAMP | LAMP_ON => 15, FLOOR_LAMP => 14, i if (FIREPLACE0..DECOR_END).contains(&i) => 13, i if is_lumi(i) => 15, i if is_torch(i) => 14, _ => 0 } }
 /// O que o fogo consome: folhas, madeira e derivados, mato, flores e cana.
 pub fn flammable(id: u16) -> bool { matches!(like(id), LEAVES | LOG | PLANKS) && !is_piston(id) && !is_head(id) || id == TALL_GRASS || is_flower(id) || id == CANE }
 pub fn is_bomb(id: u16) -> bool { (BOMB0..BOMB_END).contains(&id) }
@@ -662,7 +716,7 @@ mod urban_tests {
     #[test] fn urbanos_registrados() {
         let b = vanilla();
         for (n, id) in [("asphalt", ASPHALT), ("sidewalk", SIDEWALK), ("street_lamp", STREET_LAMP), ("bench_0", BENCH0), ("concrete_0", CONCRETE0), ("concrete_15", URBAN_END - 1)] { assert_eq!(b.id(n), Some(id), "{n}") }
-        assert_eq!(b.len(), SAP_END as usize);
+        assert_eq!(b.len(), DECOR_END as usize);
         for i in 0..4 { let (bx, n) = boxes(BENCH0 + i); assert!(bx[..n].iter().all(|c| (0..3).all(|a| c[a] >= 0.0 && c[a] < c[a + 3] && c[a + 3] <= 1.0))) }
     }
 }

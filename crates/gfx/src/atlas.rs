@@ -3,7 +3,7 @@
 use std::sync::OnceLock;
 
 /// Nomes = `Block::tex` (textures/blocks/<nome>.png). `grass_side` é escolhido pelo mesher nas laterais da grama.
-pub const NAMES: [&str; 438] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
+pub const NAMES: [&str; 463] = ["stone", "dirt", "grass_top", "grass_side", "cobblestone", "planks_oak", "bedrock",
     "sand", "gravel", "log_oak", "log_oak_top", "leaves_oak", "brick", "coal_ore", "iron_ore", "gold_ore", "diamond_ore", "tallgrass", "flower_dandelion", "flower_rose", "torch",
     "planks_spruce", "planks_birch", "planks_jungle", "planks_acacia", "planks_big_oak",
     "log_spruce", "log_birch", "log_jungle", "log_acacia", "log_big_oak",
@@ -18,7 +18,7 @@ pub const NAMES: [&str; 438] = ["stone", "dirt", "grass_top", "grass_side", "cob
     "asphalt", "asphalt_line_x", "asphalt_line_z", "sidewalk", "street_metal", "street_lamp",
     "concrete_0", "concrete_1", "concrete_2", "concrete_3", "concrete_4", "concrete_5", "concrete_6", "concrete_7", "concrete_8", "concrete_9", "concrete_10", "concrete_11", "concrete_12", "concrete_13", "concrete_14", "concrete_15",
     "glass_0", "glass_1", "glass_2", "glass_3", "glass_4", "glass_5", "glass_6", "glass_7", "glass_8", "glass_9", "glass_10", "glass_11", "glass_12", "glass_13", "glass_14", "glass_15", "glass_16", "lamp_off", "lamp_on", "wool_0", "wool_1", "wool_2", "wool_3", "wool_4", "wool_5", "wool_6", "wool_7", "wool_8", "wool_9", "wool_10", "wool_11", "wool_12", "wool_13", "wool_14", "wool_15", "clay_0", "clay_1", "clay_2", "clay_3", "clay_4", "clay_5", "clay_6", "clay_7", "clay_8", "clay_9", "clay_10", "clay_11", "clay_12", "clay_13", "clay_14", "clay_15",
-    "lumi_0", "lumi_1", "lumi_2", "lumi_3", "lumi_4", "lumi_5", "lumi_6", "lumi_7", "lumi_8", "lumi_9", "lumi_10", "lumi_11", "lumi_12", "lumi_13", "lumi_14", "lumi_15", "fridge", "shelf",
+    "lumi_0", "lumi_1", "lumi_2", "lumi_3", "lumi_4", "lumi_5", "lumi_6", "lumi_7", "lumi_8", "lumi_9", "lumi_10", "lumi_11", "lumi_12", "lumi_13", "lumi_14", "lumi_15", "fridge", "shelf", "pot_plant", "floor_lamp", "tv", "dresser", "painting", "stove", "sink", "computer", "fireplace", "tv_side", "dresser_side", "stove_side", "stove_top", "stove_burner", "fireplace_side", "toilet", "bathtub", "bath_water", "clock", "wardrobe", "sink_steel", "sink_tile", "sink_tap", "fireplace_stone", "clock_wood",
     "sapling_0", "sapling_1", "sapling_2", "sapling_3", "sapling_4",
 ];
 /// As 16 cores do 1.12.2, na ordem do vanilla.
@@ -75,6 +75,37 @@ fn urban(name: &str) -> Option<[u32; 256]> {
         "shelf" => each(&|x, y| { if y % 8 >= 6 || x % 15 == 0 { return if noise(x, y) < 6 { 0xFF5A4025 } else { 0xFF6E5030 } }
             if y % 8 == 0 && x % 3 == 0 { return 0xFF2E2014 }
             [0xFF9B2D2D, 0xFF2D5A9B, 0xFF3F7F3A, 0xFFB8912F, 0xFF6B3F86][(x / 2 + y / 8 * 3) % 5] }),
+        "pot_plant" => each(&|x, y| if y < 9 { if noise(x, y) < 5 { 0xFF2F6B28 } else if noise(y, x) < 3 { 0xFF6CB04A } else { 0xFF438A34 } } else if y < 11 { 0xFFC8714A } else { 0xFFA9573A }),
+        "floor_lamp" => each(&|x, y| if y < 6 { if x % 4 == 0 { 0xFFE6BE6E } else { 0xFFFFE3A0 } } else { gray(if x % 3 == 0 { 90 } else { 60 }) }),
+        "tv" => each(&|x, y| if y == 3 || y == 12 || x == 0 || x == 15 { gray(22) } else if x + y == 11 || x + y == 13 { 0xFF6F8FB8 } else { 0xFF1B2A44 }),
+        "dresser" => each(&|x, y| if (y == 8 || y == 9) && (7..9).contains(&x) { 0xFFD9B45A } else if y % 6 == 0 || x == 1 || x == 14 { 0xFF4A3219 } else if noise(x, y) < 4 { 0xFF80592F } else { 0xFF8F6636 }),
+        "painting" => each(&|x, y| if x == 0 || x == 15 || y == 1 || y == 14 { 0xFF6E4A22 } else if (10..13).contains(&x) && (3..6).contains(&y) { 0xFFFFD94A } else if y > 10 { 0xFF3F8A3A } else if y as i32 > 5 + (x as i32 - 6).abs() { 0xFF6A6F86 } else { 0xFF8EC9F0 }),
+        "stove" => each(&|x, y| if y < 2 { gray(30) } else if y == 4 && x % 4 == 2 { gray(50) } else if (7..13).contains(&y) && (4..12).contains(&x) { if y == 7 { gray(90) } else { 0xFF2A2F3A } } else if x == 1 || x == 14 { gray(170) } else { gray(215) }),
+        "sink" => each(&|x, y| if y == 5 || y == 15 || x == 0 || x == 15 || x == 7 || x == 8 { 0xFF4A3219 } else if (8..11).contains(&y) && (x == 5 || x == 10) { 0xFFD9B45A } else if noise(x, y) < 4 { 0xFF80592F } else { 0xFF9A7040 }),
+        "computer" => each(&|x, y| if y < 7 { if y == 0 || y == 6 || x == 2 || x == 13 { gray(35) } else if y % 2 == 0 && x > 3 && x < 7 + y { 0xFF7FE08A } else { 0xFF14233C } } else if y < 9 { gray(if (x + y) % 2 == 0 { 70 } else { 110 }) } else if noise(x, y) < 4 { 0xFF80592F } else { 0xFF8F6636 }),
+        // línguas de fogo (topo de cada coluna: fora e miolo) sobre duas toras
+        "fireplace" => each(&|x, y| { let c = (x as usize).clamp(4, 11) - 4;
+            let (out, mid) = ([11, 8, 10, 6, 9, 7, 9, 11][c], [13, 10, 12, 9, 11, 10, 12, 13][c]);
+            if y >= 12 { if y == 13 || x == 7 { 0xFF2B180C } else { 0xFF6A3E1C } }
+            else if y >= mid { 0xFFFFD640 } else if y >= out { 0xFFF0701C } else if noise(x, y) < 3 { 0xFF2A1E1A } else { 0xFF17100E } }),
+        "tv_side" => each(&|x, y| gray(if noise(x, y) < 3 { 44 } else if y == 0 { 52 } else { 36 })),
+        "dresser_side" => each(&|x, y| if noise(x, y) < 4 || x % 8 == 0 { 0xFF80592F } else if y == 0 { 0xFF9C7240 } else { 0xFF8F6636 }),
+        "stove_side" => each(&|x, y| gray(if y == 2 || x == 0 || x == 15 { 180 } else if y == 15 { 150 } else { 212 })),
+        "stove_top" => each(&|x, y| gray(if noise(x, y) < 3 { 196 } else if x == 0 { 180 } else { 208 })),
+        "stove_burner" => each(&|x, y| gray(if (x + y) % 3 == 0 { 70 } else if x % 4 == 0 { 50 } else { 32 })),
+        "fireplace_side" => each(&|x, y| if y % 4 == 3 || (x + if y / 4 % 2 == 0 { 0 } else { 4 }) % 8 == 0 { 0xFFB9ADA0 } else if noise(x, y) < 3 { 0xFF86402E } else { 0xFF9A4A35 }),
+        "toilet" | "bathtub" => each(&|x, y| gray(if noise(x, y) < 3 { 228 } else if y == 15 { 205 } else { 240 })),
+        "bath_water" => each(&|x, y| if (x + y * 2) % 7 == 0 { 0xFFB5E4F5 } else if noise(x, y) < 4 { 0xFF4A9CC8 } else { 0xFF5FB4DA }),
+        // mostrador em cima, vidro com o pêndulo no meio
+        "clock" => each(&|x, y| { let (dx, dy) = (x as i32 * 2 - 15, y as i32 * 2 - 7); let r = dx * dx + dy * dy;
+            if y < 7 { if r <= 30 { if x == 7 && (2..4).contains(&y) || y == 3 && (8..10).contains(&x) { 0xFF1A1A1A } else { 0xFFF6EED6 } } else if r <= 50 { 0xFFE6BC45 } else { 0xFF6E4624 } }
+            else if (8..13).contains(&y) && (6..10).contains(&x) { if y >= 11 { 0xFFE6BC45 } else if x == 7 { 0xFFB8912F } else { 0xFF24170C } } else { 0xFF6E4624 } }),
+        "wardrobe" => each(&|x, y| if (7..9).contains(&y) && (x == 6 || x == 9) { 0xFFD9B45A } else if x == 7 || x == 8 || x == 1 || x == 14 || y == 0 || y == 14 { 0xFF4A3219 } else if noise(x, y) < 4 { 0xFF80592F } else { 0xFF8F6636 }),
+        "sink_steel" => each(&|x, y| gray(if noise(x, y) < 3 { 160 } else if (x + y) % 11 == 0 { 215 } else { 185 })),
+        "sink_tile" => each(&|x, y| if x % 4 == 0 || y % 4 == 0 { 0xFF9FB0B8 } else if noise(x, y) < 3 { 0xFFD8E8EE } else { 0xFFEAF5F8 }),
+        "sink_tap" => each(&|x, y| gray(if x == 7 { 235 } else if y % 2 == 0 { 120 } else { 150 })),
+        "fireplace_stone" => each(&|x, y| gray(if x % 8 == 0 || y % 8 == 0 { 70 } else if noise(x, y) < 5 { 110 } else { 128 })),
+        "clock_wood" => each(&|x, y| if noise(x, y) < 3 { 0xFF4E2F17 } else if y % 5 == 0 { 0xFF6B4322 } else { 0xFF5C3A1D }),
         "asphalt" => each(&asphalt),
         "asphalt_line_x" | "asphalt_line_z" => each(&|x, y| { let (along, across) = if name.ends_with('x') { (x, y) } else { (y, x) };
             if (7..9).contains(&across) && (2..14).contains(&along) { if noise(x, y) == 0 { 0xFFC99A1E } else { 0xFFEDBB2A } } else { asphalt(x, y) } }),

@@ -300,3 +300,7 @@
 | 352 | visual | inventário no estilo da hotbar, ícones de blocos com forma própria (ordem, vidro/painel, transparência), galhos da árvore seca retos | compila e testes passam (VIS) |
 | 353 | receitas | sobrevivência: asfalto, faixas, calçada, concreto, poste, luminária, banco, painéis, lâmpada, cores; areia→vidro, tijolo→terracota | compila; ver teste |
 | 354 | receitas | luzes coloridas, mesa de centro, banqueta, geladeira, estante | só occlusion falha (já falhava) |
+| 355 | móveis | vaso com planta, abajur (ilumina), TV, cômoda, quadro, tapetes 16 cores; corrige drop de geladeira/estante viradas | só occlusion falha (já falhava) |
+| 356 | móveis | fogão, pia, mesa com computador, lareira (ilumina) | só occlusion falha (já falhava) |
+| 357 | móveis | vaso sanitário, banheira, relógio de pé, guarda-roupa; textura por face (fogão, TV, cômoda, PC, lareira) | só occlusion falha (já falhava) |
+| 358 | móveis | lareira, relógio de pé e pia redesenhados | só occlusion falha (já falhava) |

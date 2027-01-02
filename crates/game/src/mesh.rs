@@ -175,6 +175,26 @@ pub(crate) fn tints(w: &World, cp: ChunkPos) -> [u8; 256] {
 
 /// Textura de uma face do bloco cheio (`a` = eixo, `pos` = lado positivo) e se ela vai girada.
 /// Usada pela malha e pelos cubos animados, para as duas sempre baterem.
+/// Móveis: a textura principal só na frente (o lado oposto ao encosto); o resto é liso. `bi` = índice da caixa.
+fn decor_tex(id: u16, bi: usize, a: usize, s: i32) -> Option<&'static str> {
+    use rc_world::block::*;
+    if id < TV0 || (RUG0..STOVE0).contains(&id) { return None }
+    let front = [(0, -1), (0, 1), (2, -1), (2, 1)][((id - TV0) % 4) as usize] == (a, s);
+    let top = (a, s) == (1, 1);
+    match furniture_base(id) {
+        TV0 if !front => Some("tv_side"),
+        DRESSER0 | WARDROBE0 if !front => Some("dresser_side"),
+        STOVE0 if bi >= 2 => Some("stove_burner"),
+        STOVE0 if !front || bi == 1 => Some(if top { "stove_top" } else { "stove_side" }),
+        PC0 if bi == 4 => (!front).then_some("tv_side"),
+        PC0 if bi != 5 => Some("dresser_side"),
+        FIREPLACE0 => match bi { 0 => Some("fireplace_stone"), 3 => Some("clock_wood"), 5 if front => Some("fireplace"), _ => None },
+        SINK0 => match bi { 0 if top => Some("sink_steel"), 0 if front => None, 0 => Some("dresser_side"), 1 => Some("sink_tile"), 5 => Some("sink_tap"), _ => Some("sink_steel") },
+        CLOCK0 if !front || bi == 0 || bi == 3 => Some("clock_wood"),
+        BATH0 => Some(if bi == 5 { "bath_water" } else { "toilet" }),
+        _ => None,
+    }
+}
 pub(crate) fn face_tex(id: u16, name: &str, a: usize, pos: bool) -> (&str, bool) {
     use rc_world::block::{CHEST, CRAFT_TABLE, FURNACE_LIT};
     let name = match name { "grass_top" => match (a, pos) { (1, true) => "grass_top", (1, _) => "dirt", _ => "grass_side" }, "farmland" if (a, pos) != (1, true) => "dirt", n => n };
@@ -307,6 +327,7 @@ pub fn chunk(w: &World, bl: &Blocks, cp: ChunkPos) -> Batch {
                 }
                 let chest = id == rc_world::block::CHEST;
                 if chest { tex = face_tex(id, tex, a, s > 0).0 }
+                if rc_world::block::is_decor(id) { tex = decor_tex(id, bi, a, s).unwrap_or(tex) }
                 let tile = atlas::tile(tex, lvl);
                 let sky_v = (bright(light(from)) * 255.0).round() as u8;
                 let torch_v = if torch(from) > 0.0 { (bright(torch(from)) * 255.0).round() as u8 } else { 0 };

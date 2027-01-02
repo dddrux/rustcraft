@@ -50,6 +50,10 @@ fn vanilla_of(id: u16) -> (u8, u8) {
         if (CLAY0..DECO_END).contains(&id) { return (159, (id - CLAY0) as u8) }
     }
     if crate::block::is_lumi(id) { return (249, (id - crate::block::LUMI0) as u8) }
+    if id >= crate::block::RUG0 && id < crate::block::DECOR_END { return (171, (id - crate::block::RUG0) as u8) }
+    if id >= crate::block::TOILET0 && id < crate::block::DECOR_END { return (245, (id - crate::block::TOILET0) as u8) }
+    if id >= crate::block::STOVE0 && id < crate::block::TOILET0 { return (246, (id - crate::block::STOVE0) as u8) }
+    if crate::block::is_decor(id) { return (247, (id - crate::block::POT) as u8) }
     if crate::block::is_mobilia(id) { return (248, (id - crate::block::COFFEE) as u8) }
     if crate::block::is_sapling(id) { return (6, (id - crate::block::SAPLING0) as u8) }
     // urbanos: concreto no id do 1.12.2 (251); o resto no 250
@@ -89,6 +93,10 @@ fn from_vanilla(id: u16, data: u8) -> u16 {
         let c = (data & 15) as u16;
         match id { 20 => return GLASS0, 95 => return GLASS0 + 1 + c, 102 => return PANE0, 160 => return PANE0 + 1 + c, 123 => return LAMP_OFF, 124 => return LAMP_ON, 35 => return WOOL0 + c, 159 => return CLAY0 + c, _ => {} }
     }
+    if id == 171 { return crate::block::RUG0 + (data & 15) as u16 }
+    if id == 245 { return crate::block::TOILET0 + (data & 15) as u16 }
+    if id == 246 { return crate::block::STOVE0 + (data & 15) as u16 }
+    if id == 247 { return if data < 14 { crate::block::POT + data as u16 } else { 0 } }
     if id == 249 { return crate::block::LUMI0 + (data & 15) as u16 }
     if id == 248 { return if data < 10 { crate::block::COFFEE + data as u16 } else { 0 } }
     if id == 6 && data < 5 { return crate::block::SAPLING0 + data as u16 }
@@ -308,6 +316,6 @@ mod agua_autosave {
 #[cfg(test)]
 mod urban_save {
     #[test] fn urbanos_salvam_e_voltam() {
-        for id in crate::block::ASPHALT..crate::block::SAP_END { let (v, d) = super::vanilla_of(id); assert_eq!(super::from_vanilla(v as u16, d), id) }
+        for id in crate::block::ASPHALT..crate::block::DECOR_END { let (v, d) = super::vanilla_of(id); assert_eq!(super::from_vanilla(v as u16, d), id) }
     }
 }

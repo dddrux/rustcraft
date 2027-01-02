@@ -22,9 +22,23 @@ pub(crate) fn table() -> &'static [Mix] {
             (vec![(PLANKS, 1), (STICK, 1), (IRON_INGOT, 1)], STOOL, 1),
             (vec![(IRON_INGOT, 4), (SNOWBALL, 1)], FRIDGE0, 1),
             (vec![(PLANKS, 4), (PAPER, 1)], SHELF0, 1),
+            (vec![(TERRACOTTA, 1), (DANDELION, 1)], POT, 1),
+            (vec![(STICK, 2), (GLOWSTONE, 1), (PAPER, 1)], FLOOR_LAMP, 1),
+            (vec![(IRON_INGOT, 3), (GLASS0, 1)], TV0, 1),
+            (vec![(PLANKS, 4), (STICK, 2)], DRESSER0, 1),
+            (vec![(STICK, 4), (WOOL0, 1)], PAINTING0, 1),
+            (vec![(IRON_INGOT, 4), (COBBLE, 2)], STOVE0, 1),
+            (vec![(IRON_INGOT, 2), (PLANKS, 3)], SINK0, 1),
+            (vec![(IRON_INGOT, 2), (GLASS0, 1), (STICK, 2)], PC0, 1),
+            (vec![(COBBLE, 4), (LOG, 1)], FIREPLACE0, 1),
+            (vec![(COBBLE, 2), (IRON_INGOT, 1)], TOILET0, 1),
+            (vec![(COBBLE, 3), (IRON_INGOT, 3)], BATH0, 1),
+            (vec![(PLANKS, 3), (IRON_INGOT, 1), (GLASS0, 1)], CLOCK0, 1),
+            (vec![(PLANKS, 6), (STICK, 2)], WARDROBE0, 1),
         ];
         // vidro vira painel (6 → 16), incolor e colorido
         for c in 0..17 { t.push((vec![(GLASS0 + c, 6)], PANE0 + c, 16)) }
+        for c in 0..16 { t.push((vec![(WOOL0 + c, 2)], RUG0 + c, 3)) }
         // um corante por cor (ordem vanilla: branco … preto)
         let f = |i: u16| FLOWER0 + i;
         let dyes = [BONE_MEAL, f(4), f(1), f(0), DANDELION, WHEAT, f(6), f(5), f(2), CANE, f(9), f(8), DIRT, LEAVES, POPPY, COAL];

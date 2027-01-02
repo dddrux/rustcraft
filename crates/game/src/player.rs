@@ -198,7 +198,7 @@ impl Player {
             let (x, z) = (-self.yaw.sin(), self.yaw.cos());
             if id == rc_world::block::LINE_X { if x.abs() <= z.abs() { id = rc_world::block::LINE_Z } }
             else { id += if x.abs() > z.abs() { if x > 0.0 { 0 } else { 1 } } else if z > 0.0 { 2 } else { 3 } }
-        } else if id == rc_world::block::FRIDGE0 || id == rc_world::block::SHELF0 {   // frente para quem colocou
+        } else if [rc_world::block::FRIDGE0, rc_world::block::SHELF0, rc_world::block::TV0, rc_world::block::DRESSER0, rc_world::block::PAINTING0, rc_world::block::STOVE0, rc_world::block::SINK0, rc_world::block::PC0, rc_world::block::FIREPLACE0, rc_world::block::TOILET0, rc_world::block::BATH0, rc_world::block::CLOCK0, rc_world::block::WARDROBE0].contains(&id) {   // frente para quem colocou
             let (x, z) = (-self.yaw.sin(), self.yaw.cos());
             id += if x.abs() > z.abs() { if x > 0.0 { 0 } else { 1 } } else if z > 0.0 { 2 } else { 3 };
         } else if is_log(id) { id = log_on_axis(id, if n[0] != 0 { 0 } else if n[2] != 0 { 2 } else { 1 }) }

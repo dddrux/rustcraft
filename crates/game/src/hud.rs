@@ -324,6 +324,11 @@ pub fn item_name(id: u16) -> &'static str {
     if id == rc_world::block::MOON_SHARD { return "Caco de Lua" }
     if (LEAF0..LEAF_END).contains(&id) { return ["Folhas de Abeto", "Folhas de Bétula", "Folhas da Selva", "Folhas de Acácia", "Folhas de Carvalho Escuro"][(id - LEAF0) as usize] }
     if (rc_world::block::GLASS0..rc_world::block::DECO_END).contains(&id) { return deco_name(id) }
+    if rc_world::block::is_decor(id) {
+        use rc_world::block::*;
+        if (RUG0..STOVE0).contains(&id) { return ["Tapete Branco", "Tapete Laranja", "Tapete Magenta", "Tapete Azul-Claro", "Tapete Amarelo", "Tapete Verde-Limão", "Tapete Rosa", "Tapete Cinza", "Tapete Cinza-Claro", "Tapete Ciano", "Tapete Roxo", "Tapete Azul", "Tapete Marrom", "Tapete Verde", "Tapete Vermelho", "Tapete Preto"][(id - RUG0) as usize] }
+        return match furniture_base(id) { POT => "Vaso com Planta", FLOOR_LAMP => "Abajur", TV0 => "Televisão", DRESSER0 => "Cômoda", STOVE0 => "Fogão", SINK0 => "Pia", PC0 => "Computador", FIREPLACE0 => "Lareira", TOILET0 => "Vaso Sanitário", BATH0 => "Banheira", CLOCK0 => "Relógio de Pé", WARDROBE0 => "Guarda-Roupa", _ => "Quadro" }
+    }
     if rc_world::block::is_mobilia(id) { use rc_world::block::{COFFEE, STOOL, SHELF0}; return if id == COFFEE { "Mesa de Centro" } else if id == STOOL { "Banqueta" } else if id < SHELF0 { "Geladeira" } else { "Estante" } }
     if rc_world::block::is_lumi(id) { return ["Luz Branca", "Luz Laranja", "Luz Magenta", "Luz Azul-Claro", "Luz Amarela", "Luz Verde-Limão", "Luz Rosa", "Luz Cinza", "Luz Cinza-Claro", "Luz Ciano", "Luz Roxa", "Luz Azul", "Luz Marrom", "Luz Verde", "Luz Vermelha", "Luz Escura"][(id - rc_world::block::LUMI0) as usize] }
     if rc_world::block::is_urban(id) {

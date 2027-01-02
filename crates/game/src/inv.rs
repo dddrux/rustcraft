@@ -113,7 +113,7 @@ fn smelt_xp(id: u16) -> u32 {
     match id { GOLD_INGOT => 10, IRON_INGOT => 7, STONE => 1, CHARCOAL => 2, i if crate::survival::food_value(i).is_some() => 3, _ => 0 }
 }
 /// O que quebrar um bloco entrega (None = nada).
-pub fn drop_of(id: u16) -> Option<u16> { match id { AIR | BEDROCK | rc_world::block::FIRE => None, i if rc_world::block::is_leaves(i) => None, STONE => Some(COBBLE), rc_world::block::COAL_ORE => Some(rc_world::block::COAL), rc_world::block::DIAMOND_ORE => Some(rc_world::block::DIAMOND), rc_world::block::SNOW => Some(rc_world::block::SNOWBALL), GRASS => Some(DIRT), rc_world::block::FARMLAND => Some(DIRT), i if is_log(i) => Some(log_base(i)), i if is_slab(i) => Some(i - (i - SLAB0) % 2), i if is_stair(i) => Some(i - (i - STAIR0) % 8 + 2), i if is_torch(i) => Some(TORCH), i if rc_world::block::is_bench(i) => Some(rc_world::block::BENCH0), rc_world::block::LAMP_ON => Some(rc_world::block::LAMP_OFF), i if (rc_world::block::FRIDGE0..rc_world::block::SHELF0).contains(&i) => Some(rc_world::block::FRIDGE0), i if (rc_world::block::SHELF0..rc_world::block::EXTRA_END).contains(&i) => Some(rc_world::block::SHELF0), rc_world::block::LINE_Z => Some(rc_world::block::LINE_X), i if rc_world::block::is_furniture(i) => Some(rc_world::block::furniture_base(i)), FURNACE_LIT => Some(FURNACE), i if rc_world::block::is_hopper(i) => Some(rc_world::block::HOPPER0), i if rc_world::block::is_piston(i) => Some(rc_world::block::PISTON), i if rc_world::block::is_head(i) => None, i => Some(i) } }
+pub fn drop_of(id: u16) -> Option<u16> { match id { AIR | BEDROCK | rc_world::block::FIRE => None, i if rc_world::block::is_leaves(i) => None, STONE => Some(COBBLE), rc_world::block::COAL_ORE => Some(rc_world::block::COAL), rc_world::block::DIAMOND_ORE => Some(rc_world::block::DIAMOND), rc_world::block::SNOW => Some(rc_world::block::SNOWBALL), GRASS => Some(DIRT), rc_world::block::FARMLAND => Some(DIRT), i if is_log(i) => Some(log_base(i)), i if is_slab(i) => Some(i - (i - SLAB0) % 2), i if is_stair(i) => Some(i - (i - STAIR0) % 8 + 2), i if is_torch(i) => Some(TORCH), i if rc_world::block::is_bench(i) => Some(rc_world::block::BENCH0), rc_world::block::LAMP_ON => Some(rc_world::block::LAMP_OFF), i if (rc_world::block::FRIDGE0..rc_world::block::SHELF0).contains(&i) => Some(rc_world::block::FRIDGE0), i if (rc_world::block::SHELF0..rc_world::block::EXTRA_END).contains(&i) => Some(rc_world::block::SHELF0), rc_world::block::LINE_Z => Some(rc_world::block::LINE_X), i if rc_world::block::is_furniture(i) || rc_world::block::is_mobilia(i) => Some(rc_world::block::furniture_base(i)), FURNACE_LIT => Some(FURNACE), i if rc_world::block::is_hopper(i) => Some(rc_world::block::HOPPER0), i if rc_world::block::is_piston(i) => Some(rc_world::block::PISTON), i if rc_world::block::is_head(i) => None, i => Some(i) } }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Inventory { pub s: [Stack; N], /// segunda mão
@@ -434,7 +434,9 @@ static ITEMS: std::sync::LazyLock<[Vec<u16>; 8]> = std::sync::LazyLock::new(|| [
         &[292, 300, 330, 0, 0, 293, 302, 338], &[294, 304, 346, 0, 0, 295, 306, 354], &[296, 308, 362, 0, 0, 297, 310, 370], &[298, 312, 378]]),
     rows(&[&[1025, 1055, 1056, 1057, 1058, 1098, 1099, 1100, 1103]]),
     // Móveis, máquinas e explosivos
-    rows(&[&[191, 192, 196, 200, 216, 21], &[130, 131, 183, 233, 239, 432], &[190, 256, 257, 258, 259, 260]]),
+    rows(&[&[191, 192, 196, 200, 216, 21], &[130, 131, 183, 233, 239, 432], &[190, 256, 257, 258, 259, 260],
+        &{ use rc_world::block::*; [POT, FLOOR_LAMP, TV0, DRESSER0, PAINTING0, STOVE0, SINK0, PC0, FIREPLACE0, TOILET0, BATH0, CLOCK0, WARDROBE0] },
+        &{ use rc_world::block::RUG0 as R; [R, R+1, R+2, R+3, R+4, R+5, R+6, R+7, R+8, R+9, R+10, R+11, R+12, R+13, R+14, R+15] }]),
 ]);
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pick { Tab(usize), Item(u16), Slot(usize), Trash, Panel, Outside }

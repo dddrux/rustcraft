@@ -35,6 +35,20 @@ fn recipes() {
     assert_eq!(craft([p, STICK, 0, i, 0, 0, 0, 0, 0]), STOOL);
     assert_eq!(craft([i, i, i, i, SNOWBALL, 0, 0, 0, 0]), FRIDGE0);
     assert_eq!(craft([p, p, p, p, PAPER, 0, 0, 0, 0]), SHELF0);
+    assert_eq!(craft([i, i, i, i, COBBLE, COBBLE, 0, 0, 0]), STOVE0);
+    assert_eq!(craft([i, i, p, p, p, 0, 0, 0, 0]), SINK0);
+    assert_eq!(craft([i, i, g, STICK, STICK, 0, 0, 0, 0]), PC0);
+    assert_eq!(craft([COBBLE, COBBLE, COBBLE, COBBLE, LOG, 0, 0, 0, 0]), FIREPLACE0);
+    assert_eq!(craft([COBBLE, COBBLE, i, 0, 0, 0, 0, 0, 0]), TOILET0);
+    assert_eq!(craft([COBBLE, COBBLE, COBBLE, i, i, i, 0, 0, 0]), BATH0);
+    assert_eq!(craft([p, p, p, i, g, 0, 0, 0, 0]), CLOCK0);
+    assert_eq!(craft([p, p, p, p, p, p, STICK, STICK, 0]), WARDROBE0);
+    assert_eq!(craft([TERRACOTTA, DANDELION, 0, 0, 0, 0, 0, 0, 0]), POT);
+    assert_eq!(craft([STICK, STICK, GLOWSTONE, PAPER, 0, 0, 0, 0, 0]), FLOOR_LAMP);
+    assert_eq!(craft([i, i, i, g, 0, 0, 0, 0, 0]), TV0);
+    assert_eq!(craft([p, p, p, p, STICK, STICK, 0, 0, 0]), DRESSER0);
+    assert_eq!(craft([STICK, STICK, STICK, STICK, WOOL0, 0, 0, 0, 0]), PAINTING0);
+    assert_eq!(craft([WOOL0 + 14, WOOL0 + 14, 0, 0, 0, 0, 0, 0, 0]), RUG0 + 14);
 }
 
 #[test]
